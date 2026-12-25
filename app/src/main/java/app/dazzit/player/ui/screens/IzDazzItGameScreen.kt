@@ -40,7 +40,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.LibraryMusic
-import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QueueMusic
@@ -150,20 +149,22 @@ private data class QuizTrack(
     val libraryTrack: LibraryTrack? = null,
 )
 
-private val SNIPPET_STEPS_MS = listOf(1_500L, 3_000L, 5_500L, 9_000L, 14_000L, 28_000L)
-private val SNIPPET_LABELS = listOf("1.5s", "3s", "5.5s", "9s", "14s", "28s")
+private val SNIPPET_STEPS_MS = listOf(10L, 100L, 1_000L, 3_000L, 5_000L, 10_000L)
+private val SNIPPET_LABELS = listOf("0.01s", "0.1s", "1s", "3s", "5s", "10s")
+// Minimum visual weights so 0.01s/0.1s stay clearly visible while respecting proportional progression.
+private val SNIPPET_BAR_WEIGHTS = listOf(0.28f, 0.42f, 0.85f, 1.5f, 2.0f, 3.5f)
 
 private val PUBLIC_DB_QUERIES = listOf(
-    "classic rock hits",
-    "pop hits 2010s",
-    "indie alternative",
-    "hip hop classics",
-    "japanese pop",
-    "electronic dance",
-    "r&b soul classics",
-    "synthwave retrowave",
-    "jazz standards",
-    "2000s throwbacks",
+    "classic rock hits", "pop hits 2010s", "pop hits 2020s", "pop hits 2000s",
+    "pop hits 90s", "80s synth pop", "70s disco hits", "indie alternative",
+    "hip hop classics", "rap hits 2010s", "modern rap", "japanese pop",
+    "anime opening", "kpop hits", "electronic dance", "house music",
+    "dubstep bass", "r&b soul classics", "modern rnb", "synthwave retrowave",
+    "jazz standards", "lo-fi beats", "metal classics", "punk rock 2000s",
+    "emo rock", "country hits", "latin pop", "reggaeton hits",
+    "soundtrack scores", "city pop japan", "dream pop", "shoegaze",
+    "funk classics", "disco", "acoustic folk", "britpop",
+    "grunge 90s", "afrobeats", "vocaloid", "jrock",
 )
 
 private val quizHttpClient by lazy {
@@ -202,26 +203,27 @@ private fun LibraryTrack.isLocalSource(): Boolean {
 }
 
 /**
- * Fetches fast, direct HTTPS 30-second previews from Apple's public iTunes Search API.
- * Used first for Public Song DB so 1.5s snippets actually play immediately without buffering timeouts.
+ * Fetches a much larger pool (~100 tracks) across 3 random genre/era queries from Apple's
+ * public iTunes Search API with direct HTTPS 30-second previews.
  */
 private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispatchers.IO) {
-    val seed = PUBLIC_DB_QUERIES.random()
-    val q = URLEncoder.encode(seed, "UTF-8")
-    val url = "https://itunes.apple.com/search?term=$q&entity=song&limit=25&media=music"
-    runCatching {
-        val req = Request.Builder().url(url).build()
-        quizHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@use emptyList()
-            val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("results") ?: return@use emptyList()
-            buildList {
+    val seeds = PUBLIC_DB_QUERIES.shuffled().take(3)
+    val all = mutableListOf<QuizTrack>()
+    for (seed in seeds) {
+        val q = URLEncoder.encode(seed, "UTF-8")
+        val url = "https://itunes.apple.com/search?term=$q&entity=song&limit=50&media=music"
+        runCatching {
+            val req = Request.Builder().url(url).build()
+            quizHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("results") ?: return@use
                 for (i in 0 until arr.length()) {
                     val obj = arr.getJSONObject(i)
                     val preview = obj.optString("previewUrl")
                     val title = obj.optString("trackName")
                     val artist = obj.optString("artistName")
                     if (preview.isNotBlank() && title.isNotBlank()) {
-                        add(
+                        all.add(
                             QuizTrack(
                                 title = title,
                                 artist = artist,
@@ -232,9 +234,10 @@ private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispa
                         )
                     }
                 }
-            }.shuffled()
+            }
         }
-    }.getOrDefault(emptyList())
+    }
+    all.distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }.shuffled()
 }
 
 private suspend fun fetchYouTubeQuizTracks(
@@ -315,7 +318,6 @@ internal fun IzDazzItGameScreen(
     var guessText by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
     var revealed by remember { mutableStateOf(false) }
-    var hintLevel by remember { mutableIntStateOf(0) }
     var isLoadingPool by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var isPlayingSnippet by remember { mutableStateOf(false) }
@@ -378,15 +380,17 @@ internal fun IzDazzItGameScreen(
 
     val currentTrack = pool.getOrNull(roundIndex)
 
-    fun startCountdownAndStop(durationMs: Long, usedLibrary: Boolean) {
+    fun startCountdownAndStop(startMs: Long, endMs: Long, usedLibrary: Boolean) {
+        val durationMs = (endMs - startMs).coerceAtLeast(10L)
         snippetJob?.cancel()
         snippetJob = scope.launch {
-            val startedAt = System.currentTimeMillis()
+            val startedAt = System.nanoTime()
             while (true) {
-                val elapsed = System.currentTimeMillis() - startedAt
-                if (elapsed >= durationMs) break
-                activePlaybackProgress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-                delay(40L)
+                val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L
+                if (elapsedMs >= durationMs) break
+                val totalEnd = SNIPPET_STEPS_MS.last().toFloat()
+                activePlaybackProgress = ((startMs + elapsedMs).toFloat() / totalEnd).coerceIn(0f, 1f)
+                delay(if (durationMs <= 200L) 8L else 16L)
             }
             activePlaybackProgress = 0f
             releasePreviewPlayer()
@@ -399,12 +403,13 @@ internal fun IzDazzItGameScreen(
         }
     }
 
-    fun playCurrentSnippet(durationMs: Long) {
+    fun playCurrentSnippet(startMs: Long = 0L, endMs: Long = SNIPPET_STEPS_MS[stepIndex]) {
         val target = currentTrack ?: return
         stopSnippet()
         feedback = null
-        if (!target.previewUrl.isNullOrBlank()) {
-            // Fast, deterministic HTTPS preview path — never touches main player queue!
+        val localUri = target.libraryTrack?.uri?.takeIf { target.libraryTrack.isLocalSource() }
+        if (!target.previewUrl.isNullOrBlank() || localUri != null) {
+            // Direct MediaPlayer path for BOTH HTTPS previews AND local files: millisecond-accurate hard stop!
             isBuffering = true
             snippetUsingLibrary = false
             onStopLibraryPlayback()
@@ -422,10 +427,13 @@ internal fun IzDazzItGameScreen(
                     runCatching { ready.release() }
                     return@setOnPreparedListener
                 }
+                if (startMs > 0L) {
+                    runCatching { ready.seekTo(startMs.toInt()) }
+                }
                 isBuffering = false
                 isPlayingSnippet = true
                 runCatching { ready.start() }
-                startCountdownAndStop(durationMs, usedLibrary = false)
+                startCountdownAndStop(startMs, endMs, usedLibrary = false)
             }
             mp.setOnErrorListener { failed, _, _ ->
                 if (previewPlayer === failed) {
@@ -437,19 +445,23 @@ internal fun IzDazzItGameScreen(
                 true
             }
             runCatching {
-                mp.setDataSource(target.previewUrl)
+                if (!target.previewUrl.isNullOrBlank()) {
+                    mp.setDataSource(target.previewUrl)
+                } else {
+                    mp.setDataSource(context, localUri!!)
+                }
                 mp.prepareAsync()
             }.onFailure {
                 releasePreviewPlayer()
                 isBuffering = false
                 isPlayingSnippet = false
-                feedback = "Could not load preview clip."
+                feedback = "Could not load audio clip."
             }
         } else if (target.libraryTrack != null) {
             snippetUsingLibrary = true
             isPlayingSnippet = true
             onPlayLibraryTrack(target.libraryTrack)
-            startCountdownAndStop(durationMs, usedLibrary = true)
+            startCountdownAndStop(0L, endMs, usedLibrary = true)
         } else {
             feedback = "No playable audio source for this track."
         }
@@ -466,7 +478,6 @@ internal fun IzDazzItGameScreen(
         stepSum = 0
         guessHistory = emptyList()
         guessText = ""
-        hintLevel = 0
         revealed = false
         feedback = null
         isLoadingPool = true
@@ -563,7 +574,6 @@ internal fun IzDazzItGameScreen(
                 stepIndex = 0
                 guessHistory = emptyList()
                 guessText = ""
-                hintLevel = 0
                 revealed = false
                 feedback = null
             } else {
@@ -572,10 +582,14 @@ internal fun IzDazzItGameScreen(
             return
         }
         if (stepIndex < SNIPPET_STEPS_MS.lastIndex) {
+            val prevEnd = SNIPPET_STEPS_MS[stepIndex]
             stopSnippet()
             guessHistory = guessHistory + "SKIPPED"
             stepIndex += 1
+            val nextEnd = SNIPPET_STEPS_MS[stepIndex]
             feedback = "Expanded to ${SNIPPET_LABELS[stepIndex]}."
+            // SongSpot logic: Skip continues cleanly from where the previous slice ended!
+            playCurrentSnippet(startMs = prevEnd, endMs = nextEnd)
         } else {
             stopSnippet()
             guessHistory = guessHistory + "SKIPPED"
@@ -876,31 +890,7 @@ internal fun IzDazzItGameScreen(
                     }
                 }
 
-                // Hint bar
-                if (hintLevel >= 1 && !revealed) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFFFD166).copy(alpha = 0.12f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(16.dp))
-                        Text(
-                            text = if (hintLevel == 1) {
-                                "Starts with \"${currentTrack.artist.take(1).uppercase(Locale.US)}\" · ${currentTrack.title.length} chars"
-                            } else {
-                                "Artist: ${currentTrack.artist}"
-                            },
-                            style = HigType.footnote,
-                            color = Color(0xFFFFD166),
-                        )
-                    }
-                }
-
-                // Segmented Audio Timeline Bar + Play Button Dock
+                // Segmented Audio Timeline Bar (SongSpot-style proportional time sections) + Play Button Dock
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -912,28 +902,38 @@ internal fun IzDazzItGameScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
-                        SNIPPET_STEPS_MS.forEachIndexed { idx, _ ->
+                        val totalDuration = SNIPPET_STEPS_MS.last().toFloat()
+                        SNIPPET_STEPS_MS.forEachIndexed { idx, stepEndMs ->
+                            val prevEndMs = if (idx == 0) 0L else SNIPPET_STEPS_MS[idx - 1]
                             val isUnlocked = idx <= stepIndex || revealed
                             val isActive = idx == stepIndex && !revealed
+                            val segStartFrac = prevEndMs / totalDuration
+                            val segEndFrac = stepEndMs / totalDuration
+                            val segFill = when {
+                                revealed -> 1f
+                                activePlaybackProgress >= segEndFrac -> 1f
+                                activePlaybackProgress > segStartFrac -> ((activePlaybackProgress - segStartFrac) / (segEndFrac - segStartFrac).coerceAtLeast(0.001f)).coerceIn(0f, 1f)
+                                else -> 0f
+                            }
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(SNIPPET_BAR_WEIGHTS[idx])
                                     .height(10.dp)
                                     .clip(RoundedCornerShape(3.dp))
                                     .background(
                                         when {
-                                            isActive -> Color.White.copy(alpha = 0.22f)
-                                            isUnlocked -> stageAccent.copy(alpha = 0.48f)
+                                            isActive -> Color.White.copy(alpha = 0.24f)
+                                            isUnlocked -> stageAccent.copy(alpha = 0.34f)
                                             else -> Color.White.copy(alpha = 0.09f)
                                         },
                                     ),
                             ) {
-                                if (isActive && (isPlayingSnippet || activePlaybackProgress > 0f)) {
+                                if (segFill > 0f && isUnlocked) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(activePlaybackProgress.coerceIn(0.04f, 1f))
+                                            .fillMaxWidth(segFill)
                                             .height(10.dp)
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(stageAccent),
@@ -961,7 +961,7 @@ internal fun IzDazzItGameScreen(
                                 .higPressable(
                                     onClick = {
                                         if (isPlayingSnippet || isBuffering) stopSnippet()
-                                        else playCurrentSnippet(SNIPPET_STEPS_MS[stepIndex])
+                                        else playCurrentSnippet(startMs = 0L, endMs = SNIPPET_STEPS_MS[stepIndex])
                                     },
                                     pressedScale = 0.92f,
                                 ),
@@ -1047,7 +1047,7 @@ internal fun IzDazzItGameScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                // Classic Bottom Action Bar: Skip (+next step) | Submit | Hint
+                // Classic Bottom Action Bar: Skip (+continue from end) | Submit
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1063,14 +1063,7 @@ internal fun IzDazzItGameScreen(
                         text = "Submit",
                         onClick = { submitGuess() },
                         enabled = !revealed && guessText.isNotBlank(),
-                        modifier = Modifier.weight(1.25f),
-                    )
-                    HigButton(
-                        text = "Hint",
-                        leadingIcon = Icons.Outlined.Lightbulb,
-                        style = HigButtonStyle.Tinted,
-                        enabled = !revealed,
-                        onClick = { hintLevel = (hintLevel + 1).coerceAtMost(2) },
+                        modifier = Modifier.weight(1.35f),
                     )
                 }
 
