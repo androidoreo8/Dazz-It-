@@ -702,72 +702,22 @@ internal fun MusicHomeFeedList(
             }
         }
 
-        // Interactive "Vibe Tuner" Horizontal Filter Pill Strip (morphs shelves in-place)
-        if (feedState.query.isBlank()) {
-            item(key = "home_vibe_tuner") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = horizontalPadding),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.testTag("home_vibe_tuner_row"),
-                ) {
-                    items(HomeVibeFilter.entries, key = { it.name }) { vibe ->
-                        val selected = vibe == activeVibe
-                        Surface(
-                            shape = MetaPillShape,
-                            color = if (selected) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.surfaceContainerLow
-                            },
-                            modifier = Modifier
-                                .border(
-                                    width = if (selected) 0.dp else 0.75.dp,
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                    shape = MetaPillShape,
-                                )
-                                .applePressScale(0.95f)
-                                .clip(MetaPillShape)
-                                .clickable { activeVibe = vibe }
-                                .testTag("home_vibe_pill_${vibe.name.lowercase()}"),
-                        ) {
-                            Text(
-                                text = vibe.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) {
-                                    MaterialTheme.colorScheme.onPrimary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // "On-Ramp" Hero Shelf: Editorial Mix Cards with 1-tap play & Hi-Fi source badges
+        // Editorial Mix Cards shelf (no mood filter pills, no generated taglines)
         if (onRampMixes.isNotEmpty() && feedState.query.isBlank()) {
             item(key = "home_on_ramp_shelf") {
                 Column(
                     modifier = Modifier.fillMaxWidth().animateContentSize(),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Column(modifier = Modifier.padding(horizontal = horizontalPadding)) {
-                        Text(
-                            text = "CURATED ROTATION",
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = if (activeVibe == HomeVibeFilter.ALL) "On-Ramp" else activeVibe.label,
-                            style = MaterialTheme.typography.titleLarge.copy(
-                                fontFamily = EditorialDisplayFontFamily,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
+                    Text(
+                        text = onRampMixes.firstOrNull()?.title?.ifBlank { "Quick picks" } ?: "Quick picks",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontFamily = EditorialDisplayFontFamily,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = horizontalPadding),
+                    )
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),

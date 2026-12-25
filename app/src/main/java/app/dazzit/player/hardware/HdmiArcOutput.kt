@@ -31,7 +31,7 @@ object HdmiArcOutput {
             deviceName = "None",
             supportedEncodings = emptyList(),
         )
-        val encLabels = chosen.encodings.mapNotNull { enc ->
+        val encLabels = chosen.encodings.toList().mapNotNull { enc ->
             when (enc) {
                 AudioFormat.ENCODING_AC3 -> "Dolby Digital (AC-3)"
                 AudioFormat.ENCODING_E_AC3 -> "Dolby Digital+ (E-AC-3)"

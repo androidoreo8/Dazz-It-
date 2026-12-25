@@ -168,34 +168,6 @@ fun HomeScreen(
                                 modifier = Modifier.padding(top = 6.dp),
                             )
                         }
-                        if (uiState.listeningStatsData.playLog.isNotEmpty()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = hPad, vertical = 2.dp),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                app.dazzit.player.ui.hig.HigButton(
-                                    text = "History",
-                                    onClick = { showHomeHistorySheet = true },
-                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                                    size = app.dazzit.player.ui.hig.HigButtonSize.Small,
-                                )
-                            }
-                        }
-                        if (showHomeHistorySheet) {
-                            app.dazzit.player.ui.hig.HigSheet(
-                                onDismissRequest = { showHomeHistorySheet = false },
-                            ) {
-                                QueueSheet(
-                                    uiState = uiState,
-                                    onPlayFromUpNext = { showHomeHistorySheet = false },
-                                    onMoveUpNext = { _, _ -> },
-                                    onRemoveFromUpNext = {},
-                                    onClearUpNext = {},
-                                )
-                            }
-                        }
                         MusicHomeFeedList(
                             uiState = uiState,
                             feedState = feedState,
@@ -231,12 +203,6 @@ fun HomeScreen(
                                 ),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (!hideBottomChromeForKeyboard) {
-                                androidx.compose.material3.AssistChip(
-                                    onClick = { onNavigateTab(PrimaryNavTab.LIBRARY) },
-                                    label = { androidx.compose.material3.Text("Trip Playlist") },
-                                )
-                            }
                             if (batchSelection.isActive) {
                                 BatchSelectionFloatingBar(
                                     selectedCount = batchSelection.count,
