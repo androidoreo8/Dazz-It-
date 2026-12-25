@@ -571,7 +571,7 @@ internal fun AnalogNowPlayingShell(
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
-                                text = "Smart DJ · ${uiState.smartDjChapterTitle ?: "Live"}",
+                                text = uiState.smartDjChapterTitle ?: "Live",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,

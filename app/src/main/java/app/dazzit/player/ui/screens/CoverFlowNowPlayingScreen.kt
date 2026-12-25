@@ -1115,7 +1115,7 @@ private fun CoverFlowTrackHeader(
             ) {
                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(13.dp))
                 Text(
-                    text = "Smart DJ · ${smartDjTitle ?: "Live"}",
+                    text = smartDjTitle ?: "Live",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
