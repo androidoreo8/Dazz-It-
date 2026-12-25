@@ -1,5 +1,16 @@
 # Status
 
+## v1.0.7-nightly.1: Interactive Right-Thumb Volume HUD, DAP Home Launcher Mode, SurFi Controls, Dazzle Seekbar & Locked Game Fullscreen
+
+- **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.6-nightly.9` → **`v1.0.7-nightly.1`** (`versionCode = 62`).
+- **Interactive Right-Thumb Volume HUD (`CustomVolumeHudOverlay.kt`, `MainActivity.kt`):** Opt-in vertical right-edge pill (`customVolumeHudEnabled`, default `false`) that intercepts `KEYCODE_VOLUME_UP/DOWN` in `Media` mode, supports direct vertical thumb drag, yields to `DapControls` in `Nav` mode, and auto-suppresses during seekbar volume drags.
+- **Seekbar Volume Drag Distance & Sensitivity (`NowPlayingComponents.kt`, `AudioUiEnhancementPrefs.kt`, `AudioUiEnhancementsCards.kt`):** Raised default vertical drag distance from `260 px` → **`620 px`** with customizable presets (`Short 360 / Normal 620 / Long 900 / Very Long 1200 px`) and sensitivity (`0.5× / 1.0× / 1.5×`).
+- **SurFi-Inspired `DapControls.kt` + `DapRadialQuickMenu.kt`:** Added `Nav ↔ Media` dual mode, `15 ms` rapid-wheel safety debounce (Surfans F20 Pro+ Android 12), `Play/Pause (hold)` mode switch, `Reverse/Forward (hold)` 10s seek, and `Center (hold)` zero-blur quick menu (`Play/Pause`, `Like`, `Lyrics`, `Queue`, `Switch Mode`, `Exit to Android Settings`).
+- **DAP Home Screen Launcher Mode (`AndroidManifest.xml`, `DapLauncherManager.kt`, `DapLauncherStatusStrip.kt`, `SettingsScreen.kt`):** Disabled-by-default `.DapLauncherAlias` toggled under **Settings → Advanced**, with `Open Default Home Picker` safety escape and zero-blur Clock / Battery % / Wi-Fi / BT / Apps status strip.
+- **Locked `dazu!` & `dazhu` Fullscreen (`DazuOsuVisualizerScreen.kt`, `DazhuGdVisualizerScreen.kt`):** Consumes all stray touches on `PointerEventPass.Final` + `BackHandler(enabled = true) {}` so only the floating fullscreen button exits.
+- **Dazzle Seekbar (`DazzleSeekbar.kt`):** Clean, thumb-less pill seekbar that spring-expands while scrubbing with buffered segment and zero blur.
+- **Enlarged In-App Notification Pill (`MainActivity.kt`):** Widened to `420.dp` max for all in-app events (no system notification listening per `AGENTS.md` rule #3).
+
 ## v1.0.6-nightly.9: Independent Bar Customization & Themes, Settings Right-Thumb Polish & Perf Pass
 
 - **Independent Custom Bottom Player UI & Miniplayer UI (`CustomPlayerBarsPrefs.kt`, `CustomPlayerBarsSettingsCard.kt`):**

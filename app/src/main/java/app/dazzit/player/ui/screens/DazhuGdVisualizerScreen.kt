@@ -294,10 +294,22 @@ fun DazhuGdVisualizerScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (dazhuFullscreen) {
+            // Locked true fullscreen dazhu mode: consume every stray event on Final pass so touches
+            // ONLY interact with gameplay elements — only the fullscreen button exits.
+            androidx.activity.compose.BackHandler(enabled = true) {}
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF060A18)),
+                    .background(Color(0xFF060A18))
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                    .changes
+                                    .forEach { it.consume() }
+                            }
+                        }
+                    },
             ) {
                 DazhuRunnerStage(
                     track = uiState.activeTrack,

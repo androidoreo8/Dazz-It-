@@ -17,7 +17,7 @@ internal enum class Action(val label: String, val code: Int? = null) {
     LEFT("Left", KEYCODE_DPAD_LEFT), RIGHT("Right", KEYCODE_DPAD_RIGHT),
     SELECT("Select", KEYCODE_DPAD_CENTER), BACK("Back"), PLAY("Play / pause"),
     PREVIOUS("Previous track"), NEXT("Next track"), REWIND("Back 10 s"), FORWARD("Ahead 10 s"),
-    LIKE("Like / unlike"), APPS("Apps")
+    LIKE("Like / unlike"), APPS("Apps"), SWITCH_MODE("Switch Nav / Media"), RADIAL_MENU("Radial menu")
 }
 
 internal fun buttonFor(code: Int): Button? = when (code) {
@@ -42,11 +42,47 @@ internal fun Context.mapping(button: Button): Action {
 
 internal class DapControls(private val context: Context) {
     private val held = mutableMapOf<Long, Action>()
+    private var lastWheelTickMs = 0L
     fun clear() = held.clear()
+
+    fun isNavMode(): Boolean = context.dapPrefs().getBoolean("surfi_nav_mode", false)
+
+    fun toggleNavMode(): Boolean {
+        val next = !isNavMode()
+        context.dapPrefs().edit().putBoolean("surfi_nav_mode", next).apply()
+        return next
+    }
 
     fun dispatch(event: KeyEvent, forward: (KeyEvent) -> Boolean, perform: (Action) -> Unit): Boolean {
         val key = buttonFor(event.keyCode) ?: return false
         val id = (event.deviceId.toLong() shl 32) or event.keyCode.toLong()
+
+        // Non-conflicting rapid-wheel safety debounce for Surfans F20 Pro+ (Android 12)
+        if ((key == Button.UP || key == Button.DOWN) && event.action == ACTION_DOWN) {
+            val now = event.eventTime
+            if (now - lastWheelTickMs < 15L) return true
+            lastWheelTickMs = now
+        }
+
+        // Non-conflicting hold actions from SurFi:
+        // - Play/Pause (hold): switch Nav <-> Media mode
+        // - Reverse (hold): seek back 10s
+        // - Forward (hold): seek ahead 10s
+        if (event.action == ACTION_DOWN && event.repeatCount == 1 && !event.isCanceled) {
+            val holdAction = when (key) {
+                Button.CENTER -> Action.RADIAL_MENU
+                Button.PLAY -> Action.SWITCH_MODE
+                Button.PREVIOUS -> if (!isNavMode()) Action.REWIND else null
+                Button.NEXT -> if (!isNavMode()) Action.FORWARD else null
+                else -> null
+            }
+            if (holdAction != null) {
+                if (holdAction == Action.SWITCH_MODE) toggleNavMode()
+                perform(holdAction)
+                return true
+            }
+        }
+
         val action = when (event.action) {
             ACTION_DOWN -> if (event.repeatCount == 0) {
                 held.remove(id)

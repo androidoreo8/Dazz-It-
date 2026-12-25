@@ -220,9 +220,30 @@ class MainActivity : ComponentActivity() {
     private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (hasWindowFocus() &&
+            !dapControls.isNavMode() &&
+            (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
+                event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(this).customVolumeHudEnabled
+        ) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                val dir = if (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) {
+                    android.media.AudioManager.ADJUST_RAISE
+                } else {
+                    android.media.AudioManager.ADJUST_LOWER
+                }
+                am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir, 0)
+                val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
+                app.dazzit.player.ui.components.CustomVolumeHudBus.show(cur.toFloat() / max.toFloat())
+            }
+            return true
+        }
         if (hasWindowFocus() && dapControls.dispatch(event, { super.dispatchKeyEvent(it) }) { action ->
                 when (action) {
                     DapAction.BACK -> onBackPressedDispatcher.onBackPressed()
+                    DapAction.RADIAL_MENU -> app.dazzit.player.dap.DapRadialQuickMenuBus.toggle()
                     DapAction.APPS -> showDapApps.value = true
                     else -> player.dapPlayback(action)
                 }
@@ -1967,7 +1988,7 @@ class MainActivity : ComponentActivity() {
                         val pillShape = RoundedCornerShape(if (pillExpanded) 20.dp else 999.dp)
                         Surface(
                             modifier = Modifier
-                                .widthIn(max = 360.dp)
+                                .widthIn(max = 420.dp)
                                 .animateContentSize(motion.microSpringSpec())
                                 .clip(pillShape)
                                 .border(
@@ -2084,6 +2105,20 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    app.dazzit.player.ui.components.CustomVolumeHudOverlay(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 14.dp),
+                    )
+                    app.dazzit.player.dap.DapRadialQuickMenuOverlay(
+                        isNavMode = dapControls.isNavMode(),
+                        isPlaying = uiState.isPlaying,
+                        onPlayPause = { vm.togglePlayPause() },
+                        onToggleLyrics = { vm.toggleLyrics() },
+                        onOpenQueue = { showOutputHubSheet = true },
+                        onToggleLike = { vm.toggleLikeTrack() },
+                        onSwitchMode = { dapControls.toggleNavMode() },
+                    )
                     PaintDropletFlightOverlay(
                         state = paintDropletState,
                         modifier = with(this@SharedTransitionLayout) {

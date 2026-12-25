@@ -15,6 +15,9 @@ enum class HeadphoneJackOverride(val label: String) {
 data class AudioUiEnhancementSettings(
     val fitArtworkNoCrop: Boolean = false,
     val dragOnlyVolumeSliders: Boolean = false,
+    val customVolumeHudEnabled: Boolean = false,
+    val seekbarVolumeDragDistancePx: Float = 620f,
+    val seekbarVolumeSensitivity: Float = 1.0f,
     val headphoneJackOverride: HeadphoneJackOverride = HeadphoneJackOverride.AUTO,
     val mqaPassthroughReporting: Boolean = false,
     val qobuzEnabled: Boolean = false,
@@ -36,6 +39,9 @@ object AudioUiEnhancementPrefs {
     private const val PREFS = "dazzit_audio_ui_enhancements"
     private const val KEY_FIT_ARTWORK = "fit_artwork_no_crop"
     private const val KEY_DRAG_ONLY_VOL = "drag_only_volume_sliders"
+    private const val KEY_CUSTOM_VOL_HUD = "custom_volume_hud_enabled"
+    private const val KEY_SEEKBAR_VOL_DIST = "seekbar_vol_drag_distance_px"
+    private const val KEY_SEEKBAR_VOL_SENS = "seekbar_vol_sensitivity"
     private const val KEY_JACK_OVERRIDE = "headphone_jack_override"
     private const val KEY_MQA_REPORTING = "mqa_passthrough_reporting"
     private const val KEY_QOBUZ_ENABLED = "qobuz_enabled"
@@ -57,6 +63,9 @@ object AudioUiEnhancementPrefs {
         val parsed = AudioUiEnhancementSettings(
             fitArtworkNoCrop = prefs.getBoolean(KEY_FIT_ARTWORK, false),
             dragOnlyVolumeSliders = prefs.getBoolean(KEY_DRAG_ONLY_VOL, false),
+            customVolumeHudEnabled = prefs.getBoolean(KEY_CUSTOM_VOL_HUD, false),
+            seekbarVolumeDragDistancePx = prefs.getFloat(KEY_SEEKBAR_VOL_DIST, 620f).coerceIn(260f, 1400f),
+            seekbarVolumeSensitivity = prefs.getFloat(KEY_SEEKBAR_VOL_SENS, 1.0f).coerceIn(0.25f, 2.0f),
             headphoneJackOverride = jack,
             mqaPassthroughReporting = prefs.getBoolean(KEY_MQA_REPORTING, false),
             qobuzEnabled = prefs.getBoolean(KEY_QOBUZ_ENABLED, false),
@@ -77,6 +86,9 @@ object AudioUiEnhancementPrefs {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean(KEY_FIT_ARTWORK, next.fitArtworkNoCrop)
             putBoolean(KEY_DRAG_ONLY_VOL, next.dragOnlyVolumeSliders)
+            putBoolean(KEY_CUSTOM_VOL_HUD, next.customVolumeHudEnabled)
+            putFloat(KEY_SEEKBAR_VOL_DIST, next.seekbarVolumeDragDistancePx.coerceIn(260f, 1400f))
+            putFloat(KEY_SEEKBAR_VOL_SENS, next.seekbarVolumeSensitivity.coerceIn(0.25f, 2.0f))
             putString(KEY_JACK_OVERRIDE, next.headphoneJackOverride.name)
             putBoolean(KEY_MQA_REPORTING, next.mqaPassthroughReporting)
             putBoolean(KEY_QOBUZ_ENABLED, next.qobuzEnabled)

@@ -833,13 +833,36 @@ fun SettingsScreen(
                         }
 
                         // ADVANCED
-                        if (matches("update", "auto update", "check for updates", "dark", "dark surface", "theme", "telemetry", "performance telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "differing metadata", "duplicate", "potential duplicates", "enrich", "batch", "security", "privacy", "terms", "tos", "legal", "about", "issue", "bug", "support", "contact", "http", "allow http", "local server", "sandbox", "ssrf", "dazzer", "dazzer points badge", "points", "score", "grade", "badge", "crash", "log")) {
+                        if (matches("update", "auto update", "check for updates", "dark", "dark surface", "theme", "telemetry", "performance telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "differing metadata", "duplicate", "potential duplicates", "enrich", "batch", "security", "privacy", "terms", "tos", "legal", "about", "issue", "bug", "support", "contact", "http", "allow http", "local server", "sandbox", "ssrf", "dazzer", "dazzer points badge", "points", "score", "grade", "badge", "crash", "log", "launcher", "dap launcher", "home app", "home screen")) {
                             matchCount++
                             item(key = "srch_advanced") {
                                 SectionHeader("Advanced & Diagnostics")
                                 Spacer(Modifier.height(6.dp))
                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                     SettingsSwitchRow(Icons.Outlined.Security, "Allow HTTP for local servers", settings.allowLocalHttpForModules, "settings_search_allow_local_http", onSetAllowLocalHttpForModules)
+                                    val launcherCtx = androidx.compose.ui.platform.LocalContext.current
+                                    var launcherOn by remember(launcherCtx) {
+                                        mutableStateOf(app.dazzit.player.dap.DapLauncherManager.isEnabled(launcherCtx))
+                                    }
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Home,
+                                        title = "DAP Home Screen Launcher",
+                                        checked = launcherOn,
+                                        tag = "settings_dap_launcher_toggle",
+                                        onToggle = { on ->
+                                            launcherOn = on
+                                            app.dazzit.player.dap.DapLauncherManager.setEnabled(launcherCtx, on)
+                                        },
+                                    )
+                                    if (launcherOn) {
+                                        SettingsNavRow(
+                                            icon = Icons.Outlined.Settings,
+                                            title = "Open Default Home Picker",
+                                            value = "Escape / Switch",
+                                            onClick = { app.dazzit.player.dap.DapLauncherManager.openHomePicker(launcherCtx) },
+                                            tag = "settings_dap_launcher_home_picker",
+                                        )
+                                    }
                                     SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
                                     SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
                                     val searchDazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()

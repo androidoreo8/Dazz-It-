@@ -429,20 +429,19 @@ fun DazuOsuVisualizerScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         if (isFullscreen) {
-            // Locked true fullscreen dazu! mode: tapping the visualizer does NOT exit fullscreen;
-            // only pressing the fullscreen toggle button exits back to the player chrome.
+            // Locked true fullscreen dazu! mode: consume every stray event on Final pass so touches
+            // ONLY interact with gameplay elements — only the fullscreen button exits.
+            androidx.activity.compose.BackHandler(enabled = true) {}
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(Color(0xFF07090F))
-                    .pointerInput(isPlayableFullscreen) {
-                        if (isPlayableFullscreen) {
-                            awaitPointerEventScope {
-                                while (true) {
-                                    awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                        .changes
-                                        .forEach { it.consume() }
-                                }
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                    .changes
+                                    .forEach { it.consume() }
                             }
                         }
                     },

@@ -177,6 +177,49 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             },
             modifier = Modifier.testTag("settings_drag_only_volume_toggle"),
         )
+        HigToggleRow(
+            title = "Custom Volume HUD (Replace System Popup)",
+            subtitle = "Intercepts volume buttons inside the app to show Dazz It!'s sleek volume pill.",
+            checked = prefs.customVolumeHudEnabled,
+            onCheckedChange = { on ->
+                AudioUiEnhancementPrefs.update(ctx) { it.copy(customVolumeHudEnabled = on) }
+            },
+            modifier = Modifier.testTag("settings_custom_volume_hud_toggle"),
+        )
+        Text(
+            text = "Seekbar Volume Drag Distance · ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
+            style = MonoSmStyle,
+            color = colors.secondaryLabel,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(360f to "Short", 620f to "Normal", 900f to "Long", 1200f to "Very Long").forEach { (px, label) ->
+                HigButton(
+                    text = label,
+                    style = if (kotlin.math.abs(prefs.seekbarVolumeDragDistancePx - px) < 40f) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                    size = HigButtonSize.Small,
+                    onClick = {
+                        AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeDragDistancePx = px) }
+                    },
+                )
+            }
+        }
+        Text(
+            text = "Seekbar Volume Sensitivity · ${String.format(java.util.Locale.US, "%.2f", prefs.seekbarVolumeSensitivity)}×",
+            style = MonoSmStyle,
+            color = colors.secondaryLabel,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0.5f to "0.5×", 1.0f to "1.0×", 1.5f to "1.5×").forEach { (sens, label) ->
+                HigButton(
+                    text = label,
+                    style = if (kotlin.math.abs(prefs.seekbarVolumeSensitivity - sens) < 0.05f) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                    size = HigButtonSize.Small,
+                    onClick = {
+                        AudioUiEnhancementPrefs.update(ctx) { it.copy(seekbarVolumeSensitivity = sens) }
+                    },
+                )
+            }
+        }
     }
 }
 
