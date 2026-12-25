@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.11-nightly.7: Bundle B — `Stan Shelf`, `Source Packs` & Hardware Volume Key Fix
+
+- **`Stan Shelf` — Favorite Local Artists (`StanShelfStore.kt`, `StanShelfRow.kt`, `LibraryScreen.kt`, `BackupBundleCodec.kt`, `DazzitViewModel.kt`):** Added offline pinned local-artist shelf at the top of **Library → Artists** with one-tap `★` pinning/unpinning, circular artwork, and track count. Included in portable JSON backups (`pinnedArtistsJson` under `BackupSection.APP_DATA`).
+- **`Source Packs` (`AddonSourceManager.kt`, `Streaming.kt`):** Added `dazzit-pack://<base64url>` share code encoder and bulk importer (supports share codes or newline/comma/space-separated URLs) with **Copy Source Pack** and **Import Pack** buttons inside **Settings → Streaming → Web Modules**.
+- **Hardware volume key fix inside sheets (`MainActivity.kt`):** Removed the overly strict `hasWindowFocus()` gate on `CustomVolumeHud` key interception so hardware volume buttons keep driving the full-bleed Apple Control Center volume capsule while browsing and inside in-window sheets.
+
 ## v1.0.11-nightly.6: Axis-Locked Vertical Volume Drag on Dazzle Seekbar (All-Deck Parity)
 
 - **`AppleMusicNowPlayingScreen.kt` (Dazzle):** Added axis-locked vertical volume drag over the seekbar (`PointerEventPass.Initial`) displaying the full-bleed `CustomVolumeHudOverlay` capsule while ignoring horizontal drift once locked into volume.

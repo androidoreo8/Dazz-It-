@@ -49,6 +49,7 @@ data class BackupBundle(
     val playlistsJson: String? = null,
     val equalizer: BackupEqualizerSnapshot? = null,
     val themes: BackupThemeSnapshot? = null,
+    val pinnedArtistsJson: String? = null,
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -80,6 +81,7 @@ object BackupBundleCodec {
         playlistsJson: String? = null,
         equalizer: BackupEqualizerSnapshot? = null,
         themes: BackupThemeSnapshot? = null,
+        pinnedArtistsJson: String? = null,
     ): String {
         val bundle = BackupBundle(
             schemaVersion = BackupBundle.CURRENT_SCHEMA_VERSION,
@@ -92,6 +94,7 @@ object BackupBundleCodec {
             playlistsJson = if (BackupSection.PLAYLISTS in selectedSections) playlistsJson else null,
             equalizer = if (BackupSection.EQUALIZER_SETTINGS in selectedSections) equalizer else null,
             themes = if (BackupSection.THEMES in selectedSections) themes else null,
+            pinnedArtistsJson = if (BackupSection.APP_DATA in selectedSections) pinnedArtistsJson else null,
         )
         return json.encodeToString(bundle)
     }

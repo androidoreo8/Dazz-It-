@@ -4719,6 +4719,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             playlistsJson = st.customPlaylists.joinToString(",") { it.name },
             equalizer = eqSnap,
             themes = themeSnap,
+            pinnedArtistsJson = app.dazzit.player.data.StanShelfStore.exportJson(getApplication()),
         )
     }
 
@@ -4752,6 +4753,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         .getOrNull()
                         ?.let { applyDeclarativeThemePack(it) }
                 }
+            }
+            if (app.dazzit.player.core.BackupSection.APP_DATA in summary.restoredSections) {
+                app.dazzit.player.data.StanShelfStore.importJson(getApplication(), decoded.pinnedArtistsJson)
             }
         }
         return Result.success(summary)

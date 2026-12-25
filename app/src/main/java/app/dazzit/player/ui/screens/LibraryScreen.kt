@@ -764,7 +764,18 @@ fun LibraryScreen(
                             },
                         )
                     } else {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                        if (selectedCategory == LibraryCategory.ARTISTS) {
+                            app.dazzit.player.ui.components.StanShelfSection(
+                                localTracks = uiState.queue,
+                                onSelectArtist = { artist, _ ->
+                                    activeDrillDownId = "artist_$artist"
+                                },
+                            )
+                        }
                         AnimatedContent(
+                            targetState = selectedCategory,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                             targetState = selectedCategory,
                             transitionSpec = {
                                 if (!motion.enabled) {
@@ -980,6 +991,7 @@ fun LibraryScreen(
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

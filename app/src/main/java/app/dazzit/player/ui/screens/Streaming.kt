@@ -2062,6 +2062,66 @@ private fun AddonSourcesCard(
                 )
             } else {
 
+            // Source Packs: portable share code export & bulk import
+            var showSourcePackDialog by remember { mutableStateOf(false) }
+            var packInput by remember { mutableStateOf("") }
+            val packClipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+            val packCtx = androidx.compose.ui.platform.LocalContext.current
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val code = AddonSourceManager.encodeSourcePack(sources.map { it.url })
+                        packClipboard.setText(androidx.compose.ui.text.AnnotatedString(code))
+                        android.widget.Toast.makeText(packCtx, "Source Pack code copied (${sources.size} sources)", android.widget.Toast.LENGTH_SHORT).show()
+                    },
+                    enabled = sources.isNotEmpty(),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Copy Source Pack")
+                }
+                OutlinedButton(
+                    onClick = {
+                        packInput = ""
+                        showSourcePackDialog = true
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Import Pack")
+                }
+            }
+            if (showSourcePackDialog) {
+                AlertDialog(
+                    onDismissRequest = { showSourcePackDialog = false },
+                    title = { Text("Import Source Pack") },
+                    text = {
+                        OutlinedTextField(
+                            value = packInput,
+                            onValueChange = { packInput = it },
+                            placeholder = { Text("Paste dazzit-pack:// code or URLs (one per line)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 3,
+                            maxLines = 6,
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            val urls = AddonSourceManager.decodeSourcePack(packInput)
+                            urls.forEach { u ->
+                                vm.installWebModuleByUrl(u, permissionConfirmed = true) {}
+                            }
+                            android.widget.Toast.makeText(packCtx, "Queued ${urls.size} source(s) from Source Pack", android.widget.Toast.LENGTH_SHORT).show()
+                            showSourcePackDialog = false
+                        }) { Text("Import") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showSourcePackDialog = false }) { Text("Cancel") }
+                    },
+                )
+            }
+
             sources.forEachIndexed { index, entry ->
                 val isFirst = index == 0
                 val isLast = index == sources.lastIndex

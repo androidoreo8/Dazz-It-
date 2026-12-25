@@ -341,4 +341,46 @@ object AddonSourceManager {
             }
         }
     }
+
+    /**
+     * Source Packs: encodes a list of HTTPS add-on URLs into a portable share code
+     * (`dazzit-pack://<base64url-json>`).
+     */
+    fun encodeSourcePack(urls: List<String>): String {
+        val arr = org.json.JSONArray()
+        urls.map { it.trim() }.filter { it.isNotEmpty() }.distinct().forEach { arr.put(it) }
+        val encoded = android.util.Base64.encodeToString(
+            arr.toString().toByteArray(Charsets.UTF_8),
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+        )
+        return "dazzit-pack://$encoded"
+    }
+
+    /**
+     * Decodes either a `dazzit-pack://...` share code or a bulk list of URLs separated by
+     * newlines, commas, or whitespace.
+     */
+    fun decodeSourcePack(rawInput: String): List<String> {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        if (trimmed.startsWith("dazzit-pack://", ignoreCase = true)) {
+            val payload = trimmed.removePrefix("dazzit-pack://").trim()
+            return runCatching {
+                val bytes = android.util.Base64.decode(
+                    payload,
+                    android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING,
+                )
+                val arr = org.json.JSONArray(String(bytes, Charsets.UTF_8))
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let(::add)
+                    }
+                }.distinct()
+            }.getOrDefault(emptyList())
+        }
+        return trimmed.split(Regex("[\\s,;]+"))
+            .map { it.trim() }
+            .filter { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+            .distinct()
+    }
 }

@@ -220,8 +220,7 @@ class MainActivity : ComponentActivity() {
     private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-        if (hasWindowFocus() &&
-            !dapControls.isNavMode() &&
+        if (!dapControls.isNavMode() &&
             (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
             app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(this).customVolumeHudEnabled
