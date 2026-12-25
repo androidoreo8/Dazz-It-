@@ -210,22 +210,36 @@ fun buildCategoryItems(
     val includeLocal = homeFeedMode != app.dazzit.player.data.HomeFeedMode.ONLINE
     val includeOnline = homeFeedMode != app.dazzit.player.data.HomeFeedMode.LOCAL
 
-    val effectiveQueue = when (homeFeedMode) {
-        app.dazzit.player.data.HomeFeedMode.LOCAL -> queue.filter { it.videoId == null }
-        app.dazzit.player.data.HomeFeedMode.ONLINE -> {
-            val onlineFromQueue = queue.filter { it.videoId != null }
-            val onlineFromPlaylists = youtubeMusicPlaylists.flatMap { it.tracks } +
-                spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } }
-            (onlineFromQueue + savedTracks + likedTracks.filter { it.videoId != null } + onlineFromPlaylists)
-                .distinctBy { it.videoId ?: it.id }
+    // Explicit Library source pills (Local / YouTube / Spotify) must override HomeFeedMode so
+    // switching to Local never shows 0 tracks when HomeFeedMode is set to Online.
+    val effectiveQueue = when (sourceFilter) {
+        app.dazzit.player.data.LibrarySourceFilter.LOCAL -> queue.filter { track ->
+            val scheme = track.uri?.scheme?.lowercase(Locale.US)
+            (track.videoId == null && !track.id.startsWith("sp_")) || scheme == "file" || scheme == "content"
         }
-        app.dazzit.player.data.HomeFeedMode.MIXED -> queue
-    }.filter { track ->
-        when (sourceFilter) {
-            app.dazzit.player.data.LibrarySourceFilter.ALL -> true
-            app.dazzit.player.data.LibrarySourceFilter.LOCAL -> track.videoId == null && !track.id.startsWith("sp_")
-            app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> track.videoId != null
-            app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> track.id.startsWith("sp_")
+        app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> (
+            queue.filter { it.videoId != null } +
+                savedTracks.filter { it.videoId != null } +
+                likedTracks.filter { it.videoId != null } +
+                youtubeMusicPlaylists.flatMap { it.tracks }
+            ).distinctBy { it.videoId ?: it.id }
+        app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> (
+            queue.filter { it.id.startsWith("sp_") } +
+                spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } }
+            ).distinctBy { it.id }
+        app.dazzit.player.data.LibrarySourceFilter.ALL -> when (homeFeedMode) {
+            app.dazzit.player.data.HomeFeedMode.LOCAL -> queue.filter { track ->
+                val scheme = track.uri?.scheme?.lowercase(Locale.US)
+                track.videoId == null || scheme == "file" || scheme == "content"
+            }
+            app.dazzit.player.data.HomeFeedMode.ONLINE -> {
+                val onlineFromQueue = queue.filter { it.videoId != null }
+                val onlineFromPlaylists = youtubeMusicPlaylists.flatMap { it.tracks } +
+                    spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } }
+                (onlineFromQueue + savedTracks + likedTracks.filter { it.videoId != null } + onlineFromPlaylists)
+                    .distinctBy { it.videoId ?: it.id }
+            }
+            app.dazzit.player.data.HomeFeedMode.MIXED -> queue
         }
     }
 

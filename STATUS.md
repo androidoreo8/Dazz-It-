@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.9-nightly.6: Fix `Local` Library Filter Being Wiped by `HomeFeedMode.ONLINE` & Add Spotify Sync Card
+
+- **Fixed `Local` Library showing 0 tracks after scanning (`StitchChrome.kt`):** Explicit Library source pills (**Local / YouTube / Spotify**) now override `HomeFeedMode` instead of filtering *after* `HomeFeedMode.ONLINE` discarded all local files. Local tracks (`file://` / `content://` or `videoId == null`) now always appear in **Local** and play locally instead of falling back to streamed `OPUS` copies.
+- **Added `SpotifyPlaylistSyncCard` (`StorageAndSyncSettingsCards.kt`, `Streaming.kt`):** Mirrors the YouTube Music Playlist Sync card directly below it with **Import**, **Auto-Sync** toggle (`spotifyAutoSyncPlaylists`), and honest `Export (Soon)` status.
+
 ## v1.0.9-nightly.5: Wire `AlbumTagEditorSheet`, `ArtistDiscographySheet`, `Iz Dazz It?` Grade Badge & Fix `EasyEqTab`
 
 - **Fixed `EasyEqTab.kt` CI error (`51737445452`):** Added `@OptIn(ExperimentalMaterial3Api::class)`.

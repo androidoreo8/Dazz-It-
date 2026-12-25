@@ -1820,6 +1820,7 @@ internal fun StreamingSettings(
             onOpenSpotifyLogin = onOpenSpotifyLogin,
         )
         YoutubeMusicPlaylistSyncCard(vm = vm)
+        SpotifyPlaylistSyncCard(vm = vm)
         StorageAndDownloadsSettingsCard(
             vm = vm,
             options = options,

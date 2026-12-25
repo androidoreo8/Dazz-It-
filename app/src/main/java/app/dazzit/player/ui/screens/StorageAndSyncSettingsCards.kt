@@ -586,3 +586,148 @@ internal fun YoutubeMusicPlaylistSyncCard(
         }
     }
 }
+
+@Composable
+internal fun SpotifyPlaylistSyncCard(
+    vm: DazzitViewModel,
+) {
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val settings = uiState.settings
+    val isSignedIn = vm.spotifyLogin.isSignedIn
+    val isSyncing = vm.spotifyLogin.isSyncing
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("spotify_playlist_sync_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MusicNote,
+                    contentDescription = "Spotify Playlist Sync",
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Spotify Playlist Sync",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                    Text(
+                        text = if (isSignedIn) {
+                            "Signed in to Spotify"
+                        } else {
+                            "Sign into Spotify in Streaming to import playlists"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                AssistChip(
+                    onClick = {},
+                    label = {
+                        Text(
+                            text = if (settings.spotifyAutoSyncPlaylists) "Auto" else "Manual",
+                            style = MonoSmStyle,
+                        )
+                    },
+                )
+            }
+
+            if (isSyncing) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = "Syncing Spotify playlists…",
+                        style = MonoSmStyle,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            uiState.lastSpotifySyncSummary?.let { summary ->
+                Text(
+                    text = summary,
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.testTag("spotify_sync_last_summary"),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Button(
+                    onClick = { vm.syncSpotifyAccount(silent = false) },
+                    enabled = isSignedIn && !isSyncing,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("spotify_import_playlists_button"),
+                ) {
+                    Icon(Icons.Outlined.CloudDownload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier
+                        .weight(1f)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("spotify_export_playlists_button"),
+                ) {
+                    Icon(Icons.Outlined.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export (Soon)", maxLines = 1)
+                }
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Sync,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto-Sync Playlists",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        text = "Automatically import Spotify playlists on launch (default off)",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                app.dazzit.player.ui.hig.HigSwitch(
+                    checked = settings.spotifyAutoSyncPlaylists,
+                    onCheckedChange = vm::setSpotifyAutoSyncPlaylists,
+                    modifier = Modifier.testTag("spotify_auto_sync_toggle"),
+                )
+            }
+        }
+    }
+}
