@@ -223,6 +223,85 @@ private fun LibraryTrack.isLocalSource(): Boolean {
 }
 
 /**
+ * Scans up to 12 seconds of a local audio file starting at [searchStartMs] using MediaExtractor +
+ * MediaCodec and returns the timestamp (ms) of the very first audible PCM sample (>= -36 dBFS).
+ * Ensures 0.01s / 0.1s Iz Dazz It? snippets never begin on dead intro silence.
+ */
+private suspend fun findFirstAudibleOffsetMs(
+    context: Context,
+    uri: android.net.Uri,
+    searchStartMs: Long,
+): Long = withContext(Dispatchers.IO) {
+    val extractor = android.media.MediaExtractor()
+    var codec: android.media.MediaCodec? = null
+    try {
+        extractor.setDataSource(context, uri, null)
+        val trackIdx = (0 until extractor.trackCount).firstOrNull { i ->
+            extractor.getTrackFormat(i).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+        } ?: return@withContext searchStartMs
+        extractor.selectTrack(trackIdx)
+        val format = extractor.getTrackFormat(trackIdx)
+        val mime = format.getString(android.media.MediaFormat.KEY_MIME) ?: return@withContext searchStartMs
+        if (searchStartMs > 0L) {
+            extractor.seekTo(searchStartMs * 1_000L, android.media.MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        }
+        val dec = android.media.MediaCodec.createDecoderByType(mime)
+        codec = dec
+        dec.configure(format, null, null, 0)
+        dec.start()
+        val info = android.media.MediaCodec.BufferInfo()
+        val maxEndUs = (searchStartMs + 12_000L) * 1_000L
+        val threshold = 490 // ~ -36 dBFS in 16-bit PCM
+        var sawEos = false
+        var iterations = 0
+        while (iterations++ < 220) {
+            if (!sawEos) {
+                val inIdx = dec.dequeueInputBuffer(5_000L)
+                if (inIdx >= 0) {
+                    val buf = dec.getInputBuffer(inIdx)
+                    val sampleSize = if (buf != null) extractor.readSampleData(buf, 0) else -1
+                    if (sampleSize < 0) {
+                        dec.queueInputBuffer(inIdx, 0, 0, 0L, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        sawEos = true
+                    } else {
+                        val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
+                        dec.queueInputBuffer(inIdx, 0, sampleSize, ptsUs, 0)
+                        extractor.advance()
+                    }
+                }
+            }
+            val outIdx = dec.dequeueOutputBuffer(info, 5_000L)
+            if (outIdx >= 0) {
+                val outBuf = dec.getOutputBuffer(outIdx)
+                if (outBuf != null && info.size >= 2) {
+                    outBuf.position(info.offset)
+                    outBuf.limit(info.offset + info.size)
+                    val sb = outBuf.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                    while (sb.hasRemaining()) {
+                        val v = kotlin.math.abs(sb.get().toInt())
+                        if (v >= threshold) {
+                            dec.releaseOutputBuffer(outIdx, false)
+                            return@withContext (info.presentationTimeUs / 1_000L).coerceAtLeast(searchStartMs)
+                        }
+                    }
+                }
+                dec.releaseOutputBuffer(outIdx, false)
+                if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0 || info.presentationTimeUs >= maxEndUs) {
+                    break
+                }
+            }
+        }
+        searchStartMs
+    } catch (_: Exception) {
+        searchStartMs
+    } finally {
+        runCatching { codec?.stop() }
+        runCatching { codec?.release() }
+        runCatching { extractor.release() }
+    }
+}
+
+/**
  * Fetches a much larger pool (~100 tracks) across 3 random genre/era queries from Apple's
  * public iTunes Search API with direct HTTPS 30-second previews.
  */
@@ -428,6 +507,7 @@ internal fun IzDazzItGameScreen(
     var isBuffering by remember { mutableStateOf(false) }
     var isPlayingSnippet by remember { mutableStateOf(false) }
     var previewClipMode by remember { mutableStateOf(prefs.getBoolean("preview_clip_mode", true)) }
+    val audibleStartCache = remember { mutableMapOf<String, Long>() }
     var activePlaybackProgress by remember { mutableFloatStateOf(0f) }
     var snippetUsingLibrary by remember { mutableStateOf(false) }
     var snippetJob by remember { mutableStateOf<Job?>(null) }
@@ -546,7 +626,24 @@ internal fun IzDazzItGameScreen(
                     val dur = runCatching { ready.duration.toLong() }.getOrDefault(0L)
                     if (dur > 15_000L) (dur * 0.30f).toLong().coerceAtMost((dur - 11_000L).coerceAtLeast(0L)) else 0L
                 } else 0L
-                val seekPosMs = hookBaseMs + startMs
+                val cacheKey = localUri?.let { "${it}|$hookBaseMs" }
+                val cachedAudibleBase = cacheKey?.let { audibleStartCache[it] }
+                if (localUri != null && cachedAudibleBase == null && target.previewUrl.isNullOrBlank()) {
+                    scope.launch {
+                        val firstAudible = findFirstAudibleOffsetMs(context, localUri, hookBaseMs)
+                        audibleStartCache[cacheKey!!] = firstAudible
+                        if (previewPlayer === ready) {
+                            runCatching { ready.seekTo((firstAudible + startMs).toInt()) }
+                            isBuffering = false
+                            isPlayingSnippet = true
+                            runCatching { ready.start() }
+                            startCountdownAndStop(startMs, endMs, usedLibrary = false)
+                        }
+                    }
+                    return@setOnPreparedListener
+                }
+                val baseMs = cachedAudibleBase ?: hookBaseMs
+                val seekPosMs = baseMs + startMs
                 if (seekPosMs > 0L) {
                     runCatching { ready.seekTo(seekPosMs.toInt()) }
                 }

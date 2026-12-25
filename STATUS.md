@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.10-nightly.4: `Iz Dazz It?` Zero-Silence Audible Start Detection for Local Previews
+
+- **`IzDazzItGameScreen.kt`:** Added `findFirstAudibleOffsetMs` (`MediaExtractor` + `MediaCodec`, scans up to `12 s` from `0:00` or `30%` hook until peak amplitude ≥ `-36 dBFS`, cached per `uri|start` for instant replay) so `0.01s` / `0.1s` local snippets never begin on dead silence.
+
 ## v1.0.10-nightly.3: `Iz Dazz It?` 10-Second Buffering Auto-Reroll Watchdog & Hide `Start/Preview` on Online 30s Clips
 
 - **`IzDazzItGameScreen.kt`:** Keeps remaining fetched songs in `reservePool`. If a track buffers `> 10 s` without preparing, cancels/releases the stalled `MediaPlayer` and swaps in a unique replacement guaranteed not to match any `title|artist` in the current 5-song game.
