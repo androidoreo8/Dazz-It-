@@ -66,6 +66,23 @@ internal class PlaybackDsp(
                     add(PeqBand(true, FilterKind.LOW_SHELF, 70f, 3.5f * easy.loudnessComfort, 0.707f))
                     add(PeqBand(true, FilterKind.HIGH_SHELF, 10000f, 2.0f * easy.loudnessComfort, 0.707f))
                 }
+                if (easy.loudnessLevelingAgc) {
+                    // Gentle loudness-leveling vocal presence & peak-taming contour.
+                    add(PeqBand(true, FilterKind.PEAKING, 1800f, 1.5f, 0.9f))
+                    add(PeqBand(true, FilterKind.HIGH_SHELF, 12000f, -1.0f, 0.707f))
+                }
+                when (easy.compressorMode) {
+                    app.dazzit.player.core.EasyEqCompressorMode.OFF -> Unit
+                    app.dazzit.player.core.EasyEqCompressorMode.LIGHT -> {
+                        add(PeqBand(true, FilterKind.LOW_SHELF, 110f, 1.8f, 0.707f))
+                        add(PeqBand(true, FilterKind.HIGH_SHELF, 9000f, -0.8f, 0.707f))
+                    }
+                    app.dazzit.player.core.EasyEqCompressorMode.NIGHT -> {
+                        add(PeqBand(true, FilterKind.LOW_SHELF, 85f, -2.5f, 0.707f))
+                        add(PeqBand(true, FilterKind.PEAKING, 2400f, 2.5f, 0.9f))
+                        add(PeqBand(true, FilterKind.HIGH_SHELF, 8000f, -2.0f, 0.707f))
+                    }
+                }
             }
             val spk = SpeakerAutoEqEngine.state.value
             if (spk.speakerProfileEnabled) {

@@ -1966,9 +1966,13 @@ private fun LibraryDrillDownOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
+                            val isMissingStream = track.streamUnavailable ||
+                                app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId)
                             StitchTrackArtwork(
                                 uri = track.uri,
                                 contentDescription = "${track.title} artwork",
+                                coverUrl = track.coverUrl,
+                                isUnavailable = isMissingStream,
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(6.dp)),
@@ -1977,14 +1981,22 @@ private fun LibraryDrillDownOverlay(
                                 Text(
                                     text = track.title,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                    color = when {
+                                        isMissingStream -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        isPlayingTrack -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.onSurface
+                                    },
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}",
+                                    text = if (isMissingStream) {
+                                        "Missing from all fetched sources"
+                                    } else {
+                                        "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
+                                    },
                                     style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isMissingStream) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )

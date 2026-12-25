@@ -790,6 +790,7 @@ fun Wall3DLibraryStage(
                                         isHorizontalGradient = false,
                                         isFocused = isSelected,
                                         shape = RoundedCornerShape(6.dp),
+                                        coverUrl = item.primaryTrack.coverUrl,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -964,6 +965,7 @@ fun Wall3DLibraryStage(
                             isHorizontalGradient = false,
                             isFocused = true,
                             shape = RoundedCornerShape(8.dp),
+                            coverUrl = overlayItem.primaryTrack.coverUrl,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

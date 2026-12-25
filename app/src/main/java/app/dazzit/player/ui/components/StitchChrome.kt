@@ -1189,6 +1189,8 @@ fun StitchMiniplayerCard(
                             uri = currentTrack?.uri,
                             contentDescription = currentTrack?.let { "${it.title} artwork" } ?: "Track artwork",
                             maxDimPx = if (isMini) 128 else 192,
+                            coverUrl = currentTrack?.coverUrl.orEmpty(),
+                            isUnavailable = currentTrack != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(currentTrack.id, currentTrack.videoId),
                             modifier = Modifier
                                 .size(artSize)
                                 .onGloballyPositioned { coords ->
@@ -2012,6 +2014,8 @@ private fun StitchCompactNavMiniplayer(
                     uri = track?.uri,
                     contentDescription = track?.let { "${it.title} artwork" } ?: "Track artwork",
                     maxDimPx = 128,
+                    coverUrl = track?.coverUrl.orEmpty(),
+                    isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
                     modifier = Modifier
                         .size(34.dp)
                         .onGloballyPositioned { coords ->

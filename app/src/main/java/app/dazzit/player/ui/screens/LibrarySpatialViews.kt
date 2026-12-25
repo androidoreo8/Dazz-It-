@@ -960,6 +960,7 @@ fun ClusterHoneycombStage(
                                 isHorizontalGradient = false,
                                 isFocused = isCentered,
                                 shape = CircleShape,
+                                coverUrl = item.primaryTrack.coverUrl,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
@@ -1492,6 +1493,7 @@ private fun DeckRichCard(
             isHorizontalGradient = false,
             isFocused = showGlow,
             shape = shape,
+            coverUrl = item.primaryTrack.coverUrl,
             modifier = Modifier.fillMaxSize(),
         )
         Column(

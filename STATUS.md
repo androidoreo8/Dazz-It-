@@ -1,5 +1,13 @@
 # Status
 
+## v1.0.9-nightly.9: Online Artwork `coverUrl` Fallback Across All Views, Playlist Missing-Track Cards, `Stack|Freeform` Edit Layout & Live `EasyEQ`/`Speaker EQ` DSP
+
+- **Fixed blank artwork on available online/streamed songs (`StitchChrome.kt`, `LibraryCardVisuals.kt`, `LibraryArcViews.kt`, `LibrarySpatialViews.kt`, `LibraryWall3DView.kt`, `CoverFlowCarousel.kt`, `XmbNowPlayingScreen.kt`):** Added `coverUrl: String = ""` with Coil `AsyncImage(upgradeYouTubeArtworkUrl(coverUrl))` fallback whenever embedded local art is `null` and `!isUnavailable`.
+- **Synced online playlist missing-track cards (`UnavailableTracksStore.kt`, `DazzitViewModel.kt`, `LibraryScreen.kt`):** Dead streams are checked against local library + enabled addon sources before marking unavailable, excluded from `queue`/`upNextQueue`, and shown inside synced playlist drilldown cards with `?` artwork (`MissingTrackArtwork`) and `"Missing from all fetched sources"`.
+- **Unified `Stack | Freeform` Edit Layout across all 7 music Player UIs (`FreeformLayoutPrefs.kt`, `FreeformLayoutOverlay.kt`, `PlayerDeckFrame.kt`, `AnalogPlayerChrome.kt`, `AppleMusicNowPlayingScreen.kt`, `SettingsScreen.kt`, `PlayerUiStudioScreen.kt`):** Ordered stack + normalized `(x%, y%)` floating windows, centered artwork, pinch-to-resize, 1:1 drag tracking, theme-colored guide lines, generous 200-step Undo/Redo with Apple-smooth `higSmoothSpring` glide animation, `Apply`/`Done` unsaved prompt, and moved `Edit Layout` into Player UI Settings & Studio.
+- **Live `EasyEQ` & `Speaker EQ` DSP (`DspChain.kt`, `PlaybackDsp.kt`, `DazzitViewModel.kt`):** Wired live biquad filters + headroom limiting for all `EasyEQ` moods/sliders/`loudnessLevelingAgc`/`compressorMode` contour and `Speaker EQ` PEQ/GEQ bands. *(Honest note: true time-domain IR convolution stays a future native `rust-core` DSP task.)*
+- **Surfans F20 Pro+ fix (`XmbNowPlayingScreen.kt`, `AnalogPlayerChrome.kt`):** Shifted `PlayerNavTargetButton` (Home) `56.dp` clear of `PlayerMinimizeButton` so it sits beside the close button instead of behind it.
+
 ## v1.0.9-nightly.8: Intuitive "Edit Layout" Customization Across All Music Player UIs
 
 - **Per-style `FreeformLayoutPrefs.kt`:** Stores independent drag offsets, scale (`0.65×–1.35×`), collapse/hide flags, and presets (`Default`, `Compact`, `Minimal`, plus custom user-saved presets) keyed by `PlayerUiStyle.name` in `dazzit_freeform_layout_prefs` (with legacy single-style migration).
