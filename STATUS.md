@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.11-nightly.8: Optional On-Demand ML Vocal Clearing Pack Manager (0 MB APK Overhead)
+
+- **`VocalStemPackStore.kt` & `DixxitMixerSheet.kt`:** Added **ML Vocal Clearing (Optional Pack)** toggle, HTTPS `.onnx` model pack downloader (with SHA-256 verification and size readout into `filesDir/vocal_models/`), removal button, and 48 MB rolling stem cache helper (`cacheDir/vocal_stems/`) right inside **Settings → Player UI → Mixxit!** below **Skip fading silences**. Keeps base APK overhead at **0 MB** and cleanly falls back to Mid-band vocal ducking until an ONNX runtime/model pack is installed.
+
 ## v1.0.11-nightly.7: Bundle B — `Stan Shelf`, `Source Packs` & Hardware Volume Key Fix
 
 - **`Stan Shelf` — Favorite Local Artists (`StanShelfStore.kt`, `StanShelfRow.kt`, `LibraryScreen.kt`, `BackupBundleCodec.kt`, `DazzitViewModel.kt`):** Added offline pinned local-artist shelf at the top of **Library → Artists** with one-tap `★` pinning/unpinning, circular artwork, and track count. Included in portable JSON backups (`pinnedArtistsJson` under `BackupSection.APP_DATA`).

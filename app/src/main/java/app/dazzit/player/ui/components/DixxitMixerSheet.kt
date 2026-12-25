@@ -45,6 +45,9 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -229,6 +232,69 @@ fun DixxitMixerSheet(
                         DixxitMixStore.setAutoSkipSilence(context, enabled)
                     },
                 )
+                // Optional on-demand ML Vocal Separation pack (0 MB added to APK)
+                val stemScope = rememberCoroutineScope()
+                remember(context) { app.dazzit.player.data.VocalStemPackStore.ensureLoaded(context) }
+                val stemState by app.dazzit.player.data.VocalStemPackStore.state.collectAsState()
+                var showStemUrlDialog by remember { mutableStateOf(false) }
+                var stemUrlDraft by remember(stemState.modelUrl) { mutableStateOf(stemState.modelUrl) }
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "ML Vocal Clearing (Optional Pack)",
+                    subtitle = stemState.statusNote,
+                    checked = stemState.enabled,
+                    onCheckedChange = { enabled ->
+                        app.dazzit.player.data.VocalStemPackStore.setEnabled(context, enabled)
+                    },
+                )
+                if (stemState.enabled) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = { showStemUrlDialog = true },
+                            enabled = !stemState.isDownloading,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text(if (stemState.modelInstalled) "Update Model URL" else "Download Model")
+                        }
+                        if (stemState.modelInstalled) {
+                            OutlinedButton(
+                                onClick = { app.dazzit.player.data.VocalStemPackStore.removeModel(context) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Remove Pack")
+                            }
+                        }
+                    }
+                    if (showStemUrlDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { showStemUrlDialog = false },
+                            title = { Text("Vocal Model Pack URL") },
+                            text = {
+                                androidx.compose.material3.OutlinedTextField(
+                                    value = stemUrlDraft,
+                                    onValueChange = { stemUrlDraft = it },
+                                    placeholder = { Text("https://.../vocal_sep.onnx") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            },
+                            confirmButton = {
+                                androidx.compose.material3.TextButton(onClick = {
+                                    val url = stemUrlDraft.trim()
+                                    showStemUrlDialog = false
+                                    stemScope.launch {
+                                        app.dazzit.player.data.VocalStemPackStore.downloadModel(context, url)
+                                    }
+                                }) { Text("Download") }
+                            },
+                            dismissButton = {
+                                androidx.compose.material3.TextButton(onClick = { showStemUrlDialog = false }) { Text("Cancel") }
+                            },
+                        )
+                    }
+                }
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Smart queue order",
                     subtitle = "Order upcoming tracks by BPM proximity and harmonic key match.",
