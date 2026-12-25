@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.9-nightly.3: Classic Minimalist Song-Guessing Layout for `Iz Dazz It?`
+
+- **Redesigned `IzDazzItGameScreen.kt` (clean-room):** Replaced the barebones single-input layout with the classic 6-row stacked guess history (`✓` / `✕` / `SKIPPED`), docked segmented audio timeline bar (`1.5s`–`28s`) with buffering spinner & central play trigger, **live autocomplete dropdown** across track titles & artists, and bottom `Skip / Submit / Hint` action bar. Includes all `v1.0.9-nightly.2` playback fixes (`pauseIfPlaying()`, `OnPreparedListener`-anchored snippet timer, direct iTunes 30s previews first for Public Song DB).
+
 ## v1.0.9-nightly.2: Fix `Iz Dazz It?` Playback Bugs, Public Song DB Previews & Stage UI Overhaul
 
 - **Fixed snippet auto-stop & main player bleed-through (`DazzitViewModel.kt`, `Streaming.kt`, `IzDazzItGameScreen.kt`):**

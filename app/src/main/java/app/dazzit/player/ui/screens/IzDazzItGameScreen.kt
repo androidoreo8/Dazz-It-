@@ -311,6 +311,7 @@ internal fun IzDazzItGameScreen(
     var correctRounds by remember { mutableIntStateOf(0) }
     var stepSum by remember { mutableIntStateOf(0) }
     var bestGrade by remember { mutableStateOf(prefs.getString("best_grade", "—") ?: "—") }
+    var guessHistory by remember { mutableStateOf<List<String>>(emptyList()) }
     var guessText by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
     var revealed by remember { mutableStateOf(false) }
@@ -463,6 +464,7 @@ internal fun IzDazzItGameScreen(
         totalRounds = 0
         correctRounds = 0
         stepSum = 0
+        guessHistory = emptyList()
         guessText = ""
         hintLevel = 0
         revealed = false
@@ -521,6 +523,7 @@ internal fun IzDazzItGameScreen(
         if (revealed) return
         if (isCorrectGuess(guessText, target)) {
             stopSnippet()
+            guessHistory = guessHistory + guessText.trim()
             streak += 1
             totalRounds += 1
             correctRounds += 1
@@ -534,6 +537,8 @@ internal fun IzDazzItGameScreen(
             feedback = "Nailed it! Unlocked in ${SNIPPET_LABELS[stepIndex]} · Grade $nextGrade"
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         } else {
+            guessHistory = guessHistory + guessText.trim()
+            guessText = ""
             if (stepIndex < SNIPPET_STEPS_MS.lastIndex) {
                 stepIndex += 1
                 feedback = "Close! Unlocked ${SNIPPET_LABELS[stepIndex]} snippet."
@@ -556,6 +561,7 @@ internal fun IzDazzItGameScreen(
             if (roundIndex < pool.lastIndex) {
                 roundIndex += 1
                 stepIndex = 0
+                guessHistory = emptyList()
                 guessText = ""
                 hintLevel = 0
                 revealed = false
@@ -567,10 +573,12 @@ internal fun IzDazzItGameScreen(
         }
         if (stepIndex < SNIPPET_STEPS_MS.lastIndex) {
             stopSnippet()
+            guessHistory = guessHistory + "SKIPPED"
             stepIndex += 1
             feedback = "Expanded to ${SNIPPET_LABELS[stepIndex]}."
         } else {
             stopSnippet()
+            guessHistory = guessHistory + "SKIPPED"
             streak = 0
             totalRounds += 1
             stepSum += stepIndex
@@ -578,26 +586,6 @@ internal fun IzDazzItGameScreen(
             feedback = "Skipped — it was \"${target.title}\"."
         }
     }
-
-    val pulseTransition = rememberInfiniteTransition(label = "izPulse")
-    val pulseScale by pulseTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pulseScale",
-    )
-    val pulseAlpha by pulseTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(820, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pulseAlpha",
-    )
 
     val stageAccent = selectedMode?.accent ?: Color(0xFF38BDF8)
 
@@ -769,130 +757,88 @@ internal fun IzDazzItGameScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                // SongSpot-style 6-segment snippet progress bar
-                Row(
+                // Classic minimalist song-guessing stage: 6 stacked guess slots + live autocomplete + bottom audio dock
+                val autocompleteMatches = remember(guessText, pool, revealed) {
+                    val q = guessText.trim().lowercase(Locale.US)
+                    if (revealed || q.length < 2) emptyList()
+                    else pool
+                        .filter { it.title.lowercase(Locale.US).contains(q) || it.artist.lowercase(Locale.US).contains(q) }
+                        .distinctBy { "${it.title}|${it.artist}" }
+                        .take(4)
+                }
+
+                // 6 stacked guess history slots
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
-                    SNIPPET_LABELS.forEachIndexed { idx, label ->
-                        val active = idx == stepIndex
-                        val unlocked = idx < stepIndex
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(7.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        when {
-                                            revealed && correctRounds > 0 -> Color(0xFF34D399)
-                                            active -> stageAccent.copy(alpha = 0.35f)
-                                            unlocked -> stageAccent.copy(alpha = 0.72f)
-                                            else -> Color.White.copy(alpha = 0.12f)
-                                        },
-                                    ),
-                            ) {
-                                if (active && (isPlayingSnippet || activePlaybackProgress > 0f)) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth(activePlaybackProgress.coerceIn(0.05f, 1f))
-                                            .height(7.dp)
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(stageAccent),
-                                    )
-                                }
-                            }
-                            Text(
-                                text = label,
-                                style = HigType.caption2,
-                                color = if (active) stageAccent else colors.tertiaryLabel,
-                            )
+                    for (slot in 0 until SNIPPET_STEPS_MS.size) {
+                        val entry = guessHistory.getOrNull(slot)
+                        val isActiveSlot = slot == guessHistory.size && !revealed
+                        val isCorrectSlot = revealed && entry != null && currentTrack.let { isCorrectGuess(entry, it) }
+                        val isSkipped = entry == "SKIPPED"
+                        val borderColor = when {
+                            isCorrectSlot -> Color(0xFF34D399)
+                            isActiveSlot -> stageAccent
+                            entry != null && !isSkipped -> Color(0xFFF87171).copy(alpha = 0.65f)
+                            else -> Color.White.copy(alpha = 0.12f)
                         }
-                    }
-                }
-
-                // Center Play Orb with live pulsing ring
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(156.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (isPlayingSnippet && motion.enabled) {
-                        Box(
+                        val fillColor = when {
+                            isCorrectSlot -> Color(0xFF34D399).copy(alpha = 0.14f)
+                            isActiveSlot -> stageAccent.copy(alpha = 0.08f)
+                            entry != null -> Color.White.copy(alpha = 0.05f)
+                            else -> Color.White.copy(alpha = 0.025f)
+                        }
+                        Row(
                             modifier = Modifier
-                                .size(116.dp)
-                                .graphicsLayer {
-                                    scaleX = pulseScale
-                                    scaleY = pulseScale
-                                    alpha = pulseAlpha
-                                }
-                                .clip(CircleShape)
-                                .border(3.dp, stageAccent, CircleShape),
-                        )
-                    }
-                    Canvas(modifier = Modifier.size(124.dp)) {
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.10f),
-                            style = Stroke(width = 6f),
-                        )
-                        if (isPlayingSnippet && activePlaybackProgress > 0f) {
-                            drawArc(
-                                color = stageAccent,
-                                startAngle = -90f,
-                                sweepAngle = 360f * activePlaybackProgress,
-                                useCenter = false,
-                                style = Stroke(width = 8f),
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(96.dp)
-                            .clip(CircleShape)
-                            .background(
-                                Brush.linearGradient(
-                                    listOf(stageAccent, stageAccent.copy(alpha = 0.65f)),
-                                ),
-                            )
-                            .higPressable(
-                                onClick = {
-                                    if (isPlayingSnippet || isBuffering) stopSnippet()
-                                    else playCurrentSnippet(SNIPPET_STEPS_MS[stepIndex])
+                                .fillMaxWidth()
+                                .height(46.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(fillColor)
+                                .border(1.dp, borderColor, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = when {
+                                    isCorrectSlot -> "✓  ${currentTrack.title}"
+                                    isSkipped -> "SKIPPED"
+                                    entry != null -> "✕  $entry"
+                                    isActiveSlot -> "Guess #${slot + 1} (${SNIPPET_LABELS[slot]})"
+                                    else -> ""
                                 },
-                                pressedScale = 0.92f,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (isBuffering) {
-                            CircularProgressIndicator(
-                                color = Color(0xFF04060D),
-                                strokeWidth = 3.dp,
-                                modifier = Modifier.size(34.dp),
+                                style = HigType.subheadline.copy(
+                                    fontWeight = if (isCorrectSlot || isActiveSlot) FontWeight.SemiBold else FontWeight.Normal,
+                                ),
+                                color = when {
+                                    isCorrectSlot -> Color(0xFF34D399)
+                                    isSkipped -> colors.tertiaryLabel
+                                    entry != null -> Color(0xFFFCA5A5)
+                                    isActiveSlot -> colors.secondaryLabel
+                                    else -> colors.tertiaryLabel
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
                             )
-                        } else {
-                            Icon(
-                                imageVector = if (isPlayingSnippet) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
-                                contentDescription = if (isPlayingSnippet) "Stop" else "Play snippet",
-                                tint = Color(0xFF04060D),
-                                modifier = Modifier.size(44.dp),
+                            Text(
+                                text = SNIPPET_LABELS[slot],
+                                style = HigType.caption2,
+                                color = if (isActiveSlot) stageAccent else colors.tertiaryLabel,
                             )
                         }
                     }
                 }
 
-                // Reveal card
+                // Reveal card (shown right after correct guess or final skip)
                 AnimatedVisibility(visible = revealed, enter = fadeIn() + scaleIn(initialScale = 0.94f), exit = fadeOut()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(Color.White.copy(alpha = 0.08f))
-                            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.50f), RoundedCornerShape(14.dp))
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -902,14 +848,14 @@ internal fun IzDazzItGameScreen(
                                 model = currentTrack.artworkUrl,
                                 contentDescription = currentTrack.title,
                                 contentScale = ContentScale.Crop,
-                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
+                                modifier = Modifier.size(60.dp).clip(RoundedCornerShape(10.dp)),
                             )
                         } else {
                             StitchTrackArtwork(
                                 uri = currentTrack.libraryTrack?.uri,
                                 contentDescription = currentTrack.title,
                                 maxDimPx = 180,
-                                modifier = Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)),
+                                modifier = Modifier.size(60.dp).clip(RoundedCornerShape(10.dp)),
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -922,17 +868,18 @@ internal fun IzDazzItGameScreen(
                     }
                 }
 
+                // Hint bar
                 if (hintLevel >= 1 && !revealed) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(Color(0xFFFFD166).copy(alpha = 0.12f))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(16.dp))
                         Text(
                             text = if (hintLevel == 1) {
                                 "Starts with \"${currentTrack.artist.take(1).uppercase(Locale.US)}\" · ${currentTrack.title.length} chars"
@@ -945,45 +892,175 @@ internal fun IzDazzItGameScreen(
                     }
                 }
 
+                // Segmented Audio Timeline Bar + Play Button Dock
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White.copy(alpha = 0.05f))
+                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        SNIPPET_STEPS_MS.forEachIndexed { idx, _ ->
+                            val isUnlocked = idx <= stepIndex || revealed
+                            val isActive = idx == stepIndex && !revealed
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(10.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(
+                                        when {
+                                            isActive -> Color.White.copy(alpha = 0.22f)
+                                            isUnlocked -> stageAccent.copy(alpha = 0.48f)
+                                            else -> Color.White.copy(alpha = 0.09f)
+                                        },
+                                    ),
+                            ) {
+                                if (isActive && (isPlayingSnippet || activePlaybackProgress > 0f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(activePlaybackProgress.coerceIn(0.04f, 1f))
+                                            .height(10.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .background(stageAccent),
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (isBuffering) "Buffering…" else "0:00",
+                            style = HigType.caption1,
+                            color = colors.secondaryLabel,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .background(stageAccent)
+                                .higPressable(
+                                    onClick = {
+                                        if (isPlayingSnippet || isBuffering) stopSnippet()
+                                        else playCurrentSnippet(SNIPPET_STEPS_MS[stepIndex])
+                                    },
+                                    pressedScale = 0.92f,
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isBuffering) {
+                                CircularProgressIndicator(
+                                    color = Color(0xFF04060D),
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isPlayingSnippet) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                    contentDescription = if (isPlayingSnippet) "Stop" else "Play snippet",
+                                    tint = Color(0xFF04060D),
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = SNIPPET_LABELS[stepIndex],
+                            style = HigType.caption1.copy(fontWeight = FontWeight.Bold),
+                            color = stageAccent,
+                        )
+                    }
+                }
+
+                // Live Autocomplete Suggestions
+                if (autocompleteMatches.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF101829))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                    ) {
+                        autocompleteMatches.forEach { match ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .higPressable(
+                                        onClick = {
+                                            guessText = match.title
+                                        },
+                                        pressedScale = 0.99f,
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${match.title} — ${match.artist}",
+                                    style = HigType.subheadline,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bold Search / Guess Box
                 OutlinedTextField(
                     value = guessText,
                     onValueChange = { guessText = it },
-                    label = { Text("Guess the song title…") },
+                    placeholder = { Text("Search song title or artist…") },
                     singleLine = true,
                     enabled = !revealed,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = stageAccent,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
                         focusedTextColor = Color.White,
                         unfocusedTextColor = Color.White,
+                        focusedContainerColor = Color.White.copy(alpha = 0.04f),
+                        unfocusedContainerColor = Color.White.copy(alpha = 0.03f),
                     ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitGuess() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
+                // Classic Bottom Action Bar: Skip (+next step) | Submit | Hint
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     HigButton(
-                        text = "Guess",
-                        onClick = { submitGuess() },
-                        enabled = !revealed && guessText.isNotBlank(),
-                        modifier = Modifier.weight(1.2f),
-                    )
-                    HigButton(
-                        text = if (revealed) "Next" else "Skip",
+                        text = if (revealed) "Next Song" else "Skip",
                         leadingIcon = Icons.Outlined.SkipNext,
-                        style = HigButtonStyle.Tinted,
+                        style = HigButtonStyle.Gray,
                         onClick = { skipStepOrRound() },
                         modifier = Modifier.weight(1f),
                     )
                     HigButton(
+                        text = "Submit",
+                        onClick = { submitGuess() },
+                        enabled = !revealed && guessText.isNotBlank(),
+                        modifier = Modifier.weight(1.25f),
+                    )
+                    HigButton(
                         text = "Hint",
                         leadingIcon = Icons.Outlined.Lightbulb,
-                        style = HigButtonStyle.Gray,
+                        style = HigButtonStyle.Tinted,
                         enabled = !revealed,
                         onClick = { hintLevel = (hintLevel + 1).coerceAtMost(2) },
                     )
@@ -992,12 +1069,12 @@ internal fun IzDazzItGameScreen(
                 if (!feedback.isNullOrBlank()) {
                     Text(
                         text = feedback.orEmpty(),
-                        style = HigType.subheadline,
+                        style = HigType.footnote,
                         color = if (revealed && feedback!!.startsWith("Nailed")) Color(0xFF34D399) else colors.secondaryLabel,
                     )
                 }
 
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 HigButton(
                     text = "Switch Mode  ·  Round ${roundIndex + 1} / ${pool.size}",
                     style = HigButtonStyle.Plain,
