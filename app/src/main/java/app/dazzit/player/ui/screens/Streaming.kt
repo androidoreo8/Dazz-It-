@@ -1217,7 +1217,7 @@ internal fun MusicHomeFeedList(
                         customPlaylists = uiState.customPlaylists,
                         onlineFallbackTracks = displayedSongs,
                         onPlayLibraryTrack = onSelectTrack,
-                        onStopLibraryPlayback = { if (uiState.isPlaying) vm.togglePlayPause() },
+                        onStopLibraryPlayback = { vm.pauseIfPlaying() },
                         onClose = { showIzDazzItGame = false },
                         innerTubeSession = vm.musicLogin.session,
                     )

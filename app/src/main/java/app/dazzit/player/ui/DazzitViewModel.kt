@@ -2822,6 +2822,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         startSmartDj(seedTracks = _uiState.value.queue, moodPivotDelta = 1)
     }
 
+    /**
+     * Safely pauses playback only if actively playing — reads live StateFlow so Compose callers
+     * (such as Iz Dazz It? snippet timers) never accidentally resume playback via stale closures.
+     */
+    fun pauseIfPlaying() {
+        if (_uiState.value.isPlaying) {
+            togglePlayPause(bypassMechanicalGate = true)
+        }
+    }
+
     fun togglePlayPause(bypassMechanicalGate: Boolean = false) {
         if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
         if (outgoing.get() != null) return toggleSenderPause()

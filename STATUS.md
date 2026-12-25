@@ -1,5 +1,13 @@
 # Status
 
+## v1.0.9-nightly.2: Fix `Iz Dazz It?` Playback Bugs, Public Song DB Previews & Stage UI Overhaul
+
+- **Fixed snippet auto-stop & main player bleed-through (`DazzitViewModel.kt`, `Streaming.kt`, `IzDazzItGameScreen.kt`):**
+  - Added live-state **`pauseIfPlaying()`** on `DazzitViewModel` (replaces stale Compose closure `if (uiState.isPlaying) vm.togglePlayPause()`, which previously failed to stop snippets at `1.5s` and accidentally resumed the main player's previous track on top of the game).
+  - Strictly separated `MediaPlayer` URL previews from library playback so stopping a preview never triggers main-player pause/resume.
+- **Fixed `Public Song DB` silence:** Switched back to fast direct HTTPS **iTunes 30s studio previews** first with `prepareAsync()` + **`OnPreparedListener`-anchored timer** (so the `1.5s` countdown only starts *after* audio begins playing!), keeping YouTube Music as fallback.
+- **Upgraded `Iz Dazz It?` UI:** Rich radial spotlight stage, pulsing central **Play Orb** with live countdown arc & buffering spinner, SongSpot-style **6-segment snippet progress bar** (`1.5s / 3s / 5.5s / 9s / 14s / 28s`), accented mode cards with badges, **`GRADE / STREAK / BEST`** HUD, and animated reveal card.
+
 ## v1.0.9-nightly.1: Direct FLAC `PICTURE` Block (Type 6) Artwork Fallback
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.8-nightly.9` → **`v1.0.9-nightly.1`** (`versionCode = 80`).

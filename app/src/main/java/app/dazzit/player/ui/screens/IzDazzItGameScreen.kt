@@ -5,8 +5,16 @@ import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,15 +46,18 @@ import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +66,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -66,12 +80,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.hig.HigButton
-import app.dazzit.player.ui.hig.HigProgressBar
+import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
@@ -92,12 +107,38 @@ import java.util.concurrent.TimeUnit
 enum class IzDazzItMode(
     val title: String,
     val subtitle: String,
+    val badge: String,
+    val accent: Color,
     val icon: ImageVector,
 ) {
-    LOCAL("Local Library", "Only songs saved on this device", Icons.Outlined.LibraryMusic),
-    MIXED_PLAYLISTS("Mixed Playlists", "Local + online songs from playlists", Icons.Outlined.QueueMusic),
-    ONLINE_PLAYLISTS("Online Playlists", "Streaming tracks from playlists & likes", Icons.Outlined.CloudQueue),
-    PUBLIC_DATABASE("Public Song DB", "YouTube Music search (iTunes preview fallback)", Icons.Outlined.Public),
+    LOCAL(
+        title = "Local Library",
+        subtitle = "Songs saved on this device",
+        badge = "Offline",
+        accent = Color(0xFF38BDF8),
+        icon = Icons.Outlined.LibraryMusic,
+    ),
+    MIXED_PLAYLISTS(
+        title = "Mixed Playlists",
+        subtitle = "Local + online playlist tracks",
+        badge = "Mixed",
+        accent = Color(0xFFA78BFA),
+        icon = Icons.Outlined.QueueMusic,
+    ),
+    ONLINE_PLAYLISTS(
+        title = "Online Playlists",
+        subtitle = "Streaming tracks from playlists & likes",
+        badge = "Online",
+        accent = Color(0xFF34D399),
+        icon = Icons.Outlined.CloudQueue,
+    ),
+    PUBLIC_DATABASE(
+        title = "Public Song DB",
+        subtitle = "Fast 30s studio previews across eras & genres",
+        badge = "Global",
+        accent = Color(0xFFFBBF24),
+        icon = Icons.Outlined.Public,
+    ),
 }
 
 private data class QuizTrack(
@@ -110,6 +151,7 @@ private data class QuizTrack(
 )
 
 private val SNIPPET_STEPS_MS = listOf(1_500L, 3_000L, 5_500L, 9_000L, 14_000L, 28_000L)
+private val SNIPPET_LABELS = listOf("1.5s", "3s", "5.5s", "9s", "14s", "28s")
 
 private val PUBLIC_DB_QUERIES = listOf(
     "classic rock hits",
@@ -159,27 +201,10 @@ private fun LibraryTrack.isLocalSource(): Boolean {
     return s == "file" || s == "content"
 }
 
-private suspend fun fetchYouTubeQuizTracks(
-    session: app.dazzit.player.stream.InnerTubeSession? = null,
-): List<QuizTrack> = withContext(Dispatchers.IO) {
-    val seed = PUBLIC_DB_QUERIES.random()
-    runCatching {
-        app.dazzit.player.stream.searchCatalogueRanked(seed, session).tracks
-            .filter { !it.videoId.isNullOrBlank() && it.title.isNotBlank() }
-            .shuffled()
-            .take(25)
-            .map { t ->
-                QuizTrack(
-                    title = t.title,
-                    artist = t.artist,
-                    album = t.album,
-                    artworkUrl = t.coverUrl.ifBlank { null },
-                    libraryTrack = t,
-                )
-            }
-    }.getOrDefault(emptyList())
-}
-
+/**
+ * Fetches fast, direct HTTPS 30-second previews from Apple's public iTunes Search API.
+ * Used first for Public Song DB so 1.5s snippets actually play immediately without buffering timeouts.
+ */
 private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispatchers.IO) {
     val seed = PUBLIC_DB_QUERIES.random()
     val q = URLEncoder.encode(seed, "UTF-8")
@@ -201,7 +226,7 @@ private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispa
                                 title = title,
                                 artist = artist,
                                 album = obj.optString("collectionName"),
-                                artworkUrl = obj.optString("artworkUrl100").replace("100x100bb", "400x400bb"),
+                                artworkUrl = obj.optString("artworkUrl100").replace("100x100bb", "500x500bb"),
                                 previewUrl = preview,
                             ),
                         )
@@ -209,6 +234,27 @@ private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispa
                 }
             }.shuffled()
         }
+    }.getOrDefault(emptyList())
+}
+
+private suspend fun fetchYouTubeQuizTracks(
+    session: app.dazzit.player.stream.InnerTubeSession? = null,
+): List<QuizTrack> = withContext(Dispatchers.IO) {
+    val seed = PUBLIC_DB_QUERIES.random()
+    runCatching {
+        app.dazzit.player.stream.searchCatalogueRanked(seed, session).tracks
+            .filter { !it.videoId.isNullOrBlank() && it.title.isNotBlank() }
+            .shuffled()
+            .take(25)
+            .map { t ->
+                QuizTrack(
+                    title = t.title,
+                    artist = t.artist,
+                    album = t.album,
+                    artworkUrl = t.coverUrl.ifBlank { null },
+                    libraryTrack = t,
+                )
+            }
     }.getOrDefault(emptyList())
 }
 
@@ -232,11 +278,11 @@ private val GRADE_ORDER = listOf("—", "D", "C", "B", "A", "A+", "S", "S+")
 
 private fun gradeColor(grade: String): Color = when (grade) {
     "S+", "S" -> Color(0xFFFFD166)
-    "A+", "A" -> Color(0xFF4ADE80)
-    "B" -> Color(0xFF66E4FF)
-    "C" -> Color(0xFFA7B4FF)
+    "A+", "A" -> Color(0xFF34D399)
+    "B" -> Color(0xFF38BDF8)
+    "C" -> Color(0xFFA78BFA)
     "D" -> Color(0xFFF87171)
-    else -> Color.White.copy(alpha = 0.65f)
+    else -> Color.White.copy(alpha = 0.60f)
 }
 
 @Composable
@@ -260,43 +306,59 @@ internal fun IzDazzItGameScreen(
     var pool by remember { mutableStateOf<List<QuizTrack>>(emptyList()) }
     var roundIndex by remember { mutableIntStateOf(0) }
     var stepIndex by remember { mutableIntStateOf(0) }
-    var score by remember { mutableIntStateOf(0) }
     var streak by remember { mutableIntStateOf(0) }
-    var bestStreak by remember { mutableIntStateOf(prefs.getInt("best_streak", 0)) }
     var totalRounds by remember { mutableIntStateOf(0) }
     var correctRounds by remember { mutableIntStateOf(0) }
     var stepSum by remember { mutableIntStateOf(0) }
     var bestGrade by remember { mutableStateOf(prefs.getString("best_grade", "—") ?: "—") }
-    val currentGrade = remember(correctRounds, totalRounds, stepSum) {
-        val avgStep = if (totalRounds > 0) stepSum.toFloat() / totalRounds.toFloat() else 0f
-        computeIzDazzItGrade(correctRounds, totalRounds, avgStep)
-    }
     var guessText by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
     var revealed by remember { mutableStateOf(false) }
     var hintLevel by remember { mutableIntStateOf(0) }
     var isLoadingPool by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(false) }
     var isPlayingSnippet by remember { mutableStateOf(false) }
+    var activePlaybackProgress by remember { mutableFloatStateOf(0f) }
+    var snippetUsingLibrary by remember { mutableStateOf(false) }
     var snippetJob by remember { mutableStateOf<Job?>(null) }
     var previewPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
-    var settleScale by remember { mutableStateOf(if (motion.enabled) 1.06f else 1f) }
+    var settleScale by remember { mutableFloatStateOf(if (motion.enabled) 1.05f else 1f) }
 
-    LaunchedEffect(Unit) {
-        settleScale = 1f
+    val currentGrade = remember(correctRounds, totalRounds, stepSum) {
+        val avgStep = if (totalRounds > 0) stepSum.toFloat() / totalRounds.toFloat() else 0f
+        computeIzDazzItGrade(correctRounds, totalRounds, avgStep)
+    }
+
+    fun releasePreviewPlayer() {
+        val mp = previewPlayer
+        previewPlayer = null
+        if (mp != null) {
+            runCatching { mp.setOnPreparedListener(null) }
+            runCatching { mp.setOnErrorListener(null) }
+            runCatching { if (mp.isPlaying) mp.stop() }
+            runCatching { mp.reset() }
+            runCatching { mp.release() }
+        }
     }
 
     fun stopSnippet() {
         snippetJob?.cancel()
         snippetJob = null
-        runCatching {
-            previewPlayer?.stop()
-            previewPlayer?.release()
-        }
-        previewPlayer = null
-        if (isPlayingSnippet) {
+        val wasUsingLibrary = snippetUsingLibrary
+        snippetUsingLibrary = false
+        releasePreviewPlayer()
+        if (wasUsingLibrary) {
             onStopLibraryPlayback()
         }
+        isBuffering = false
         isPlayingSnippet = false
+        activePlaybackProgress = 0f
+    }
+
+    // Ensure main player is cleanly paused once on entering the game (reads live StateFlow — never toggles on!)
+    LaunchedEffect(Unit) {
+        onStopLibraryPlayback()
+        settleScale = 1f
     }
 
     DisposableEffect(Unit) {
@@ -315,41 +377,80 @@ internal fun IzDazzItGameScreen(
 
     val currentTrack = pool.getOrNull(roundIndex)
 
+    fun startCountdownAndStop(durationMs: Long, usedLibrary: Boolean) {
+        snippetJob?.cancel()
+        snippetJob = scope.launch {
+            val startedAt = System.currentTimeMillis()
+            while (true) {
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed >= durationMs) break
+                activePlaybackProgress = (elapsed.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                delay(40L)
+            }
+            activePlaybackProgress = 0f
+            releasePreviewPlayer()
+            if (usedLibrary) {
+                snippetUsingLibrary = false
+                onStopLibraryPlayback()
+            }
+            isPlayingSnippet = false
+            isBuffering = false
+        }
+    }
+
     fun playCurrentSnippet(durationMs: Long) {
         val target = currentTrack ?: return
         stopSnippet()
-        isPlayingSnippet = true
-        snippetJob = scope.launch {
-            if (!target.previewUrl.isNullOrBlank()) {
-                val mp = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_MEDIA)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                            .build(),
-                    )
-                    runCatching {
-                        setDataSource(target.previewUrl)
-                        prepare()
-                        start()
-                    }.onFailure {
-                        feedback = "Could not load preview clip."
-                        isPlayingSnippet = false
-                    }
-                }
-                previewPlayer = mp
-                delay(durationMs)
-                runCatching { mp.stop(); mp.release() }
-                if (previewPlayer === mp) previewPlayer = null
-                isPlayingSnippet = false
-            } else if (target.libraryTrack != null) {
-                onPlayLibraryTrack(target.libraryTrack)
-                delay(durationMs)
-                onStopLibraryPlayback()
-                isPlayingSnippet = false
-            } else {
-                isPlayingSnippet = false
+        feedback = null
+        if (!target.previewUrl.isNullOrBlank()) {
+            // Fast, deterministic HTTPS preview path — never touches main player queue!
+            isBuffering = true
+            snippetUsingLibrary = false
+            onStopLibraryPlayback()
+            val mp = MediaPlayer().apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build(),
+                )
             }
+            previewPlayer = mp
+            mp.setOnPreparedListener { ready ->
+                if (previewPlayer !== ready) {
+                    runCatching { ready.release() }
+                    return@setOnPreparedListener
+                }
+                isBuffering = false
+                isPlayingSnippet = true
+                runCatching { ready.start() }
+                startCountdownAndStop(durationMs, usedLibrary = false)
+            }
+            mp.setOnErrorListener { failed, _, _ ->
+                if (previewPlayer === failed) {
+                    releasePreviewPlayer()
+                    isBuffering = false
+                    isPlayingSnippet = false
+                    feedback = "Preview failed — tap Play to retry or Skip."
+                }
+                true
+            }
+            runCatching {
+                mp.setDataSource(target.previewUrl)
+                mp.prepareAsync()
+            }.onFailure {
+                releasePreviewPlayer()
+                isBuffering = false
+                isPlayingSnippet = false
+                feedback = "Could not load preview clip."
+            }
+        } else if (target.libraryTrack != null) {
+            snippetUsingLibrary = true
+            isPlayingSnippet = true
+            onPlayLibraryTrack(target.libraryTrack)
+            startCountdownAndStop(durationMs, usedLibrary = true)
+        } else {
+            feedback = "No playable audio source for this track."
         }
     }
 
@@ -358,7 +459,6 @@ internal fun IzDazzItGameScreen(
         selectedMode = mode
         roundIndex = 0
         stepIndex = 0
-        score = 0
         streak = 0
         totalRounds = 0
         correctRounds = 0
@@ -375,14 +475,7 @@ internal fun IzDazzItGameScreen(
                     .distinctBy { it.id }
                     .shuffled()
                     .take(25)
-                    .map {
-                        QuizTrack(
-                            title = it.title,
-                            artist = it.artist,
-                            album = it.album,
-                            libraryTrack = it,
-                        )
-                    }
+                    .map { QuizTrack(it.title, it.artist, it.album, libraryTrack = it) }
 
                 IzDazzItMode.MIXED_PLAYLISTS -> {
                     val byId = (localTracks + onlineFallbackTracks).associateBy { it.id }
@@ -393,14 +486,7 @@ internal fun IzDazzItGameScreen(
                         .distinctBy { it.id }
                         .shuffled()
                         .take(25)
-                        .map {
-                            QuizTrack(
-                                title = it.title,
-                                artist = it.artist,
-                                album = it.album,
-                                libraryTrack = it,
-                            )
-                        }
+                        .map { QuizTrack(it.title, it.artist, it.album, libraryTrack = it) }
                 }
 
                 IzDazzItMode.ONLINE_PLAYLISTS -> {
@@ -410,18 +496,12 @@ internal fun IzDazzItGameScreen(
                         .distinctBy { it.id }
                         .shuffled()
                         .take(25)
-                        .map {
-                            QuizTrack(
-                                title = it.title,
-                                artist = it.artist,
-                                album = it.album,
-                                libraryTrack = it,
-                            )
-                        }
+                        .map { QuizTrack(it.title, it.artist, it.album, libraryTrack = it) }
                 }
 
-                IzDazzItMode.PUBLIC_DATABASE -> fetchYouTubeQuizTracks(innerTubeSession)
-                    .ifEmpty { fetchPublicQuizTracks() }
+                // Prefer direct 30s studio previews first so 1.5s snippets actually play immediately!
+                IzDazzItMode.PUBLIC_DATABASE -> fetchPublicQuizTracks()
+                    .ifEmpty { fetchYouTubeQuizTracks(innerTubeSession) }
             }
             pool = resolved
             isLoadingPool = false
@@ -429,7 +509,7 @@ internal fun IzDazzItGameScreen(
                 feedback = when (mode) {
                     IzDazzItMode.LOCAL -> "No local tracks found yet. Scan a folder first."
                     IzDazzItMode.ONLINE_PLAYLISTS -> "No online playlist tracks available."
-                    IzDazzItMode.PUBLIC_DATABASE -> "Could not reach public song preview database."
+                    IzDazzItMode.PUBLIC_DATABASE -> "Could not load public songs. Check your internet connection."
                     IzDazzItMode.MIXED_PLAYLISTS -> "No tracks available in playlists yet."
                 }
             }
@@ -440,8 +520,7 @@ internal fun IzDazzItGameScreen(
         val target = currentTrack ?: return
         if (revealed) return
         if (isCorrectGuess(guessText, target)) {
-            val bonus = (SNIPPET_STEPS_MS.size - stepIndex).coerceAtLeast(1) * 100
-            score += bonus
+            stopSnippet()
             streak += 1
             totalRounds += 1
             correctRounds += 1
@@ -451,19 +530,16 @@ internal fun IzDazzItGameScreen(
                 bestGrade = nextGrade
                 prefs.edit().putString("best_grade", bestGrade).apply()
             }
-            if (streak > bestStreak) {
-                bestStreak = streak
-                prefs.edit().putInt("best_streak", bestStreak).apply()
-            }
             revealed = true
-            feedback = "Nailed it! +$bonus pts · Grade $nextGrade"
+            feedback = "Nailed it! Unlocked in ${SNIPPET_LABELS[stepIndex]} · Grade $nextGrade"
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         } else {
             if (stepIndex < SNIPPET_STEPS_MS.lastIndex) {
                 stepIndex += 1
-                feedback = "Not quite — unlocked ${(SNIPPET_STEPS_MS[stepIndex] / 1000f)}s snippet."
+                feedback = "Close! Unlocked ${SNIPPET_LABELS[stepIndex]} snippet."
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             } else {
+                stopSnippet()
                 streak = 0
                 totalRounds += 1
                 stepSum += stepIndex
@@ -485,14 +561,16 @@ internal fun IzDazzItGameScreen(
                 revealed = false
                 feedback = null
             } else {
-                feedback = "Session complete! Final score: $score pts."
+                feedback = "Session complete! Final Grade: $currentGrade"
             }
             return
         }
         if (stepIndex < SNIPPET_STEPS_MS.lastIndex) {
+            stopSnippet()
             stepIndex += 1
-            feedback = "Snippet expanded to ${(SNIPPET_STEPS_MS[stepIndex] / 1000f)}s."
+            feedback = "Expanded to ${SNIPPET_LABELS[stepIndex]}."
         } else {
+            stopSnippet()
             streak = 0
             totalRounds += 1
             stepSum += stepIndex
@@ -501,11 +579,41 @@ internal fun IzDazzItGameScreen(
         }
     }
 
+    val pulseTransition = rememberInfiniteTransition(label = "izPulse")
+    val pulseScale by pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.24f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(820, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulseScale",
+    )
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(820, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "pulseAlpha",
+    )
+
+    val stageAccent = selectedMode?.accent ?: Color(0xFF38BDF8)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .zIndex(900f)
-            .background(Color(0xFF060A14))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        Color(0xFF0A1224),
+                        Color(0xFF050811),
+                        Color(0xFF04060D),
+                    ),
+                ),
+            )
             .graphicsLayer {
                 scaleX = settleScale
                 scaleY = settleScale
@@ -513,14 +621,27 @@ internal fun IzDazzItGameScreen(
             .statusBarsPadding()
             .navigationBarsPadding(),
     ) {
+        // Subtle radial stage spotlight (zero blur overhead)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(stageAccent.copy(alpha = 0.18f), Color.Transparent),
+                    center = Offset(size.width * 0.5f, size.height * 0.28f),
+                    radius = size.width * 0.78f,
+                ),
+                radius = size.width * 0.78f,
+                center = Offset(size.width * 0.5f, size.height * 0.28f),
+            )
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // Top bar
+            // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -529,11 +650,11 @@ internal fun IzDazzItGameScreen(
                 Column {
                     Text(
                         text = "Iz Dazz It?",
-                        style = HigType.title1.copy(fontWeight = FontWeight.Bold),
+                        style = HigType.largeTitle.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
                         color = Color.White,
                     )
                     Text(
-                        text = selectedMode?.title ?: "Pick your song pool",
+                        text = selectedMode?.title ?: "Identify the track from the shortest snippet",
                         style = HigType.footnote,
                         color = colors.secondaryLabel,
                     )
@@ -543,105 +664,235 @@ internal fun IzDazzItGameScreen(
                         stopSnippet()
                         onClose()
                     },
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f)),
                 ) {
                     Icon(Icons.Outlined.Close, contentDescription = "Close Iz Dazz It?", tint = Color.White)
                 }
             }
 
-            // Grade / Streak strip (fair across different libraries)
+            // Grade / Streak HUD
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .background(Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Grade: $currentGrade",
-                    style = HigType.subheadline.copy(fontWeight = FontWeight.Bold),
-                    color = gradeColor(currentGrade),
-                )
-                Text("Streak: $streak", style = HigType.subheadline, color = Color.White)
-                Text(
-                    text = "Best: $bestGrade",
-                    style = HigType.subheadline.copy(fontWeight = FontWeight.Bold),
-                    color = gradeColor(bestGrade),
-                )
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("GRADE", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text(
+                        text = currentGrade,
+                        style = HigType.title2.copy(fontWeight = FontWeight.ExtraBold),
+                        color = gradeColor(currentGrade),
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("STREAK", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text(
+                        text = "$streak",
+                        style = HigType.title2.copy(fontWeight = FontWeight.Bold),
+                        color = Color.White,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("BEST", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text(
+                        text = bestGrade,
+                        style = HigType.title2.copy(fontWeight = FontWeight.ExtraBold),
+                        color = gradeColor(bestGrade),
+                    )
+                }
             }
 
             if (selectedMode == null) {
+                Text(
+                    text = "CHOOSE A MODE",
+                    style = HigType.caption1.copy(letterSpacing = 1.2.sp),
+                    color = colors.tertiaryLabel,
+                )
                 IzDazzItMode.entries.forEach { mode ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(Color.White.copy(alpha = 0.07f))
-                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .border(1.dp, mode.accent.copy(alpha = 0.30f), RoundedCornerShape(20.dp))
                             .higPressable(onClick = { startMode(mode) })
-                            .padding(horizontal = 14.dp, vertical = 14.dp),
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)),
+                                .size(46.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(mode.accent.copy(alpha = 0.18f)),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(mode.icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Icon(mode.icon, contentDescription = null, tint = mode.accent, modifier = Modifier.size(24.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(mode.title, style = HigType.headline, color = Color.White)
+                            Text(mode.title, style = HigType.headline.copy(fontWeight = FontWeight.Bold), color = Color.White)
                             Text(mode.subtitle, style = HigType.footnote, color = colors.secondaryLabel)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(mode.accent.copy(alpha = 0.16f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(mode.badge, style = HigType.caption2.copy(fontWeight = FontWeight.Bold), color = mode.accent)
                         }
                     }
                 }
             } else if (isLoadingPool) {
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(180.dp),
+                    modifier = Modifier.fillMaxWidth().height(220.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("Loading tracks…", style = HigType.headline, color = colors.secondaryLabel)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(color = stageAccent)
+                        Text("Loading tracks…", style = HigType.subheadline, color = colors.secondaryLabel)
+                    }
                 }
             } else if (currentTrack == null) {
-                Text(
-                    text = feedback ?: "No tracks available for this mode.",
-                    style = HigType.body,
-                    color = colors.secondaryLabel,
-                )
+                Text(feedback ?: "No tracks available for this mode.", style = HigType.body, color = colors.secondaryLabel)
                 HigButton(
-                    text = "Back to modes",
+                    text = "Back to Modes",
                     onClick = { selectedMode = null },
                     modifier = Modifier.fillMaxWidth(),
                 )
             } else {
-                // Active round progress
-                val stepFraction = (stepIndex + 1).toFloat() / SNIPPET_STEPS_MS.size.toFloat()
-                HigProgressBar(
-                    progress = stepFraction,
-                    height = 8.dp,
-                    trackColor = Color.White.copy(alpha = 0.12f),
-                    fillColor = if (revealed) Color(0xFF4ADE80) else MaterialTheme.colorScheme.primary,
+                // SongSpot-style 6-segment snippet progress bar
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
-                Text(
-                    text = "Round ${roundIndex + 1} / ${pool.size}  ·  Snippet: ${SNIPPET_STEPS_MS[stepIndex] / 1000f}s",
-                    style = HigType.caption1,
-                    color = colors.secondaryLabel,
-                )
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    SNIPPET_LABELS.forEachIndexed { idx, label ->
+                        val active = idx == stepIndex
+                        val unlocked = idx < stepIndex
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(7.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(
+                                        when {
+                                            revealed && correctRounds > 0 -> Color(0xFF34D399)
+                                            active -> stageAccent.copy(alpha = 0.35f)
+                                            unlocked -> stageAccent.copy(alpha = 0.72f)
+                                            else -> Color.White.copy(alpha = 0.12f)
+                                        },
+                                    ),
+                            ) {
+                                if (active && (isPlayingSnippet || activePlaybackProgress > 0f)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(activePlaybackProgress.coerceIn(0.05f, 1f))
+                                            .height(7.dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(stageAccent),
+                                    )
+                                }
+                            }
+                            Text(
+                                text = label,
+                                style = HigType.caption2,
+                                color = if (active) stageAccent else colors.tertiaryLabel,
+                            )
+                        }
+                    }
+                }
+
+                // Center Play Orb with live pulsing ring
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(156.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isPlayingSnippet && motion.enabled) {
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .graphicsLayer {
+                                    scaleX = pulseScale
+                                    scaleY = pulseScale
+                                    alpha = pulseAlpha
+                                }
+                                .clip(CircleShape)
+                                .border(3.dp, stageAccent, CircleShape),
+                        )
+                    }
+                    Canvas(modifier = Modifier.size(124.dp)) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.10f),
+                            style = Stroke(width = 6f),
+                        )
+                        if (isPlayingSnippet && activePlaybackProgress > 0f) {
+                            drawArc(
+                                color = stageAccent,
+                                startAngle = -90f,
+                                sweepAngle = 360f * activePlaybackProgress,
+                                useCenter = false,
+                                style = Stroke(width = 8f),
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(96.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(stageAccent, stageAccent.copy(alpha = 0.65f)),
+                                ),
+                            )
+                            .higPressable(
+                                onClick = {
+                                    if (isPlayingSnippet || isBuffering) stopSnippet()
+                                    else playCurrentSnippet(SNIPPET_STEPS_MS[stepIndex])
+                                },
+                                pressedScale = 0.92f,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isBuffering) {
+                            CircularProgressIndicator(
+                                color = Color(0xFF04060D),
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isPlayingSnippet) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                contentDescription = if (isPlayingSnippet) "Stop" else "Play snippet",
+                                tint = Color(0xFF04060D),
+                                modifier = Modifier.size(44.dp),
+                            )
+                        }
+                    }
+                }
 
                 // Reveal card
-                AnimatedVisibility(visible = revealed, enter = fadeIn(), exit = fadeOut()) {
+                AnimatedVisibility(visible = revealed, enter = fadeIn() + scaleIn(initialScale = 0.94f), exit = fadeOut()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(18.dp))
                             .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color(0xFF34D399).copy(alpha = 0.45f), RoundedCornerShape(18.dp))
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -662,73 +913,51 @@ internal fun IzDazzItGameScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = currentTrack.title,
-                                style = HigType.headline,
-                                color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = currentTrack.artist,
-                                style = HigType.subheadline,
-                                color = colors.secondaryLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            Text(currentTrack.title, style = HigType.headline.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(currentTrack.artist, style = HigType.subheadline, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (currentTrack.album.isNotBlank()) {
-                                Text(
-                                    text = currentTrack.album,
-                                    style = HigType.caption1,
-                                    color = colors.tertiaryLabel,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                Text(currentTrack.album, style = HigType.caption1, color = colors.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
                 }
 
-                // Play / Hint controls
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    HigButton(
-                        text = if (isPlayingSnippet) "Stop" else "Play ${SNIPPET_STEPS_MS[stepIndex] / 1000f}s",
-                        leadingIcon = if (isPlayingSnippet) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
-                        onClick = {
-                            if (isPlayingSnippet) stopSnippet() else playCurrentSnippet(SNIPPET_STEPS_MS[stepIndex])
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    HigButton(
-                        text = if (hintLevel == 0) "Hint" else "Artist",
-                        leadingIcon = Icons.Outlined.Lightbulb,
-                        onClick = {
-                            hintLevel = (hintLevel + 1).coerceAtMost(2)
-                        },
-                    )
-                }
-
                 if (hintLevel >= 1 && !revealed) {
-                    Text(
-                        text = if (hintLevel == 1) {
-                            "Hint: Artist starts with \"${currentTrack.artist.take(1).uppercase(Locale.US)}\" · ${currentTrack.title.length} chars"
-                        } else {
-                            "Artist: ${currentTrack.artist}"
-                        },
-                        style = HigType.footnote,
-                        color = Color(0xFFFFD166),
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFFFFD166).copy(alpha = 0.12f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = Color(0xFFFFD166), modifier = Modifier.size(18.dp))
+                        Text(
+                            text = if (hintLevel == 1) {
+                                "Starts with \"${currentTrack.artist.take(1).uppercase(Locale.US)}\" · ${currentTrack.title.length} chars"
+                            } else {
+                                "Artist: ${currentTrack.artist}"
+                            },
+                            style = HigType.footnote,
+                            color = Color(0xFFFFD166),
+                        )
+                    }
                 }
 
                 OutlinedTextField(
                     value = guessText,
                     onValueChange = { guessText = it },
-                    label = { Text("Guess song title") },
+                    label = { Text("Guess the song title…") },
                     singleLine = true,
                     enabled = !revealed,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = stageAccent,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.18f),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                    ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { submitGuess() }),
                     modifier = Modifier.fillMaxWidth(),
@@ -736,19 +965,27 @@ internal fun IzDazzItGameScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     HigButton(
                         text = "Guess",
                         onClick = { submitGuess() },
                         enabled = !revealed && guessText.isNotBlank(),
+                        modifier = Modifier.weight(1.2f),
+                    )
+                    HigButton(
+                        text = if (revealed) "Next" else "Skip",
+                        leadingIcon = Icons.Outlined.SkipNext,
+                        style = HigButtonStyle.Tinted,
+                        onClick = { skipStepOrRound() },
                         modifier = Modifier.weight(1f),
                     )
                     HigButton(
-                        text = if (revealed) "Next Song" else "Skip",
-                        leadingIcon = Icons.Outlined.SkipNext,
-                        onClick = { skipStepOrRound() },
-                        modifier = Modifier.weight(1f),
+                        text = "Hint",
+                        leadingIcon = Icons.Outlined.Lightbulb,
+                        style = HigButtonStyle.Gray,
+                        enabled = !revealed,
+                        onClick = { hintLevel = (hintLevel + 1).coerceAtMost(2) },
                     )
                 }
 
@@ -756,13 +993,14 @@ internal fun IzDazzItGameScreen(
                     Text(
                         text = feedback.orEmpty(),
                         style = HigType.subheadline,
-                        color = if (revealed && feedback!!.startsWith("Nailed")) Color(0xFF4ADE80) else colors.secondaryLabel,
+                        color = if (revealed && feedback!!.startsWith("Nailed")) Color(0xFF34D399) else colors.secondaryLabel,
                     )
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 HigButton(
-                    text = "Switch Mode",
+                    text = "Switch Mode  ·  Round ${roundIndex + 1} / ${pool.size}",
+                    style = HigButtonStyle.Plain,
                     onClick = {
                         stopSnippet()
                         selectedMode = null
