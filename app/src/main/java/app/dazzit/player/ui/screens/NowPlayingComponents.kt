@@ -604,41 +604,61 @@ private fun CenteredPlayheadSeekbar(
             .pointerInput(Unit) {
                 var currentVol = latestVolume
                 var dragProgress = latestProgress
+                var dragAxis = 0 // 0=undecided, 1=seek(horizontal), 2=volume(vertical)
+                var accumX = 0f
+                var accumY = 0f
                 detectDragGestures(
                     onDragStart = {
                         isScrubbing = true
                         currentVol = latestVolume
                         dragProgress = latestProgress
+                        dragAxis = 0
+                        accumX = 0f
+                        accumY = 0f
                     },
                     onDragEnd = {
+                        val wasSeek = dragAxis == 1
                         isScrubbing = false
+                        dragAxis = 0
                         app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
                         latestOnVolumeHudVisibility(false)
-                        latestOnSeekScrubEnd?.invoke()
+                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
                     },
                     onDragCancel = {
+                        val wasSeek = dragAxis == 1
                         isScrubbing = false
+                        dragAxis = 0
                         app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
                         latestOnVolumeHudVisibility(false)
-                        latestOnSeekScrubEnd?.invoke()
+                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val dur = latestDurationMs
-                        if (abs(dragAmount.y) > abs(dragAmount.x) * 1.15f) {
-                            app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = true
-                            latestOnVolumeHudVisibility(true)
-                            val volPrefs = app.dazzit.player.core.AudioUiEnhancementPrefs.state.value
-                            val dragSpan = (volPrefs.seekbarVolumeDragDistancePx / volPrefs.seekbarVolumeSensitivity.coerceAtLeast(0.25f)).coerceAtLeast(180f)
-                            currentVol = (currentVol - dragAmount.y / dragSpan).coerceIn(0f, 1f)
-                            latestOnVolumeChange(currentVol)
-                        } else if (size.width > 0 && dur > 0L) {
-                            val trackSpan = if (followPlayhead) size.width * 1.1f else size.width.toFloat()
-                            val delta = if (followPlayhead) -dragAmount.x / trackSpan else dragAmount.x / trackSpan
-                            dragProgress = (dragProgress + delta).coerceIn(0f, 1f)
-                            val target = (magneticSnapProgress(dragProgress) * dur).toLong()
-                            latestOnSeekTo(target)
-                            latestOnSeekScrubStep(target, -dragAmount.x)
+                        if (dragAxis == 0) {
+                            accumX += dragAmount.x
+                            accumY += dragAmount.y
+                            if (abs(accumX) >= 8f || abs(accumY) >= 8f) {
+                                dragAxis = if (abs(accumY) > abs(accumX) * 1.15f) 2 else 1
+                            }
+                        }
+                        when (dragAxis) {
+                            2 -> {
+                                app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = true
+                                latestOnVolumeHudVisibility(true)
+                                val volPrefs = app.dazzit.player.core.AudioUiEnhancementPrefs.state.value
+                                val dragSpan = (volPrefs.seekbarVolumeDragDistancePx / volPrefs.seekbarVolumeSensitivity.coerceAtLeast(0.25f)).coerceAtLeast(180f)
+                                currentVol = (currentVol - dragAmount.y / dragSpan).coerceIn(0f, 1f)
+                                latestOnVolumeChange(currentVol)
+                            }
+                            1 -> if (size.width > 0 && dur > 0L) {
+                                val trackSpan = if (followPlayhead) size.width * 1.1f else size.width.toFloat()
+                                val delta = if (followPlayhead) -dragAmount.x / trackSpan else dragAmount.x / trackSpan
+                                dragProgress = (dragProgress + delta).coerceIn(0f, 1f)
+                                val target = (magneticSnapProgress(dragProgress) * dur).toLong()
+                                latestOnSeekTo(target)
+                                latestOnSeekScrubStep(target, -dragAmount.x)
+                            }
                         }
                     },
                 )
@@ -750,38 +770,58 @@ private fun ClassicLinearSeekbar(
             }
             .pointerInput(Unit) {
                 var currentVol = latestVolume
+                var dragAxis = 0 // 0=undecided, 1=seek(horizontal), 2=volume(vertical)
+                var accumX = 0f
+                var accumY = 0f
                 detectDragGestures(
                     onDragStart = {
                         isScrubbing = true
                         currentVol = latestVolume
+                        dragAxis = 0
+                        accumX = 0f
+                        accumY = 0f
                     },
                     onDragEnd = {
+                        val wasSeek = dragAxis == 1
                         isScrubbing = false
+                        dragAxis = 0
                         app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
                         latestOnVolumeHudVisibility(false)
-                        latestOnSeekScrubEnd?.invoke()
+                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
                     },
                     onDragCancel = {
+                        val wasSeek = dragAxis == 1
                         isScrubbing = false
+                        dragAxis = 0
                         app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
                         latestOnVolumeHudVisibility(false)
-                        latestOnSeekScrubEnd?.invoke()
+                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
                         val dur = latestDurationMs
-                        if (abs(dragAmount.y) > abs(dragAmount.x) * 1.15f) {
-                            app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = true
-                            latestOnVolumeHudVisibility(true)
-                            val volPrefs = app.dazzit.player.core.AudioUiEnhancementPrefs.state.value
-                            val dragSpan = (volPrefs.seekbarVolumeDragDistancePx / volPrefs.seekbarVolumeSensitivity.coerceAtLeast(0.25f)).coerceAtLeast(180f)
-                            currentVol = (currentVol - dragAmount.y / dragSpan).coerceIn(0f, 1f)
-                            latestOnVolumeChange(currentVol)
-                        } else if (size.width > 0 && dur > 0L) {
-                            val ratio = magneticSnapProgress((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
-                            val target = (ratio * dur).toLong()
-                            latestOnSeekTo(target)
-                            latestOnSeekScrubStep(target, dragAmount.x)
+                        if (dragAxis == 0) {
+                            accumX += dragAmount.x
+                            accumY += dragAmount.y
+                            if (abs(accumX) >= 8f || abs(accumY) >= 8f) {
+                                dragAxis = if (abs(accumY) > abs(accumX) * 1.15f) 2 else 1
+                            }
+                        }
+                        when (dragAxis) {
+                            2 -> {
+                                app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = true
+                                latestOnVolumeHudVisibility(true)
+                                val volPrefs = app.dazzit.player.core.AudioUiEnhancementPrefs.state.value
+                                val dragSpan = (volPrefs.seekbarVolumeDragDistancePx / volPrefs.seekbarVolumeSensitivity.coerceAtLeast(0.25f)).coerceAtLeast(180f)
+                                currentVol = (currentVol - dragAmount.y / dragSpan).coerceIn(0f, 1f)
+                                latestOnVolumeChange(currentVol)
+                            }
+                            1 -> if (size.width > 0 && dur > 0L) {
+                                val ratio = magneticSnapProgress((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                                val target = (ratio * dur).toLong()
+                                latestOnSeekTo(target)
+                                latestOnSeekScrubStep(target, dragAmount.x)
+                            }
                         }
                     },
                 )

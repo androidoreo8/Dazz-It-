@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.11-nightly.5: Axis-Lock Seekbar Volume Gestures Against Horizontal Drift
+
+- **`NowPlayingComponents.kt` (`seekbar_zone_centered`, `seekbar_zone_linear`):** Locked drag axis (`horizontal = seek`, `vertical = volume`) after `8 px` of accumulated movement for the entire gesture, and only invoked `onSeekScrubEnd` when releasing a seek drag. Slight horizontal wobble while sliding volume vertically never moves the seekbar.
+
 ## v1.0.11-nightly.4: Apple Control Center Full-Bleed Volume Capsule
 
 - **`CustomVolumeHudOverlay.kt`:** Rebuilt the in-app volume pill as a full-bleed Apple Control Center-style capsule (`56×176.dp`, `22.dp` continuous corner radius, dark translucent obsidian backing with subtle specular rim). The pure-white fill spans edge-to-edge across the entire pill width and fills 100% of the capsule at max volume, with spring-smoothed animation and automatic dark/light contrast flip on the percentage label.
