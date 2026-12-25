@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.7-nightly.8: Artwork Miss-TTL Retry, Small-DAP Settings Header & A–Z Rail Fixes
+
+- **Fixed permanent blank artwork lockout (`EmbeddedArtCache.kt`):** Changed `misses` cache from permanent `Boolean` entries to a `15s` TTL (`Long` timestamp) so a single transient decode/permission failure on cold launch never locks tracks to the dark-teal fallback gradient for the entire session.
+- **Fixed `480×640` Settings header clipping (`SettingsScreen.kt`):** Switched `OneUiSettingsCategoryHeader` from fixed `.height(height)` to `.heightIn(min = height)` with compact typography/padding on short DAP screens (`height < 96.dp`), and increased `LazyColumn` bottom clearance (`96.dp` when `maxHeight < 520.dp`) so the last card clears the miniplayer dock.
+- **Fixed Library A–Z scrubber overflow (`LibraryArcViews.kt`):** Lowered `maxVisibleLetters` floor from `7` to `2` so short DAP screens (Surfans F20 Pro+ `480×640`) no longer overflow or clip the bottom letter (`Y`).
+
 ## v1.0.7-nightly.7: Fix Bluetooth Playback Stopping on Screen-Off/Lock (`PARTIAL_WAKE_LOCK`)
 
 - **Fixed `PlaybackService.kt`:** `WAKE_LOCK` permission was declared in `AndroidManifest.xml`, but `PlaybackService` never held a `PowerManager.PARTIAL_WAKE_LOCK` during playback — causing Android Doze/deep sleep to stall the audio thread over Bluetooth when the screen locked and resume on unlock.

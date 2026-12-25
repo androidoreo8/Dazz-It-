@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -977,7 +978,7 @@ fun SettingsScreen(
                                 // Extra right-side gutter gives right-thumbers a clean accidental-tap-free scroll lane.
                                 end = adaptive.horizontalPadding + 28.dp,
                                 top = 12.dp,
-                                bottom = 28.dp,
+                                bottom = if (maxHeight < 520.dp) 96.dp else 44.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -3177,16 +3178,17 @@ private fun OneUiSettingsCategoryHeader(
         SettingsCategory.DSP_PEQ -> "Parametric EQ, 10-band GEQ, tone, and dither"
         SettingsCategory.ADVANCED -> "Surface theme, telemetry, and updates"
     }
+    val isCompact = height < 96.dp
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .height(height)
-            .padding(horizontal = 4.dp, vertical = 14.dp),
+            .heightIn(min = height)
+            .padding(horizontal = 4.dp, vertical = if (isCompact) 6.dp else 14.dp),
         verticalArrangement = Arrangement.Bottom,
     ) {
         Text(
             text = category.label,
-            style = MaterialTheme.typography.displaySmall,
+            style = if (isCompact) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.displaySmall,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -3195,7 +3197,7 @@ private fun OneUiSettingsCategoryHeader(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 2,
+            maxLines = if (isCompact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 4.dp),
         )

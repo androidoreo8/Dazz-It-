@@ -1347,7 +1347,8 @@ internal fun VerticalAzRail(
             val pillHeightDp = 13.dp
             val innerHeightPx = with(density) { (trackHeightDp - verticalInsetDp * 2).toPx() }.coerceAtLeast(1f)
             val pillHeightPx = with(density) { pillHeightDp.toPx() }
-            val maxVisibleLetters = ((trackHeightDp.value - 12f) / 13.2f).toInt().coerceIn(7, 26)
+            // Allow fewer letters on short DAP screens (e.g. 480x640) so labels never overflow the rail.
+            val maxVisibleLetters = ((trackHeightDp.value - 12f) / 13.2f).toInt().coerceIn(2, 26)
             val visibleLetters = remember(rawLetters, maxVisibleLetters) {
                 sampleAlphabetLetters(rawLetters, maxVisibleLetters)
             }

@@ -52,8 +52,17 @@ object EmbeddedArtCache {
         }
     }
     private val accentCache = object : LruCache<String, Color>(180) {}
-    private val misses = LruCache<String, Boolean>(2048)
+    // Bounded TTL avoids permanently locking tracks to placeholder gradients after a transient decode failure.
+    private const val MISS_RETRY_TTL_MS = 15_000L
+    private val misses = LruCache<String, Long>(2048)
     private val locks = Array(32) { Mutex() }
+
+    private fun isFreshMiss(rawUriKey: String): Boolean {
+        val ts = misses.get(rawUriKey) ?: return false
+        if (System.currentTimeMillis() - ts < MISS_RETRY_TTL_MS) return true
+        misses.remove(rawUriKey)
+        return false
+    }
 
     private fun cacheKey(uri: Uri, maxDimPx: Int): String = "${uri}_$maxDimPx"
 
@@ -80,7 +89,7 @@ object EmbeddedArtCache {
 
     fun getAccentColor(uri: Uri): Color? = accentCache.get(uri.toString())
 
-    fun isKnownMiss(uri: Uri): Boolean = misses.get(uri.toString()) == true
+    fun isKnownMiss(uri: Uri): Boolean = isFreshMiss(uri.toString())
 
     fun clearMisses() {
         misses.evictAll()
@@ -110,19 +119,19 @@ object EmbeddedArtCache {
             PerformanceTelemetry.recordArtCacheAccess(hit = true)
             return it
         }
-        if (misses.get(rawUriKey) == true) return null
+        if (isFreshMiss(rawUriKey)) return null
         PerformanceTelemetry.recordArtCacheAccess(hit = false)
 
         return locks[key.hashCode() and 31].withLock {
             cache.get(key)?.let { return@withLock it }
-            if (misses.get(rawUriKey) == true) return@withLock null
+            if (isFreshMiss(rawUriKey)) return@withLock null
             val result = app.dazzit.player.hardware.ArtworkLoader.loadBitmapWithAccent(
                 context = context,
                 uri = uri,
                 maxDimPx = maxDimPx,
             )
             if (result == null) {
-                if (!rawUriKey.contains("/.part-")) misses.put(rawUriKey, true)
+                if (!rawUriKey.contains("/.part-")) misses.put(rawUriKey, System.currentTimeMillis())
                 return@withLock null
             }
             val img = result.bitmap.asImageBitmap()
