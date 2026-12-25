@@ -32,8 +32,14 @@ data class FreeformLayoutPreset(
     val modules: Map<FreeformModuleId, FreeformModuleState>,
 )
 
+enum class DeckLayoutMode(val label: String) {
+    STACK("Stack"),
+    FREEFORM("Freeform"),
+}
+
 data class FreeformLayoutStoreState(
     val activePresetName: String = "Default",
+    val layoutMode: DeckLayoutMode = DeckLayoutMode.STACK,
     val modules: Map<FreeformModuleId, FreeformModuleState> = defaultFreeformModules(),
     val moduleOrder: List<FreeformModuleId> = FreeformModuleId.entries.toList(),
     val presets: List<FreeformLayoutPreset> = builtInFreeformPresets(),
@@ -142,6 +148,7 @@ object FreeformLayoutPrefs {
                 styleKey,
                 JSONObject().apply {
                     put("active", s.activePresetName)
+                    put("mode", s.layoutMode.name)
                     put("modules", encodeModules(s.modules))
                     put("order", JSONArray().apply { s.moduleOrder.forEach { put(it.name) } })
                     put("custom_presets", presetsArr)
@@ -195,6 +202,14 @@ object FreeformLayoutPrefs {
             cur.copy(modules = cur.modules + (id to existing.copy(zOrder = maxZ + 1)))
         }
 
+    fun setLayoutMode(
+        context: Context,
+        styleKey: String,
+        mode: DeckLayoutMode,
+    ) = mutateStyle(context, styleKey) { cur ->
+        cur.copy(layoutMode = mode)
+    }
+
     fun moveModule(
         context: Context,
         styleKey: String,
@@ -243,11 +258,13 @@ object FreeformLayoutPrefs {
                 val k = keys.next()
                 val o = root.optJSONObject(k) ?: continue
                 val active = o.optString("active", "Default").ifBlank { "Default" }
+                val mode = DeckLayoutMode.entries.firstOrNull { it.name == o.optString("mode") } ?: DeckLayoutMode.STACK
                 val mods = parseModules(o.optJSONObject("modules")?.toString()) ?: defaultFreeformModules()
                 val order = parseOrder(o.optJSONArray("order"))
                 val custom = parsePresets(o.optJSONArray("custom_presets")?.toString())
                 result[k] = FreeformLayoutStoreState(
                     activePresetName = active,
+                    layoutMode = mode,
                     modules = mods,
                     moduleOrder = order,
                     presets = builtInFreeformPresets() + custom,

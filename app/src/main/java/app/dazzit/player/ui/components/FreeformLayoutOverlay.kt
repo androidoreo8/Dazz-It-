@@ -57,6 +57,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.dazzit.player.core.DeckLayoutMode
 import app.dazzit.player.core.FreeformLayoutPrefs
 import app.dazzit.player.core.FreeformLayoutStoreState
 import app.dazzit.player.core.FreeformModuleId
@@ -458,7 +459,32 @@ fun FreeformEditToolbar(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            DeckLayoutMode.entries.forEach { mode ->
+                val active = storeState.layoutMode == mode
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)
+                            else Color.White.copy(alpha = 0.06f),
+                        )
+                        .border(
+                            width = higHairline(),
+                            color = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(999.dp),
+                        )
+                        .clickable { FreeformLayoutPrefs.setLayoutMode(context, styleKey, mode) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = mode.label,
+                        style = HigType.caption2.copy(fontWeight = if (active) FontWeight.Bold else FontWeight.Medium),
+                        color = if (active) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.8f),
+                    )
+                }
+            }
             storeState.presets.forEach { preset ->
                 val selected = storeState.activePresetName == preset.name
                 Box(

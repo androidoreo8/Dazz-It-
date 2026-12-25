@@ -47,6 +47,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import app.dazzit.player.core.DeckLayoutMode
 import app.dazzit.player.core.FreeformLayoutPrefs
 import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.core.FreeformModuleState
@@ -58,10 +59,11 @@ import app.dazzit.player.ui.hig.higHairline
 import kotlin.math.abs
 
 /**
- * Option B freeform floating-window deck frame: positions every Player UI module independently
- * using normalized (xFraction, yFraction) coordinates inside a root BoxWithConstraints, with
- * overlapping allowed, bring-to-front Z-order, center-snap yellow guide, resize, collapse,
- * and hide controls. Clamped to 0.08..0.92 X / 0.06..0.94 Y so nothing can get lost off-screen.
+ * Unified modular Player UI deck frame supporting both:
+ * - [DeckLayoutMode.STACK] (Option A): ordered vertical Column with reorder ↑/↓, gap-closing
+ *   hide/collapse, nudge offsets, and yellow center-snap guide.
+ * - [DeckLayoutMode.FREEFORM] (Option B): root BoxWithConstraints floating-window canvas using
+ *   normalized (xFraction, yFraction) coordinates (clamped safe bounds), overlap, and zOrder.
  */
 @Composable
 fun PlayerDeckFrame(
@@ -77,15 +79,88 @@ fun PlayerDeckFrame(
     verticalSpacing: Dp = 8.dp,
     stageWeight: Float = 1f,
 ) {
+    val states by FreeformLayoutPrefs.states.collectAsState()
+    val editingStyleKey by FreeformLayoutPrefs.editingStyleKey.collectAsState()
+    val editMode = editingStyleKey == styleKey
+    val storeState = FreeformLayoutPrefs.stateFor(states, styleKey)
+
+    if (storeState.layoutMode == DeckLayoutMode.FREEFORM) {
+        FreeformFloatingDeckCanvas(
+            styleKey = styleKey,
+            editMode = editMode,
+            storeModules = storeState.modules,
+            stage = stage,
+            title = title,
+            dock = dock,
+            progress = progress,
+            controls = controls,
+            badges = badges,
+            modifier = modifier,
+            contentPadding = contentPadding,
+        )
+    } else {
+        Box(modifier = modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding),
+                verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                storeState.moduleOrder.forEach { id ->
+                    val slotContent: (@Composable () -> Unit)? = when (id) {
+                        FreeformModuleId.STAGE -> stage
+                        FreeformModuleId.TITLE -> title
+                        FreeformModuleId.DOCK -> dock
+                        FreeformModuleId.PROGRESS -> progress
+                        FreeformModuleId.CONTROLS -> controls
+                    }
+                    if (slotContent != null) {
+                        val mState = storeState.modules[id] ?: FreeformModuleState()
+                        val isVisible = !mState.hidden || editMode
+                        val fillWeight = id == FreeformModuleId.STAGE && isVisible && !mState.collapsed
+                        val mod = if (fillWeight) {
+                            Modifier.fillMaxWidth().weight(stageWeight, fill = true)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
+                        FreeformEditableModule(
+                            id = id,
+                            allowReorder = true,
+                            modifier = mod,
+                            content = slotContent,
+                        )
+                    }
+                }
+            }
+            if (badges != null) {
+                Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                    badges()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FreeformFloatingDeckCanvas(
+    styleKey: String,
+    editMode: Boolean,
+    storeModules: Map<FreeformModuleId, FreeformModuleState>,
+    stage: @Composable () -> Unit,
+    title: @Composable () -> Unit,
+    dock: (@Composable () -> Unit)?,
+    progress: @Composable () -> Unit,
+    controls: @Composable () -> Unit,
+    badges: (@Composable () -> Unit)?,
+    modifier: Modifier,
+    contentPadding: PaddingValues,
+) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
     val accent = MaterialTheme.colorScheme.primary
-    val states by FreeformLayoutPrefs.states.collectAsState()
-    val editingStyleKey by FreeformLayoutPrefs.editingStyleKey.collectAsState()
     val onSnapCenterChanged = LocalFreeformSnapCallback.current
-    val editMode = editingStyleKey == styleKey
-    val storeState = FreeformLayoutPrefs.stateFor(states, styleKey)
     val shape = remember { ContinuousRoundedShape(HigRadius.group) }
 
     BoxWithConstraints(
@@ -102,10 +177,10 @@ fun PlayerDeckFrame(
             if (dock != null) add(FreeformModuleId.DOCK to dock)
             add(FreeformModuleId.PROGRESS to progress)
             add(FreeformModuleId.CONTROLS to controls)
-        }.sortedBy { (id, _) -> (storeState.modules[id] ?: FreeformModuleState()).zOrder }
+        }.sortedBy { (id, _) -> (storeModules[id] ?: FreeformModuleState()).zOrder }
 
         entries.forEach { (id, slotContent) ->
-            val m = storeState.modules[id] ?: FreeformModuleState()
+            val m = storeModules[id] ?: FreeformModuleState()
             if (m.hidden && !editMode) return@forEach
 
             var fx by remember(styleKey, id, m.xFraction, editMode) { mutableFloatStateOf(m.xFraction) }
