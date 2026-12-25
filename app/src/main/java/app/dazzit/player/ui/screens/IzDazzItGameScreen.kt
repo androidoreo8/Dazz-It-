@@ -112,6 +112,15 @@ import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
+/**
+ * Prevents Android media notification / lock screen controls from spoiling the currently playing
+ * track while the user is inside the Iz Dazz It? guessing game.
+ */
+internal object IzDazzItNotificationGuard {
+    @Volatile
+    var active: Boolean = false
+}
+
 enum class IzDazzItMode(
     val title: String,
     val subtitle: String,
@@ -458,7 +467,11 @@ internal fun IzDazzItGameScreen(
     }
 
     DisposableEffect(Unit) {
-        onDispose { stopSnippet() }
+        IzDazzItNotificationGuard.active = true
+        onDispose {
+            IzDazzItNotificationGuard.active = false
+            stopSnippet()
+        }
     }
 
     BackHandler {

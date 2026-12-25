@@ -3577,10 +3577,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (!force && (now - lastSessionSyncMs) < 900L) return
         lastSessionSyncMs = now
         val st = _uiState.value
+        val maskedTrack = if (app.dazzit.player.ui.screens.IzDazzItNotificationGuard.active) {
+            null
+        } else {
+            st.activeTrack
+        }
         PlaybackSessionBridge.updateSnapshot(
             context = getApplication(),
             snapshot = MediaSessionSnapshot(
-                track = st.activeTrack,
+                track = maskedTrack,
                 route = when {
                     outgoing.get()?.let { it.playerRoute && !it.closed } == true -> "Sending"
                     dacItRx.get() != null -> "Receiving"
