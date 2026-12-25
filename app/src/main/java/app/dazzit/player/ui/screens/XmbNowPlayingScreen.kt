@@ -499,6 +499,7 @@ fun XmbNowPlayingScreen(
                                                     uri = activeTrack?.uri,
                                                     contentDescription = activeTrack?.title ?: "Track artwork",
                                                     maxDimPx = 0,
+                                                    coverUrl = activeTrack?.coverUrl.orEmpty(),
                                                     modifier = Modifier.fillMaxSize(),
                                                 )
                                                 if (settings.canvasOnNowPlayingPoster && !uiState.activeSpotifyCanvasUrl.isNullOrBlank()) {

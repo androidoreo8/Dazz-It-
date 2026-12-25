@@ -38,6 +38,7 @@ fun LibraryCardArtworkLayer(
     isFocused: Boolean = true,
     shape: Shape = RoundedCornerShape(12.dp),
     modifier: Modifier = Modifier,
+    coverUrl: String = "",
 ) {
     val surface = MaterialTheme.colorScheme.surface
     val primary = MaterialTheme.colorScheme.primary
@@ -72,6 +73,7 @@ fun LibraryCardArtworkLayer(
             uri = uri,
             contentDescription = contentDescription,
             maxDimPx = effectiveArtRes,
+            coverUrl = coverUrl,
             modifier = artMod,
         )
 

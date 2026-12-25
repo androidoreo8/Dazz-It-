@@ -694,6 +694,7 @@ fun StitchTrackArtwork(
     maxDimPx: Int = 0,
     blurRadiusDp: androidx.compose.ui.unit.Dp = 0.dp,
     isUnavailable: Boolean = false,
+    coverUrl: String = "",
 ) {
     if (isUnavailable) {
         MissingTrackArtwork(modifier = modifier)
@@ -733,6 +734,22 @@ fun StitchTrackArtwork(
             contentDescription = contentDescription,
             contentScale = if (useFit) ContentScale.Fit else ContentScale.Crop,
             modifier = effectModifier,
+        )
+    } else if (coverUrl.isNotBlank()) {
+        val upgradedUrl = remember(coverUrl) { app.dazzit.player.stream.upgradeYouTubeArtworkUrl(coverUrl) }
+        coil.compose.AsyncImage(
+            model = upgradedUrl,
+            contentDescription = contentDescription,
+            contentScale = if (useFit) ContentScale.Fit else ContentScale.Crop,
+            modifier = effectModifier.background(
+                androidx.compose.ui.graphics.Brush.linearGradient(
+                    listOf(
+                        Color(0xFF1A1B22),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        Color(0xFF0D0E12),
+                    ),
+                ),
+            ),
         )
     } else {
         Box(

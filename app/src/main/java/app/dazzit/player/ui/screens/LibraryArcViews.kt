@@ -1201,6 +1201,7 @@ private fun ArcTrackCard(
             isHorizontalGradient = isVertical,
             isFocused = isCenter,
             shape = shape,
+            coverUrl = item.primaryTrack.coverUrl,
             modifier = Modifier.matchParentSize(),
         )
 
