@@ -240,7 +240,7 @@ private fun gradeColor(grade: String): Color = when (grade) {
 }
 
 @Composable
-fun IzDazzItGameScreen(
+internal fun IzDazzItGameScreen(
     localTracks: List<LibraryTrack>,
     customPlaylists: List<CustomPlaylist>,
     onlineFallbackTracks: List<LibraryTrack>,

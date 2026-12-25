@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.8-nightly.4: Fix `IzDazzItGameScreen` Visibility & Y700 Re-Inspection
+
+- Marked `IzDazzItGameScreen` as `internal` so it matches `internal class InnerTubeSession`.
+- **Y700 (`v1.0.8-nightly.2`) Re-Inspection:** Verified `0` crashes and `0` `ArtworkLoader` exceptions — confirming blank `OPUS 16/48` Library tiles have no embedded art/sibling `cover.jpg` inside the files, while `Cinderella Step — DAOKO` shows auto-cached online art. Refreshed Home (`y9_02_home.png`) and Settings (`y9_03_settings.png`) showcase screenshots look spotless.
+
 ## v1.0.8-nightly.3: YouTube Music Public Song DB & Dimensional Hyperspeed Warp SFX
 
 - **Built-in YouTube Music `Public Song DB` (`IzDazzItGameScreen.kt`, `Streaming.kt`):** Switched `Iz Dazz It?` Public Song DB mode to use existing `searchCatalogueRanked` (guest/signed-in InnerTube search, `coverUrl` artwork) with automatic iTunes 30s preview fallback.
