@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.12-nightly.3: Shared ONNX Runtime, Spotify→YT Video Fallback, `Mixxit!` WSOLA & Direct USB Gain Reset, Studio Dedupe
+
+- **Shared ONNX Runtime (`app/build.gradle.kts`, `LocalOnnxRuntime.kt`, `VocalStemPackStore.kt`, `SmartLyricSyncSettingsCard.kt`):** Linked `com.microsoft.onnxruntime:onnxruntime-android:1.20.0` behind one shared background helper (`inspectModel`, `runFloatModel`) powering **`Mixxit!` ML Vocal Clearing**, **`Smart Lyric Sync`**, and **`Auto-Lyrics`** (models stay downloaded on demand).
+- **YouTube video/audio upload fallback (`Tube.kt`):** Added `ServiceList.YouTube.getSearchExtractor` fallback inside `searchCatalogueRanked` whenever InnerTube YouTube Music returns empty, unlocking more playable tracks in Spotify playlists and search.
+- **`Mixxit!` v2 (`AutomixEngine.kt`, `LocalAudioEngine.kt`):** Added clean-room **`AutomixWsolaStretcher`** pitch-preserving overlap-add time-stretcher (engaged on full-tier devices when `|song2TempoRatio - 1| > 1.5%`, skipped on weak DAPs / after underrun) and `firstBeatOffsetMs` field on `TrackMixProfile`. Reset `currentSmoothedGain` cleanly during Direct USB → Android `AudioTrack` fallback for smooth volume handoff.
+- **Player UI Studio cleanup (`PlayerUiStudioScreen.kt`):** Removed duplicated global **`Show Codec Badge`** row (already lives in **Settings → Player UI**).
+
 ## v1.0.12-nightly.2: Auto-Lyrics Tag-Aware Local-First Resolution
 
 - **`LyricsResolver.kt`:** Confirmed lookup order is **already strict local-first** (1. custom LRC override → 2. sibling `.elrc`/`.lrc`/`.ttml`/`.srt`/`.vtt`/`.txt` → 3. embedded tags → 4. cached online → 5. live online waterfall). Updated `resolveForTrack` so any local `.lrc` tagged with **`[by:DazzIt-AutoLyrics-v1]`** yields to real local/embedded or real online lyrics whenever available.

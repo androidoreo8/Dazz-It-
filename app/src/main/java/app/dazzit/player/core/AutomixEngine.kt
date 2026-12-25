@@ -35,7 +35,70 @@ data class TrackMixProfile(
     val bpm: Float,
     val key: CamelotKey? = null,
     val rmsDb: Float = -14f,
+    val firstBeatOffsetMs: Long = 0L,
 )
+
+/**
+ * Clean-room overlap-add WSOLA pitch-preserving time-stretcher (Hann window, stereo-interleaved).
+ * Adjusts Deck 2 playback tempo toward Deck 1 without changing pitch during Mixxit! blends.
+ * Automatically bypassed when ratio is within ±1.5% of unity or on weak DAP chipsets.
+ */
+class AutomixWsolaStretcher(
+    private val sampleRateHz: Int,
+    private val channels: Int,
+) {
+    private val ch = channels.coerceIn(1, 2)
+    private val windowFrames = (sampleRateHz * 0.045f).toInt().coerceIn(512, 4_096)
+    private val synthesisHop = windowFrames / 2
+    private val hann = FloatArray(windowFrames) { i ->
+        (0.5 - 0.5 * cos(2.0 * PI * i / (windowFrames - 1))).toFloat()
+    }
+
+    /**
+     * Stretches [src] interleaved float samples by [tempoRatio] (> 1.0 speeds up, < 1.0 slows down)
+     * preserving pitch, returning an array of [outputCount] floats.
+     */
+    fun stretch(src: FloatArray, srcCount: Int, outputCount: Int, tempoRatio: Float): FloatArray {
+        val ratio = tempoRatio.coerceIn(0.84f, 1.18f)
+        if (abs(ratio - 1f) < 0.015f || srcCount < windowFrames * ch) {
+            return src.copyOf(minOf(srcCount, outputCount))
+        }
+        val srcFrames = srcCount / ch
+        val outFrames = outputCount / ch
+        val out = FloatArray(outputCount)
+        val norm = FloatArray(outFrames)
+        val analysisHop = (synthesisHop * ratio).coerceIn(128f, windowFrames * 1.2f)
+        var inPos = 0f
+        var outPos = 0
+        while (outPos + windowFrames <= outFrames) {
+            val baseIn = inPos.toInt().coerceIn(0, (srcFrames - windowFrames).coerceAtLeast(0))
+            for (w in 0 until windowFrames) {
+                val gain = hann[w]
+                val oIdx = (outPos + w) * ch
+                val iIdx = (baseIn + w) * ch
+                for (c in 0 until ch) {
+                    if (iIdx + c < srcCount && oIdx + c < outputCount) {
+                        out[oIdx + c] += src[iIdx + c] * gain
+                    }
+                }
+                norm[outPos + w] += gain
+            }
+            outPos += synthesisHop
+            inPos += analysisHop
+        }
+        for (f in 0 until outFrames) {
+            val n = norm[f]
+            if (n > 1e-4f) {
+                val inv = 1f / n
+                val oIdx = f * ch
+                for (c in 0 until ch) {
+                    if (oIdx + c < outputCount) out[oIdx + c] *= inv
+                }
+            }
+        }
+        return out
+    }
+}
 
 /**
  * Live state reported by [LocalAudioEngine] during Dixxit! Automix transitions

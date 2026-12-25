@@ -39,8 +39,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 108
-        versionName = "1.0.12-nightly.2"
+        versionCode = 109
+        versionName = "1.0.12-nightly.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -128,6 +128,7 @@ dependencies {
     implementation("io.github.biezhi:TinyPinyin:2.0.3.RELEASE")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.browser)
     implementation(libs.androidx.security.crypto)

@@ -322,6 +322,37 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
             }
         }
     }
+
+    // Final fallback: search general YouTube music videos & audio uploads when YouTube Music has no match
+    if (result.tracks.isEmpty()) {
+        val ytVideos = runCatching {
+            val extractor = ServiceList.YouTube.getSearchExtractor(clean)
+            extractor.fetchPage()
+            extractor.initialPage.items
+                .filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
+                .take(8)
+                .mapNotNull { item ->
+                    val id = Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})")
+                        .find(item.url.orEmpty())?.groupValues?.getOrNull(1) ?: return@mapNotNull null
+                    val thumb = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
+                    LibraryTrack(
+                        id = "yt:$id",
+                        title = item.name.orEmpty().ifBlank { clean },
+                        artist = item.uploaderName.orEmpty(),
+                        album = "YouTube",
+                        codec = app.dazzit.player.core.LocalCodec.OPUS,
+                        format = app.dazzit.player.core.AudioFormat(48_000, 16, 2),
+                        durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
+                        bitrateKbps = 0,
+                        videoId = id,
+                        coverUrl = upgradeYouTubeArtworkUrl(thumb),
+                    )
+                }
+        }.getOrDefault(emptyList())
+        if (ytVideos.isNotEmpty()) {
+            result = result.copy(tracks = ytVideos)
+        }
+    }
     return result
 }
 

@@ -525,13 +525,6 @@ fun PlayerUiStudioScreen(
                                     tag = "player_studio_bg_arc_guide_toggle",
                                     onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(showBackgroundArcGuide = it)) },
                                 )
-                                SettingsSwitchRow(
-                                    icon = Icons.Outlined.Tune,
-                                    title = "Show Codec Badge",
-                                    checked = cfg.showCodecBadge,
-                                    tag = "default_player_badge_toggle",
-                                    onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(showCodecBadge = it)) },
-                                )
                                 StudioSliderCard(
                                     title = "Artwork Corner Radius",
                                     valueText = "${cfg.artworkCornerDp.roundToInt()} dp",

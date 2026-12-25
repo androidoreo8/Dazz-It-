@@ -1037,6 +1037,8 @@ class LocalAudioEngine(
                                 } else {
                                     if (resolvedUsbSink != null && resolvedUsbSink.isNativeTransportActive) {
                                         resolvedUsbSink.closeQuietly()
+                                        // Smoothly reset AudioTrack gain on Direct USB -> Android handoff to avoid volume jumps
+                                        currentSmoothedGain = volumeRef.get() * duckGainTargetRef.get()
                                         onUsbFallback("Direct USB unavailable for decoded format — using AudioTrack")
                                         activeBitPerfectReported = null
                                     }
@@ -1189,7 +1191,13 @@ class LocalAudioEngine(
                                                 }
                                                 if (sample.song2Active) {
                                                     mixDeck2Started = true
-                                                    val deck2 = readMixDeck2Samples(mixReady, floatSamples.size)
+                                                    val rawDeck2 = readMixDeck2Samples(mixReady, floatSamples.size)
+                                                    val deck2 = if (!mixShedHeavyFx && kotlin.math.abs(sample.song2TempoRatio - 1f) > 0.015f) {
+                                                        app.dazzit.player.core.AutomixWsolaStretcher(sampleRate, channels)
+                                                            .stretch(rawDeck2, rawDeck2.size, floatSamples.size, sample.song2TempoRatio)
+                                                    } else {
+                                                        rawDeck2
+                                                    }
                                                     val loudGain2 = activeAutomix.getDeck2LoudnessGain(activeTrackId, mixReady.candidate.trackId)
                                                     mixFilter2.process(deck2, deck2.size, channels, sampleRate, sample.song2Mutes, lp2Hz, lpQ)
                                                     app.dazzit.player.core.mixAutomixBuffers(

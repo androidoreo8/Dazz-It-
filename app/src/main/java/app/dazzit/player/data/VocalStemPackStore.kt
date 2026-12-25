@@ -150,13 +150,18 @@ object VocalStemPackStore {
                 val shortSha = digest.digest().take(6).joinToString("") { "%02x".format(it) }
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putString(KEY_SHA, shortSha).apply()
+                val metaNote = app.dazzit.player.core.LocalOnnxRuntime.inspectModel(target)
+                    .fold(
+                        onSuccess = { m -> "ONNX ready (${m.inputNames.size} in / ${m.outputNames.size} out)" },
+                        onFailure = { "Stored (invalid ONNX: ${it.message ?: "check model"})" },
+                    )
                 _state.value = _state.value.copy(
                     modelInstalled = true,
                     modelSizeBytes = target.length(),
                     modelSha256Short = shortSha,
                     isDownloading = false,
                     downloadProgress01 = 1f,
-                    statusNote = "Model ready (${formatMb(target.length())} · $shortSha). Pre-render runtime pending.",
+                    statusNote = "${formatMb(target.length())} · $shortSha · $metaNote",
                 )
             } finally {
                 conn.disconnect()

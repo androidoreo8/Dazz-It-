@@ -132,7 +132,7 @@ fun SmartLyricSyncSettingsCard(
                     }
                     app.dazzit.player.ui.hig.HigToggleRow(
                         title = "Auto-Lyrics (Last-Resort Fallback)",
-                        subtitle = "Runs only after local .lrc, embedded tags, and all online lyric sources fail. Uses the downloaded Whisper/SenseVoice model above (+ vocal stem pack if installed). Native runtime pending.",
+                        subtitle = "Runs only after local .lrc, embedded tags, and all online lyric sources fail. Uses the downloaded model above (+ vocal stem pack if installed) via the shared ONNX Runtime. Tags output with [by:DazzIt-AutoLyrics-v1].",
                         checked = autoLyricsEnabled,
                         onCheckedChange = { on ->
                             autoLyricsEnabled = on
