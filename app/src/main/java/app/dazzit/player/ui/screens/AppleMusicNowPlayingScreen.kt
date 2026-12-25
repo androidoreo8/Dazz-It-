@@ -569,23 +569,70 @@ fun AppleMusicNowPlayingScreen(
             // Seekbar + time labels + optional Lossless badge
             FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Slider(
-                    value = progress,
-                    onValueChange = { frac ->
-                        isSeeking = true
-                        seekFrac = frac
-                    },
-                    onValueChangeFinished = {
-                        isSeeking = false
-                        onSeekTo((seekFrac * durationMs).toLong())
-                    },
-                    colors = SliderDefaults.colors(
-                        thumbColor = elementColors.primaryAccent,
-                        activeTrackColor = elementColors.primaryAccent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.24f),
-                    ),
-                    modifier = Modifier.testTag("apple_music_seekbar"),
-                )
+                val latestVolume by androidx.compose.runtime.rememberUpdatedState(uiState.volume)
+                val latestOnVolumeChange by androidx.compose.runtime.rememberUpdatedState(onVolumeChange)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                        .changes.firstOrNull { it.pressed } ?: continue
+                                    var accumX = 0f
+                                    var accumY = 0f
+                                    var axis = 0 // 0=undecided, 1=horizontal seek, 2=vertical volume
+                                    var currentVol = latestVolume
+                                    var lastPos = down.position
+                                    while (true) {
+                                        val ev = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                                        val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!ch.pressed) {
+                                            app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
+                                            break
+                                        }
+                                        val dx = ch.position.x - lastPos.x
+                                        val dy = ch.position.y - lastPos.y
+                                        lastPos = ch.position
+                                        if (axis == 0) {
+                                            accumX += dx
+                                            accumY += dy
+                                            if (kotlin.math.abs(accumX) >= 10f || kotlin.math.abs(accumY) >= 10f) {
+                                                axis = if (kotlin.math.abs(accumY) > kotlin.math.abs(accumX) * 1.15f) 2 else 1
+                                            }
+                                        }
+                                        if (axis == 2) {
+                                            ch.consume()
+                                            app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
+                                            val volPrefs = app.dazzit.player.core.AudioUiEnhancementPrefs.state.value
+                                            val dragSpan = (volPrefs.seekbarVolumeDragDistancePx / volPrefs.seekbarVolumeSensitivity.coerceAtLeast(0.25f)).coerceAtLeast(180f)
+                                            currentVol = (currentVol - dy / dragSpan).coerceIn(0f, 1f)
+                                            latestOnVolumeChange(currentVol)
+                                            app.dazzit.player.ui.components.CustomVolumeHudBus.show(currentVol)
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                ) {
+                    Slider(
+                        value = progress,
+                        onValueChange = { frac ->
+                            isSeeking = true
+                            seekFrac = frac
+                        },
+                        onValueChangeFinished = {
+                            isSeeking = false
+                            onSeekTo((seekFrac * durationMs).toLong())
+                        },
+                        colors = SliderDefaults.colors(
+                            thumbColor = elementColors.primaryAccent,
+                            activeTrackColor = elementColors.primaryAccent,
+                            inactiveTrackColor = Color.White.copy(alpha = 0.24f),
+                        ),
+                        modifier = Modifier.testTag("apple_music_seekbar"),
+                    )
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,

@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.11-nightly.6: Axis-Locked Vertical Volume Drag on Dazzle Seekbar (All-Deck Parity)
+
+- **`AppleMusicNowPlayingScreen.kt` (Dazzle):** Added axis-locked vertical volume drag over the seekbar (`PointerEventPass.Initial`) displaying the full-bleed `CustomVolumeHudOverlay` capsule while ignoring horizontal drift once locked into volume.
+- **Verified parity across all other player UIs:** `XmbNowPlayingScreen` (Default), `CoverFlowNowPlayingScreen`, and `AnalogPlayerChrome` (`dazu!`, `dazhu!`, Cassette, Vinyl, CD Player, CD Tray) all share `InteractiveWaveformSeekbar`, which already received axis-locked vertical volume drag in `v1.0.11-nightly.5`.
+
 ## v1.0.11-nightly.5: Axis-Lock Seekbar Volume Gestures Against Horizontal Drift
 
 - **`NowPlayingComponents.kt` (`seekbar_zone_centered`, `seekbar_zone_linear`):** Locked drag axis (`horizontal = seek`, `vertical = volume`) after `8 px` of accumulated movement for the entire gesture, and only invoked `onSeekScrubEnd` when releasing a seek drag. Slight horizontal wobble while sliding volume vertically never moves the seekbar.
