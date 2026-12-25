@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -73,12 +74,14 @@ import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.higSmoothSpring
 import app.dazzit.player.ui.hig.rememberHigColors
 import kotlin.math.abs
 
 val LocalFreeformStyleKey = compositionLocalOf { "DEFAULT" }
 val LocalFreeformEditMode = compositionLocalOf { false }
 val LocalFreeformSnapCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
+val LocalFreeformHistoryAnimating = compositionLocalOf { false }
 
 /**
  * Wraps any music Player UI deck so it shares the same intuitive Edit Layout host:
@@ -112,6 +115,16 @@ fun FreeformDeckEditHost(
     var lastCommittedState by remember(styleKey, editMode) { mutableStateOf(storeState) }
     var lastHistoryPushMs by remember(styleKey, editMode) { mutableStateOf(0L) }
     var applyingHistory by remember(styleKey, editMode) { mutableStateOf(false) }
+    var historyAnimToken by remember(styleKey, editMode) { mutableStateOf(0) }
+    var isHistoryAnimating by remember(styleKey, editMode) { mutableStateOf(false) }
+
+    LaunchedEffect(historyAnimToken) {
+        if (historyAnimToken > 0) {
+            isHistoryAnimating = true
+            kotlinx.coroutines.delay(460L)
+            isHistoryAnimating = false
+        }
+    }
 
     LaunchedEffect(storeState, editMode) {
         if (!editMode) return@LaunchedEffect
@@ -150,6 +163,7 @@ fun FreeformDeckEditHost(
         LocalFreeformStyleKey provides styleKey,
         LocalFreeformEditMode provides editMode,
         LocalFreeformSnapCallback provides { snapCenterX = it },
+        LocalFreeformHistoryAnimating provides isHistoryAnimating,
     ) {
         Box(modifier = modifier.fillMaxSize()) {
             content()
@@ -166,6 +180,7 @@ fun FreeformDeckEditHost(
                         undoStack = undoStack.dropLast(1)
                         redoStack = redoStack + storeState
                         applyingHistory = true
+                        historyAnimToken++
                         FreeformLayoutPrefs.restoreState(context, styleKey, target)
                     },
                     onRedo = {
@@ -173,6 +188,7 @@ fun FreeformDeckEditHost(
                         redoStack = redoStack.dropLast(1)
                         undoStack = undoStack + storeState
                         applyingHistory = true
+                        historyAnimToken++
                         FreeformLayoutPrefs.restoreState(context, styleKey, target)
                     },
                     onApply = {
@@ -370,15 +386,33 @@ fun FreeformEditableModule(
         liveScale = state.scale
     }
 
+    val historyAnimating = LocalFreeformHistoryAnimating.current
+    val smoothSpring = higSmoothSpring<Float>()
+    val animX by animateFloatAsState(targetValue = state.offsetX, animationSpec = smoothSpring, label = "ffStackX")
+    val animY by animateFloatAsState(targetValue = state.offsetY, animationSpec = smoothSpring, label = "ffStackY")
+    val animScale by animateFloatAsState(targetValue = state.scale, animationSpec = smoothSpring, label = "ffStackScale")
+
     val shape = remember { ContinuousRoundedShape(HigRadius.group) }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .graphicsLayer {
-                translationX = if (editMode) dragX else state.offsetX
-                translationY = if (editMode) dragY else state.offsetY
-                val effScale = if (editMode) liveScale else state.scale
+                translationX = when {
+                    historyAnimating -> animX
+                    editMode -> dragX
+                    else -> state.offsetX
+                }
+                translationY = when {
+                    historyAnimating -> animY
+                    editMode -> dragY
+                    else -> state.offsetY
+                }
+                val effScale = when {
+                    historyAnimating -> animScale
+                    editMode -> liveScale
+                    else -> state.scale
+                }
                 scaleX = effScale
                 scaleY = effScale
                 alpha = if (state.hidden && editMode) 0.35f else 1f

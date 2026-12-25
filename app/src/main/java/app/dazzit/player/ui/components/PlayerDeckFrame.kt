@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -56,6 +58,7 @@ import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higSmoothSpring
 import kotlin.math.abs
 
 /**
@@ -161,6 +164,8 @@ private fun FreeformFloatingDeckCanvas(
     val density = LocalDensity.current
     val accent = MaterialTheme.colorScheme.primary
     val onSnapCenterChanged = LocalFreeformSnapCallback.current
+    val historyAnimating = LocalFreeformHistoryAnimating.current
+    val smoothSpring = higSmoothSpring<Float>()
     val shape = remember { ContinuousRoundedShape(HigRadius.group) }
 
     BoxWithConstraints(
@@ -188,7 +193,16 @@ private fun FreeformFloatingDeckCanvas(
             var liveScale by remember(styleKey, id, editMode) { mutableFloatStateOf(m.scale) }
             var wasSnapped by remember { mutableStateOf(false) }
 
+            LaunchedEffect(m.xFraction, m.yFraction, m.scale) {
+                fx = m.xFraction
+                fy = m.yFraction
+                liveScale = m.scale
+            }
+
             val itemWidth = maxWidth * m.widthFraction.coerceIn(0.45f, 1.0f)
+            val animFx by animateFloatAsState(targetValue = m.xFraction, animationSpec = smoothSpring, label = "ffFreeX")
+            val animFy by animateFloatAsState(targetValue = m.yFraction, animationSpec = smoothSpring, label = "ffFreeY")
+            val animScale by animateFloatAsState(targetValue = m.scale, animationSpec = smoothSpring, label = "ffFreeScale")
 
             Box(
                 contentAlignment = Alignment.Center,
@@ -197,9 +211,21 @@ private fun FreeformFloatingDeckCanvas(
                     .width(itemWidth)
                     .zIndex(m.zOrder.toFloat())
                     .graphicsLayer {
-                        val activeFx = if (editMode) fx else m.xFraction
-                        val activeFy = if (editMode) fy else m.yFraction
-                        val effScale = if (editMode) liveScale else m.scale
+                        val activeFx = when {
+                            historyAnimating -> animFx
+                            editMode -> fx
+                            else -> m.xFraction
+                        }
+                        val activeFy = when {
+                            historyAnimating -> animFy
+                            editMode -> fy
+                            else -> m.yFraction
+                        }
+                        val effScale = when {
+                            historyAnimating -> animScale
+                            editMode -> liveScale
+                            else -> m.scale
+                        }
                         translationX = (activeFx - 0.5f) * canvasWpx
                         translationY = activeFy * canvasHpx - (size.height / 2f)
                         scaleX = effScale
