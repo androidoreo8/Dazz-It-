@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.7-nightly.7: Fix Bluetooth Playback Stopping on Screen-Off/Lock (`PARTIAL_WAKE_LOCK`)
+
+- **Fixed `PlaybackService.kt`:** `WAKE_LOCK` permission was declared in `AndroidManifest.xml`, but `PlaybackService` never held a `PowerManager.PARTIAL_WAKE_LOCK` during playback — causing Android Doze/deep sleep to stall the audio thread over Bluetooth when the screen locked and resume on unlock.
+- Acquired non-reference-counted `DazzIt:PlaybackWakeLock` (6 h safety timeout) while `snapshot.isPlaying == true`, and released cleanly when paused, stopped, or destroyed.
+- Builds on **`v1.0.7-nightly.6`** (`DapControlsTest` 314/314 fix + PR #37 merged + `LibraryIndexRepository` backup/fsync + `EmbeddedArtCache.clearMisses()`).
+
 ## v1.0.7-nightly.3: Fix Scanned Library Disappearing on Immediate Exit/Reopen
 
 - **Hardened `LibraryIndexRepository.kt`:**

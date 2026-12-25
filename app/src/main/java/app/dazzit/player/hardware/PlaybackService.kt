@@ -184,6 +184,7 @@ class PlaybackService : Service() {
     private lateinit var audioManager: AudioManager
     private lateinit var notificationManager: NotificationManager
     private lateinit var mediaSession: MediaSession
+    private var playbackWakeLock: android.os.PowerManager.WakeLock? = null
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
     private var resumeOnFocusGain = false
@@ -260,6 +261,10 @@ class PlaybackService : Service() {
         PlayerControls.prefs(this).registerOnSharedPreferenceChangeListener(shortcutsChanged)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val pm = getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        playbackWakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "DazzIt:PlaybackWakeLock").apply {
+            setReferenceCounted(false)
+        }
         ensureNotificationChannel()
 
         mediaSession = MediaSession(this, "DazzItMediaSession").apply {
@@ -343,6 +348,7 @@ class PlaybackService : Service() {
             noisyRegistered = false
         }
         abandonAudioFocus()
+        releasePlaybackWakeLock()
         runCatching {
             mediaSession.isActive = false
             mediaSession.release()
@@ -385,7 +391,12 @@ class PlaybackService : Service() {
         }
 
         publishSessionAndNotification(snapshot)
-        if (snapshot.isPlaying && snapshot.route != "Sending") requestAudioFocusIfNeeded()
+        if (snapshot.isPlaying) {
+            acquirePlaybackWakeLock()
+            if (snapshot.route != "Sending") requestAudioFocusIfNeeded()
+        } else {
+            releasePlaybackWakeLock()
+        }
     }
 
     private fun publishSessionAndNotification(snapshot: MediaSessionSnapshot) {
@@ -504,6 +515,7 @@ class PlaybackService : Service() {
         clearArtwork()
         publication.reset()
         abandonAudioFocus()
+        releasePlaybackWakeLock()
         if (isForegroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForegroundStarted = false
@@ -546,6 +558,20 @@ class PlaybackService : Service() {
             .also { focusRequest = it }
         val res = audioManager.requestAudioFocus(req)
         hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+    }
+
+    private fun acquirePlaybackWakeLock() {
+        val wl = playbackWakeLock ?: return
+        if (!wl.isHeld) {
+            runCatching { wl.acquire(6 * 60 * 60 * 1000L) }
+        }
+    }
+
+    private fun releasePlaybackWakeLock() {
+        val wl = playbackWakeLock ?: return
+        if (wl.isHeld) {
+            runCatching { wl.release() }
+        }
     }
 
     private fun abandonAudioFocus() {
