@@ -762,8 +762,12 @@ fun XmbNowPlayingScreen(
                         .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
                 ) {
                     val anchor = layoutPrefs.swipeAnchor
-                    val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
-                    val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
+                    val navBtnSize = adaptive.transportButtonSize
+                    val rowSpacing = if (adaptive.isTinyScreen) 8.dp else 12.dp
+                    val rightGroupWidth = navBtnSize * 2 + adaptive.playButtonSize + rowSpacing * 2
+                    val space = maxWidth - navBtnSize - adaptive.playButtonSize - 16.dp
+                    val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - navBtnSize).coerceAtLeast(0.dp))
+                    val fitsSideBySide = maxWidth >= rightGroupWidth + navBtnSize + 8.dp
                     val navAlign = when {
                         anchor == 0 -> Alignment.CenterEnd
                         anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
@@ -771,33 +775,40 @@ fun XmbNowPlayingScreen(
                     }
                     val buttonsAlign = when {
                         anchor == 0 -> Alignment.CenterStart
-                        anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
+                        anchor == 1 && fitsSideBySide && maxWidth >= rightGroupWidth + navBtnSize * 2 + 16.dp -> Alignment.Center
                         else -> Alignment.CenterEnd
                     }
 
-                    val navBtnSize = adaptive.transportButtonSize
-                    PlayerNavTargetButton(
-                        target = navTarget,
-                        onClick = {
-                            executePlayerNavTarget(
-                                target = navTarget,
-                                onNavigateHome = onNavigateHome,
-                                onNavigateLibrary = onNavigateLibrary,
-                                onNavigateEq = onNavigateEq,
-                                onNavigateProbe = onNavigateProbe,
-                                onNavigateSettings = onNavigateSettings,
-                                extraActions = extraActions,
-                            )
-                        },
-                        modifier = Modifier
-                            .align(navAlign)
-                            .zIndex(2f),
-                    )
+                    val showNavButton = fitsSideBySide
+                    if (showNavButton) {
+                        PlayerNavTargetButton(
+                            target = navTarget,
+                            onClick = {
+                                executePlayerNavTarget(
+                                    target = navTarget,
+                                    onNavigateHome = onNavigateHome,
+                                    onNavigateLibrary = onNavigateLibrary,
+                                    onNavigateEq = onNavigateEq,
+                                    onNavigateProbe = onNavigateProbe,
+                                    onNavigateSettings = onNavigateSettings,
+                                    extraActions = extraActions,
+                                )
+                            },
+                            modifier = Modifier
+                                .align(navAlign)
+                                .zIndex(2f),
+                        )
+                    }
 
                     // Right: Queue Flick, Mode Flick & Play/Pause Flick
                     Row(
-                        modifier = Modifier.align(buttonsAlign).padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
+                        modifier = Modifier
+                            .align(buttonsAlign)
+                            .padding(
+                                start = if (anchor == 0 && fitsSideBySide) gap else 0.dp,
+                                end = if (anchor == 2 && fitsSideBySide) gap else 0.dp,
+                            ),
+                        horizontalArrangement = Arrangement.spacedBy(rowSpacing),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         QueueFlickButton(

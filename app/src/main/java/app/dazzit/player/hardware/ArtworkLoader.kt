@@ -158,7 +158,8 @@ object ArtworkLoader {
         return try {
             retriever.setDataSource(context, uri)
             retriever.embeddedPicture
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            android.util.Log.w("ArtworkLoader", "Embedded art read failed for ${uri.scheme}://${uri.authority}: ${e.javaClass.simpleName}: ${e.message}")
             null
         } finally {
             runCatching { retriever.release() }

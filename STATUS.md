@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.7-nightly.9: Fix Now Playing `Home` + `Queue` Button Overlap on Compact Screens
+
+- **Fixed `XmbNowPlayingScreen.kt` transport row collision:** Computed exact `rightGroupWidth` (`QueueFlickButton` + `ModeFlickButton` + `PlayButton` + spacing) and `fitsSideBySide` threshold so `PlayerNavTargetButton` (`Home`) can no longer render directly over `QueueFlickButton` on narrow `480×640` DAP screens (Surfans F20 Pro+) or centered anchors (`anchor == 1`).
+- **Y700 Background Exit Investigation:** Verified via `dumpsys activity exit-info com.aistudio.dazzit.kxmpzq` (`0` crashes, empty `logcat -b crash`). Previous `nightly.7` background kills were caused by Lenovo ZUI's **`ZuiMemoryCleaner_Recents`** (`FORCE STOP` at `importance=125`) and missing battery whitelist entry (now whitelisted via `dumpsys deviceidle whitelist +com.aistudio.dazzit.kxmpzq`).
+
 ## v1.0.7-nightly.8: Artwork Miss-TTL Retry, Small-DAP Settings Header & A–Z Rail Fixes
 
 - **Fixed permanent blank artwork lockout (`EmbeddedArtCache.kt`):** Changed `misses` cache from permanent `Boolean` entries to a `15s` TTL (`Long` timestamp) so a single transient decode/permission failure on cold launch never locks tracks to the dark-teal fallback gradient for the entire session.
