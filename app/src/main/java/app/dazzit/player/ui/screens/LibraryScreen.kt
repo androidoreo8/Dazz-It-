@@ -776,7 +776,6 @@ fun LibraryScreen(
                         AnimatedContent(
                             targetState = selectedCategory,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            targetState = selectedCategory,
                             transitionSpec = {
                                 if (!motion.enabled) {
                                     EnterTransition.None togetherWith ExitTransition.None
