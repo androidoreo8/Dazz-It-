@@ -122,12 +122,21 @@ fun CustomVolumeHudOverlay(
     ) {
         Surface(
             shape = shape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+            color = Color(0xFF09090C).copy(alpha = 0.94f),
             shadowElevation = 0.dp,
             modifier = Modifier
-                .width(52.dp)
+                .width(60.dp)
                 .clip(shape)
-                .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), shape)
+                .border(
+                    width = 0.75.dp,
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(
+                            Color.White.copy(alpha = 0.22f),
+                            Color.White.copy(alpha = 0.05f),
+                        )
+                    ),
+                    shape = shape,
+                )
                 .pointerInput(Unit) {
                     detectVerticalDragGestures(
                         onDragStart = { isDragging = true },
@@ -148,21 +157,21 @@ fun CustomVolumeHudOverlay(
                 .testTag("custom_volume_hud_overlay"),
         ) {
             Column(
-                modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
+                modifier = Modifier.padding(vertical = 14.dp, horizontal = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = "$pct",
                     style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = Color.White,
                 )
                 Box(
                     modifier = Modifier
-                        .width(10.dp)
-                        .height(128.dp)
+                        .width(14.dp)
+                        .height(148.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color.White.copy(alpha = 0.16f))
+                        .background(Color.White.copy(alpha = 0.14f))
                         .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
@@ -171,7 +180,7 @@ fun CustomVolumeHudOverlay(
                             .fillMaxWidth()
                             .fillMaxHeight(liveVol.coerceIn(0f, 1f))
                             .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(Color.White.copy(alpha = 0.92f)),
                     )
                 }
                 Icon(

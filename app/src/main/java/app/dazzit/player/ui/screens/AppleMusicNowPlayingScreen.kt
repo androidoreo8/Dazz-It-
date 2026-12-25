@@ -79,6 +79,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.hardware.LyricsResolver
@@ -248,6 +249,14 @@ fun AppleMusicNowPlayingScreen(
             .testTag("apple_music_player_screen"),
     ) {
         // Solid tonal backing gradient + living Cider/Diffuse backdrop behind controls
+        app.dazzit.player.ui.components.AutomixPhasePill(
+            status = uiState.automixStatus,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 12.dp)
+                .zIndex(6f),
+        )
         Box(
             modifier = Modifier
                 .fillMaxSize()

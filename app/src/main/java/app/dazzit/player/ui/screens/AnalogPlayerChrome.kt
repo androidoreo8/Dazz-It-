@@ -452,6 +452,13 @@ internal fun AnalogNowPlayingShell(
                                     onClick = { showInfoSheet = true },
                                 )
                             }
+                            app.dazzit.player.ui.components.AutomixPhasePill(
+                                status = uiState.automixStatus,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 8.dp)
+                                    .zIndex(3f),
+                            )
 
                             val stageTopPad = when {
                                 unclippedFullScreenStage -> 0.dp

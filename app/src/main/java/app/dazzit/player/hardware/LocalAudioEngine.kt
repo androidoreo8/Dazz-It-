@@ -1134,6 +1134,26 @@ class LocalAudioEngine(
                                                 mixQuietAccumMs = 0f
                                             }
                                         }
+                                        if (cfg != null && mixPosMs < cfg.mixStartMs &&
+                                            mixPosMs - lastAutomixReport >= 500L
+                                        ) {
+                                            lastAutomixReport = mixPosMs
+                                            val secsLeft = (((cfg.mixStartMs - mixPosMs) + 500L) / 1000L).toInt().coerceAtLeast(1)
+                                            val (k1Label, k2Label) = activeAutomix.getKeyPairLabels(activeTrackId, mixReady.candidate.trackId)
+                                            activeAutomix.onStatus(
+                                                app.dazzit.player.core.AutomixStatus(
+                                                    enabled = true,
+                                                    inMix = false,
+                                                    ready = true,
+                                                    startsInSec = if (secsLeft <= 12) secsLeft else null,
+                                                    bpmFrom = cfg.song1Bpm,
+                                                    bpmTo = cfg.song2Bpm,
+                                                    keyFrom = k1Label,
+                                                    keyTo = k2Label,
+                                                    preset = cfg.preset,
+                                                )
+                                            )
+                                        }
                                         if (cfg != null && mixPosMs >= cfg.mixStartMs) {
                                             val sample = cfg.evaluateAtSong1Ms(mixPosMs)
                                             if (sample.inMix) {

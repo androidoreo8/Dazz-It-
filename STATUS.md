@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.11-nightly.1: Dynamic Island `Mixxit!` & Volume Pills + All-Deck Pill Coverage
+
+- **Patch roll (`AGENTS.md` scheme):** Rolled `v1.0.10-nightly.9` → **`v1.0.11-nightly.1`** (`versionCode = 98`).
+- **Apple Dynamic Island-style `Mixxit!` capsule (`AutomixPhasePill.kt`, `AutomixEngine.kt`, `LocalAudioEngine.kt`):** Redesigned from a small Material-outlined chip into a larger, obsidian specular-rimmed morphing capsule (`44.dp` min height, spring `animateContentSize`, `AnimatedContent` text morphs) with a new pre-mix **`Mixxit! ready` / `Mix in Xs`** countdown state showing live `BPM → BPM · Key → Key`.
+- **All-deck pill coverage (`AppleMusicNowPlayingScreen.kt`, `AnalogPlayerChrome.kt`):** Added `AutomixPhasePill` to `AppleMusicNowPlayingScreen` (Dazzle) and `AnalogPlayerChrome` (Cassette/Vinyl/CD) alongside `XmbNowPlayingScreen` and `CoverFlowNowPlayingScreen`.
+- **Dynamic Island-style Volume HUD (`CustomVolumeHudOverlay.kt`):** Widened to `60.dp` obsidian capsule with subtle specular white rim and crisp white `14.dp` bar (replacing the Material tinted border). Note: toggle **Custom Volume HUD** ON in Settings (`customVolumeHudEnabled` defaults to `false`).
+
 ## v1.0.10-nightly.9: `Mixxit!` Fade-Out & Leading Silence Skipping + Track-Start Analysis Fix
 
 - **Trailing fade-out & leading silence trimming (`LocalAudioEngine.kt`, `DixxitMixStore.kt`, `DixxitMixerSheet.kt`):** Added **`Skip fading silences`** toggle (ON by default when Live Mixxit! is enabled). Preloads Deck 2 `28 s` early, monitors live outgoing RMS in the final `28 s` and triggers Mixxit! immediately when audio stays below `~-34 dBFS` for `380 ms` (instead of waiting through dead fade-out tails), and skips up to `6 s` of near-zero leading silence on Deck 2 before mixing.
