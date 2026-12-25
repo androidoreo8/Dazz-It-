@@ -1128,12 +1128,13 @@ internal fun IzDazzItGameScreen(
                         }
                     }
 
-                    Row(
+                    Box(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Column(horizontalAlignment = Alignment.Start) {
+                        Column(
+                            modifier = Modifier.align(Alignment.CenterStart),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
                             Text(
                                 text = if (isBuffering) "Buffering…" else "0:00",
                                 style = MaterialTheme.typography.labelSmall,
@@ -1182,7 +1183,10 @@ internal fun IzDazzItGameScreen(
                             animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
                             label = "pulseAlpha",
                         )
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.align(Alignment.Center).size(54.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             if (isPlayingSnippet && motion.enabled) {
                                 Box(
                                     modifier = Modifier
@@ -1230,6 +1234,7 @@ internal fun IzDazzItGameScreen(
                             text = SNIPPET_LABELS[stepIndex],
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = stageAccent,
+                            modifier = Modifier.align(Alignment.CenterEnd),
                         )
                     }
                 }
