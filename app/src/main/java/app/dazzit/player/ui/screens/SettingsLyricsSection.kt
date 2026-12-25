@@ -331,11 +331,19 @@ internal fun LyricsCustomizationSection(
         )
 
         SectionHeader("Lyrics Window UI", modifier = Modifier.padding(top = 6.dp))
-        LyricsWindowStyle.entries.forEach { windowStyle ->
+        LyricsWindowStyle.simplifiedEntries.forEach { windowStyle ->
+            val (label, desc) = when (windowStyle) {
+                LyricsWindowStyle.APPLE_MUSIC -> "Default (Editorial)" to "Large left-aligned type, spring lock & depth blur"
+                LyricsWindowStyle.KARAOKE_STAGE -> "Karaoke Stage" to "Centered dual-line stage with live phrase progress bar"
+                LyricsWindowStyle.SPOTIFY -> "Spotify Card" to "Bold solid dominant-color card, zero blur"
+                LyricsWindowStyle.YOUTUBE_MUSIC -> "YouTube Clean" to "Compact hairline bar built for high density & DAPs"
+                LyricsWindowStyle.CINEMA -> "Cinema Focus" to "Single centered line with slow filmic cross-dissolve"
+                else -> windowStyle.title to windowStyle.subtitle
+            }
             SelectableOptionCard(
                 icon = Icons.Outlined.Lyrics,
-                title = windowStyle.title,
-                subtitle = windowStyle.subtitle,
+                title = label,
+                subtitle = desc,
                 badge = null,
                 selected = settings.lyricsWindowStyle == windowStyle,
                 tag = "${tagPrefix}lyrics_window_${windowStyle.name.lowercase(Locale.US)}",
@@ -343,21 +351,6 @@ internal fun LyricsCustomizationSection(
             )
         }
 
-        SectionHeader("Lyrics Scroll & Display Behavior", modifier = Modifier.padding(top = 6.dp))
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LyricsBehaviorMode.entries.forEach { mode ->
-                FadeTargetChip(
-                    label = mode.title,
-                    checked = settings.lyricsBehavior.mode == mode,
-                    tag = "${tagPrefix}lyrics_behavior_mode_${mode.name.lowercase(Locale.US)}",
-                    onToggle = { onSetLyricsBehavior(settings.lyricsBehavior.withMode(mode)) },
-                )
-            }
-        }
         val behavior = settings.lyricsBehavior
         SettingsSwitchRow(
             icon = Icons.Outlined.Waves,

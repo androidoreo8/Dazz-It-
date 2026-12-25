@@ -48,8 +48,21 @@ enum class LyricsWindowStyle(
     );
 
     companion object {
-        fun fromStoredName(raw: String?): LyricsWindowStyle =
-            entries.firstOrNull { it.name == raw } ?: APPLE_MUSIC
+        val simplifiedEntries: List<LyricsWindowStyle> = listOf(
+            APPLE_MUSIC,
+            KARAOKE_STAGE,
+            SPOTIFY,
+            YOUTUBE_MUSIC,
+            CINEMA,
+        )
+
+        fun fromStoredName(raw: String?): LyricsWindowStyle = when (raw) {
+            KARAOKE_STAGE.name -> KARAOKE_STAGE
+            SPOTIFY.name -> SPOTIFY
+            YOUTUBE_MUSIC.name -> YOUTUBE_MUSIC
+            CINEMA.name, MINIMAL_SINGLE_LINE.name -> CINEMA
+            else -> APPLE_MUSIC
+        }
     }
 }
 
@@ -67,11 +80,7 @@ enum class LyricsBehaviorMode(
     PROGRESSIVE_FADE("Progressive Fade", "Smooth distance-based opacity cross-fade from active line");
 
     companion object {
-        fun fromStoredName(raw: String?): LyricsBehaviorMode {
-            if (raw == "SINGLE_LINE_FOCUS") return LINE_SCROLL
-            if (raw == "SMOOTH_FADE") return PROGRESSIVE_FADE
-            return entries.firstOrNull { it.name == raw } ?: LINE_SCROLL
-        }
+        fun fromStoredName(raw: String?): LyricsBehaviorMode = LINE_SCROLL
     }
 }
 
@@ -149,10 +158,7 @@ enum class MiniLyricsStyle(
     ;
 
     companion object {
-        fun fromStoredName(raw: String?): MiniLyricsStyle {
-            if (raw == "TRANSLUCENT_GLASS") return FROSTED_CARD
-            return entries.firstOrNull { it.name == raw } ?: SEAMLESS_BORDERLESS
-        }
+        fun fromStoredName(raw: String?): MiniLyricsStyle = SEAMLESS_BORDERLESS
     }
 }
 

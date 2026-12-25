@@ -1,5 +1,17 @@
 # Status
 
+## v1.0.6-nightly.7: Complete Modular Lyrics UI Overhaul (5 Distinct Main Views + 4 Mini Windows)
+
+- **Shared Contract (`LyricsRenderState.kt`):** Clean read-only state decoupled from the lyrics fetching/caching backend with automatic `skipHeavyBlur` on weak DAP chipsets (`LowEndChipsetProfile`) and Performance Mode.
+- **5 Distinct Main Lyrics Renderers (`ui/components/lyrics/`):**
+  - `DefaultAppleLyricsView.kt` — huge left-aligned editorial type, spring lock, optional GPU depth blur.
+  - `KaraokeStageLyricsView.kt` — centered dual-line stage with live horizontal phrase progress bar.
+  - `SpotifyEditorialLyricsView.kt` — bold solid dimmed dominant-color card, zero blur.
+  - `YoutubeCleanLyricsView.kt` — compact hairline active bar built for high density & small DAPs (Surfans F20 Pro+).
+  - `CinemaFocusLyricsView.kt` — single centered line with slow filmic cross-dissolve & display letter-spacing.
+- **4 Distinct Mini Lyrics Windows (`MiniLyricsRenderer.kt`):** Borderless 2-line caption, Karaoke pill with progress bar, Spotify accent card, and ultra-compact hairline strip for 2.8" DAPs.
+- **Dispatcher & Clean Selector (`LyricsWindowHost.kt`, `LyricsConfig.kt`, `SettingsLyricsSection.kt`):** Replaced old duplicate clone options with the 5 genuinely distinct styles.
+
 ## v1.0.6-nightly.5: Weak-DAP Performance Optimizations, Notification Pill Fix, Obby Miniplayer Parity & TB321FU Verification
 
 - **Device Verification (`LENOVO TB321FU`, Android API 35):** **`10 passed · 0 failed · 3 pending`**. Rust `fidelity.rs` authority active (`dazzit-core v0.0.1`). Pending: P3 AudioTrack fallback & user notice, P4.1 Offline Saved & eviction (`0 saved tracks`), P4.1 Prefer Local & Mixed Queue.
