@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.11-nightly.4: Apple Control Center Full-Bleed Volume Capsule
+
+- **`CustomVolumeHudOverlay.kt`:** Rebuilt the in-app volume pill as a full-bleed Apple Control Center-style capsule (`56×176.dp`, `22.dp` continuous corner radius, dark translucent obsidian backing with subtle specular rim). The pure-white fill spans edge-to-edge across the entire pill width and fills 100% of the capsule at max volume, with spring-smoothed animation and automatic dark/light contrast flip on the percentage label.
+
 ## v1.0.11-nightly.3: Enable Drag-Only Volume Sliders by Default
 
 - **`AudioUiEnhancementPrefs.kt`:** Changed `dragOnlyVolumeSliders` default from `false` to `true` (data class default and `SharedPreferences` fallback) so stray taps never spike volume on fresh installs or unset preferences.
