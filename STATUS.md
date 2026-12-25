@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.10-nightly.3: `Iz Dazz It?` 10-Second Buffering Auto-Reroll Watchdog & Hide `Start/Preview` on Online 30s Clips
+
+- **`IzDazzItGameScreen.kt`:** Keeps remaining fetched songs in `reservePool`. If a track buffers `> 10 s` without preparing, cancels/releases the stalled `MediaPlayer` and swaps in a unique replacement guaranteed not to match any `title|artist` in the current 5-song game.
+- **Hidden `Start / Preview` pill on online 30s preview URLs:** Only displayed on local full-length tracks where seeking between `0:00` and `30%` actually changes playback.
+
 ## v1.0.10-nightly.2: Reference-Inspired OLED Home Redesign & `Iz Dazz It?` Thumb-Zone Mode List
 
 - **Reference-inspired Home Page shelves (`HomeReferenceShelves.kt`, `Streaming.kt`):** Added pure-OLED `Geist Sans` shelves matching the user's 3 reference screenshots: **`Recents`** 4-row horizontal paging grid, hairline **`Explore` / `Radio`** quick-nav rows, original vector geometric **`Find Your Mood`** cards (`Energy`, `Relax`, `Feeling Blue`, `Feel Good`), **`Listen again`** 4-row shelf, and **`Forgotten favorites`** square carousel — all wired to live tracks/radio/overflow menus and preserving the `Iz Dazz It?` long-press logo trigger.

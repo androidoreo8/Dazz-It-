@@ -393,6 +393,8 @@ internal fun IzDazzItGameScreen(
 
     var selectedMode by remember { mutableStateOf<IzDazzItMode?>(null) }
     var pool by remember { mutableStateOf<List<QuizTrack>>(emptyList()) }
+    var reservePool by remember { mutableStateOf<List<QuizTrack>>(emptyList()) }
+    var bufferWatchdogJob by remember { mutableStateOf<Job?>(null) }
     var roundIndex by remember { mutableIntStateOf(0) }
     var stepIndex by remember { mutableIntStateOf(0) }
     var streak by remember { mutableIntStateOf(0) }
@@ -450,6 +452,8 @@ internal fun IzDazzItGameScreen(
     }
 
     fun stopSnippet() {
+        bufferWatchdogJob?.cancel()
+        bufferWatchdogJob = null
         snippetJob?.cancel()
         snippetJob = null
         val wasUsingLibrary = snippetUsingLibrary
@@ -532,6 +536,8 @@ internal fun IzDazzItGameScreen(
             }
             previewPlayer = mp
             mp.setOnPreparedListener { ready ->
+                bufferWatchdogJob?.cancel()
+                bufferWatchdogJob = null
                 if (previewPlayer !== ready) {
                     runCatching { ready.release() }
                     return@setOnPreparedListener
@@ -565,6 +571,30 @@ internal fun IzDazzItGameScreen(
                     mp.setDataSource(context, localUri!!)
                 }
                 mp.prepareAsync()
+                // Auto-reroll to a unique replacement if buffering stalls > 10s
+                bufferWatchdogJob?.cancel()
+                bufferWatchdogJob = scope.launch {
+                    delay(10_000L)
+                    if (previewPlayer === mp && isBuffering) {
+                        releasePreviewPlayer()
+                        isBuffering = false
+                        isPlayingSnippet = false
+                        val usedKeys = pool.map { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }.toSet()
+                        val replacement = reservePool.firstOrNull {
+                            "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" !in usedKeys
+                        }
+                        if (replacement != null) {
+                            pool = pool.toMutableList().apply { this[roundIndex] = replacement }
+                            reservePool = reservePool.filterNot { it === replacement }
+                            stepIndex = 0
+                            guessHistory = emptyList()
+                            guessText = ""
+                            feedback = "Track took too long — swapped to a new song."
+                        } else {
+                            feedback = "Buffering timed out — tap Play to retry or Skip."
+                        }
+                    }
+                }
             }.onFailure {
                 releasePreviewPlayer()
                 isBuffering = false
@@ -639,6 +669,7 @@ internal fun IzDazzItGameScreen(
                 }
             }
             pool = resolved.take(ROUNDS_PER_GAME)
+            reservePool = resolved.drop(ROUNDS_PER_GAME)
             isLoadingPool = false
             if (resolved.isEmpty()) {
                 feedback = when (mode) {
@@ -1147,34 +1178,36 @@ internal fun IzDazzItGameScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.secondaryLabel,
                             )
-                            Box(
-                                modifier = Modifier
-                                    .padding(top = 4.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (previewClipMode) stageAccent.copy(alpha = 0.22f)
-                                        else Color.White.copy(alpha = 0.08f),
+                            if (currentTrack.previewUrl.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            if (previewClipMode) stageAccent.copy(alpha = 0.22f)
+                                            else Color.White.copy(alpha = 0.08f),
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (previewClipMode) stageAccent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f),
+                                            shape = RoundedCornerShape(999.dp),
+                                        )
+                                        .higPressable(
+                                            onClick = {
+                                                previewClipMode = !previewClipMode
+                                                prefs.edit().putBoolean("preview_clip_mode", previewClipMode).apply()
+                                                stopSnippet()
+                                            },
+                                            pressedScale = 0.94f,
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                ) {
+                                    Text(
+                                        text = if (previewClipMode) "Preview" else "Start",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = if (previewClipMode) stageAccent else colors.secondaryLabel,
                                     )
-                                    .border(
-                                        width = 1.dp,
-                                        color = if (previewClipMode) stageAccent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.14f),
-                                        shape = RoundedCornerShape(999.dp),
-                                    )
-                                    .higPressable(
-                                        onClick = {
-                                            previewClipMode = !previewClipMode
-                                            prefs.edit().putBoolean("preview_clip_mode", previewClipMode).apply()
-                                            stopSnippet()
-                                        },
-                                        pressedScale = 0.94f,
-                                    )
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                            ) {
-                                Text(
-                                    text = if (previewClipMode) "Preview" else "Start",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = if (previewClipMode) stageAccent else colors.secondaryLabel,
-                                )
+                                }
                             }
                         }
                         val pulseTransition = rememberInfiniteTransition(label = "playOrbPulse")
