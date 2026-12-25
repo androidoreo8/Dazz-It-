@@ -4,16 +4,25 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -353,6 +362,24 @@ internal fun IzDazzItGameScreen(
     var guessText by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
     var revealed by remember { mutableStateOf(false) }
+    var wrongShakeToken by remember { mutableIntStateOf(0) }
+    val shakeOffsetX = remember { Animatable(0f) }
+    LaunchedEffect(wrongShakeToken) {
+        if (wrongShakeToken > 0 && motion.enabled) {
+            shakeOffsetX.snapTo(0f)
+            shakeOffsetX.animateTo(
+                targetValue = 0f,
+                animationSpec = keyframes {
+                    durationMillis = 360
+                    (-14f) at 60
+                    14f at 120
+                    (-9f) at 190
+                    9f at 260
+                    0f at 360
+                },
+            )
+        }
+    }
     var isLoadingPool by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(false) }
     var isPlayingSnippet by remember { mutableStateOf(false) }
@@ -589,6 +616,7 @@ internal fun IzDazzItGameScreen(
         } else {
             guessHistory = guessHistory + guessText.trim()
             guessText = ""
+            wrongShakeToken += 1
             if (stepIndex < SNIPPET_STEPS_MS.lastIndex) {
                 stepIndex += 1
                 feedback = "Close! Unlocked ${SNIPPET_LABELS[stepIndex]} snippet."
@@ -734,27 +762,45 @@ internal fun IzDazzItGameScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("GRADE", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp), color = colors.tertiaryLabel)
-                    Text(
-                        text = currentGrade,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = gradeColor(currentGrade),
-                    )
+                    AnimatedContent(
+                        targetState = currentGrade,
+                        transitionSpec = { (slideInVertically { -it / 2 } + fadeIn()) togetherWith (slideOutVertically { it / 2 } + fadeOut()) },
+                        label = "gradeCounter",
+                    ) { g ->
+                        Text(
+                            text = g,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = gradeColor(g),
+                        )
+                    }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("STREAK", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp), color = colors.tertiaryLabel)
-                    Text(
-                        text = "$streak",
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = Color.White,
-                    )
+                    AnimatedContent(
+                        targetState = streak,
+                        transitionSpec = { (slideInVertically { -it / 2 } + fadeIn()) togetherWith (slideOutVertically { it / 2 } + fadeOut()) },
+                        label = "streakCounter",
+                    ) { s ->
+                        Text(
+                            text = "$s",
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = Color.White,
+                        )
+                    }
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("BEST", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp), color = colors.tertiaryLabel)
-                    Text(
-                        text = bestGrade,
-                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
-                        color = gradeColor(bestGrade),
-                    )
+                    AnimatedContent(
+                        targetState = bestGrade,
+                        transitionSpec = { (slideInVertically { -it / 2 } + fadeIn()) togetherWith (slideOutVertically { it / 2 } + fadeOut()) },
+                        label = "bestCounter",
+                    ) { bg ->
+                        Text(
+                            text = bg,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            color = gradeColor(bg),
+                        )
+                    }
                 }
             }
 
@@ -831,9 +877,11 @@ internal fun IzDazzItGameScreen(
                         .take(4)
                 }
 
-                // 6 stacked guess history slots
+                // 6 stacked guess history slots (with smooth color transitions & wrong-guess shake)
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer { translationX = shakeOffsetX.value },
                     verticalArrangement = Arrangement.spacedBy(7.dp),
                 ) {
                     for (slot in 0 until SNIPPET_STEPS_MS.size) {
@@ -841,18 +889,24 @@ internal fun IzDazzItGameScreen(
                         val isActiveSlot = slot == guessHistory.size && !revealed
                         val isCorrectSlot = revealed && entry != null && currentTrack.let { isCorrectGuess(entry, it) }
                         val isSkipped = entry == "SKIPPED"
-                        val borderColor = when {
-                            isCorrectSlot -> Color(0xFF34D399)
-                            isActiveSlot -> stageAccent
-                            entry != null && !isSkipped -> Color(0xFFF87171).copy(alpha = 0.65f)
-                            else -> Color.White.copy(alpha = 0.12f)
-                        }
-                        val fillColor = when {
-                            isCorrectSlot -> Color(0xFF34D399).copy(alpha = 0.14f)
-                            isActiveSlot -> stageAccent.copy(alpha = 0.08f)
-                            entry != null -> Color.White.copy(alpha = 0.05f)
-                            else -> Color.White.copy(alpha = 0.025f)
-                        }
+                        val borderColor by animateColorAsState(
+                            targetValue = when {
+                                isCorrectSlot -> Color(0xFF34D399)
+                                isActiveSlot -> stageAccent
+                                entry != null && !isSkipped -> Color(0xFFF87171).copy(alpha = 0.65f)
+                                else -> Color.White.copy(alpha = 0.12f)
+                            },
+                            label = "slotBorder_$slot",
+                        )
+                        val fillColor by animateColorAsState(
+                            targetValue = when {
+                                isCorrectSlot -> Color(0xFF34D399).copy(alpha = 0.14f)
+                                isActiveSlot -> stageAccent.copy(alpha = 0.08f)
+                                entry != null -> Color.White.copy(alpha = 0.05f)
+                                else -> Color.White.copy(alpha = 0.025f)
+                            },
+                            label = "slotFill_$slot",
+                        )
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -895,8 +949,12 @@ internal fun IzDazzItGameScreen(
                     }
                 }
 
-                // Reveal card (shown right after correct guess or final skip)
-                AnimatedVisibility(visible = revealed, enter = fadeIn() + scaleIn(initialScale = 0.94f), exit = fadeOut()) {
+                // Reveal card (Apple spring scale-in)
+                AnimatedVisibility(
+                    visible = revealed,
+                    enter = fadeIn(tween(220)) + scaleIn(initialScale = 0.90f, animationSpec = app.dazzit.player.ui.hig.higSnappySpring()),
+                    exit = fadeOut(tween(150)),
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -995,33 +1053,61 @@ internal fun IzDazzItGameScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.secondaryLabel,
                         )
-                        Box(
-                            modifier = Modifier
-                                .size(54.dp)
-                                .clip(CircleShape)
-                                .background(stageAccent)
-                                .higPressable(
-                                    onClick = {
-                                        if (isPlayingSnippet || isBuffering) stopSnippet()
-                                        else playCurrentSnippet(startMs = 0L, endMs = SNIPPET_STEPS_MS[stepIndex])
-                                    },
-                                    pressedScale = 0.92f,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (isBuffering) {
-                                CircularProgressIndicator(
-                                    color = Color(0xFF04060D),
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(22.dp),
+                        val pulseTransition = rememberInfiniteTransition(label = "playOrbPulse")
+                        val pulseScale by pulseTransition.animateFloat(
+                            initialValue = 1f,
+                            targetValue = if (isPlayingSnippet && motion.enabled) 1.38f else 1f,
+                            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                            label = "pulseScale",
+                        )
+                        val pulseAlpha by pulseTransition.animateFloat(
+                            initialValue = if (isPlayingSnippet && motion.enabled) 0.42f else 0f,
+                            targetValue = 0f,
+                            animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+                            label = "pulseAlpha",
+                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            if (isPlayingSnippet && motion.enabled) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(54.dp)
+                                        .graphicsLayer {
+                                            scaleX = pulseScale
+                                            scaleY = pulseScale
+                                            alpha = pulseAlpha
+                                        }
+                                        .clip(CircleShape)
+                                        .background(stageAccent),
                                 )
-                            } else {
-                                Icon(
-                                    imageVector = if (isPlayingSnippet) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
-                                    contentDescription = if (isPlayingSnippet) "Stop" else "Play snippet",
-                                    tint = Color(0xFF04060D),
-                                    modifier = Modifier.size(30.dp),
-                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(54.dp)
+                                    .clip(CircleShape)
+                                    .background(stageAccent)
+                                    .higPressable(
+                                        onClick = {
+                                            if (isPlayingSnippet || isBuffering) stopSnippet()
+                                            else playCurrentSnippet(startMs = 0L, endMs = SNIPPET_STEPS_MS[stepIndex])
+                                        },
+                                        pressedScale = 0.92f,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (isBuffering) {
+                                    CircularProgressIndicator(
+                                        color = Color(0xFF04060D),
+                                        strokeWidth = 2.5.dp,
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (isPlayingSnippet) Icons.Outlined.Stop else Icons.Outlined.PlayArrow,
+                                        contentDescription = if (isPlayingSnippet) "Stop" else "Play snippet",
+                                        tint = Color(0xFF04060D),
+                                        modifier = Modifier.size(30.dp),
+                                    )
+                                }
                             }
                         }
                         Text(
@@ -1032,8 +1118,12 @@ internal fun IzDazzItGameScreen(
                     }
                 }
 
-                // Live Autocomplete Suggestions
-                if (autocompleteMatches.isNotEmpty()) {
+                // Live Autocomplete Suggestions (animated expand/collapse)
+                AnimatedVisibility(
+                    visible = autocompleteMatches.isNotEmpty(),
+                    enter = expandVertically(app.dazzit.player.ui.hig.higSmoothSpring()) + fadeIn(tween(150)),
+                    exit = shrinkVertically(app.dazzit.player.ui.hig.higSmoothSpring()) + fadeOut(tween(120)),
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
