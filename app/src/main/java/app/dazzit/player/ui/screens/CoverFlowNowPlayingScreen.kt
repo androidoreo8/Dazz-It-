@@ -407,6 +407,9 @@ fun CoverFlowNowPlayingScreen(
                             showCodecBadge = settings.showAudioCodecBadge,
                             onClick = { showInfoSheet = true },
                         )
+                        app.dazzit.player.ui.components.AutomixPhasePill(
+                            status = uiState.automixStatus,
+                        )
                         if (!adaptive.isTinyScreen) {
                             IconButton(
                                 onClick = onNavigateSettings,

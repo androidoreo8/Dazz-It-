@@ -721,10 +721,11 @@ fun StitchTrackArtwork(
         maxDimPx
     }
     val uriKey = uri?.toString()
-    val artState = remember(uriKey, effectiveMaxDimPx) {
+    val artRevision by EmbeddedArtCache.revision.collectAsState()
+    val artState = remember(uriKey, effectiveMaxDimPx, artRevision) {
         mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, effectiveMaxDimPx) })
     }
-    LaunchedEffect(uriKey, effectiveMaxDimPx) {
+    LaunchedEffect(uriKey, effectiveMaxDimPx, artRevision) {
         if (uri != null && EmbeddedArtCache.getCached(uri, effectiveMaxDimPx) == null && !EmbeddedArtCache.isKnownMiss(uri)) {
             EmbeddedArtCache.load(context, uri, effectiveMaxDimPx)?.let { loaded ->
                 artState.value = loaded

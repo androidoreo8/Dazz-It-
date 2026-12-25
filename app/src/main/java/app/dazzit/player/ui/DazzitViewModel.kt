@@ -1109,6 +1109,86 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     // ---- Now Playing & Transport ----
 
     private val playbackQueue by lazy { PlaybackQueue(_uiState) }
+    private val dixxitStore by lazy { app.dazzit.player.data.DixxitMixStore.fromContext(getApplication()) }
+    private var automixBpmJob: Job? = null
+
+    private fun scheduleAutomixBpmAnalysis(currentTrack: LibraryTrack?) {
+        if (!app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) return
+        val st = _uiState.value
+        val cur = currentTrack ?: st.activeTrack ?: return
+        val next = nextTrack(st, cur.id)?.track
+        automixBpmJob?.cancel()
+        automixBpmJob = viewModelScope.launch(Dispatchers.IO) {
+            val ctx = getApplication<Application>()
+            val curUri = cur.uri
+            val nextUri = next?.uri
+            val needsNext = nextUri != null && next.videoId == null &&
+                app.dazzit.player.core.AutomixBpmAnalyzer.getCachedBpm(nextUri) == null
+            if (needsNext) {
+                mainHandler.post {
+                    _uiState.update { it.copy(automixStatus = it.automixStatus.copy(enabled = true, nextAnalyzing = true)) }
+                }
+            }
+            if (curUri != null && cur.videoId == null) {
+                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeBpm(ctx, curUri, cur.durationMs)
+            }
+            if (needsNext && nextUri != null && next != null) {
+                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeBpm(ctx, nextUri, next.durationMs)
+            }
+            mainHandler.post {
+                _uiState.update { it.copy(automixStatus = it.automixStatus.copy(enabled = true, nextAnalyzing = false)) }
+            }
+        }
+    }
+
+    private val automixBridge = object : app.dazzit.player.hardware.AutomixBridge {
+        override fun isEnabled(): Boolean =
+            app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+
+        override fun getMixConfig(
+            song1Id: String,
+            song2Id: String,
+            song1DurationMs: Long,
+            song2DurationMs: Long,
+        ): app.dazzit.player.data.DixxitMixConfig? {
+            if (!isEnabled()) return null
+            val saved = dixxitStore.getMix(song1Id, song2Id)
+            val st = _uiState.value
+            val t1 = st.queue.firstOrNull { it.id == song1Id } ?: st.activeTrack
+            val t2 = st.queue.firstOrNull { it.id == song2Id }
+                ?: st.upNextQueue.firstOrNull { it.id == song2Id }
+            val b1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedBpm(t1?.uri) ?: 120f
+            val b2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedBpm(t2?.uri) ?: 120f
+            if (saved != null) {
+                return saved.copy(
+                    song1DurationMs = song1DurationMs.coerceAtLeast(1_000L),
+                    song2DurationMs = song2DurationMs.coerceAtLeast(1_000L),
+                    song1Bpm = b1,
+                    song2Bpm = b2,
+                ).sanitized()
+            }
+            val preset = app.dazzit.player.data.DixxitMixStore.autoPreset(getApplication())
+            val d1 = song1DurationMs.coerceAtLeast(1_000L)
+            val overlap = minOf(10_000L, (d1 * 0.25f).toLong().coerceAtLeast(2_500L))
+            return app.dazzit.player.data.DixxitMixConfig.defaultForPair(
+                song1Id = song1Id,
+                song2Id = song2Id,
+                song1DurationMs = d1,
+                song2DurationMs = song2DurationMs.coerceAtLeast(1_000L),
+                song1Bpm = b1,
+                song2Bpm = b2,
+            ).copy(
+                mixStartMs = (d1 - overlap).coerceAtLeast(0L),
+                mixEndMs = d1,
+            ).withPreset(preset).sanitized()
+        }
+
+        override fun onStatus(status: app.dazzit.player.core.AutomixStatus) {
+            mainHandler.post {
+                _uiState.update { it.copy(automixStatus = status) }
+            }
+        }
+    }
 
     private val gaplessBridge = object : GaplessQueueBridge {
         override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
@@ -1186,6 +1266,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             )
         }
         appendProbeLog("Gapless transition -> ${nextTrack.title} (${nextTrack.format.formatted()})")
+        scheduleAutomixBpmAnalysis(nextTrack)
         scrobbleManager.onTrackSelected(nextTrack, effectiveDur)
         discordClient.onPlaybackChanged(
             track = nextTrack,
@@ -2030,10 +2111,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         }
                     }
                 },
-                gaplessBridge = if (currentSettings.gaplessPlaybackEnabled &&
+                gaplessBridge = if ((currentSettings.gaplessPlaybackEnabled || app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) &&
                     !currentSettings.playerUiStyle.isMechanicalGateStyle &&
                     track.videoId == null && !track.id.startsWith("byos:")
                 ) gaplessBridge else null,
+                automixBridge = if (!currentSettings.playerUiStyle.isMechanicalGateStyle &&
+                    track.videoId == null && !track.id.startsWith("byos:")
+                ) automixBridge else null,
                 streamSource = songReader?.let { RangeSource(it, true) },
                 startPositionMs = track.cueStartMs,
                 endPositionMs = track.cueEndMs,
@@ -4631,7 +4715,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val newConflicts = mutableListOf<MetadataCoverConflict>()
             var updatedAnyTrack = false
 
-            for (track in localTracks.take(40)) {
+            for (track in localTracks.take(250)) {
                 val uri = track.uri ?: continue
                 val facts = MetadataAndArtResolver.inspectTrackFacts(ctx, track)
                 val needsMeta = facts.existingTitleTag == null &&

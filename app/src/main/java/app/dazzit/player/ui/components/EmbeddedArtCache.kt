@@ -52,6 +52,9 @@ object EmbeddedArtCache {
         }
     }
     private val accentCache = object : LruCache<String, Color>(180) {}
+    /** Incremented whenever cached artwork is invalidated so Compose loaders re-fetch immediately. */
+    private val _revision = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    val revision: kotlinx.coroutines.flow.StateFlow<Long> = _revision
     // Bounded TTL avoids permanently locking tracks to placeholder gradients after a transient decode failure.
     private const val MISS_RETRY_TTL_MS = 15_000L
     private val misses = LruCache<String, Long>(2048)
@@ -151,6 +154,7 @@ object EmbeddedArtCache {
         synchronized(sizes) {
             sizes.remove(rawUriKey)?.forEach { cache.remove(cacheKey(uri, it)) }
         }
+        _revision.value++
     }
 }
 

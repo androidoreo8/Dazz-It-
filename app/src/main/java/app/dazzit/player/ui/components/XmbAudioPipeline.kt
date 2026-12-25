@@ -200,7 +200,11 @@ object XmbAudioPipelineTelemetry {
             ReplayGainMode.ALBUM -> "ReplayGain Album"
             ReplayGainMode.AUTO -> "ReplayGain Auto"
         }
-        val crossfadeSummary = if (uiState.settings.gaplessPlaybackEnabled) "Crossfade Off" else "Gapless Off"
+        val crossfadeSummary = when {
+            uiState.automixStatus.enabled -> "Automix On"
+            uiState.settings.gaplessPlaybackEnabled -> "Crossfade Off"
+            else -> "Gapless Off"
+        }
         val pitchAndEffects = buildList {
             if (uiState.settings.tuning432.enabled) {
                 add(if (uiState.settings.tuning432.speedChangeEnabled) "432 Hz Varispeed" else "432 Hz Pitch")
@@ -213,13 +217,14 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.ditherSettings.enabled) add("Dither On")
         }.joinToString(" · ")
         val es9018HwVol = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
+        val besLoudnessOn = es9018HwVol != null && app.dazzit.player.hardware.DapDirectOutput.isBesLoudnessEnabled()
         val hasHardwareVol = facts?.volumeMode == VolumeMode.HARDWARE || es9018HwVol != null
         val volPct = (uiState.volume * 100f).roundToInt().coerceIn(0, 100)
         val volumeSummary = when {
             facts?.volumeMode == VolumeMode.HARDWARE && uiState.usbHardwareVolumeRange != null ->
                 "HW Vol ${String.format(Locale.US, "%+.1f", uiState.usbHardwareVolumeDb)} dB"
             es9018HwVol != null ->
-                "ES9018 HW vol $es9018HwVol"
+                if (besLoudnessOn) "ES9018 HW vol $es9018HwVol · BesLoudness ON" else "ES9018 HW vol $es9018HwVol"
             else ->
                 "Volume $volPct%"
         }

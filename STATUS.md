@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.10-nightly.6: Live `Dixxit! Automix` Dual-Deck Engine, BPM Analyzer, Surfans Album Art Refresh & `BesLoudness ON` Notice
+
+- **Live `Dixxit! Automix` dual-deck engine (`AutomixEngine.kt`, `LocalAudioEngine.kt`, `DixxitMixStore.kt`, `DazzitViewModel.kt`):** Wired real-time dual-decoder PCM crossfade with stereo 2-pole Butterworth **bass swap** (~180 Hz HPF), **swept low-pass filter sweep**, equal-power gains + soft `tanh` headroom limiting, and zero-restart handoff into the existing gapless preload loop (never alters Bit-Perfect USB exclusive mode). Added global **`Live Automix`** `HigToggleRow` inside `DixxitMixerSheet.kt`.
+- **Clean-room BPM analyzer & phase pill (`AutomixEngine.kt`, `AutomixPhasePill.kt`, `XmbNowPlayingScreen.kt`, `CoverFlowNowPlayingScreen.kt`):** Estimates track BPM via onset-flux autocorrelation on `Dispatchers.IO` (cached per URI) and renders a live Apple-style transition pill (`Filter sweep` / `Swapping bass` / `Handing over` + `BPM → BPM`) over Now Playing.
+- **Surfans local album art refresh (`EmbeddedArtCache.kt`, `StitchChrome.kt`, `DazzitViewModel.kt`):** Verified on Surfans F20 Pro+ (`6B7ED8EA3409455`) that several SD card FLACs (`NIGHT DANCER`, `BIRIKEN`) have no embedded FLAC `PICTURE` block or sibling `cover.jpg` and previously stopped enriching at `take(40)`. Raised auto-enrich cap to `take(250)` and added `EmbeddedArtCache.revision` so newly downloaded online auto-cached covers appear immediately in Compose.
+- **Audio Pipeline readout (`XmbAudioPipeline.kt`):** Displays **`BesLoudness ON`** when `persist.vendor.audiohal.besloudness_state = 1` on `ES9018` DAPs, and shows **`Automix On`** dynamically when Live Automix is enabled.
+
 ## v1.0.10-nightly.5: Fix `dazu!` Hit Sounds Unexpectedly Enabled, Surfans `ES9018 HW vol` Pipeline Readout & Volume Sync
 
 - **Fixed `dazu!` hit sounds playing when switch was OFF (`PlayerUiConfig.kt`, `DazuOsuVisualizerScreen.kt`):** Moved `DazuFeedbackSoundMode.OFF` to ordinal `0` (previously `BOTH`), gated `playHitSound` and `playMissSound` on `cfg.hitSoundsEnabled`, and skipped allocating `ToneGenerator` when hit sounds are off (battery win too).

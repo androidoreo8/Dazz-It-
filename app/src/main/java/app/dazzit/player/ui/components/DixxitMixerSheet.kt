@@ -114,6 +114,7 @@ fun DixxitMixerSheet(
         )
     }
     var savedBanner by remember { mutableStateOf<String?>(null) }
+    var autoEnabled by remember(context) { mutableStateOf(DixxitMixStore.isAutoEnabled(context)) }
 
     val wave1 = remember(s1Id) { generatePreviewWaveformBars(s1Id, 80) }
     val wave2 = remember(s2Id) { generatePreviewWaveformBars(s2Id, 80) }
@@ -183,6 +184,17 @@ fun DixxitMixerSheet(
                     Icon(Icons.Outlined.Close, contentDescription = "Close Dixxit!")
                 }
             }
+
+            // Live Automix global toggle
+            app.dazzit.player.ui.hig.HigToggleRow(
+                title = "Live Automix",
+                subtitle = "Blend queued tracks with bass swap and filter sweep.",
+                checked = autoEnabled,
+                onCheckedChange = { enabled ->
+                    autoEnabled = enabled
+                    DixxitMixStore.setAutoEnabled(context, enabled)
+                },
+            )
 
             // Track pair header
             Surface(

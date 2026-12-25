@@ -535,6 +535,13 @@ fun XmbNowPlayingScreen(
                                     .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                             )
 
+                            app.dazzit.player.ui.components.AutomixPhasePill(
+                                status = uiState.automixStatus,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = if (uiState.activeLyrics != null) 78.dp else 20.dp),
+                            )
+
                             // Subtle 2-line synced lyric preview anchored cleanly in the gradient fade
                             BottomLyricsCaptionStrip(
                                 lyrics = uiState.activeLyrics,

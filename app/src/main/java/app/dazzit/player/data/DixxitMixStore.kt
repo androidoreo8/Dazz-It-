@@ -386,8 +386,51 @@ class DixxitMixStore private constructor(
     companion object {
         private const val PREFS_NAME = "dazzit_dixxit_mixes"
         private const val KEY_JSON = "mix_configs_json"
+        private const val KEY_AUTO_ENABLED = "auto_enabled"
+        private const val KEY_AUTO_PRESET = "auto_preset"
+
+        private val _autoEnabled = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val autoEnabledFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoEnabled
+        private val _autoPreset = kotlinx.coroutines.flow.MutableStateFlow(DixxitPreset.CLUB_BASS_SWAP)
+        val autoPresetFlow: kotlinx.coroutines.flow.StateFlow<DixxitPreset> = _autoPreset
+        @Volatile private var prefsLoaded = false
+
+        fun ensureAutoPrefsLoaded(context: Context) {
+            if (prefsLoaded) return
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            _autoEnabled.value = prefs.getBoolean(KEY_AUTO_ENABLED, false)
+            val savedPreset = prefs.getString(KEY_AUTO_PRESET, null)
+            _autoPreset.value = DixxitPreset.entries.firstOrNull { it.name == savedPreset }
+                ?: DixxitPreset.CLUB_BASS_SWAP
+            prefsLoaded = true
+        }
+
+        fun isAutoEnabled(context: Context): Boolean {
+            ensureAutoPrefsLoaded(context)
+            return _autoEnabled.value
+        }
+
+        fun setAutoEnabled(context: Context, enabled: Boolean) {
+            ensureAutoPrefsLoaded(context)
+            _autoEnabled.value = enabled
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_AUTO_ENABLED, enabled).apply()
+        }
+
+        fun autoPreset(context: Context): DixxitPreset {
+            ensureAutoPrefsLoaded(context)
+            return _autoPreset.value
+        }
+
+        fun setAutoPreset(context: Context, preset: DixxitPreset) {
+            ensureAutoPrefsLoaded(context)
+            _autoPreset.value = preset
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(KEY_AUTO_PRESET, preset.name).apply()
+        }
 
         fun fromContext(context: Context): DixxitMixStore {
+            ensureAutoPrefsLoaded(context)
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return DixxitMixStore(
                 loadRaw = { prefs.getString(KEY_JSON, null) },

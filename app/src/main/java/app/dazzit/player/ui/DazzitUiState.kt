@@ -193,6 +193,7 @@ data class DazzitUiState(
     val smartLyricSyncStatus: String? = null,
     val smartLyricSyncProgress: Float? = null,
     val trackTransitionEvent: TrackTransitionEvent = TrackTransitionEvent(),
+    val automixStatus: app.dazzit.player.core.AutomixStatus = app.dazzit.player.core.AutomixStatus(),
 ) {
     /**
      * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.
