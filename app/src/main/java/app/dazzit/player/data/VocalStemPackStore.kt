@@ -1,6 +1,7 @@
 package app.dazzit.player.data
 
 import android.content.Context
+import app.dazzit.player.core.LocalOnnxRuntime
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -150,7 +151,7 @@ object VocalStemPackStore {
                 val shortSha = digest.digest().take(6).joinToString("") { "%02x".format(it) }
                 app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     .edit().putString(KEY_SHA, shortSha).apply()
-                val metaNote = app.dazzit.player.core.LocalOnnxRuntime.inspectModel(target)
+                val metaNote = LocalOnnxRuntime.inspectModel(target)
                     .fold(
                         onSuccess = { m -> "ONNX ready (${m.inputNames.size} in / ${m.outputNames.size} out)" },
                         onFailure = { "Stored (invalid ONNX: ${it.message ?: "check model"})" },
