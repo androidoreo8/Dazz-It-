@@ -123,6 +123,25 @@ fun SmartLyricSyncSettingsCard(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     Spacer(Modifier.height(8.dp))
 
+                    val autoLyricsCtx = androidx.compose.ui.platform.LocalContext.current
+                    val autoLyricsPrefs = remember(autoLyricsCtx) {
+                        autoLyricsCtx.getSharedPreferences("dazzit_smart_lyric_sync", android.content.Context.MODE_PRIVATE)
+                    }
+                    var autoLyricsEnabled by remember(autoLyricsPrefs) {
+                        mutableStateOf(autoLyricsPrefs.getBoolean("auto_lyrics_last_fallback", false))
+                    }
+                    app.dazzit.player.ui.hig.HigToggleRow(
+                        title = "Auto-Lyrics (Last-Resort Fallback)",
+                        subtitle = "Runs only after local .lrc, embedded tags, and all online lyric sources fail. Uses the downloaded Whisper/SenseVoice model above (+ vocal stem pack if installed). Native runtime pending.",
+                        checked = autoLyricsEnabled,
+                        onCheckedChange = { on ->
+                            autoLyricsEnabled = on
+                            autoLyricsPrefs.edit().putBoolean("auto_lyrics_last_fallback", on).apply()
+                        },
+                        modifier = Modifier.testTag("smart_lyric_auto_lyrics_toggle"),
+                    )
+                    Spacer(Modifier.height(6.dp))
+
                     val grouped = remember { SmartLyricSyncCatalog.entries.groupBy { it.language } }
                     SmartLyricLanguage.entries.forEach { lang ->
                         val isOpen = expanded[lang] == true

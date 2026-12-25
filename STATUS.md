@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.11-nightly.9: `Auto-Lyrics` (Last-Resort Fallback) Inside Smart Lyric Sync Download Manager
+
+- **`SmartLyricSyncSettingsCard.kt` & `SettingsSearchIndex.kt`:** Added **`Auto-Lyrics (Last-Resort Fallback)`** toggle inside **Settings → Player UI → Lyrics → Smart Lyric Sync**, reusing the existing Whisper / SenseVoice / Silero VAD model download manager (and noting optional vocal stem pack reuse). Strictly scoped as the very last fallback after local `.lrc`, embedded tags, and all online lyric providers fail. Indexed in Settings search (`"autolyrics"`, `"whisper"`, `"transcribe"`). Native `onnxruntime`/`whisper.cpp` inference binary remains pending.
+
 ## v1.0.11-nightly.8: Optional On-Demand ML Vocal Clearing Pack Manager (0 MB APK Overhead)
 
 - **`VocalStemPackStore.kt` & `DixxitMixerSheet.kt`:** Added **ML Vocal Clearing (Optional Pack)** toggle, HTTPS `.onnx` model pack downloader (with SHA-256 verification and size readout into `filesDir/vocal_models/`), removal button, and 48 MB rolling stem cache helper (`cacheDir/vocal_stems/`) right inside **Settings → Player UI → Mixxit!** below **Skip fading silences**. Keeps base APK overhead at **0 MB** and cleanly falls back to Mid-band vocal ducking until an ONNX runtime/model pack is installed.

@@ -82,6 +82,7 @@ object SettingsSearchEngine {
         IndexedSetting("ui_sounds", "UI Sound Effects", "Tactile click & snap feedback", SettingsCategory.LIBRARY_UI, listOf("sound", "sfx", "click", "haptic", "feedback", "ui sound")),
         IndexedSetting("library_view", "Library View & Sorting", "Layout, categories, and folder hierarchy", SettingsCategory.LIBRARY_UI, listOf("library", "folder", "album", "artist", "playlist", "view", "cover flow", "sort")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
+        IndexedSetting("smart_lyric_sync", "Smart Lyric Sync & Auto-Lyrics", "Download Whisper/SenseVoice models & last-resort Auto-Lyrics fallback", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "auto lyrics", "autolyrics", "sync", "whisper", "sensevoice", "transcribe", "lrc", "model", "download")),
 
         // STREAMING
         IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),
