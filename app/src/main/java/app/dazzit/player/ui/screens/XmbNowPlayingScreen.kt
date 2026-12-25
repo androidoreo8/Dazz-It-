@@ -521,6 +521,7 @@ fun XmbNowPlayingScreen(
                                 status = uiState.outputStatus,
                                 track = activeTrack,
                                 showCodecBadge = settings.showAudioCodecBadge && defaultCfg.showCodecBadge,
+                                playCount = activeTrack?.id?.let { uiState.playCountsById[it] },
                                 onClick = { showInfoSheet = true },
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -579,6 +580,7 @@ fun XmbNowPlayingScreen(
                                     status = uiState.outputStatus,
                                     track = activeTrack,
                                     showCodecBadge = settings.showAudioCodecBadge && defaultCfg.showCodecBadge,
+                                    playCount = activeTrack?.id?.let { uiState.playCountsById[it] },
                                     onClick = { showInfoSheet = true },
                                 )
                             },

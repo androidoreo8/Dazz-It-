@@ -212,6 +212,8 @@ fun DazzerPointsBreakdownDialog(
     result: app.dazzit.player.core.DazzerPointsResult,
     onDismiss: () -> Unit,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember(context) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(context) }
     val activeMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsState()
     val accent = when {
         result.score >= 90 -> Color(0xFFF5C542)
@@ -324,7 +326,7 @@ fun DazzerPointsBreakdownDialog(
                                 null
                             },
                             modifier = Modifier.clickable {
-                                app.dazzit.player.core.DazzerPointsState.setDisplayMode(mode)
+                                app.dazzit.player.core.DazzerPointsState.setDisplayMode(mode, context)
                             },
                         ) {
                             Text(
@@ -399,8 +401,11 @@ fun FidelityStatusWithCodecBadge(
     showCodecBadge: Boolean,
     modifier: Modifier = Modifier,
     horizontalAlignment: Alignment.Horizontal = Alignment.End,
+    playCount: Int? = null,
     onClick: (() -> Unit)? = null,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember(context) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(context) }
     val motion = LocalDazzitMotion.current
     val spec = remember(track?.id, track?.codec, track?.format, track?.bitrateKbps, track?.title, track?.uri) {
         resolveAudioCodecBadge(track)
@@ -410,61 +415,12 @@ fun FidelityStatusWithCodecBadge(
         horizontalAlignment = horizontalAlignment,
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        // 1. Fidelity badge (top)
         FidelityStatusPill(
             status = status,
             onClick = onClick,
         )
-        val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsState()
-        val dazzerResult = remember(track?.id, track?.codec, track?.format, track?.bitrateKbps) {
-            app.dazzit.player.core.DazzerPointsEngine.scoreTrack(track)
-        }
-        if (dazzerMode != app.dazzit.player.core.DazzerPointsDisplayMode.OFF && dazzerResult != null) {
-            var showDazzerBreakdown by remember { mutableStateOf(false) }
-            val badgeAccent = when {
-                dazzerResult.score >= 90 -> Color(0xFFF5C542)
-                dazzerResult.score >= 76 -> Color(0xFF38BDF8)
-                else -> Color(0xFF94A3B8)
-            }
-            val isCircle = dazzerMode == app.dazzit.player.core.DazzerPointsDisplayMode.NUMBER_ONLY ||
-                dazzerMode == app.dazzit.player.core.DazzerPointsDisplayMode.GRADE_ONLY
-            androidx.compose.material3.Surface(
-                shape = CircleShape,
-                color = Color(0xFF0E131B).copy(alpha = 0.78f),
-                border = androidx.compose.foundation.BorderStroke(1.dp, badgeAccent.copy(alpha = 0.65f)),
-                modifier = Modifier
-                    .then(if (isCircle) Modifier.size(30.dp) else Modifier)
-                    .clickable { showDazzerBreakdown = true }
-                    .testTag("dazzer_points_badge"),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(
-                        horizontal = if (isCircle) 0.dp else 9.dp,
-                        vertical = if (isCircle) 0.dp else 3.dp,
-                    ),
-                ) {
-                    Text(
-                        text = when (dazzerMode) {
-                            app.dazzit.player.core.DazzerPointsDisplayMode.NUMBER_ONLY -> "${dazzerResult.score}"
-                            app.dazzit.player.core.DazzerPointsDisplayMode.GRADE_ONLY -> dazzerResult.grade
-                            else -> "${dazzerResult.grade} · ${dazzerResult.score}"
-                        },
-                        color = badgeAccent,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
-            }
-            if (showDazzerBreakdown) {
-                DazzerPointsBreakdownDialog(
-                    track = track,
-                    result = dazzerResult,
-                    onDismiss = { showDazzerBreakdown = false },
-                )
-            }
-        }
-        PidazzingStatusPill()
+        // 2. Codec badge (below fidelity)
         AnimatedVisibility(
             visible = showCodecBadge && spec != null,
             enter = fadeIn(motion.tweenSpec(220)) + expandVertically(motion.tweenSpec(220)),
@@ -477,6 +433,85 @@ fun FidelityStatusWithCodecBadge(
                 )
             }
         }
+        // 3. Dazzer Points badge + Play Count pill side by side (below codec)
+        val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsState()
+        val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsState()
+        val dazzerResult = remember(track?.id, track?.codec, track?.format, track?.bitrateKbps) {
+            app.dazzit.player.core.DazzerPointsEngine.scoreTrack(track)
+        }
+        val showDazzer = dazzerMode != app.dazzit.player.core.DazzerPointsDisplayMode.OFF && dazzerResult != null
+        val showPlays = showPlayCountPill && playCount != null
+        if (showDazzer || showPlays) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (showDazzer && dazzerResult != null) {
+                    var showDazzerBreakdown by remember { mutableStateOf(false) }
+                    val badgeAccent = when {
+                        dazzerResult.score >= 90 -> Color(0xFFF5C542)
+                        dazzerResult.score >= 76 -> Color(0xFF38BDF8)
+                        else -> Color(0xFF94A3B8)
+                    }
+                    val isCircle = dazzerMode == app.dazzit.player.core.DazzerPointsDisplayMode.NUMBER_ONLY ||
+                        dazzerMode == app.dazzit.player.core.DazzerPointsDisplayMode.GRADE_ONLY
+                    androidx.compose.material3.Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF0E131B).copy(alpha = 0.78f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, badgeAccent.copy(alpha = 0.65f)),
+                        modifier = Modifier
+                            .then(if (isCircle) Modifier.size(30.dp) else Modifier)
+                            .clickable { showDazzerBreakdown = true }
+                            .testTag("dazzer_points_badge"),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(
+                                horizontal = if (isCircle) 0.dp else 9.dp,
+                                vertical = if (isCircle) 0.dp else 3.dp,
+                            ),
+                        ) {
+                            Text(
+                                text = when (dazzerMode) {
+                                    app.dazzit.player.core.DazzerPointsDisplayMode.NUMBER_ONLY -> "${dazzerResult.score}"
+                                    app.dazzit.player.core.DazzerPointsDisplayMode.GRADE_ONLY -> dazzerResult.grade
+                                    else -> "${dazzerResult.grade} · ${dazzerResult.score}"
+                                },
+                                color = badgeAccent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                    if (showDazzerBreakdown) {
+                        DazzerPointsBreakdownDialog(
+                            track = track,
+                            result = dazzerResult,
+                            onDismiss = { showDazzerBreakdown = false },
+                        )
+                    }
+                }
+                if (showPlays && playCount != null) {
+                    androidx.compose.material3.Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF0E131B).copy(alpha = 0.78f),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                        modifier = Modifier.testTag("library_play_count_pill"),
+                    ) {
+                        Text(
+                            text = "▶ $playCount",
+                            color = Color.White.copy(alpha = 0.92f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+        PidazzingStatusPill()
     }
 }
 

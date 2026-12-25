@@ -866,13 +866,23 @@ fun SettingsScreen(
                                     }
                                     SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
                                     SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
+                                    val searchDazzerCtx = androidx.compose.ui.platform.LocalContext.current
+                                    remember(searchDazzerCtx) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(searchDazzerCtx) }
                                     val searchDazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
+                                    val searchPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
                                     SettingsNavRow(
                                         icon = Icons.Outlined.AutoAwesome,
                                         title = "Dazzer Points Badge",
                                         value = searchDazzerMode.title,
-                                        onClick = { app.dazzit.player.core.DazzerPointsState.cycle() },
+                                        onClick = { app.dazzit.player.core.DazzerPointsState.cycle(searchDazzerCtx) },
                                         tag = "settings_search_dazzer_points_mode",
+                                    )
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Analytics,
+                                        title = "Play Counts Pill",
+                                        checked = searchPlayCountPill,
+                                        tag = "settings_search_play_counts_pill",
+                                        onToggle = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, searchDazzerCtx) },
                                     )
                                     SettingsNavRow(
                                         icon = Icons.Outlined.ManageSearch,
@@ -2610,7 +2620,9 @@ fun SettingsScreen(
                                     }
                                     DiagnosticsOverviewCard(telemetry = telemetry)
                                     val diagContext = androidx.compose.ui.platform.LocalContext.current
+                                    remember(diagContext) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(diagContext) }
                                     val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
+                                    val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
                                     Surface(
                                         shape = ContinuousRoundedShape(HigRadius.group),
                                         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -2618,19 +2630,35 @@ fun SettingsScreen(
                                             .fillMaxWidth()
                                             .padding(horizontal = 4.dp, vertical = 4.dp),
                                     ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
-                                            TextButton(
-                                                onClick = { app.dazzit.player.core.DazzerPointsState.cycle() },
-                                                modifier = Modifier.testTag("settings_dazzer_points_mode_btn"),
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
                                             ) {
-                                                Text(dazzerMode.title)
+                                                Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
+                                                TextButton(
+                                                    onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
+                                                    modifier = Modifier.testTag("settings_dazzer_points_mode_btn"),
+                                                ) {
+                                                    Text(dazzerMode.title)
+                                                }
+                                            }
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Text("Play Counts Pill", style = MaterialTheme.typography.bodyMedium)
+                                                app.dazzit.player.ui.hig.HigSwitch(
+                                                    checked = showPlayCountPill,
+                                                    onCheckedChange = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, diagContext) },
+                                                    modifier = Modifier.testTag("settings_play_counts_pill_switch"),
+                                                )
                                             }
                                         }
                                     }

@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.8-nightly.8: Persist Dazzer Points Badge, Top-Right Badge Hierarchy & Play Counts Pill
+
+- **Fixed Dazzer Points badge resetting on every update (`DazzerPoints.kt`):** Audited all `core/` state objects — **`DazzerPointsState`** was the **only** preference object missing `SharedPreferences` persistence (`AudioUiEnhancementPrefs`, `CustomPlayerBarsPrefs`, `GamingModePrefs`, `PitchPreservingTempoPrefs`, `SpeakerAutoEqEngine`, `KeepScreenOnPrefs`, `PlaybackAutoRulesPrefs`, and `CustomLayoutStudioPrefs` all persist properly). Persisted both `display_mode` and new `show_play_count_pill` in `dazzit_dazzer_points_prefs`.
+- **Top-right badge hierarchy & Play Counts pill (`AudioCodecBadge.kt`, `XmbNowPlayingScreen.kt`, `SettingsScreen.kt`):** Reordered `FidelityStatusWithCodecBadge` to: **Fidelity badge → Codec badge → `[Dazzer Points badge | Play Counts pill]`** side by side, with a new **Play Counts Pill** switch right beside **Dazzer Points Badge** in Settings.
+
 ## v1.0.8-nightly.7: Fix Dead-Center `Home` + `Queue` Overlap on ~360dp Phones (`anchor == 2`)
 
 - **Fixed `XmbNowPlayingScreen.kt`:** Replaced the hardcoded `maxWidth >= 316.dp + gap * 2` check for `navAlign = Alignment.Center` with **`maxWidth >= (rightGroupWidth + gap) * 2 + navBtnSize + 16.dp`**, mathematically preventing `Home` from ever colliding with `QueueFlickButton` on ~360–412 dp phones (and keeping it cleanly pinned to `CenterStart`).

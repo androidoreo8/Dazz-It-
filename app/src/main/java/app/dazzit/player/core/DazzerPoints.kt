@@ -1,6 +1,7 @@
 package app.dazzit.player.core
 
 import app.dazzit.player.core.LocalCodec
+import android.content.Context
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,21 +43,57 @@ data class DazzerPointsResult(
 )
 
 object DazzerPointsState {
+    private const val PREFS = "dazzit_dazzer_points_prefs"
+    private const val KEY_MODE = "display_mode"
+    private const val KEY_PLAY_COUNT_PILL = "show_play_count_pill"
+
     private val _displayMode = MutableStateFlow(DazzerPointsDisplayMode.OFF)
     val displayMode: StateFlow<DazzerPointsDisplayMode> = _displayMode.asStateFlow()
 
-    fun setDisplayMode(mode: DazzerPointsDisplayMode) {
-        _displayMode.value = mode
+    private val _showPlayCountPill = MutableStateFlow(false)
+    val showPlayCountPill: StateFlow<Boolean> = _showPlayCountPill.asStateFlow()
+
+    @Volatile
+    private var loaded = false
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val savedMode = prefs.getString(KEY_MODE, null)
+            _displayMode.value = DazzerPointsDisplayMode.entries
+                .firstOrNull { it.name == savedMode }
+                ?: DazzerPointsDisplayMode.OFF
+            _showPlayCountPill.value = prefs.getBoolean(KEY_PLAY_COUNT_PILL, false)
+            loaded = true
+        }
     }
 
-    fun cycle(): DazzerPointsDisplayMode {
+    fun setDisplayMode(mode: DazzerPointsDisplayMode, context: Context? = null) {
+        _displayMode.value = mode
+        context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putString(KEY_MODE, mode.name)
+            ?.apply()
+    }
+
+    fun setShowPlayCountPill(enabled: Boolean, context: Context? = null) {
+        _showPlayCountPill.value = enabled
+        context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            ?.edit()
+            ?.putBoolean(KEY_PLAY_COUNT_PILL, enabled)
+            ?.apply()
+    }
+
+    fun cycle(context: Context? = null): DazzerPointsDisplayMode {
         val next = when (_displayMode.value) {
             DazzerPointsDisplayMode.OFF -> DazzerPointsDisplayMode.NUMBER_ONLY
             DazzerPointsDisplayMode.NUMBER_ONLY -> DazzerPointsDisplayMode.GRADE_ONLY
             DazzerPointsDisplayMode.GRADE_ONLY -> DazzerPointsDisplayMode.BOTH
             DazzerPointsDisplayMode.BOTH -> DazzerPointsDisplayMode.OFF
         }
-        _displayMode.value = next
+        setDisplayMode(next, context)
         return next
     }
 }
