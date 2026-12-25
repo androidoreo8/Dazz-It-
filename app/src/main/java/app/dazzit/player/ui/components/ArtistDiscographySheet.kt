@@ -134,9 +134,8 @@ fun ArtistDiscographySheet(
                             HigListRow(
                                 title = track.title,
                                 subtitle = track.album.ifBlank { track.artist },
-                                leading = {
-                                    Icon(Icons.Outlined.MusicNote, contentDescription = null, tint = colors.secondaryLabel)
-                                },
+                                leadingIcon = Icons.Outlined.MusicNote,
+                                leadingTint = colors.secondaryLabel,
                                 onClick = {
                                     onPlayTrack(track)
                                     onDismiss()
@@ -149,9 +148,8 @@ fun ArtistDiscographySheet(
                             HigListRow(
                                 title = album,
                                 subtitle = "${tracks.size} track${if (tracks.size == 1) "" else "s"}",
-                                leading = {
-                                    Icon(Icons.Outlined.Album, contentDescription = null, tint = colors.secondaryLabel)
-                                },
+                                leadingIcon = Icons.Outlined.Album,
+                                leadingTint = colors.secondaryLabel,
                                 onClick = {
                                     tracks.firstOrNull()?.let {
                                         onPlayTrack(it)
@@ -176,9 +174,8 @@ fun ArtistDiscographySheet(
                                 HigListRow(
                                     title = album,
                                     subtitle = "${tracks.size} track${if (tracks.size == 1) "" else "s"}",
-                                    leading = {
-                                        Icon(Icons.Outlined.Album, contentDescription = null, tint = colors.secondaryLabel)
-                                    },
+                                    leadingIcon = Icons.Outlined.Album,
+                                    leadingTint = colors.secondaryLabel,
                                     onClick = {
                                         tracks.firstOrNull()?.let {
                                             onPlayTrack(it)
