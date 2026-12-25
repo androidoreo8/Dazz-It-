@@ -1,5 +1,34 @@
 # Status
 
+## v1.0.6-nightly.5: Weak-DAP Performance Optimizations, Notification Pill Fix, Obby Miniplayer Parity & TB321FU Verification
+
+- **Device Verification (`LENOVO TB321FU`, Android API 35):** **`10 passed · 0 failed · 3 pending`**. Rust `fidelity.rs` authority active (`dazzit-core v0.0.1`). Pending: P3 AudioTrack fallback & user notice, P4.1 Offline Saved & eviction (`0 saved tracks`), P4.1 Prefer Local & Mixed Queue.
+- **Weak-DAP / Performance Mode Optimizations (`LowEndChipsetProfile.kt`, `HigTokens.kt`, `HigNavigation.kt`, `ObbyShellChrome.kt`, `StitchChrome.kt`):**
+  - Added `LowEndChipsetProfile` detecting Surfans F20 Pro+ (`MT6762 / k62v1 / PowerVR GE8320`), Galaxy A04 (`MT6765`), and other entry-level/low-RAM chipsets.
+  - Skips Haze Gaussian blurs automatically when either `LocalDeepPerformanceMode` is on or a weak chipset is detected.
+  - Eliminates `18.dp` `shadowElevation` GPU pass on `ObbyFloatingMiniplayer` in Performance Mode / weak chipsets.
+  - Caps `StitchTrackArtwork` decode size to `256 px` in Performance Mode / weak chipsets (4×–16× less bitmap RAM).
+- **Notification Pill Fix (`MainActivity.kt`):** Preserves `lastPillText` during exit so it no longer collapses into a circle icon while sliding up; tapping expands into a rounded card showing full text + `Dismiss` + contextual bottom-right issue button (`Audio Settings` / `Sources` / `Settings`).
+- **Obby Shell Parity (`ObbyShellChrome.kt`):** Added optional `bufferedMs` + 3-segment buffered progress edge to `ObbyFloatingMiniplayer`.
+
+## v1.0.6-nightly.4: Home Revamp & CI Fixes
+
+- Removed mood pills (`All`/`Focus`/etc.), top-right `History` button, `Trip Playlist` chip, and generated taglines from `HomeScreen.kt` / `Streaming.kt`.
+- Fixed `HdmiArcOutput.kt` (`encodings.toList().mapNotNull`) and `PeqScreen.kt` (`defaultMinSize` import).
+
+## v1.0.6-nightly.3: Resonāda Parity Modules & CI Fix
+
+- Fixed `HigListRow` `leadingIcon` parameter in `ArtistDiscographySheet.kt`.
+- Added `HdmiArcOutput.kt`, `CustomLayoutStudioPrefs.kt`, `PitchPreservingTempoPrefs.kt`, `AlbumTagOverridesStore.kt`, and `AlbumTagEditorSheet.kt`.
+
+## v1.0.6-nightly.2: Surfans ES9018, FiiO DSD Native, Gaming Mode, TIDAL, Serein, Nested Folders, Faster Squig & PEQ Controls
+
+- Added verified Surfans F20 Pro+ (`ES9018` HW volume/gain, BesLoudness, wired direct focus) detection & pipeline reporting.
+- Added FiiO `FiiODPA` DSD Native guide implementation (`FiioDapDsdNative.kt`).
+- Added Gaming Mode (`GamingModePrefs.kt`, `GamingModeCard`) with per-app background trigger list & Valorant Mobile preset.
+- Added `TidalClient.kt` + `TidalStreamingSettingsCard` and `SereinAddonSetupCard`.
+- Fixed nested folder hierarchy in `FolderFileManager.kt`, boosted Squig.link crawler to 24 workers with streaming results, replaced all PEQ sliders with `PeqNumericField` (`−`/`+` steppers + scrub-to-adjust + exact typing), and added `View Drag` / `Touch Edit` mode buttons to `FullscreenPeqCurveDialog.kt`.
+
 ## v1.0.6-nightly.1: Direct USB Auto-Takeover & Accurate Pipeline Transport Label
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.5-nightly.9` → **`v1.0.6-nightly.1`** (`versionCode = 53`).

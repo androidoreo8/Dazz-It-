@@ -78,9 +78,10 @@ fun HigLargeTitleBar(
     val (largeAlpha, inlineAlpha) = higTitleAlphas(f)
     val activeHaze = hazeState ?: LocalHigHazeState.current
     val deepPerf = LocalDeepPerformanceMode.current
+    val weakChip = app.dazzit.player.core.LowEndChipsetProfile.detect(androidx.compose.ui.platform.LocalContext.current).disableHeavyBlur
 
     val containerModifier = if (f > 0.05f) {
-        if (activeHaze != null && !deepPerf) {
+        if (activeHaze != null && !deepPerf && !weakChip) {
             Modifier.hazeEffect(
                 state = activeHaze,
                 style = HigMaterial.Thin.toHazeStyle(colors.isDark),

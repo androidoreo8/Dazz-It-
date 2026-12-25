@@ -364,6 +364,7 @@ fun ObbyFloatingMiniplayer(
     onTogglePlayPause: () -> Unit,
     onDismissMiniplayer: () -> Unit,
     modifier: Modifier = Modifier,
+    bufferedMs: Long = 0L,
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
@@ -378,7 +379,12 @@ fun ObbyFloatingMiniplayer(
 
     val safeDuration = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
     val progress = if (safeDuration > 0L) (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) else 0f
+    val bufferedFraction = if (safeDuration > 0L && bufferedMs > 0L) {
+        (bufferedMs.toFloat() / safeDuration.toFloat()).coerceIn(progress, 1f)
+    } else progress
 
+    val deepPerf = LocalDeepPerformanceMode.current
+    val weakChip = app.dazzit.player.core.LowEndChipsetProfile.detect(androidx.compose.ui.platform.LocalContext.current).disableHeavyBlur
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -389,7 +395,7 @@ fun ObbyFloatingMiniplayer(
                 .fillMaxWidth()
                 .height(60.dp)
                 .graphicsLayer {
-                    shadowElevation = 18.dp.toPx()
+                    shadowElevation = if (deepPerf || weakChip) 0f else 18.dp.toPx()
                     shape = pillShape
                     clip = false
                 }
@@ -500,6 +506,15 @@ fun ObbyFloatingMiniplayer(
                         modifier = Modifier.size(22.dp),
                     )
                 }
+            }
+            if (bufferedFraction > progress + 0.002f) {
+                HigProgressBar(
+                    progress = bufferedFraction,
+                    height = 2.5.dp,
+                    trackColor = Color.Transparent,
+                    fillColor = Color.White.copy(alpha = 0.28f),
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
             }
             if (progress > 0.002f) {
                 HigProgressBar(

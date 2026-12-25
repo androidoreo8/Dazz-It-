@@ -665,13 +665,20 @@ fun StitchTrackArtwork(
     blurRadiusDp: androidx.compose.ui.unit.Dp = 0.dp,
 ) {
     val context = LocalContext.current
-    val uriKey = uri?.toString()
-    val artState = remember(uriKey, maxDimPx) {
-        mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, maxDimPx) })
+    val deepPerf = LocalDeepPerformanceMode.current
+    val perfProfile = remember(context) { app.dazzit.player.core.LowEndChipsetProfile.detect(context) }
+    val effectiveMaxDimPx = if ((perfProfile.isWeakChipset || deepPerf) && (maxDimPx == 0 || maxDimPx > perfProfile.recommendedArtworkMaxPx)) {
+        minOf(256, if (perfProfile.recommendedArtworkMaxPx > 0) perfProfile.recommendedArtworkMaxPx else 256)
+    } else {
+        maxDimPx
     }
-    LaunchedEffect(uriKey, maxDimPx) {
-        if (uri != null && EmbeddedArtCache.getCached(uri, maxDimPx) == null && !EmbeddedArtCache.isKnownMiss(uri)) {
-            EmbeddedArtCache.load(context, uri, maxDimPx)?.let { loaded ->
+    val uriKey = uri?.toString()
+    val artState = remember(uriKey, effectiveMaxDimPx) {
+        mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, effectiveMaxDimPx) })
+    }
+    LaunchedEffect(uriKey, effectiveMaxDimPx) {
+        if (uri != null && EmbeddedArtCache.getCached(uri, effectiveMaxDimPx) == null && !EmbeddedArtCache.isKnownMiss(uri)) {
+            EmbeddedArtCache.load(context, uri, effectiveMaxDimPx)?.let { loaded ->
                 artState.value = loaded
             }
         }

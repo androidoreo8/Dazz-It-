@@ -1906,21 +1906,55 @@ class MainActivity : ComponentActivity() {
                     }
                     }
 
-                    // Global top floating pill notification styled identically to Update Pill Preview
+                    // Global top floating pill notification:
+                    // - Preserves last text during exit so it never shrinks into a lone circle while sliding up.
+                    // - Tapping expands in place to show full untruncated text (never dismisses on first tap).
+                    // - Shows a bottom-right action button when the notification reports a problem/issue.
+                    var lastPillText by remember { mutableStateOf("") }
+                    var pillExpanded by remember { mutableStateOf(false) }
+                    LaunchedEffect(uiState.transientStatus) {
+                        val incoming = uiState.transientStatus
+                        if (!incoming.isNullOrBlank()) {
+                            lastPillText = incoming
+                        } else {
+                            pillExpanded = false
+                        }
+                    }
+                    val displayPillText = uiState.transientStatus ?: lastPillText
+                    val pillLower = displayPillText.lowercase()
+                    val isIssuePill = pillLower.contains("fail") ||
+                        pillLower.contains("error") ||
+                        pillLower.contains("could not") ||
+                        pillLower.contains("couldn't") ||
+                        pillLower.contains("unable") ||
+                        pillLower.contains("disconnect") ||
+                        pillLower.contains("missing") ||
+                        pillLower.contains("denied") ||
+                        pillLower.contains("blocked") ||
+                        pillLower.contains("warning") ||
+                        pillLower.contains("stopped") ||
+                        pillLower.contains("no usb") ||
+                        pillLower.contains("unverified") ||
+                        pillLower.contains("permission")
+                    val issueActionLabel = when {
+                        pillLower.contains("usb") || pillLower.contains("dac") || pillLower.contains("output") || pillLower.contains("audio") || pillLower.contains("dsd") -> "Audio Settings"
+                        pillLower.contains("login") || pillLower.contains("sign in") || pillLower.contains("token") || pillLower.contains("spotify") || pillLower.contains("qobuz") || pillLower.contains("tidal") -> "Sources"
+                        isIssuePill -> "Settings"
+                        else -> null
+                    }
                     AnimatedVisibility(
                         visible = uiState.transientStatus != null,
                         enter = if (!motion.enabled) {
                             EnterTransition.None
                         } else {
                             slideInVertically(motion.smoothSpringSpec()) { -it } +
-                                scaleIn(initialScale = 0.88f, animationSpec = motion.microSpringSpec()) +
+                                scaleIn(initialScale = 0.92f, animationSpec = motion.microSpringSpec()) +
                                 fadeIn(motion.microSpringSpec())
                         },
                         exit = if (!motion.enabled) {
                             ExitTransition.None
                         } else {
                             slideOutVertically(motion.smoothSpringSpec()) { -it } +
-                                scaleOut(targetScale = 0.90f, animationSpec = motion.microSpringSpec()) +
                                 fadeOut(motion.microSpringSpec())
                         },
                         modifier = Modifier
@@ -1928,51 +1962,123 @@ class MainActivity : ComponentActivity() {
                             .statusBarsPadding()
                             .padding(top = 12.dp, start = 20.dp, end = 20.dp),
                     ) {
+                        val pillShape = RoundedCornerShape(if (pillExpanded) 20.dp else 999.dp)
                         Surface(
                             modifier = Modifier
                                 .widthIn(max = 360.dp)
                                 .animateContentSize(motion.microSpringSpec())
-                                .clip(RoundedCornerShape(999.dp))
+                                .clip(pillShape)
                                 .border(
                                     width = 1.dp,
-                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-                                    shape = RoundedCornerShape(999.dp),
+                                    color = if (isIssuePill) {
+                                        MaterialTheme.colorScheme.error.copy(alpha = 0.72f)
+                                    } else {
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.72f)
+                                    },
+                                    shape = pillShape,
                                 )
-                                .clickable { vm.clearTransientStatus() }
+                                .clickable { pillExpanded = !pillExpanded }
                                 .testTag("top_notification_pill"),
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                            shape = pillShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
                             shadowElevation = 6.dp,
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            if (pillExpanded) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.NotificationsActive,
-                                        contentDescription = "Notification",
-                                        tint = MaterialTheme.colorScheme.onPrimary,
-                                        modifier = Modifier.size(16.dp),
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    if (isIssuePill) MaterialTheme.colorScheme.error
+                                                    else MaterialTheme.colorScheme.primary,
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.NotificationsActive,
+                                                contentDescription = "Notification",
+                                                tint = if (isIssuePill) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = displayPillText,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        app.dazzit.player.ui.hig.HigButton(
+                                            text = "Dismiss",
+                                            style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
+                                            size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                                            onClick = {
+                                                pillExpanded = false
+                                                vm.clearTransientStatus()
+                                            },
+                                        )
+                                        if (issueActionLabel != null) {
+                                            Spacer(Modifier.width(6.dp))
+                                            app.dazzit.player.ui.hig.HigButton(
+                                                text = issueActionLabel,
+                                                style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                                                size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                                                onClick = {
+                                                    pillExpanded = false
+                                                    vm.clearTransientStatus()
+                                                    navigateTopLevel(PrimaryNavTab.SETTINGS)
+                                                },
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (isIssuePill) MaterialTheme.colorScheme.error
+                                                else MaterialTheme.colorScheme.primary,
+                                            )
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.NotificationsActive,
+                                            contentDescription = "Notification",
+                                            tint = if (isIssuePill) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = displayPillText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(end = 6.dp),
                                     )
                                 }
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = uiState.transientStatus.orEmpty(),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(end = 6.dp),
-                                )
                             }
                         }
                     }
