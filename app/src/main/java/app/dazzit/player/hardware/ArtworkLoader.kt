@@ -117,6 +117,7 @@ object ArtworkLoader {
 
         val autoOnlineFile = MetadataAndArtResolver.artworkAutoCacheFile(context, uri)
         val rawBytes = extractEmbeddedBytes(context, uri)
+            ?: extractFlacPictureBytes(context, uri)
             ?: findSiblingFolderArtBytes(context, uri)
             ?: return@withContext fileArtwork(autoOnlineFile, maxDimPx)
         if (rawBytes.isEmpty()) {
@@ -164,6 +165,101 @@ object ArtworkLoader {
         } finally {
             runCatching { retriever.release() }
         }
+    }
+
+    /**
+     * Pure-Kotlin fallback for FLAC PICTURE metadata blocks (RFC 9639, block type 6).
+     * Fixes missing covers on large 24/192 FLACs and SAF content:// URIs where Android's
+     * MediaMetadataRetriever.embeddedPicture returns null without throwing.
+     */
+    private fun extractFlacPictureBytes(context: Context, uri: Uri): ByteArray? {
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val magic = ByteArray(4)
+                if (!readFully(stream, magic, 4)) return@use null
+                if (magic[0] != 'f'.code.toByte() ||
+                    magic[1] != 'L'.code.toByte() ||
+                    magic[2] != 'a'.code.toByte() ||
+                    magic[3] != 'C'.code.toByte()
+                ) {
+                    return@use null
+                }
+                val hdr = ByteArray(4)
+                var blocksRead = 0
+                while (blocksRead < 64) {
+                    if (!readFully(stream, hdr, 4)) return@use null
+                    val isLast = (hdr[0].toInt() and 0x80) != 0
+                    val blockType = hdr[0].toInt() and 0x7F
+                    val blockLen = ((hdr[1].toInt() and 0xFF) shl 16) or
+                        ((hdr[2].toInt() and 0xFF) shl 8) or
+                        (hdr[3].toInt() and 0xFF)
+                    if (blockType == 6 && blockLen in 32..MAX_SOURCE_BYTES) {
+                        val block = ByteArray(blockLen)
+                        if (!readFully(stream, block, blockLen)) return@use null
+                        val picBytes = parseFlacPictureBlock(block)
+                        if (picBytes != null && picBytes.isNotEmpty()) return@use picBytes
+                    } else if (blockLen > 0) {
+                        if (!skipFully(stream, blockLen.toLong())) return@use null
+                    }
+                    if (isLast) break
+                    blocksRead++
+                }
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun parseFlacPictureBlock(block: ByteArray): ByteArray? {
+        var pos = 0
+        fun readIntBE(): Int {
+            if (pos + 4 > block.size) return -1
+            val v = ((block[pos].toInt() and 0xFF) shl 24) or
+                ((block[pos + 1].toInt() and 0xFF) shl 16) or
+                ((block[pos + 2].toInt() and 0xFF) shl 8) or
+                (block[pos + 3].toInt() and 0xFF)
+            pos += 4
+            return v
+        }
+        if (readIntBE() < 0) return null // pictureType
+        val mimeLen = readIntBE()
+        if (mimeLen < 0 || pos + mimeLen > block.size) return null
+        pos += mimeLen
+        val descLen = readIntBE()
+        if (descLen < 0 || pos + descLen > block.size) return null
+        pos += descLen
+        if (pos + 16 > block.size) return null
+        pos += 16 // width, height, depth, indexed colors
+        val dataLen = readIntBE()
+        if (dataLen <= 0 || dataLen > MAX_SOURCE_BYTES || pos + dataLen > block.size) return null
+        return block.copyOfRange(pos, pos + dataLen)
+    }
+
+    private fun readFully(stream: java.io.InputStream, buf: ByteArray, len: Int): Boolean {
+        var offset = 0
+        while (offset < len) {
+            val n = stream.read(buf, offset, len - offset)
+            if (n <= 0) return false
+            offset += n
+        }
+        return true
+    }
+
+    private fun skipFully(stream: java.io.InputStream, count: Long): Boolean {
+        var remaining = count
+        val scratch = ByteArray(4096)
+        while (remaining > 0) {
+            val skipped = stream.skip(remaining)
+            if (skipped > 0) {
+                remaining -= skipped
+            } else {
+                val n = stream.read(scratch, 0, minOf(remaining, scratch.size.toLong()).toInt())
+                if (n <= 0) return false
+                remaining -= n
+            }
+        }
+        return true
     }
 
     private fun findSiblingFolderArtBytes(context: Context, audioUri: Uri): ByteArray? {

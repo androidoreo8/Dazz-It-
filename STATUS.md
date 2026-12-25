@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.9-nightly.1: Direct FLAC `PICTURE` Block (Type 6) Artwork Fallback
+
+- **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.8-nightly.9` → **`v1.0.9-nightly.1`** (`versionCode = 80`).
+- **Fixed missing embedded art on large/SAF FLAC files (`ArtworkLoader.kt`):** Added a pure-Kotlin RFC 9639 FLAC `PICTURE` (block type 6) stream parser fallback after `MediaMetadataRetriever.embeddedPicture` returns `null`, working cleanly for both `file://` and SAF `content://` URIs (verified on `175 - SawanoHiroyuki[nZk] - Avid.flac`, `30 MB`, `297,848-byte` `PICTURE` block).
+
 ## v1.0.8-nightly.9: Dedicated `Speaker EQ` Tab, 20Hz–20kHz Display Sweep & Full Squig PEQ Controls
 
 - **Dedicated `Speaker EQ` pill tab (`PeqScreen.kt`, `SettingsScreen.kt`):** Moved `SpeakerAutoEqCard` out of Settings into its own **`Speaker EQ`** tab right beside **`Tone & DSP`** inside the DSP & Equalizer screen.
