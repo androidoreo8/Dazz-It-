@@ -21,6 +21,10 @@ data class FreeformModuleState(
     val scale: Float = 1f,
     val collapsed: Boolean = false,
     val hidden: Boolean = false,
+    val xFraction: Float = 0.5f,
+    val yFraction: Float = 0.5f,
+    val widthFraction: Float = 0.92f,
+    val zOrder: Int = 0,
 )
 
 data class FreeformLayoutPreset(
@@ -28,14 +32,29 @@ data class FreeformLayoutPreset(
     val modules: Map<FreeformModuleId, FreeformModuleState>,
 )
 
+enum class DeckLayoutMode(val label: String) {
+    STACK("Stack"),
+    FREEFORM("Freeform"),
+}
+
 data class FreeformLayoutStoreState(
     val activePresetName: String = "Default",
+    val layoutMode: DeckLayoutMode = DeckLayoutMode.STACK,
     val modules: Map<FreeformModuleId, FreeformModuleState> = defaultFreeformModules(),
+    val moduleOrder: List<FreeformModuleId> = FreeformModuleId.entries.toList(),
     val presets: List<FreeformLayoutPreset> = builtInFreeformPresets(),
 )
 
 fun defaultFreeformModules(): Map<FreeformModuleId, FreeformModuleState> =
-    FreeformModuleId.entries.associateWith { FreeformModuleState() }
+    FreeformModuleId.entries.associateWith { id ->
+        when (id) {
+            FreeformModuleId.STAGE -> FreeformModuleState(xFraction = 0.5f, yFraction = 0.28f, widthFraction = 0.94f, zOrder = 1)
+            FreeformModuleId.TITLE -> FreeformModuleState(xFraction = 0.5f, yFraction = 0.60f, widthFraction = 0.92f, zOrder = 2)
+            FreeformModuleId.DOCK -> FreeformModuleState(xFraction = 0.5f, yFraction = 0.70f, widthFraction = 0.92f, zOrder = 3)
+            FreeformModuleId.PROGRESS -> FreeformModuleState(xFraction = 0.5f, yFraction = 0.79f, widthFraction = 0.92f, zOrder = 4)
+            FreeformModuleId.CONTROLS -> FreeformModuleState(xFraction = 0.5f, yFraction = 0.90f, widthFraction = 0.94f, zOrder = 5)
+        }
+    }
 
 fun builtInFreeformPresets(): List<FreeformLayoutPreset> = listOf(
     FreeformLayoutPreset("Default", defaultFreeformModules()),
@@ -129,7 +148,9 @@ object FreeformLayoutPrefs {
                 styleKey,
                 JSONObject().apply {
                     put("active", s.activePresetName)
+                    put("mode", s.layoutMode.name)
                     put("modules", encodeModules(s.modules))
+                    put("order", JSONArray().apply { s.moduleOrder.forEach { put(it.name) } })
                     put("custom_presets", presetsArr)
                 },
             )
@@ -165,9 +186,44 @@ object FreeformLayoutPrefs {
                 offsetX = it.offsetX.coerceIn(-280f, 280f),
                 offsetY = it.offsetY.coerceIn(-360f, 360f),
                 scale = it.scale.coerceIn(0.65f, 1.35f),
+                xFraction = it.xFraction.coerceIn(0.08f, 0.92f),
+                yFraction = it.yFraction.coerceIn(0.06f, 0.94f),
+                widthFraction = it.widthFraction.coerceIn(0.45f, 1.0f),
             )
         }
         cur.copy(modules = cur.modules + (id to updated))
+    }
+
+    fun bringToFront(context: Context, styleKey: String, id: FreeformModuleId) =
+        mutateStyle(context, styleKey) { cur ->
+            val maxZ = cur.modules.values.maxOfOrNull { it.zOrder } ?: 0
+            val existing = cur.modules[id] ?: FreeformModuleState()
+            if (existing.zOrder == maxZ && maxZ > 0) return@mutateStyle cur
+            cur.copy(modules = cur.modules + (id to existing.copy(zOrder = maxZ + 1)))
+        }
+
+    fun setLayoutMode(
+        context: Context,
+        styleKey: String,
+        mode: DeckLayoutMode,
+    ) = mutateStyle(context, styleKey) { cur ->
+        cur.copy(layoutMode = mode)
+    }
+
+    fun moveModule(
+        context: Context,
+        styleKey: String,
+        id: FreeformModuleId,
+        delta: Int,
+    ) = mutateStyle(context, styleKey) { cur ->
+        val list = cur.moduleOrder.toMutableList()
+        val idx = list.indexOf(id)
+        if (idx == -1) return@mutateStyle cur
+        val target = (idx + delta).coerceIn(0, list.lastIndex)
+        if (target == idx) return@mutateStyle cur
+        list.removeAt(idx)
+        list.add(target, id)
+        cur.copy(moduleOrder = list)
     }
 
     fun applyPreset(context: Context, styleKey: String, preset: FreeformLayoutPreset) =
@@ -175,6 +231,7 @@ object FreeformLayoutPrefs {
             cur.copy(
                 activePresetName = preset.name,
                 modules = defaultFreeformModules() + preset.modules,
+                moduleOrder = FreeformModuleId.entries.toList(),
             )
         }
 
@@ -191,6 +248,10 @@ object FreeformLayoutPrefs {
         applyPreset(context, styleKey, builtInFreeformPresets().first())
     }
 
+    fun restoreState(context: Context, styleKey: String, snapshot: FreeformLayoutStoreState) {
+        mutateStyle(context, styleKey) { snapshot }
+    }
+
     private fun parseAllStyles(raw: String?): Map<String, FreeformLayoutStoreState> {
         if (raw.isNullOrBlank()) return emptyMap()
         return runCatching {
@@ -201,11 +262,15 @@ object FreeformLayoutPrefs {
                 val k = keys.next()
                 val o = root.optJSONObject(k) ?: continue
                 val active = o.optString("active", "Default").ifBlank { "Default" }
+                val mode = DeckLayoutMode.entries.firstOrNull { it.name == o.optString("mode") } ?: DeckLayoutMode.STACK
                 val mods = parseModules(o.optJSONObject("modules")?.toString()) ?: defaultFreeformModules()
+                val order = parseOrder(o.optJSONArray("order"))
                 val custom = parsePresets(o.optJSONArray("custom_presets")?.toString())
                 result[k] = FreeformLayoutStoreState(
                     activePresetName = active,
+                    layoutMode = mode,
                     modules = mods,
+                    moduleOrder = order,
                     presets = builtInFreeformPresets() + custom,
                 )
             }
@@ -224,6 +289,10 @@ object FreeformLayoutPrefs {
                         put("s", m.scale.toDouble())
                         put("c", m.collapsed)
                         put("h", m.hidden)
+                        put("xf", m.xFraction.toDouble())
+                        put("yf", m.yFraction.toDouble())
+                        put("wf", m.widthFraction.toDouble())
+                        put("z", m.zOrder)
                     },
                 )
             }
@@ -236,16 +305,35 @@ object FreeformLayoutPrefs {
             val result = defaultFreeformModules().toMutableMap()
             FreeformModuleId.entries.forEach { id ->
                 val m = obj.optJSONObject(id.name) ?: return@forEach
+                val def = result[id] ?: FreeformModuleState()
                 result[id] = FreeformModuleState(
-                    offsetX = m.optDouble("x", 0.0).toFloat(),
-                    offsetY = m.optDouble("y", 0.0).toFloat(),
-                    scale = m.optDouble("s", 1.0).toFloat().coerceIn(0.65f, 1.35f),
-                    collapsed = m.optBoolean("c", false),
-                    hidden = m.optBoolean("h", false),
+                    offsetX = m.optDouble("x", def.offsetX.toDouble()).toFloat(),
+                    offsetY = m.optDouble("y", def.offsetY.toDouble()).toFloat(),
+                    scale = m.optDouble("s", def.scale.toDouble()).toFloat().coerceIn(0.65f, 1.35f),
+                    collapsed = m.optBoolean("c", def.collapsed),
+                    hidden = m.optBoolean("h", def.hidden),
+                    xFraction = m.optDouble("xf", def.xFraction.toDouble()).toFloat().coerceIn(0.08f, 0.92f),
+                    yFraction = m.optDouble("yf", def.yFraction.toDouble()).toFloat().coerceIn(0.06f, 0.94f),
+                    widthFraction = m.optDouble("wf", def.widthFraction.toDouble()).toFloat().coerceIn(0.45f, 1.0f),
+                    zOrder = m.optInt("z", def.zOrder),
                 )
             }
             result
         }.getOrNull()
+    }
+
+    private fun parseOrder(arr: JSONArray?): List<FreeformModuleId> {
+        val defaults = FreeformModuleId.entries.toList()
+        if (arr == null || arr.length() == 0) return defaults
+        return runCatching {
+            val seen = mutableListOf<FreeformModuleId>()
+            for (i in 0 until arr.length()) {
+                val id = FreeformModuleId.entries.firstOrNull { it.name == arr.optString(i) } ?: continue
+                if (id !in seen) seen.add(id)
+            }
+            defaults.forEach { if (it !in seen) seen.add(it) }
+            seen
+        }.getOrDefault(defaults)
     }
 
     private fun parsePresets(raw: String?): List<FreeformLayoutPreset> {

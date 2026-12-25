@@ -793,6 +793,7 @@ fun XmbNowPlayingScreen(
                         else -> Alignment.CenterEnd
                     }
 
+                    val minimizeClearance = if (layoutPrefs.minAnchor == 0 && !isSplitLandscape && navAlign == Alignment.CenterStart) 56.dp else 0.dp
                     val showNavButton = fitsSideBySide
                     if (showNavButton) {
                         PlayerNavTargetButton(
@@ -810,6 +811,7 @@ fun XmbNowPlayingScreen(
                             },
                             modifier = Modifier
                                 .align(navAlign)
+                                .padding(start = minimizeClearance)
                                 .zIndex(2f),
                         )
                     }

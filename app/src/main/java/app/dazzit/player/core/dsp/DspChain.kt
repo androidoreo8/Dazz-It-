@@ -158,6 +158,32 @@ object DspChainComposer {
         )
     }
 
+    /**
+     * Merges live overlay filter bands (EasyEQ & Speaker AutoEQ) onto the composed preset
+     * with optional negative headroom protection so boosted bands never clip playback.
+     */
+    fun mergeOverlayBands(
+        base: PeqPreset?,
+        extraBands: List<PeqBand>,
+        applyLimiterHeadroom: Boolean = true,
+        label: String = "Composed",
+    ): PeqPreset? {
+        if (extraBands.isEmpty()) return base
+        val mergedBands = (base?.bands.orEmpty() + extraBands).filter { it.enabled }
+        val maxBoost = if (applyLimiterHeadroom) {
+            extraBands.maxOfOrNull { it.gainDb.coerceAtLeast(0f) } ?: 0f
+        } else {
+            0f
+        }
+        val preampDb = (base?.preampDb ?: 0f) - (maxBoost * 0.85f)
+        if (mergedBands.isEmpty() && abs(preampDb) <= 0.01f) return null
+        return PeqPreset(
+            name = base?.name ?: label,
+            preampDb = preampDb,
+            bands = mergedBands,
+        )
+    }
+
     fun changesAudio(
         peqEnabled: Boolean,
         peqPreset: PeqPreset,

@@ -95,10 +95,12 @@ import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.PlaybackMode
+import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.FidelityStatusWithCodecBadge
+import app.dazzit.player.ui.components.FreeformEditableModule
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
@@ -470,8 +472,10 @@ internal fun AnalogNowPlayingShell(
                                     .then(if (unclippedFullScreenStage) Modifier else Modifier.clipToBounds()),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
-                                    stageVisual(activeTrack, progress) { showInfoSheet = true }
+                                FreeformEditableModule(id = FreeformModuleId.STAGE) {
+                                    CompositionLocalProvider(LocalPlayerControlsVisible provides controlsVisible) {
+                                        stageVisual(activeTrack, progress) { showInfoSheet = true }
+                                    }
                                 }
                             }
 
@@ -541,6 +545,7 @@ internal fun AnalogNowPlayingShell(
                 modifier = ctrlMod,
                 verticalArrangement = if (isSplitLandscape) Arrangement.Center else Arrangement.Bottom,
             ) {
+                FreeformEditableModule(id = FreeformModuleId.TITLE) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -609,6 +614,7 @@ internal fun AnalogNowPlayingShell(
                         )
                     }
                 }
+                }
 
                 Column(
                     modifier = Modifier
@@ -620,6 +626,7 @@ internal fun AnalogNowPlayingShell(
                         ),
                     verticalArrangement = Arrangement.spacedBy(if (isCompactVertical) 6.dp else 10.dp),
                 ) {
+                    FreeformEditableModule(id = FreeformModuleId.DOCK) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -641,7 +648,9 @@ internal fun AnalogNowPlayingShell(
                                 .background(MaterialTheme.colorScheme.primary),
                         )
                     }
+                    }
 
+                    FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                     Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                         SeekbarWithVolumeHud(
                             positionMs = uiState.positionMs,
@@ -662,6 +671,7 @@ internal fun AnalogNowPlayingShell(
                             } else 0f,
                         )
                     }
+                    }
 
                     val navTarget = settings.playerNavButtonTarget
                     val latestSwipeUp by rememberUpdatedState(settings.playSwipeUpAction)
@@ -680,6 +690,7 @@ internal fun AnalogNowPlayingShell(
                     val latestPidazzIt by rememberUpdatedState(app.dazzit.player.ui.components.LocalPidazzItTrigger.current)
                     val latestOnCycleMode by rememberUpdatedState(onCyclePlaybackMode)
 
+                    FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -701,6 +712,7 @@ internal fun AnalogNowPlayingShell(
                         }
                         val navBtnSize = adaptive.transportButtonSize
 
+                        val minimizeClearance = if (layoutPrefs.minAnchor == 0 && !isSplitLandscape && navAlign == Alignment.CenterStart) 56.dp else 0.dp
                         PlayerNavTargetButton(
                             target = navTarget,
                             onClick = {
@@ -716,6 +728,7 @@ internal fun AnalogNowPlayingShell(
                             },
                             modifier = Modifier
                                 .align(navAlign)
+                                .padding(start = minimizeClearance)
                                 .zIndex(2f),
                         )
 
@@ -886,6 +899,7 @@ internal fun AnalogNowPlayingShell(
                                 )
                             }
                         }
+                    }
                     }
                 }
             }

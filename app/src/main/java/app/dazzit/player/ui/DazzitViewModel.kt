@@ -901,6 +901,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     init {
         runCatching { corePlayer.setObserver(observer) }
         runCatching { UiSoundEngine.init(application) }
+        runCatching { app.dazzit.player.core.EasyEqPrefs.ensureLoaded(application) }
+        runCatching { app.dazzit.player.core.SpeakerAutoEqEngine.ensureLoaded(application) }
+        runCatching { app.dazzit.player.core.UnavailableTracksStore.ensureLoaded(application) }
+        viewModelScope.launch {
+            app.dazzit.player.core.EasyEqPrefs.state.collect { syncDspChain() }
+        }
+        viewModelScope.launch {
+            app.dazzit.player.core.SpeakerAutoEqEngine.state.collect { syncDspChain() }
+        }
         PlaybackSessionBridge.registerTransport(sessionTransport)
         // Wire live A/B & ABX Compare audio path hooks across all decks.
         var savedEqBeforeAb: Boolean? = null
@@ -1596,7 +1605,33 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 throw e
             } catch (_: Exception) {
                 reader?.close()
-                _uiState.update { it.copy(transientStatus = "Stream unavailable") }
+                // Fallback: verify local library & enabled addon sources before declaring missing.
+                val localFallback = withContext(Dispatchers.IO) { runCatching { localMatch(track) }.getOrNull() }
+                if (localFallback != null) {
+                    app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
+                    _uiState.update { it.copy(transientStatus = "Playing local") }
+                    play(localFallback, null)
+                    return@launch
+                }
+                val addonFound = withContext(Dispatchers.IO) {
+                    val addons = _uiState.value.settings.addonSources.normalized().sources.filter { it.enabled && it.url.isNotBlank() }
+                    addons.any { entry ->
+                        runCatching { AddonSourceManager.probeAddonMetadata(entry, moduleSecurityRepo) }.getOrNull()?.isSuccess == true
+                    }
+                }
+                app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
+                val msg = if (addonFound) {
+                    "Stream unavailable (metadata found in addon)"
+                } else {
+                    "Missing from all fetched sources"
+                }
+                _uiState.update { st ->
+                    st.copy(
+                        queue = st.queue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) },
+                        upNextQueue = st.upNextQueue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) },
+                        transientStatus = msg,
+                    )
+                }
                 return@launch
             }
             _uiState.update { it.copy(transientStatus = if (prepared.videoId == null) "Playing local" else null) }

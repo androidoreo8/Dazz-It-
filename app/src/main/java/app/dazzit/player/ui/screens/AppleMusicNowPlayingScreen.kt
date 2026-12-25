@@ -84,7 +84,9 @@ import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.hardware.LyricsResolver
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
+import app.dazzit.player.ui.components.FreeformEditableModule
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.formatDurationMs
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -515,6 +517,7 @@ fun AppleMusicNowPlayingScreen(
             }
 
             // Title, Artist & Favorite heart
+            FreeformEditableModule(id = FreeformModuleId.TITLE) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -552,8 +555,10 @@ fun AppleMusicNowPlayingScreen(
                     )
                 }
             }
+            }
 
             // Seekbar + time labels + optional Lossless badge
+            FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Slider(
                     value = progress,
@@ -600,8 +605,10 @@ fun AppleMusicNowPlayingScreen(
                     )
                 }
             }
+            }
 
             // Large bold transport controls
+            FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
@@ -645,6 +652,7 @@ fun AppleMusicNowPlayingScreen(
                         modifier = Modifier.size(38.dp),
                     )
                 }
+            }
             }
 
             if (config.showQuickVolumeSlider) {

@@ -1,7 +1,13 @@
 package app.dazzit.player.ui
 
 import app.dazzit.player.core.DazzitCorePlayer
+import app.dazzit.player.core.EasyEqPrefs
+import app.dazzit.player.core.FilterKind
+import app.dazzit.player.core.PeqBand
+import app.dazzit.player.core.SPEAKER_OCTAVE_BANDS_HZ
+import app.dazzit.player.core.SpeakerAutoEqEngine
 import app.dazzit.player.core.dsp.DspChainComposer
+import kotlin.math.abs
 import app.dazzit.player.core.dsp.ReplayGainEngine
 import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.core.dsp.ReplayGainSettings
@@ -41,7 +47,49 @@ internal class PlaybackDsp(
         val gain = extras.replayGain.trackGain(track, st.playbackMode)
         val balanceActive = kotlin.math.abs(settings.channelBalance) > 0.005f
         app.dazzit.player.core.dsp.PcmEffects.globalChannelBalance = settings.channelBalance.coerceIn(-1f, 1f)
-        val composed = DspChainComposer.composeEffectivePreset(st.eqEnabled, st.eqPreset, extras)
+        val baseComposed = DspChainComposer.composeEffectivePreset(st.eqEnabled, st.eqPreset, extras)
+        val overlayBands = buildList<PeqBand> {
+            val easy = EasyEqPrefs.state.value.activeProfile
+            if (easy.enabled) {
+                if (abs(easy.bassDepth) > 0.01f) {
+                    add(PeqBand(true, FilterKind.LOW_SHELF, 90f, easy.bassDepth * 7.5f, 0.707f))
+                }
+                if (abs(easy.clarityAir) > 0.01f) {
+                    add(PeqBand(true, FilterKind.PEAKING, 2800f, easy.clarityAir * 4.5f, 1.0f))
+                    add(PeqBand(true, FilterKind.HIGH_SHELF, 9500f, easy.clarityAir * 3.5f, 0.707f))
+                }
+                if (abs(easy.roomWidth) > 0.01f) {
+                    add(PeqBand(true, FilterKind.PEAKING, 420f, -1.2f * easy.roomWidth, 1.1f))
+                    add(PeqBand(true, FilterKind.HIGH_SHELF, 11000f, 2.5f * easy.roomWidth, 0.707f))
+                }
+                if (abs(easy.loudnessComfort) > 0.01f) {
+                    add(PeqBand(true, FilterKind.LOW_SHELF, 70f, 3.5f * easy.loudnessComfort, 0.707f))
+                    add(PeqBand(true, FilterKind.HIGH_SHELF, 10000f, 2.0f * easy.loudnessComfort, 0.707f))
+                }
+            }
+            val spk = SpeakerAutoEqEngine.state.value
+            if (spk.speakerProfileEnabled) {
+                spk.speakerPeqBands.forEach { b ->
+                    if (abs(b.gainDb) >= 0.05f) {
+                        add(PeqBand(true, FilterKind.PEAKING, b.freqHz, b.gainDb, b.q))
+                    }
+                }
+                spk.speakerGeqBands.forEachIndexed { idx, gain ->
+                    val freq = SPEAKER_OCTAVE_BANDS_HZ.getOrNull(idx) ?: return@forEachIndexed
+                    if (abs(gain) >= 0.05f) {
+                        add(PeqBand(true, FilterKind.PEAKING, freq, gain, 1.414f))
+                    }
+                }
+            }
+        }
+        val limiterOn = EasyEqPrefs.state.value.activeProfile.outputLimiter ||
+            SpeakerAutoEqEngine.state.value.speakerProfileEnabled
+        val composed = DspChainComposer.mergeOverlayBands(
+            base = baseComposed,
+            extraBands = overlayBands,
+            applyLimiterHeadroom = limiterOn,
+            label = if (SpeakerAutoEqEngine.state.value.speakerProfileEnabled) "Speaker EQ" else "EasyEQ",
+        )
         corePlayer.setEq(composed)
         corePlayer.setDitherActive(DspChainComposer.nonEqActive(extras) || balanceActive)
         localEngine.setEqPreset(composed)
