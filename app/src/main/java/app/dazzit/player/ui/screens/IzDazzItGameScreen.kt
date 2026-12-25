@@ -240,6 +240,41 @@ private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispa
     all.distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }.shuffled()
 }
 
+/**
+ * Supplements iTunes Search with Deezer's public global top charts (no API key required,
+ * fast direct 30s MP3 previews) for a massive, recognizable SongSpot-grade track pool.
+ */
+private suspend fun fetchDeezerChartQuizTracks(): List<QuizTrack> = withContext(Dispatchers.IO) {
+    runCatching {
+        val req = Request.Builder().url("https://api.deezer.com/chart/0/tracks?limit=100").build()
+        quizHttpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return@use emptyList()
+            val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@use emptyList()
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val preview = obj.optString("preview")
+                    val title = obj.optString("title")
+                    val artist = obj.optJSONObject("artist")?.optString("name").orEmpty()
+                    val album = obj.optJSONObject("album")?.optString("title").orEmpty()
+                    val cover = obj.optJSONObject("album")?.optString("cover_big").orEmpty().ifBlank { null }
+                    if (preview.isNotBlank() && title.isNotBlank()) {
+                        add(
+                            QuizTrack(
+                                title = title,
+                                artist = artist,
+                                album = album,
+                                artworkUrl = cover,
+                                previewUrl = preview,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
 private suspend fun fetchYouTubeQuizTracks(
     session: app.dazzit.player.stream.InnerTubeSession? = null,
 ): List<QuizTrack> = withContext(Dispatchers.IO) {
@@ -512,9 +547,13 @@ internal fun IzDazzItGameScreen(
                         .map { QuizTrack(it.title, it.artist, it.album, libraryTrack = it) }
                 }
 
-                // Prefer direct 30s studio previews first so 1.5s snippets actually play immediately!
-                IzDazzItMode.PUBLIC_DATABASE -> fetchPublicQuizTracks()
-                    .ifEmpty { fetchYouTubeQuizTracks(innerTubeSession) }
+                // Combine Apple Music/iTunes Search (same catalog SongSpot uses) + Deezer Global Top 100 charts!
+                IzDazzItMode.PUBLIC_DATABASE -> {
+                    val combined = (fetchPublicQuizTracks() + fetchDeezerChartQuizTracks())
+                        .distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }
+                        .shuffled()
+                    combined.ifEmpty { fetchYouTubeQuizTracks(innerTubeSession) }
+                }
             }
             pool = resolved
             isLoadingPool = false
@@ -652,12 +691,15 @@ internal fun IzDazzItGameScreen(
                 Column {
                     Text(
                         text = "Iz Dazz It?",
-                        style = HigType.largeTitle.copy(fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.5).sp),
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.8).sp,
+                        ),
                         color = Color.White,
                     )
                     Text(
                         text = selectedMode?.title ?: "Identify the track from the shortest snippet",
-                        style = HigType.footnote,
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.secondaryLabel,
                     )
                 }
@@ -691,26 +733,26 @@ internal fun IzDazzItGameScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("GRADE", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("GRADE", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp), color = colors.tertiaryLabel)
                     Text(
                         text = currentGrade,
-                        style = HigType.title2.copy(fontWeight = FontWeight.ExtraBold),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = gradeColor(currentGrade),
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("STREAK", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("STREAK", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp), color = colors.tertiaryLabel)
                     Text(
                         text = "$streak",
-                        style = HigType.title2.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                     )
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("BEST", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("BEST", style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.0.sp), color = colors.tertiaryLabel)
                     Text(
                         text = bestGrade,
-                        style = HigType.title2.copy(fontWeight = FontWeight.ExtraBold),
+                        style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         color = gradeColor(bestGrade),
                     )
                 }
@@ -719,7 +761,7 @@ internal fun IzDazzItGameScreen(
             if (selectedMode == null) {
                 Text(
                     text = "CHOOSE A MODE",
-                    style = HigType.caption1.copy(letterSpacing = 1.2.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
                     color = colors.tertiaryLabel,
                 )
                 IzDazzItMode.entries.forEach { mode ->
@@ -748,8 +790,8 @@ internal fun IzDazzItGameScreen(
                             Icon(mode.icon, contentDescription = null, tint = mode.accent, modifier = Modifier.size(24.dp))
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(mode.title, style = HigType.headline.copy(fontWeight = FontWeight.Bold), color = Color.White)
-                            Text(mode.subtitle, style = HigType.footnote, color = colors.secondaryLabel)
+                            Text(mode.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White)
+                            Text(mode.subtitle, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
                         }
                         Box(
                             modifier = Modifier
@@ -757,7 +799,7 @@ internal fun IzDazzItGameScreen(
                                 .background(mode.accent.copy(alpha = 0.16f))
                                 .padding(horizontal = 10.dp, vertical = 4.dp),
                         ) {
-                            Text(mode.badge, style = HigType.caption2.copy(fontWeight = FontWeight.Bold), color = mode.accent)
+                            Text(mode.badge, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = mode.accent)
                         }
                     }
                 }
@@ -768,11 +810,11 @@ internal fun IzDazzItGameScreen(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         CircularProgressIndicator(color = stageAccent)
-                        Text("Loading tracks…", style = HigType.subheadline, color = colors.secondaryLabel)
+                        Text("Loading tracks…", style = MaterialTheme.typography.bodyMedium, color = colors.secondaryLabel)
                     }
                 }
             } else if (currentTrack == null) {
-                Text(feedback ?: "No tracks available for this mode.", style = HigType.body, color = colors.secondaryLabel)
+                Text(feedback ?: "No tracks available for this mode.", style = MaterialTheme.typography.bodyMedium, color = colors.secondaryLabel)
                 HigButton(
                     text = "Back to Modes",
                     onClick = { selectedMode = null },
@@ -830,7 +872,7 @@ internal fun IzDazzItGameScreen(
                                     isActiveSlot -> "Guess #${slot + 1} (${SNIPPET_LABELS[slot]})"
                                     else -> ""
                                 },
-                                style = HigType.subheadline.copy(
+                                style = MaterialTheme.typography.bodyMedium.copy(
                                     fontWeight = if (isCorrectSlot || isActiveSlot) FontWeight.SemiBold else FontWeight.Normal,
                                 ),
                                 color = when {
@@ -846,7 +888,7 @@ internal fun IzDazzItGameScreen(
                             )
                             Text(
                                 text = SNIPPET_LABELS[slot],
-                                style = HigType.caption2,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = if (isActiveSlot) stageAccent else colors.tertiaryLabel,
                             )
                         }
@@ -881,10 +923,10 @@ internal fun IzDazzItGameScreen(
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(currentTrack.title, style = HigType.headline.copy(fontWeight = FontWeight.Bold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(currentTrack.artist, style = HigType.subheadline, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(currentTrack.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(currentTrack.artist, style = MaterialTheme.typography.bodyMedium, color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (currentTrack.album.isNotBlank()) {
-                                Text(currentTrack.album, style = HigType.caption1, color = colors.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(currentTrack.album, style = MaterialTheme.typography.bodySmall, color = colors.tertiaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -950,7 +992,7 @@ internal fun IzDazzItGameScreen(
                     ) {
                         Text(
                             text = if (isBuffering) "Buffering…" else "0:00",
-                            style = HigType.caption1,
+                            style = MaterialTheme.typography.labelSmall,
                             color = colors.secondaryLabel,
                         )
                         Box(
@@ -984,7 +1026,7 @@ internal fun IzDazzItGameScreen(
                         }
                         Text(
                             text = SNIPPET_LABELS[stepIndex],
-                            style = HigType.caption1.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = stageAccent,
                         )
                     }
@@ -1015,7 +1057,7 @@ internal fun IzDazzItGameScreen(
                             ) {
                                 Text(
                                     text = "${match.title} — ${match.artist}",
-                                    style = HigType.subheadline,
+                                    style = MaterialTheme.typography.bodyMedium,
                                     color = Color.White,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -1070,7 +1112,7 @@ internal fun IzDazzItGameScreen(
                 if (!feedback.isNullOrBlank()) {
                     Text(
                         text = feedback.orEmpty(),
-                        style = HigType.footnote,
+                        style = MaterialTheme.typography.bodySmall,
                         color = if (revealed && feedback!!.startsWith("Nailed")) Color(0xFF34D399) else colors.secondaryLabel,
                     )
                 }
