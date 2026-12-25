@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.9-nightly.8: Intuitive "Edit Layout" Customization Across All Music Player UIs
+
+- **Per-style `FreeformLayoutPrefs.kt`:** Stores independent drag offsets, scale (`0.65×–1.35×`), collapse/hide flags, and presets (`Default`, `Compact`, `Minimal`, plus custom user-saved presets) keyed by `PlayerUiStyle.name` in `dazzit_freeform_layout_prefs` (with legacy single-style migration).
+- **Shared `FreeformDeckEditHost` (`FreeformLayoutOverlay.kt`, `NowPlayingDeckHost.kt`):** Wired across all 7 music Player UIs (`Default`, `Dazzle`, `Cover Flow`, `Cassette Tape`, `Vinyl Turntable`, `CD Player`, `CD Tray`), adding a subtle top-left customize pill when idle and subtle gridlines + bright yellow vertical center-snap guide + floating dark OLED HIG toolbar (`Save`, `Reset`, `Done`, preset pills) when editing. Leaves `dazu!` and `dazhu` rhythm games untouched.
+- **Draggable modules (`XmbNowPlayingScreen.kt`, `CoverFlowNowPlayingScreen.kt`):** Wrapped `Cover / Stage`, `Title & Artist`, `Tools Dock`, `Progress Bar`, and `Controls` in `FreeformEditableModule` for 1-finger drag, haptic center-snap, resize (`−`/`+`), collapse, and hide controls.
+- **Skipped `LyricsWindowHost` swap:** `CanvasLyricsStage` already renders richer viewports (`CINEMA`, `KARAOKE_STAGE`, `MINIMAL_SINGLE_LINE`, `APPLE_MUSIC_SIDE_BY_SIDE`, `SPOTIFY`, `YOUTUBE_MUSIC`) with romanization, `lyricsBehavior`, and auto-scroll yield/resume, so swapping to the simpler `LyricsWindowHost` would have regressed existing behavior.
+
 ## v1.0.9-nightly.7: Fix `SpotifyPlaylistSyncCard` Compile Errors, Add `DESIGN.md` & Anti-Slop Token Polish
 
 - **Fixed `StorageAndSyncSettingsCards.kt` CI error (`51738875143`):** Replaced `vm.spotifyLogin` → `vm.spotify` and `Surface` → `androidx.compose.material3.Surface`.

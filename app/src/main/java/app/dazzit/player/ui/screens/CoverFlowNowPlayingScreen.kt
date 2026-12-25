@@ -117,6 +117,8 @@ import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.DixxitMixerSheet
+import app.dazzit.player.core.FreeformModuleId
+import app.dazzit.player.ui.components.FreeformEditableModule
 import app.dazzit.player.ui.components.XmbAudioPipelineSheet
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -536,6 +538,7 @@ fun CoverFlowNowPlayingScreen(
                             durationMs = uiState.durationMs,
                             onOpenFullLyrics = onToggleLyrics,
                         )
+                        FreeformEditableModule(id = FreeformModuleId.DOCK) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -557,6 +560,8 @@ fun CoverFlowNowPlayingScreen(
                                     .background(MaterialTheme.colorScheme.primary),
                             )
                         }
+                        }
+                        FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 positionMs = uiState.positionMs,
@@ -575,6 +580,8 @@ fun CoverFlowNowPlayingScreen(
                                 } else 0f,
                             )
                         }
+                        }
+                        FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                         CoverFlowTransportBar(
                             uiState = uiState,
                             alpha = bottomButtonsAlpha,
@@ -715,6 +722,7 @@ fun CoverFlowNowPlayingScreen(
                             durationMs = uiState.durationMs,
                             onOpenFullLyrics = onToggleLyrics,
                         )
+                        FreeformEditableModule(id = FreeformModuleId.DOCK) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -736,6 +744,8 @@ fun CoverFlowNowPlayingScreen(
                                     .background(MaterialTheme.colorScheme.primary),
                             )
                         }
+                        }
+                        FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 positionMs = uiState.positionMs,
@@ -754,6 +764,8 @@ fun CoverFlowNowPlayingScreen(
                                 } else 0f,
                             )
                         }
+                        }
+                        FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                         CoverFlowTransportBar(
                             uiState = uiState,
                             alpha = bottomButtonsAlpha,

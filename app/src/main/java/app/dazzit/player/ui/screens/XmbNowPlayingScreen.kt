@@ -112,11 +112,13 @@ import app.dazzit.player.ui.PlaybackMode
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
+import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.FidelityStatusWithCodecBadge
+import app.dazzit.player.ui.components.FreeformEditableModule
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal
@@ -460,54 +462,56 @@ fun XmbNowPlayingScreen(
                             ) {
                                 val stageW = maxWidth * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
                                 val stageH = maxHeight * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
-                                PaintDropletArtworkSplashReveal(
-                                    transitionState = sharedCtx?.paintDropletState,
-                                    isCircular = false,
-                                    cornerRadius = defaultCfg.artworkCornerDp.dp,
-                                    artworkAlpha = 1f,
-                                    modifier = Modifier
-                                        .size(width = stageW, height = stageH)
-                                        .onGloballyPositioned { coords ->
-                                            val rect = coords.boundsInRoot()
-                                            if (rect.width > 1f && rect.height > 1f) {
-                                                sharedCtx?.onPlayerArtworkBoundsChanged(rect)
+                                FreeformEditableModule(id = FreeformModuleId.STAGE) {
+                                    PaintDropletArtworkSplashReveal(
+                                        transitionState = sharedCtx?.paintDropletState,
+                                        isCircular = false,
+                                        cornerRadius = defaultCfg.artworkCornerDp.dp,
+                                        artworkAlpha = 1f,
+                                        modifier = Modifier
+                                            .size(width = stageW, height = stageH)
+                                            .onGloballyPositioned { coords ->
+                                                val rect = coords.boundsInRoot()
+                                                if (rect.width > 1f && rect.height > 1f) {
+                                                    sharedCtx?.onPlayerArtworkBoundsChanged(rect)
+                                                }
                                             }
-                                        }
-                                        .graphicsLayer {
-                                            val effectiveScale = artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
-                                            scaleX = effectiveScale
-                                            scaleY = effectiveScale
-                                        },
-                                ) {
-                                    AnimatedContent(
-                                        targetState = activeTrack?.id,
-                                        transitionSpec = {
-                                            if (!motion.enabled) {
-                                                EnterTransition.None togetherWith ExitTransition.None
-                                            } else {
-                                                fadeIn(motion.microSpringSpec()) togetherWith
-                                                    fadeOut(motion.microSpringSpec())
-                                            }
-                                        },
-                                        label = "artworkCrossfade",
-                                    ) { _ ->
-                                        Box(modifier = Modifier.fillMaxSize()) {
-                                            StitchTrackArtwork(
-                                                uri = activeTrack?.uri,
-                                                contentDescription = activeTrack?.title ?: "Track artwork",
-                                                maxDimPx = 0,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                            if (settings.canvasOnNowPlayingPoster && !uiState.activeSpotifyCanvasUrl.isNullOrBlank()) {
-                                                SpotifyCanvasBackdrop(
-                                                    canvasUrl = uiState.activeSpotifyCanvasUrl,
-                                                    isPlaying = uiState.isPlaying,
-                                                    opacity = settings.spotifyCanvasOpacity.coerceAtLeast(0.75f),
-                                                    enabled = !uiState.showLyrics,
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .testTag("now_playing_poster_canvas"),
+                                            .graphicsLayer {
+                                                val effectiveScale = artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
+                                                scaleX = effectiveScale
+                                                scaleY = effectiveScale
+                                            },
+                                    ) {
+                                        AnimatedContent(
+                                            targetState = activeTrack?.id,
+                                            transitionSpec = {
+                                                if (!motion.enabled) {
+                                                    EnterTransition.None togetherWith ExitTransition.None
+                                                } else {
+                                                    fadeIn(motion.microSpringSpec()) togetherWith
+                                                        fadeOut(motion.microSpringSpec())
+                                                }
+                                            },
+                                            label = "artworkCrossfade",
+                                        ) { _ ->
+                                            Box(modifier = Modifier.fillMaxSize()) {
+                                                StitchTrackArtwork(
+                                                    uri = activeTrack?.uri,
+                                                    contentDescription = activeTrack?.title ?: "Track artwork",
+                                                    maxDimPx = 0,
+                                                    modifier = Modifier.fillMaxSize(),
                                                 )
+                                                if (settings.canvasOnNowPlayingPoster && !uiState.activeSpotifyCanvasUrl.isNullOrBlank()) {
+                                                    SpotifyCanvasBackdrop(
+                                                        canvasUrl = uiState.activeSpotifyCanvasUrl,
+                                                        isPlaying = uiState.isPlaying,
+                                                        opacity = settings.spotifyCanvasOpacity.coerceAtLeast(0.75f),
+                                                        enabled = !uiState.showLyrics,
+                                                        modifier = Modifier
+                                                            .fillMaxSize()
+                                                            .testTag("now_playing_poster_canvas"),
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -599,6 +603,7 @@ fun XmbNowPlayingScreen(
                 verticalArrangement = if (isSplitLandscape) Arrangement.Center else Arrangement.Bottom,
             ) {
                 // Track Identity (fades with Text Fade)
+                FreeformEditableModule(id = FreeformModuleId.TITLE) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -681,6 +686,7 @@ fun XmbNowPlayingScreen(
                         }
                     }
                 }
+                }
 
                 // LOWER STACK: Swiping XMB Dock -> Seekbar -> Bottom Transport Row
                 Column(
@@ -695,6 +701,7 @@ fun XmbNowPlayingScreen(
                 ) {
 
                 // Smooth exponential-momentum detached action dock (zero subtext underneath)
+                FreeformEditableModule(id = FreeformModuleId.DOCK) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -717,8 +724,10 @@ fun XmbNowPlayingScreen(
                             .background(MaterialTheme.colorScheme.primary),
                     )
                 }
+                }
 
                 // Seekbar Zone
+                FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                 Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                     SeekbarWithVolumeHud(
                         positionMs = uiState.positionMs,
@@ -736,6 +745,7 @@ fun XmbNowPlayingScreen(
                             ((uiState.positionMs + uiState.streamBufferMs).toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
                         } else 0f,
                     )
+                }
                 }
 
                 // Bottom Transport Row: Customizable Home/Library Nav + Mode & Play/Pause Flick
@@ -757,6 +767,7 @@ fun XmbNowPlayingScreen(
                 val latestPidazzIt by rememberUpdatedState(app.dazzit.player.ui.components.LocalPidazzItTrigger.current)
                 val latestOnCycleMode by rememberUpdatedState(onCyclePlaybackMode)
 
+                FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1017,6 +1028,7 @@ fun XmbNowPlayingScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }

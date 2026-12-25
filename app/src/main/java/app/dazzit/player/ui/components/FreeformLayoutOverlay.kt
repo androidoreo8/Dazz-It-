@@ -1,0 +1,483 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DashboardCustomize
+import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.UnfoldLess
+import androidx.compose.material.icons.outlined.UnfoldMore
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.dazzit.player.core.FreeformLayoutPrefs
+import app.dazzit.player.core.FreeformLayoutStoreState
+import app.dazzit.player.core.FreeformModuleId
+import app.dazzit.player.core.FreeformModuleState
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigSheet
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.rememberHigColors
+import kotlin.math.abs
+
+val LocalFreeformStyleKey = compositionLocalOf { "DEFAULT" }
+val LocalFreeformEditMode = compositionLocalOf { false }
+val LocalFreeformSnapCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
+
+/**
+ * Wraps any music Player UI deck so it shares the same intuitive Edit Layout host:
+ * subtle top-left customize pill when idle, and gridlines + yellow center-snap guide
+ * + floating preset/Save/Reset/Done toolbar when editing.
+ */
+@Composable
+fun FreeformDeckEditHost(
+    styleKey: String,
+    enabled: Boolean = true,
+    showFloatingTrigger: Boolean = true,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    LaunchedEffect(context) { FreeformLayoutPrefs.ensureLoaded(context) }
+
+    val states by FreeformLayoutPrefs.states.collectAsState()
+    val editingStyleKey by FreeformLayoutPrefs.editingStyleKey.collectAsState()
+    val editMode = enabled && editingStyleKey == styleKey
+    var snapCenterX by remember(styleKey) { mutableStateOf(false) }
+
+    val storeState = FreeformLayoutPrefs.stateFor(states, styleKey)
+
+    CompositionLocalProvider(
+        LocalFreeformStyleKey provides styleKey,
+        LocalFreeformEditMode provides editMode,
+        LocalFreeformSnapCallback provides { snapCenterX = it },
+    ) {
+        Box(modifier = modifier.fillMaxSize()) {
+            content()
+
+            if (editMode) {
+                FreeformGridGuidesOverlay(snapCenterX = snapCenterX)
+                FreeformEditToolbar(
+                    styleKey = styleKey,
+                    storeState = storeState,
+                    onDone = {
+                        snapCenterX = false
+                        FreeformLayoutPrefs.setEditing(null)
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding(),
+                )
+            } else if (enabled && showFloatingTrigger) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = HigSpacing.x2, top = 10.dp)
+                        .size(HigSpacing.minTouch)
+                        .zIndex(30f)
+                        .higPressable()
+                        .clickable { FreeformLayoutPrefs.setEditing(styleKey) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF0A0F1A).copy(alpha = 0.56f))
+                            .border(higHairline(), Color.White.copy(alpha = 0.16f), CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.DashboardCustomize,
+                            contentDescription = "Edit player layout",
+                            tint = Color.White.copy(alpha = 0.85f),
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Draws subtle alignment gridlines and a bright yellow center-snap vertical guide
+ * while a user is dragging a Now Playing module in Edit Layout mode.
+ */
+@Composable
+fun FreeformGridGuidesOverlay(
+    snapCenterX: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    Canvas(modifier = modifier.fillMaxSize().zIndex(40f)) {
+        val step = size.width / 6f
+        for (i in 1 until 6) {
+            val x = step * i
+            drawLine(
+                color = accent.copy(alpha = 0.20f),
+                start = Offset(x, 0f),
+                end = Offset(x, size.height),
+                strokeWidth = 1f,
+            )
+        }
+        val yStep = size.height / 10f
+        for (j in 1 until 10) {
+            val y = yStep * j
+            drawLine(
+                color = accent.copy(alpha = 0.14f),
+                start = Offset(0f, y),
+                end = Offset(size.width, y),
+                strokeWidth = 1f,
+            )
+        }
+        if (snapCenterX) {
+            val cx = size.width / 2f
+            drawLine(
+                color = Color(0xFFFFD166),
+                start = Offset(cx, 0f),
+                end = Offset(cx, size.height),
+                strokeWidth = 3f,
+            )
+        }
+    }
+}
+
+/**
+ * Wraps any Now Playing module so it renders cleanly at its saved offset/scale
+ * in normal mode, and exposes drag-to-reposition + scale/collapse/hide controls in Edit Mode.
+ */
+@Composable
+fun FreeformEditableModule(
+    id: FreeformModuleId,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val styleKey = LocalFreeformStyleKey.current
+    val editMode = LocalFreeformEditMode.current
+    val onSnapCenterChanged = LocalFreeformSnapCallback.current
+    val states by FreeformLayoutPrefs.states.collectAsState()
+    val state = FreeformLayoutPrefs.stateFor(states, styleKey).modules[id] ?: FreeformModuleState()
+
+    FreeformEditableModule(
+        styleKey = styleKey,
+        id = id,
+        state = state,
+        editMode = editMode,
+        onSnapCenterChanged = onSnapCenterChanged,
+        modifier = modifier,
+        content = content,
+    )
+}
+
+@Composable
+fun FreeformEditableModule(
+    styleKey: String,
+    id: FreeformModuleId,
+    state: FreeformModuleState,
+    editMode: Boolean,
+    onSnapCenterChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    if (state.hidden && !editMode) return
+
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val accent = MaterialTheme.colorScheme.primary
+    var dragX by remember(styleKey, state.offsetX, editMode) { mutableFloatStateOf(state.offsetX) }
+    var dragY by remember(styleKey, state.offsetY, editMode) { mutableFloatStateOf(state.offsetY) }
+    var wasSnapped by remember { mutableStateOf(false) }
+
+    val shape = remember { ContinuousRoundedShape(HigRadius.group) }
+
+    Box(
+        modifier = modifier
+            .graphicsLayer {
+                translationX = if (editMode) dragX else state.offsetX
+                translationY = if (editMode) dragY else state.offsetY
+                scaleX = state.scale
+                scaleY = state.scale
+                alpha = if (state.hidden && editMode) 0.35f else 1f
+            }
+            .then(
+                if (editMode) {
+                    Modifier
+                        .border(higHairline() * 2, accent.copy(alpha = 0.72f), shape)
+                        .pointerInput(styleKey, id, editMode) {
+                            detectDragGestures(
+                                onDragEnd = {
+                                    wasSnapped = false
+                                    onSnapCenterChanged(false)
+                                    FreeformLayoutPrefs.updateModule(context, styleKey, id) {
+                                        it.copy(offsetX = dragX, offsetY = dragY)
+                                    }
+                                },
+                                onDragCancel = {
+                                    wasSnapped = false
+                                    onSnapCenterChanged(false)
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    val nextX = dragX + amount.x
+                                    val snapped = abs(nextX) < 14f
+                                    if (snapped && !wasSnapped) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    wasSnapped = snapped
+                                    onSnapCenterChanged(snapped)
+                                    dragX = if (snapped) 0f else nextX.coerceIn(-280f, 280f)
+                                    dragY = (dragY + amount.y).coerceIn(-360f, 360f)
+                                },
+                            )
+                        }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (editMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF0A101D).copy(alpha = 0.88f))
+                        .padding(horizontal = HigSpacing.x1, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = id.label,
+                        style = HigType.caption2.copy(fontWeight = FontWeight.Bold),
+                        color = accent,
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Remove,
+                            contentDescription = "Shrink ${id.label}",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    FreeformLayoutPrefs.updateModule(context, styleKey, id) {
+                                        it.copy(scale = (it.scale - 0.08f).coerceAtLeast(0.65f))
+                                    }
+                                },
+                        )
+                        Icon(
+                            imageVector = Icons.Outlined.Add,
+                            contentDescription = "Grow ${id.label}",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    FreeformLayoutPrefs.updateModule(context, styleKey, id) {
+                                        it.copy(scale = (it.scale + 0.08f).coerceAtMost(1.35f))
+                                    }
+                                },
+                        )
+                        Icon(
+                            imageVector = if (state.collapsed) Icons.Outlined.UnfoldMore else Icons.Outlined.UnfoldLess,
+                            contentDescription = "Collapse ${id.label}",
+                            tint = Color.White,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    FreeformLayoutPrefs.updateModule(context, styleKey, id) {
+                                        it.copy(collapsed = !it.collapsed)
+                                    }
+                                },
+                        )
+                        Icon(
+                            imageVector = if (state.hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                            contentDescription = "Toggle ${id.label}",
+                            tint = if (state.hidden) Color(0xFFF87171) else Color.White,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .clickable {
+                                    FreeformLayoutPrefs.updateModule(context, styleKey, id) {
+                                        it.copy(hidden = !it.hidden)
+                                    }
+                                },
+                        )
+                    }
+                }
+            }
+            if (!state.collapsed) {
+                content()
+            }
+        }
+    }
+}
+
+/**
+ * Floating dark OLED HIG toolbar shown at the top of any Player UI during Edit Layout mode.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun FreeformEditToolbar(
+    styleKey: String,
+    storeState: FreeformLayoutStoreState,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val colors = rememberHigColors()
+    var showSaveDialog by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .zIndex(60f)
+            .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)
+            .clip(ContinuousRoundedShape(HigRadius.sheet))
+            .background(Color(0xFF0A0F1A).copy(alpha = 0.94f))
+            .border(higHairline(), MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), ContinuousRoundedShape(HigRadius.sheet))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Edit Layout",
+                style = HigType.headline.copy(fontWeight = FontWeight.Bold),
+                color = Color.White,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                HigButton(
+                    text = "Save",
+                    leadingIcon = Icons.Outlined.Save,
+                    style = HigButtonStyle.Tinted,
+                    onClick = { showSaveDialog = true },
+                )
+                HigButton(
+                    text = "Reset",
+                    leadingIcon = Icons.Outlined.RestartAlt,
+                    style = HigButtonStyle.Gray,
+                    onClick = { FreeformLayoutPrefs.resetToDefault(context, styleKey) },
+                )
+                HigButton(
+                    text = "Done",
+                    onClick = onDone,
+                )
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            storeState.presets.forEach { preset ->
+                val selected = storeState.activePresetName == preset.name
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary
+                            else Color.White.copy(alpha = 0.08f),
+                        )
+                        .clickable { FreeformLayoutPrefs.applyPreset(context, styleKey, preset) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = preset.name,
+                        style = HigType.caption1.copy(fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium),
+                        color = if (selected) Color(0xFF04060D) else Color.White,
+                    )
+                }
+            }
+        }
+    }
+
+    if (showSaveDialog) {
+        HigSheet(onDismissRequest = { showSaveDialog = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Save Layout Preset", style = HigType.title3, color = colors.label)
+                OutlinedTextField(
+                    value = presetName,
+                    onValueChange = { presetName = it },
+                    label = { Text("Preset name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                HigButton(
+                    text = "Save Preset",
+                    enabled = presetName.isNotBlank(),
+                    onClick = {
+                        FreeformLayoutPrefs.saveCustomPreset(context, styleKey, presetName)
+                        presetName = ""
+                        showSaveDialog = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}

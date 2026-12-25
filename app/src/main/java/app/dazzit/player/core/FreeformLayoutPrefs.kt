@@ -1,0 +1,265 @@
+package app.dazzit.player.core
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+
+enum class FreeformModuleId(val label: String) {
+    STAGE("Cover / Stage"),
+    TITLE("Title & Artist"),
+    DOCK("Tools Dock"),
+    PROGRESS("Progress Bar"),
+    CONTROLS("Controls"),
+}
+
+data class FreeformModuleState(
+    val offsetX: Float = 0f,
+    val offsetY: Float = 0f,
+    val scale: Float = 1f,
+    val collapsed: Boolean = false,
+    val hidden: Boolean = false,
+)
+
+data class FreeformLayoutPreset(
+    val name: String,
+    val modules: Map<FreeformModuleId, FreeformModuleState>,
+)
+
+data class FreeformLayoutStoreState(
+    val activePresetName: String = "Default",
+    val modules: Map<FreeformModuleId, FreeformModuleState> = defaultFreeformModules(),
+    val presets: List<FreeformLayoutPreset> = builtInFreeformPresets(),
+)
+
+fun defaultFreeformModules(): Map<FreeformModuleId, FreeformModuleState> =
+    FreeformModuleId.entries.associateWith { FreeformModuleState() }
+
+fun builtInFreeformPresets(): List<FreeformLayoutPreset> = listOf(
+    FreeformLayoutPreset("Default", defaultFreeformModules()),
+    FreeformLayoutPreset(
+        "Compact",
+        FreeformModuleId.entries.associateWith { id ->
+            when (id) {
+                FreeformModuleId.STAGE -> FreeformModuleState(scale = 0.88f)
+                FreeformModuleId.DOCK -> FreeformModuleState(collapsed = true)
+                else -> FreeformModuleState()
+            }
+        },
+    ),
+    FreeformLayoutPreset(
+        "Minimal",
+        FreeformModuleId.entries.associateWith { id ->
+            when (id) {
+                FreeformModuleId.DOCK -> FreeformModuleState(hidden = true)
+                FreeformModuleId.TITLE -> FreeformModuleState(offsetY = -8f)
+                else -> FreeformModuleState()
+            }
+        },
+    ),
+)
+
+/**
+ * Persists per-style, per-module drag offsets, scale, collapse/hide flags, and custom layout presets
+ * for the intuitive "Edit Layout" mode across all music Player UIs.
+ */
+object FreeformLayoutPrefs {
+    private const val PREFS = "dazzit_freeform_layout_prefs"
+    private const val KEY_STYLES = "styles_json"
+    private const val LEGACY_KEY_ACTIVE = "active_preset"
+    private const val LEGACY_KEY_MODULES = "modules_json"
+    private const val LEGACY_KEY_CUSTOM_PRESETS = "custom_presets_json"
+
+    private val _states = MutableStateFlow<Map<String, FreeformLayoutStoreState>>(emptyMap())
+    val states: StateFlow<Map<String, FreeformLayoutStoreState>> = _states.asStateFlow()
+
+    private val _editingStyleKey = MutableStateFlow<String?>(null)
+    val editingStyleKey: StateFlow<String?> = _editingStyleKey.asStateFlow()
+
+    @Volatile
+    private var loaded = false
+
+    fun setEditing(styleKey: String?) {
+        _editingStyleKey.value = styleKey
+    }
+
+    fun stateFor(map: Map<String, FreeformLayoutStoreState>, styleKey: String): FreeformLayoutStoreState =
+        map[styleKey] ?: FreeformLayoutStoreState()
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        synchronized(this) {
+            if (loaded) return
+            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val parsed = parseAllStyles(prefs.getString(KEY_STYLES, null)).toMutableMap()
+            if (parsed.isEmpty()) {
+                val legacyActive = prefs.getString(LEGACY_KEY_ACTIVE, null)
+                val legacyMods = parseModules(prefs.getString(LEGACY_KEY_MODULES, null))
+                val legacyCustom = parsePresets(prefs.getString(LEGACY_KEY_CUSTOM_PRESETS, null))
+                if (legacyActive != null || legacyMods != null || legacyCustom.isNotEmpty()) {
+                    parsed["DEFAULT"] = FreeformLayoutStoreState(
+                        activePresetName = legacyActive ?: "Default",
+                        modules = legacyMods ?: defaultFreeformModules(),
+                        presets = builtInFreeformPresets() + legacyCustom,
+                    )
+                }
+            }
+            _states.value = parsed
+            loaded = true
+        }
+    }
+
+    private fun persist(context: Context, nextMap: Map<String, FreeformLayoutStoreState>) {
+        val root = JSONObject()
+        nextMap.forEach { (styleKey, s) ->
+            val customOnly = s.presets.filter { p -> builtInFreeformPresets().none { it.name == p.name } }
+            val presetsArr = JSONArray().apply {
+                customOnly.forEach { p ->
+                    put(
+                        JSONObject().apply {
+                            put("name", p.name)
+                            put("modules", encodeModules(p.modules))
+                        },
+                    )
+                }
+            }
+            root.put(
+                styleKey,
+                JSONObject().apply {
+                    put("active", s.activePresetName)
+                    put("modules", encodeModules(s.modules))
+                    put("custom_presets", presetsArr)
+                },
+            )
+        }
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_STYLES, root.toString())
+            .apply()
+    }
+
+    private fun mutateStyle(
+        context: Context,
+        styleKey: String,
+        transform: (FreeformLayoutStoreState) -> FreeformLayoutStoreState,
+    ) {
+        ensureLoaded(context)
+        val curMap = _states.value
+        val cur = stateFor(curMap, styleKey)
+        val nextMap = curMap + (styleKey to transform(cur))
+        _states.value = nextMap
+        persist(context, nextMap)
+    }
+
+    fun updateModule(
+        context: Context,
+        styleKey: String,
+        id: FreeformModuleId,
+        transform: (FreeformModuleState) -> FreeformModuleState,
+    ) = mutateStyle(context, styleKey) { cur ->
+        val existing = cur.modules[id] ?: FreeformModuleState()
+        val updated = transform(existing).let {
+            it.copy(
+                offsetX = it.offsetX.coerceIn(-280f, 280f),
+                offsetY = it.offsetY.coerceIn(-360f, 360f),
+                scale = it.scale.coerceIn(0.65f, 1.35f),
+            )
+        }
+        cur.copy(modules = cur.modules + (id to updated))
+    }
+
+    fun applyPreset(context: Context, styleKey: String, preset: FreeformLayoutPreset) =
+        mutateStyle(context, styleKey) { cur ->
+            cur.copy(
+                activePresetName = preset.name,
+                modules = defaultFreeformModules() + preset.modules,
+            )
+        }
+
+    fun saveCustomPreset(context: Context, styleKey: String, name: String) {
+        val clean = name.trim().take(24).ifBlank { return }
+        mutateStyle(context, styleKey) { cur ->
+            val newPreset = FreeformLayoutPreset(clean, cur.modules)
+            val nextPresets = cur.presets.filterNot { it.name.equals(clean, ignoreCase = true) } + newPreset
+            cur.copy(activePresetName = clean, presets = nextPresets)
+        }
+    }
+
+    fun resetToDefault(context: Context, styleKey: String) {
+        applyPreset(context, styleKey, builtInFreeformPresets().first())
+    }
+
+    private fun parseAllStyles(raw: String?): Map<String, FreeformLayoutStoreState> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val root = JSONObject(raw)
+            val result = mutableMapOf<String, FreeformLayoutStoreState>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val o = root.optJSONObject(k) ?: continue
+                val active = o.optString("active", "Default").ifBlank { "Default" }
+                val mods = parseModules(o.optJSONObject("modules")?.toString()) ?: defaultFreeformModules()
+                val custom = parsePresets(o.optJSONArray("custom_presets")?.toString())
+                result[k] = FreeformLayoutStoreState(
+                    activePresetName = active,
+                    modules = mods,
+                    presets = builtInFreeformPresets() + custom,
+                )
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun encodeModules(map: Map<FreeformModuleId, FreeformModuleState>): JSONObject =
+        JSONObject().apply {
+            map.forEach { (id, m) ->
+                put(
+                    id.name,
+                    JSONObject().apply {
+                        put("x", m.offsetX.toDouble())
+                        put("y", m.offsetY.toDouble())
+                        put("s", m.scale.toDouble())
+                        put("c", m.collapsed)
+                        put("h", m.hidden)
+                    },
+                )
+            }
+        }
+
+    private fun parseModules(raw: String?): Map<FreeformModuleId, FreeformModuleState>? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = defaultFreeformModules().toMutableMap()
+            FreeformModuleId.entries.forEach { id ->
+                val m = obj.optJSONObject(id.name) ?: return@forEach
+                result[id] = FreeformModuleState(
+                    offsetX = m.optDouble("x", 0.0).toFloat(),
+                    offsetY = m.optDouble("y", 0.0).toFloat(),
+                    scale = m.optDouble("s", 1.0).toFloat().coerceIn(0.65f, 1.35f),
+                    collapsed = m.optBoolean("c", false),
+                    hidden = m.optBoolean("h", false),
+                )
+            }
+            result
+        }.getOrNull()
+    }
+
+    private fun parsePresets(raw: String?): List<FreeformLayoutPreset> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.getJSONObject(i)
+                    val name = o.optString("name").trim()
+                    val mods = parseModules(o.optJSONObject("modules")?.toString()) ?: continue
+                    if (name.isNotBlank()) add(FreeformLayoutPreset(name, mods))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+}

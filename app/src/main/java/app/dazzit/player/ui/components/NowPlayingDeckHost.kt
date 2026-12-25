@@ -43,7 +43,14 @@ fun NowPlayingDeckHost(
         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
     }
 
-    when (uiState.settings.playerUiStyle) {
+    val style = uiState.settings.playerUiStyle
+    val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD
+    FreeformDeckEditHost(
+        styleKey = style.name,
+        enabled = allowFreeformEdit,
+        showFloatingTrigger = allowFreeformEdit && !uiState.showLyrics,
+    ) {
+        when (style) {
         PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
             uiState = uiState,
             onOpenAudioFile = onOpenAudioFile,
@@ -418,5 +425,6 @@ fun NowPlayingDeckHost(
             onSheetDragEnd = onSheetDragEnd,
             onSheetDragCancel = onSheetDragCancel,
         )
+        }
     }
 }
