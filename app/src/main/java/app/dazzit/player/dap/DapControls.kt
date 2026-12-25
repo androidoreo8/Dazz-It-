@@ -58,9 +58,11 @@ internal class DapControls(private val context: Context) {
         val id = (event.deviceId.toLong() shl 32) or event.keyCode.toLong()
 
         // Non-conflicting rapid-wheel safety debounce for Surfans F20 Pro+ (Android 12)
-        if ((key == Button.UP || key == Button.DOWN) && event.action == ACTION_DOWN) {
+        if ((key == Button.UP || key == Button.DOWN) && event.action == ACTION_DOWN &&
+            event.repeatCount == 0 && event.eventTime > 0L && context.mapping(key) != Action.SYSTEM
+        ) {
             val now = event.eventTime
-            if (now - lastWheelTickMs < 15L) return true
+            if (lastWheelTickMs > 0L && now > lastWheelTickMs && now - lastWheelTickMs < 15L) return true
             lastWheelTickMs = now
         }
 
