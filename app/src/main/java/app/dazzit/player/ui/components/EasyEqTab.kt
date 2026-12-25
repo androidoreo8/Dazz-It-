@@ -65,7 +65,7 @@ import kotlin.math.roundToInt
 
 private data class EasyEqDoc(val title: String, val body: String)
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun EasyEqTab(
     onApplyDazzuApo: (name: String, apoText: String) -> Unit,

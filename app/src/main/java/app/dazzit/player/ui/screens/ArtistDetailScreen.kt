@@ -439,6 +439,37 @@ fun ArtistDetailScreen(
                                 }
 
                                 if (heroTrack != null) {
+                                    var showDiscographySheet by remember { mutableStateOf(false) }
+                                    Surface(
+                                        shape = MetaPillShape,
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .applePressScale(0.94f)
+                                            .clip(MetaPillShape)
+                                            .clickable { showDiscographySheet = true }
+                                            .testTag("artist_discography_pill_btn"),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = "Discography",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                        }
+                                    }
+                                    if (showDiscographySheet) {
+                                        app.dazzit.player.ui.components.ArtistDiscographySheet(
+                                            artistName = artistName,
+                                            allTracks = uiState.queue,
+                                            onPlayTrack = { t -> onSelectTrack(t) },
+                                            onDismiss = { showDiscographySheet = false },
+                                        )
+                                    }
                                     Surface(
                                         shape = MetaPillShape,
                                         color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),

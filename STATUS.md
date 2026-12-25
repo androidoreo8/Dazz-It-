@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.9-nightly.5: Wire `AlbumTagEditorSheet`, `ArtistDiscographySheet`, `Iz Dazz It?` Grade Badge & Fix `EasyEqTab`
+
+- **Fixed `EasyEqTab.kt` CI error (`51737445452`):** Added `@OptIn(ExperimentalMaterial3Api::class)`.
+- **Wired `AlbumTagEditorSheet` (`AlbumDetailScreen.kt`):** Added top-right **Edit Tags** icon button launching non-destructive album tag overrides.
+- **Wired `ArtistDiscographySheet` (`ArtistDetailScreen.kt`):** Added **Discography** pill button in the action bar launching All Songs / Discography / Other Versions.
+- **Wired `Iz Dazz It?` Grade into Friend Leaderboards (`LeaderboardPackCodec.kt`, `DazzWazzitLeaderboardTab.kt`):** Added optional `izDazzItGrade` field and displays your `IZ <Grade>` (`S+`–`D`) badge beside `YOU` on the Leaderboard tab.
+
 ## v1.0.9-nightly.4: New `EasyEQ` First Tab, `DazzU` Wired Live & ViPER-Inspired Clean-Room Controls
 
 - **New `EasyEQ` pill tab (`EasyEqPrefs.kt`, `EasyEqTab.kt`, `PeqScreen.kt`):** Added as the **first tab** right before **`Graphic EQ`** in the Equalizer/DSP screen. Includes:

@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.HorizontalDivider
@@ -312,7 +313,36 @@ fun AlbumDetailScreen(
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
-                                Spacer(Modifier.size(48.dp))
+                                var showTagEditor by remember { mutableStateOf(false) }
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    modifier = Modifier.border(
+                                        0.75.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                        CircleShape,
+                                    ),
+                                ) {
+                                    IconButton(
+                                        onClick = { showTagEditor = true },
+                                        modifier = Modifier.testTag("album_edit_tags_btn"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Edit,
+                                            contentDescription = "Edit Tags",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                }
+                                if (showTagEditor) {
+                                    app.dazzit.player.ui.components.AlbumTagEditorSheet(
+                                        albumKey = "${lead?.artist.orEmpty()}::${lead?.album.orEmpty()}",
+                                        initialTitle = lead?.album.orEmpty(),
+                                        initialArtist = lead?.artist.orEmpty(),
+                                        onSaved = {},
+                                        onDismiss = { showTagEditor = false },
+                                    )
+                                }
                             }
 
                             // Sharp-cornered (0.dp) vinyl/album sleeve with elevated gallery shadow

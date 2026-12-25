@@ -250,11 +250,29 @@ internal fun DazzWazzitLeaderboardTab(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 if (isSelf) {
+                                    val lbCtx = LocalContext.current
+                                    val myIzGrade = remember(lbCtx) {
+                                        lbCtx.getSharedPreferences("iz_dazz_it_prefs", android.content.Context.MODE_PRIVATE)
+                                            .getString("best_grade", "—") ?: "—"
+                                    }
                                     Text(
                                         text = "YOU",
                                         style = MonoSmStyle.copy(fontSize = 10.sp),
                                         color = MaterialTheme.colorScheme.primary,
                                     )
+                                    if (myIzGrade != "—") {
+                                        Surface(
+                                            shape = RoundedCornerShape(999.dp),
+                                            color = Color(0xFFFFD166).copy(alpha = 0.16f),
+                                        ) {
+                                            Text(
+                                                text = "IZ $myIzGrade",
+                                                style = MonoSmStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                color = Color(0xFFFFD166),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             Text(

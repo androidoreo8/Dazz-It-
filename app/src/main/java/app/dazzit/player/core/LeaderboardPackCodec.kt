@@ -21,6 +21,7 @@ data class LeaderboardPackEntry(
     val abxXp: Int = 0,
     val dazuHighScore: Int = 0,
     val dazhuHighScore: Int = 0,
+    val izDazzItGrade: String = "—",
 )
 
 object LeaderboardPackCodec {
