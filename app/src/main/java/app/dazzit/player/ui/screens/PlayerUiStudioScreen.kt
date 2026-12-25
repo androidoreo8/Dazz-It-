@@ -179,6 +179,7 @@ fun PlayerUiStudioScreen(
     onRevertDeclarativeThemePack: () -> Unit = {},
     onSetPlayerDockActionIds: (List<String>) -> Unit = {},
     onSetPlayerDockButtonScale: (Float) -> Unit = {},
+    onEditPlayerLayout: (PlayerUiStyle) -> Unit = {},
 ) {
     val settings = uiState.settings
     val activeStyle = settings.playerUiStyle
@@ -249,6 +250,16 @@ fun PlayerUiStudioScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                }
+                if (activeStyle != PlayerUiStyle.DAZU_OSU && activeStyle != PlayerUiStyle.DAZHU_GD) {
+                    TextButton(
+                        onClick = { onEditPlayerLayout(activeStyle) },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("player_ui_studio_edit_layout"),
+                    ) {
+                        Text("Edit Layout")
+                    }
                 }
                 TextButton(
                     onClick = resetActiveStyle,

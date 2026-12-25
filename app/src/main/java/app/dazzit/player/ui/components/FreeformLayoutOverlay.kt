@@ -4,7 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -83,11 +83,12 @@ val LocalFreeformSnapCallback = compositionLocalOf<(Boolean) -> Unit> { {} }
  * subtle top-left customize pill when idle, and gridlines + yellow center-snap guide
  * + floating preset/Save/Reset/Done toolbar when editing.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun FreeformDeckEditHost(
     styleKey: String,
     enabled: Boolean = true,
-    showFloatingTrigger: Boolean = true,
+    showFloatingTrigger: Boolean = false,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
@@ -100,6 +101,15 @@ fun FreeformDeckEditHost(
     var snapCenterX by remember(styleKey) { mutableStateOf(false) }
 
     val storeState = FreeformLayoutPrefs.stateFor(states, styleKey)
+    var sessionSnapshot by remember(styleKey, editMode) {
+        mutableStateOf(if (editMode) storeState else null)
+    }
+    var showUnsavedSheet by remember(styleKey, editMode) { mutableStateOf(false) }
+    val isDirty = sessionSnapshot?.let { snap ->
+        snap.modules != storeState.modules ||
+            snap.moduleOrder != storeState.moduleOrder ||
+            snap.layoutMode != storeState.layoutMode
+    } ?: false
 
     CompositionLocalProvider(
         LocalFreeformStyleKey provides styleKey,
@@ -114,14 +124,63 @@ fun FreeformDeckEditHost(
                 FreeformEditToolbar(
                     styleKey = styleKey,
                     storeState = storeState,
+                    onApply = {
+                        sessionSnapshot = storeState
+                    },
                     onDone = {
-                        snapCenterX = false
-                        FreeformLayoutPrefs.setEditing(null)
+                        if (isDirty) {
+                            showUnsavedSheet = true
+                        } else {
+                            snapCenterX = false
+                            FreeformLayoutPrefs.setEditing(null)
+                        }
                     },
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .statusBarsPadding(),
                 )
+                if (showUnsavedSheet) {
+                    HigSheet(onDismissRequest = { showUnsavedSheet = false }) {
+                        val colors = rememberHigColors()
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text("Save layout changes?", style = HigType.title3, color = colors.label)
+                            Text(
+                                "You modified this Player UI layout. Save your changes before exiting?",
+                                style = HigType.subheadline,
+                                color = colors.secondaryLabel,
+                            )
+                            HigButton(
+                                text = "Save & Exit",
+                                onClick = {
+                                    showUnsavedSheet = false
+                                    snapCenterX = false
+                                    FreeformLayoutPrefs.setEditing(null)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            HigButton(
+                                text = "Discard Changes",
+                                style = HigButtonStyle.Gray,
+                                onClick = {
+                                    sessionSnapshot?.let { FreeformLayoutPrefs.restoreState(context, styleKey, it) }
+                                    showUnsavedSheet = false
+                                    snapCenterX = false
+                                    FreeformLayoutPrefs.setEditing(null)
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            HigButton(
+                                text = "Keep Editing",
+                                style = HigButtonStyle.Tinted,
+                                onClick = { showUnsavedSheet = false },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
             } else if (enabled && showFloatingTrigger) {
                 Box(
                     modifier = Modifier
@@ -249,19 +308,28 @@ fun FreeformEditableModule(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val accent = MaterialTheme.colorScheme.primary
-    var dragX by remember(styleKey, state.offsetX, editMode) { mutableFloatStateOf(state.offsetX) }
-    var dragY by remember(styleKey, state.offsetY, editMode) { mutableFloatStateOf(state.offsetY) }
+    var dragX by remember(styleKey, id, editMode) { mutableFloatStateOf(state.offsetX) }
+    var dragY by remember(styleKey, id, editMode) { mutableFloatStateOf(state.offsetY) }
+    var liveScale by remember(styleKey, id, editMode) { mutableFloatStateOf(state.scale) }
     var wasSnapped by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state.offsetX, state.offsetY, state.scale) {
+        dragX = state.offsetX
+        dragY = state.offsetY
+        liveScale = state.scale
+    }
 
     val shape = remember { ContinuousRoundedShape(HigRadius.group) }
 
     Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .graphicsLayer {
                 translationX = if (editMode) dragX else state.offsetX
                 translationY = if (editMode) dragY else state.offsetY
-                scaleX = state.scale
-                scaleY = state.scale
+                val effScale = if (editMode) liveScale else state.scale
+                scaleX = effScale
+                scaleY = effScale
                 alpha = if (state.hidden && editMode) 0.35f else 1f
             }
             .then(
@@ -269,38 +337,33 @@ fun FreeformEditableModule(
                     Modifier
                         .border(higHairline() * 2, accent.copy(alpha = 0.72f), shape)
                         .pointerInput(styleKey, id, editMode) {
-                            detectDragGestures(
-                                onDragEnd = {
-                                    wasSnapped = false
-                                    onSnapCenterChanged(false)
-                                    FreeformLayoutPrefs.updateModule(context, styleKey, id) {
-                                        it.copy(offsetX = dragX, offsetY = dragY)
-                                    }
-                                },
-                                onDragCancel = {
-                                    wasSnapped = false
-                                    onSnapCenterChanged(false)
-                                },
-                                onDrag = { change, amount ->
-                                    change.consume()
-                                    val nextX = dragX + amount.x
-                                    val snapped = abs(nextX) < 14f
-                                    if (snapped && !wasSnapped) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    wasSnapped = snapped
-                                    onSnapCenterChanged(snapped)
-                                    dragX = if (snapped) 0f else nextX.coerceIn(-280f, 280f)
-                                    dragY = (dragY + amount.y).coerceIn(-360f, 360f)
-                                },
-                            )
+                            detectTransformGestures { _, pan, zoom, _ ->
+                                val nextX = dragX + pan.x
+                                val snapped = abs(nextX) < 14f
+                                if (snapped && !wasSnapped) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                wasSnapped = snapped
+                                onSnapCenterChanged(snapped)
+                                dragX = if (snapped) 0f else nextX.coerceIn(-280f, 280f)
+                                dragY = (dragY + pan.y).coerceIn(-360f, 360f)
+                                if (zoom != 1f) {
+                                    liveScale = (liveScale * zoom).coerceIn(0.65f, 1.35f)
+                                }
+                                FreeformLayoutPrefs.updateModule(context, styleKey, id) {
+                                    it.copy(offsetX = dragX, offsetY = dragY, scale = liveScale)
+                                }
+                            }
                         }
                 } else {
                     Modifier
                 },
             ),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             if (editMode) {
                 Row(
                     modifier = Modifier
@@ -413,6 +476,7 @@ fun FreeformEditableModule(
 fun FreeformEditToolbar(
     styleKey: String,
     storeState: FreeformLayoutStoreState,
+    onApply: () -> Unit,
     onDone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -444,10 +508,10 @@ fun FreeformEditToolbar(
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 HigButton(
-                    text = "Save",
+                    text = "Apply",
                     leadingIcon = Icons.Outlined.Save,
                     style = HigButtonStyle.Tinted,
-                    onClick = { showSaveDialog = true },
+                    onClick = onApply,
                 )
                 HigButton(
                     text = "Reset",
@@ -510,6 +574,19 @@ fun FreeformEditToolbar(
                         color = if (selected) Color(0xFF04060D) else Color.White,
                     )
                 }
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .clickable { showSaveDialog = true }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "+ Save Preset",
+                    style = HigType.caption1.copy(fontWeight = FontWeight.Medium),
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }

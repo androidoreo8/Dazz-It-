@@ -248,6 +248,10 @@ object FreeformLayoutPrefs {
         applyPreset(context, styleKey, builtInFreeformPresets().first())
     }
 
+    fun restoreState(context: Context, styleKey: String, snapshot: FreeformLayoutStoreState) {
+        mutateStyle(context, styleKey) { snapshot }
+    }
+
     private fun parseAllStyles(raw: String?): Map<String, FreeformLayoutStoreState> {
         if (raw.isNullOrBlank()) return emptyMap()
         return runCatching {

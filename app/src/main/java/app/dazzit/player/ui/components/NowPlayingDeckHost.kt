@@ -48,7 +48,7 @@ fun NowPlayingDeckHost(
     FreeformDeckEditHost(
         styleKey = style.name,
         enabled = allowFreeformEdit,
-        showFloatingTrigger = allowFreeformEdit && !uiState.showLyrics,
+        showFloatingTrigger = false,
     ) {
         when (style) {
         PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(

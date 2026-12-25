@@ -3,7 +3,7 @@ package app.dazzit.player.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -183,13 +183,15 @@ private fun FreeformFloatingDeckCanvas(
             val m = storeModules[id] ?: FreeformModuleState()
             if (m.hidden && !editMode) return@forEach
 
-            var fx by remember(styleKey, id, m.xFraction, editMode) { mutableFloatStateOf(m.xFraction) }
-            var fy by remember(styleKey, id, m.yFraction, editMode) { mutableFloatStateOf(m.yFraction) }
+            var fx by remember(styleKey, id, editMode) { mutableFloatStateOf(m.xFraction) }
+            var fy by remember(styleKey, id, editMode) { mutableFloatStateOf(m.yFraction) }
+            var liveScale by remember(styleKey, id, editMode) { mutableFloatStateOf(m.scale) }
             var wasSnapped by remember { mutableStateOf(false) }
 
             val itemWidth = maxWidth * m.widthFraction.coerceIn(0.45f, 1.0f)
 
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .width(itemWidth)
@@ -197,10 +199,11 @@ private fun FreeformFloatingDeckCanvas(
                     .graphicsLayer {
                         val activeFx = if (editMode) fx else m.xFraction
                         val activeFy = if (editMode) fy else m.yFraction
+                        val effScale = if (editMode) liveScale else m.scale
                         translationX = (activeFx - 0.5f) * canvasWpx
                         translationY = activeFy * canvasHpx - (size.height / 2f)
-                        scaleX = m.scale
-                        scaleY = m.scale
+                        scaleX = effScale
+                        scaleY = effScale
                         alpha = if (m.hidden && editMode) 0.35f else 1f
                     }
                     .then(
@@ -208,41 +211,34 @@ private fun FreeformFloatingDeckCanvas(
                             Modifier
                                 .border(higHairline() * 2, accent.copy(alpha = 0.78f), shape)
                                 .pointerInput(styleKey, id, editMode, canvasWpx, canvasHpx) {
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            FreeformLayoutPrefs.bringToFront(context, styleKey, id)
-                                        },
-                                        onDragEnd = {
-                                            wasSnapped = false
-                                            onSnapCenterChanged(false)
-                                            FreeformLayoutPrefs.updateModule(context, styleKey, id) {
-                                                it.copy(xFraction = fx, yFraction = fy)
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            wasSnapped = false
-                                            onSnapCenterChanged(false)
-                                        },
-                                        onDrag = { change, amount ->
-                                            change.consume()
-                                            val rawFx = (fx + amount.x / canvasWpx).coerceIn(0.08f, 0.92f)
-                                            val snapped = abs(rawFx - 0.5f) < 0.025f
-                                            if (snapped && !wasSnapped) {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                            wasSnapped = snapped
-                                            onSnapCenterChanged(snapped)
-                                            fx = if (snapped) 0.5f else rawFx
-                                            fy = (fy + amount.y / canvasHpx).coerceIn(0.06f, 0.94f)
-                                        },
-                                    )
+                                    detectTransformGestures { _, pan, zoom, _ ->
+                                        FreeformLayoutPrefs.bringToFront(context, styleKey, id)
+                                        val rawFx = (fx + pan.x / canvasWpx).coerceIn(0.08f, 0.92f)
+                                        val snapped = abs(rawFx - 0.5f) < 0.025f
+                                        if (snapped && !wasSnapped) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        wasSnapped = snapped
+                                        onSnapCenterChanged(snapped)
+                                        fx = if (snapped) 0.5f else rawFx
+                                        fy = (fy + pan.y / canvasHpx).coerceIn(0.06f, 0.94f)
+                                        if (zoom != 1f) {
+                                            liveScale = (liveScale * zoom).coerceIn(0.65f, 1.35f)
+                                        }
+                                        FreeformLayoutPrefs.updateModule(context, styleKey, id) {
+                                            it.copy(xFraction = fx, yFraction = fy, scale = liveScale)
+                                        }
+                                    }
                                 }
                         } else {
                             Modifier
                         },
                     ),
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
                     if (editMode) {
                         Row(
                             modifier = Modifier

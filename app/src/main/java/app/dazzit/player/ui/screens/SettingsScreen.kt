@@ -107,6 +107,7 @@ import androidx.compose.material.icons.outlined.Swipe
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.DashboardCustomize
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.Verified
@@ -379,6 +380,7 @@ fun SettingsScreen(
     onOpenProbe: () -> Unit,
     onOpenStreamReceiver: () -> Unit = {},
     onOpenPlayerUiStudio: () -> Unit = {},
+    onOpenEditPlayerLayout: () -> Unit = {},
     onOpenLibraryUiStudio: () -> Unit = {},
     onOpenHigGallery: () -> Unit = {},
     onOpenSpotifyLogin: () -> Unit = {},
@@ -1008,6 +1010,18 @@ fun SettingsScreen(
                                         onClick = onOpenPlayerUiStudio,
                                         tag = "settings_open_player_ui_studio",
                                     )
+                                }
+
+                                if (settings.playerUiStyle != PlayerUiStyle.DAZU_OSU && settings.playerUiStyle != PlayerUiStyle.DAZHU_GD) {
+                                    item(key = "btn_edit_player_layout") {
+                                        SettingsNavRow(
+                                            icon = Icons.Outlined.DashboardCustomize,
+                                            title = "Edit Player Layout",
+                                            value = "Drag, Pinch & Snap",
+                                            onClick = onOpenEditPlayerLayout,
+                                            tag = "settings_open_edit_player_layout",
+                                        )
+                                    }
                                 }
 
                                 item(key = "grp_miniplayer_transition") {

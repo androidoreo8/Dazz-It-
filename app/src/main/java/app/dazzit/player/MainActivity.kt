@@ -1366,6 +1366,10 @@ class MainActivity : ComponentActivity() {
                                 onOpenProbe = { navController.navigate(ProbeRoute) },
                                 onOpenStreamReceiver = { navController.navigate(StreamReceiverRoute) },
                                 onOpenPlayerUiStudio = { navController.navigate(PlayerUiStudioRoute) },
+                                onOpenEditPlayerLayout = {
+                                    app.dazzit.player.core.FreeformLayoutPrefs.setEditing(uiState.settings.playerUiStyle.name)
+                                    isPlayerExpanded = true
+                                },
                                 onOpenLibraryUiStudio = { navController.navigate(LibraryUiStudioRoute) },
                                 onOpenHigGallery = {
                                     if (BuildConfig.DEBUG) {
@@ -1626,6 +1630,10 @@ class MainActivity : ComponentActivity() {
                                 onRevertDeclarativeThemePack = vm::revertDeclarativeThemePack,
                                 onSetPlayerDockActionIds = vm::setPlayerDockActionIds,
                                 onSetPlayerDockButtonScale = vm::setPlayerDockButtonScale,
+                                onEditPlayerLayout = { style ->
+                                    app.dazzit.player.core.FreeformLayoutPrefs.setEditing(style.name)
+                                    isPlayerExpanded = true
+                                },
                             )
                         }
 
