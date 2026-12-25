@@ -242,3 +242,270 @@ fun QobuzStreamingSettingsCard(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * Setup card for Serein / Ephemera manifest-driven streaming addons (https://serein.gaury.dev/).
+ * Users sign in with Discord on serein.gaury.dev to generate a personal manifest URL, then paste it here.
+ */
+@Composable
+fun SereinAddonSetupCard(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val colors = rememberHigColors()
+    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
+    val prefs by AudioUiEnhancementPrefs.state.collectAsState()
+    var urlDraft by remember(prefs.sereinManifestUrl) { mutableStateOf(prefs.sereinManifestUrl) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_serein_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "Serein Addon Directory (Ephemera)",
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.label,
+        )
+        Text(
+            text = "Sign in with Discord at serein.gaury.dev to get your private manifest URL, then paste it below.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.secondaryLabel,
+        )
+        OutlinedTextField(
+            value = urlDraft,
+            onValueChange = { urlDraft = it.trim() },
+            label = { Text("Serein / Ephemera Manifest URL") },
+            placeholder = { Text("https://serein.gaury.dev/...") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_serein_url_input"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HigButton(
+                text = "Open Serein",
+                style = HigButtonStyle.Gray,
+                size = HigButtonSize.Small,
+                onClick = {
+                    runCatching {
+                        val intent = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW,
+                            android.net.Uri.parse("https://serein.gaury.dev/"),
+                        )
+                        ctx.startActivity(intent)
+                    }
+                },
+            )
+            HigButton(
+                text = "Save URL",
+                style = HigButtonStyle.Filled,
+                size = HigButtonSize.Small,
+                onClick = {
+                    val trimmed = urlDraft.trim()
+                    if (trimmed.isEmpty() || trimmed.startsWith("https://")) {
+                        AudioUiEnhancementPrefs.update(ctx) { it.copy(sereinManifestUrl = trimmed) }
+                        statusText = if (trimmed.isEmpty()) "Cleared Serein manifest URL." else "Saved Serein manifest URL."
+                    } else {
+                        statusText = "Enter a valid https:// manifest URL."
+                    }
+                },
+            )
+        }
+        statusText?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
+        }
+    }
+}
+
+@Composable
+fun TidalStreamingSettingsCard(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val colors = rememberHigColors()
+    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
+    val prefs by AudioUiEnhancementPrefs.state.collectAsState()
+    var tokenDraft by remember(prefs.tidalAccessToken) { mutableStateOf(prefs.tidalAccessToken) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var checking by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_tidal_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HigToggleRow(
+            title = "Direct TIDAL Hi-Res",
+            subtitle = "Stream Lossless & Hi-Res FLAC with your TIDAL access token.",
+            checked = prefs.tidalEnabled,
+            onCheckedChange = { on ->
+                AudioUiEnhancementPrefs.update(ctx) { it.copy(tidalEnabled = on) }
+            },
+            modifier = Modifier.testTag("settings_tidal_toggle"),
+        )
+        if (prefs.tidalEnabled) {
+            OutlinedTextField(
+                value = tokenDraft,
+                onValueChange = { tokenDraft = it },
+                label = { Text("TIDAL Access Token") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_tidal_token_input"),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                HigButton(
+                    text = if (checking) "Checking…" else "Save & Verify",
+                    style = HigButtonStyle.Filled,
+                    size = HigButtonSize.Small,
+                    onClick = {
+                        AudioUiEnhancementPrefs.update(ctx) { it.copy(tidalAccessToken = tokenDraft.trim()) }
+                        checking = true
+                        scope.launch {
+                            val res = app.dazzit.player.stream.TidalClient.verifyToken(tokenDraft)
+                            checking = false
+                            statusText = if (res.valid) {
+                                "Signed in as ${res.displayName} (${res.countryCode})"
+                            } else {
+                                res.error ?: "Verification failed."
+                            }
+                        }
+                    },
+                )
+            }
+            statusText?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
+            }
+        }
+    }
+}
+
+/**
+ * Gaming Mode card (for Valorant Mobile & competitive mobile games):
+ * - Music mix / duck level slider with quick presets (Mute / 15% / 25% / 40%)
+ * - Low-latency DSP bypass + Deep Performance Mode toggles
+ * - Per-app background trigger list (only fires while Dazz It! is actively playing in background)
+ */
+@Composable
+fun GamingModeCard(modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val colors = rememberHigColors()
+    remember(ctx) { app.dazzit.player.core.GamingModePrefs.ensureLoaded(ctx) }
+    val cfg by app.dazzit.player.core.GamingModePrefs.state.collectAsState()
+    var pkgDraft by remember { mutableStateOf("") }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_gaming_mode_card"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        HigToggleRow(
+            title = "Gaming Mode",
+            subtitle = "Optimized for game SFX, team comms, FPS, and accidental-touch safety.",
+            checked = cfg.enabled,
+            onCheckedChange = { on ->
+                app.dazzit.player.core.GamingModePrefs.update(ctx) { it.copy(enabled = on) }
+            },
+            modifier = Modifier.testTag("settings_gaming_mode_toggle"),
+        )
+        Text(
+            text = "Music Mix Level · ${cfg.musicDuckPercent}%",
+            style = MonoSmStyle,
+            color = colors.label,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(0 to "Mute", 15 to "15%", 25 to "25%", 40 to "40%").forEach { (pct, label) ->
+                HigButton(
+                    text = label,
+                    style = if (cfg.musicDuckPercent == pct) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                    size = HigButtonSize.Small,
+                    onClick = {
+                        app.dazzit.player.core.GamingModePrefs.update(ctx) { it.copy(musicDuckPercent = pct) }
+                    },
+                )
+            }
+        }
+        HigToggleRow(
+            title = "Bypass Heavy DSP In-Game",
+            subtitle = "Reduces audio latency and CPU overhead while playing.",
+            checked = cfg.bypassDspInGame,
+            onCheckedChange = { on ->
+                app.dazzit.player.core.GamingModePrefs.update(ctx) { it.copy(bypassDspInGame = on) }
+            },
+        )
+        HigToggleRow(
+            title = "Auto Deep Performance Mode",
+            subtitle = "Drops blurs and pauses visualizers for maximum FPS.",
+            checked = cfg.enableDeepPerfMode,
+            onCheckedChange = { on ->
+                app.dazzit.player.core.GamingModePrefs.update(ctx) { it.copy(enableDeepPerfMode = on) }
+            },
+        )
+        HigToggleRow(
+            title = "Only Trigger When Playing in Background",
+            subtitle = "Prevents hijacking game audio when Dazz It! is paused or idle.",
+            checked = cfg.onlyWhenPlayingInBackground,
+            onCheckedChange = { on ->
+                app.dazzit.player.core.GamingModePrefs.update(ctx) { it.copy(onlyWhenPlayingInBackground = on) }
+            },
+        )
+        OutlinedTextField(
+            value = pkgDraft,
+            onValueChange = { pkgDraft = it.trim() },
+            label = { Text("Per-app trigger package name") },
+            placeholder = { Text(app.dazzit.player.core.GamingModePrefs.VALORANT_MOBILE_PKG) },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_gaming_mode_pkg_input"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HigButton(
+                text = "Add App",
+                style = HigButtonStyle.Filled,
+                size = HigButtonSize.Small,
+                onClick = {
+                    val trimmed = pkgDraft.trim()
+                    if (trimmed.contains('.')) {
+                        app.dazzit.player.core.GamingModePrefs.update(ctx) {
+                            it.copy(triggerPackages = it.triggerPackages + trimmed)
+                        }
+                        pkgDraft = ""
+                    }
+                },
+            )
+            if (!cfg.triggerPackages.contains(app.dazzit.player.core.GamingModePrefs.VALORANT_MOBILE_PKG)) {
+                HigButton(
+                    text = "+ Valorant Mobile",
+                    style = HigButtonStyle.Gray,
+                    size = HigButtonSize.Small,
+                    onClick = {
+                        app.dazzit.player.core.GamingModePrefs.update(ctx) {
+                            it.copy(triggerPackages = it.triggerPackages + app.dazzit.player.core.GamingModePrefs.VALORANT_MOBILE_PKG)
+                        }
+                    },
+                )
+            }
+        }
+        cfg.triggerPackages.forEach { pkg ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(pkg, style = MonoSmStyle, color = colors.secondaryLabel)
+                HigButton(
+                    text = "Remove",
+                    style = HigButtonStyle.Plain,
+                    size = HigButtonSize.Small,
+                    onClick = {
+                        app.dazzit.player.core.GamingModePrefs.update(ctx) {
+                            it.copy(triggerPackages = it.triggerPackages - pkg)
+                        }
+                    },
+                )
+            }
+        }
+    }
+}

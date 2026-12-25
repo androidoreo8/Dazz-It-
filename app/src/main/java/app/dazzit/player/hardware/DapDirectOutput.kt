@@ -87,13 +87,52 @@ object DapDirectOutput {
             .apply()
     }
 
-    fun findPreferredInternalDapDevice(audioManager: AudioManager): AudioDeviceInfo? {
+    fun findPreferredInternalDapDevice(audioManager: AudioManager, context: Context? = null): AudioDeviceInfo? {
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        return outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
-            ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
-            ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL }
-            ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_ANALOG }
+        val override = context?.let { app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(it).headphoneJackOverride }
+            ?: app.dazzit.player.core.HeadphoneJackOverride.AUTO
+        return when (override) {
+            app.dazzit.player.core.HeadphoneJackOverride.SPEAKER ->
+                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+            app.dazzit.player.core.HeadphoneJackOverride.JACK ->
+                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
+                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_ANALOG }
+                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL }
+            app.dazzit.player.core.HeadphoneJackOverride.AUTO ->
+                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
+                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
+                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL }
+                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_ANALOG }
+        }
     }
+
+    /**
+     * Reads verified ES9018 internal DAP hardware DAC properties (e.g. Surfans F20 Pro+).
+     * Returns non-null only when the firmware actually exposes `persist.vendor.audiohal.es9018_volume`.
+     */
+    fun readEs9018HardwareVolume(): Int? =
+        readSysProp("persist.vendor.audiohal.es9018_volume").toIntOrNull()
+
+    fun hasEs9018HardwareVolume(): Boolean = readEs9018HardwareVolume() != null
+
+    fun readEs9018Gain(): Int? =
+        readSysProp("persist.vendor.audio.es9018.gain").toIntOrNull()
+            ?: readSysProp("persist.sys.audio.es9018.gain").toIntOrNull()
+
+    fun isBesLoudnessEnabled(): Boolean =
+        readSysProp("persist.vendor.audiohal.besloudness_state") == "1"
+
+    fun readWiredDirectFocusUid(): String =
+        readSysProp("sys.audio.wired_direct_focus_uid")
+
+    @android.annotation.SuppressLint("PrivateApi")
+    private fun readSysProp(key: String): String =
+        runCatching {
+            val clazz = Class.forName("android.os.SystemProperties")
+            val method = clazz.getMethod("get", String::class.java, String::class.java)
+            (method.invoke(null, key, "") as? String).orEmpty().trim()
+        }.getOrDefault("")
 
     /**
      * Applies an optional vendor `AudioManager.setParameters(hint)` string safely.
@@ -121,7 +160,7 @@ object DapDirectOutput {
         if (hasUsbPreferred) return false
         val cfg = loadConfig(context)
         if (!cfg.enabled) return false
-        val internalDev = findPreferredInternalDapDevice(audioManager) ?: return false
+        val internalDev = findPreferredInternalDapDevice(audioManager, context) ?: return false
         val routed = runCatching { track.setPreferredDevice(internalDev) }.getOrDefault(false)
         applyVendorDirectHint(audioManager, cfg)
         return routed
@@ -139,14 +178,26 @@ object DapDirectOutput {
 
     fun buildReport(context: Context, audioManager: AudioManager): DapDirectReport {
         val cfg = loadConfig(context)
-        val internalDev = findPreferredInternalDapDevice(audioManager)
+        val internalDev = findPreferredInternalDapDevice(audioManager, context)
         val devName = internalDev?.let { dev ->
             val label = dev.productName?.toString()?.trim().orEmpty().ifBlank { "Wired Output" }
             "$label (type ${dev.type})"
         } ?: "None detected"
         val api34 = Build.VERSION.SDK_INT >= 34
+        val esVol = readEs9018HardwareVolume()
+        val esGain = readEs9018Gain()
+        val besLoudness = isBesLoudnessEnabled()
+        val fiio = FiioDapDsdNative.readCapabilities()
         val summary = buildString {
             append(if (cfg.enabled) "Rate-match routing ON" else "Rate-match routing OFF")
+            if (esVol != null) {
+                append(" · ES9018 HW Vol $esVol")
+                if (esGain != null) append(" (gain $esGain)")
+                if (besLoudness) append(" · Note: BesLoudness ON")
+            }
+            if (fiio.dsdNativeSupported) {
+                append(" · FiiO DSD${fiio.maxDsdRate} Native (fmt ${fiio.dsdAudioTrackFormat})")
+            }
             append(" · ")
             append(if (api34) "Android 14+ Bit-Perfect Mixer API available" else "Android ${Build.VERSION.RELEASE} (no mixer bit-perfect API)")
             append(" · Status stays Unverified unless HAL/USB confirms passthrough.")

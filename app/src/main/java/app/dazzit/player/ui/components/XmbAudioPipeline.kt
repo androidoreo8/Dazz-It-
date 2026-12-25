@@ -255,12 +255,16 @@ object XmbAudioPipelineTelemetry {
             ?: track?.format?.sampleRate
             ?: 0
         val outRateLabel = formatKhzSpaced(outRateHz)
+        val es9018HwVol = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
+        val hasHardwareVol = facts?.volumeMode == app.dazzit.player.core.VolumeMode.HARDWARE || es9018HwVol != null
         val swVolumeAttenuating = track != null &&
             facts != null &&
-            facts.volumeMode != app.dazzit.player.core.VolumeMode.HARDWARE &&
+            !hasHardwareVol &&
             uiState.volume < 0.99f
         val outQualification = when {
             track == null -> "standby"
+            es9018HwVol != null && facts?.volumeMode != app.dazzit.player.core.VolumeMode.HARDWARE ->
+                "ES9018 HW vol $es9018HwVol"
             swVolumeAttenuating -> "SW vol ${(uiState.volume * 100f).toInt()}% (not bit-perfect)"
             uiState.outputStatus == OutputStatus.BIT_PERFECT -> "bit-perfect"
             uiState.outputStatus == OutputStatus.LOSSY || isBluetooth -> "lossy codec"

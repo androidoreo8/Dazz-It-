@@ -19,6 +19,9 @@ data class AudioUiEnhancementSettings(
     val mqaPassthroughReporting: Boolean = false,
     val qobuzEnabled: Boolean = false,
     val qobuzAuthToken: String = "",
+    val tidalEnabled: Boolean = false,
+    val tidalAccessToken: String = "",
+    val sereinManifestUrl: String = "",
 )
 
 /**
@@ -37,6 +40,9 @@ object AudioUiEnhancementPrefs {
     private const val KEY_MQA_REPORTING = "mqa_passthrough_reporting"
     private const val KEY_QOBUZ_ENABLED = "qobuz_enabled"
     private const val KEY_QOBUZ_TOKEN = "qobuz_auth_token"
+    private const val KEY_TIDAL_ENABLED = "tidal_enabled"
+    private const val KEY_TIDAL_TOKEN = "tidal_access_token"
+    private const val KEY_SEREIN_URL = "serein_manifest_url"
 
     private val _state = MutableStateFlow(AudioUiEnhancementSettings())
     val state: StateFlow<AudioUiEnhancementSettings> = _state.asStateFlow()
@@ -55,6 +61,9 @@ object AudioUiEnhancementPrefs {
             mqaPassthroughReporting = prefs.getBoolean(KEY_MQA_REPORTING, false),
             qobuzEnabled = prefs.getBoolean(KEY_QOBUZ_ENABLED, false),
             qobuzAuthToken = prefs.getString(KEY_QOBUZ_TOKEN, "").orEmpty(),
+            tidalEnabled = prefs.getBoolean(KEY_TIDAL_ENABLED, false),
+            tidalAccessToken = prefs.getString(KEY_TIDAL_TOKEN, "").orEmpty(),
+            sereinManifestUrl = prefs.getString(KEY_SEREIN_URL, "").orEmpty(),
         )
         _state.value = parsed
         loaded = true
@@ -72,6 +81,9 @@ object AudioUiEnhancementPrefs {
             putBoolean(KEY_MQA_REPORTING, next.mqaPassthroughReporting)
             putBoolean(KEY_QOBUZ_ENABLED, next.qobuzEnabled)
             putString(KEY_QOBUZ_TOKEN, next.qobuzAuthToken.trim())
+            putBoolean(KEY_TIDAL_ENABLED, next.tidalEnabled)
+            putString(KEY_TIDAL_TOKEN, next.tidalAccessToken.trim())
+            putString(KEY_SEREIN_URL, next.sereinManifestUrl.trim())
         }
         _state.value = next
         loaded = true

@@ -595,7 +595,7 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "startup page", "remaining", "remaining time", "time", "wave overlay", "center player", "chrome", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume", "fit artwork", "no crop", "aspect ratio", "drag only", "drag-only")) {
+                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "startup page", "remaining", "remaining time", "time", "wave overlay", "center player", "chrome", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume", "fit artwork", "no crop", "aspect ratio", "full artwork", "drag only", "drag-only")) {
                             matchCount++
                             item(key = "srch_display_chrome") {
                                 SectionHeader("Display & Chrome")
@@ -711,7 +711,7 @@ fun SettingsScreen(
                         }
 
                         // STREAMING
-                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "web module", "module", "manifest", "allowlist", "sandbox", "http", "local server", "monochrome", "muzo", "flacdownloader", "github", "source", "scrobble", "last.fm", "libre.fm", "listenbrainz", "discord", "rich presence", "qobuz", "hi-res", "hires")) {
+                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "web module", "module", "manifest", "allowlist", "sandbox", "http", "local server", "monochrome", "muzo", "flacdownloader", "github", "source", "sources", "scrobble", "last.fm", "libre.fm", "listenbrainz", "discord", "rich presence", "qobuz", "tidal", "hi-res", "hires", "serein", "ephemera", "jellyfin", "subsonic", "navidrome", "dlna", "upnp")) {
                             matchCount++
                             item(key = "srch_streaming") {
                                 SectionHeader("Streaming")
@@ -727,13 +727,15 @@ fun SettingsScreen(
                                     }
                                     SettingsSwitchRow(Icons.AutoMirrored.Outlined.CompareArrows, "Merge Stats", settings.mergeListeningStats, "settings_search_merge_stats", onSetMergeListeningStats)
                                     app.dazzit.player.ui.components.QobuzStreamingSettingsCard()
+                                    app.dazzit.player.ui.components.TidalStreamingSettingsCard()
+                                    app.dazzit.player.ui.components.SereinAddonSetupCard()
                                     SettingsNavRow(Icons.Outlined.Schedule, "Streaming Recently Added Limit", "${settings.streamingRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.STREAMING }, "settings_search_streaming_limit")
                                 }
                             }
                         }
 
                         // AUDIO / DAC
-                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer", "dap", "surfans", "fiio", "hiby", "shanling", "ibasso", "rate-match", "internal dac", "play alongside other apps", "alongside", "other apps", "dac it", "output & usb", "audio & dac", "headphone jack", "jack override", "mqa", "passthrough", "active path", "android 14")) {
+                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer", "dap", "surfans", "es9018", "fiio", "fiiodpa", "besloudness", "hiby", "shanling", "ibasso", "rate-match", "internal dac", "play alongside other apps", "alongside", "other apps", "dac it", "output & usb", "audio & dac", "headphone jack", "jack override", "speaker", "mqa", "passthrough", "active path", "android 14", "vendor hal", "gaming", "gaming mode", "valorant", "duck", "music mix", "game trigger", "per-app trigger", "dsp bypass")) {
                             matchCount++
                             item(key = "srch_dac") {
                                 val realCount = uiState.queue.count { !it.isReferenceTone }
@@ -811,7 +813,7 @@ fun SettingsScreen(
                         }
 
                         // DSP / PEQ
-                        if (matches("eq", "equalizer", "peq", "geq", "dsp", "dither", "tone", "432", "432hz", "tuning", "varispeed", "speed", "tube", "triode", "pentode", "300b", "el34", "kt88", "12ax7", "amp", "saturation", "harmonic")) {
+                        if (matches("eq", "equalizer", "peq", "geq", "squig", "autoeq", "dsp", "dither", "tone", "432", "432hz", "tuning", "varispeed", "speed", "tube", "triode", "pentode", "300b", "el34", "kt88", "12ax7", "amp", "saturation", "harmonic", "r2r")) {
                             matchCount++
                             item(key = "srch_dsp") {
                                 val modeSummary = when {
@@ -1608,6 +1610,7 @@ fun SettingsScreen(
                                         dapDirectEnabled = dapCfg.enabled,
                                         playAlongsideOtherApps = settings.playAlongsideOtherApps,
                                     )
+                                    app.dazzit.player.ui.components.GamingModeCard()
                                     if (dapCfg.enabled) {
                                         FactLine(
                                             "DAP Status",

@@ -300,13 +300,24 @@ object SquigLinkCrawler {
             it.displayLabel.startsWith(query.trim(), ignoreCase = true)
         }.thenBy { it.displayLabel.length }
         val seen = mutableSetOf<String>()
-        var pending = sites.distinctBy { it.baseUrl }
+        val queued = mutableSetOf<String>()
+        val pending = ArrayDeque<SquigReviewerSite>()
+        sites.distinctBy { it.baseUrl }.forEach { s ->
+            if (queued.add(s.baseUrl)) pending.addLast(s)
+        }
         var hits = emptyList<SquigPhoneEntry>()
+        val workers = 24
+        val lock = Any()
+        var doneCount = 0
+        var totalCount = pending.size
         while (pending.isNotEmpty()) {
-            val batch = pending.take(8)
-            val matches = batch.map { reviewer ->
+            val batch = buildList {
+                while (pending.isNotEmpty() && size < workers) add(pending.removeFirst())
+            }
+            val mutex = kotlinx.coroutines.sync.Mutex()
+            batch.map { reviewer ->
                 async(Dispatchers.IO) {
-                    try {
+                    val matches = try {
                         val entries = if (targetsOnly) targets(reviewer) else fetchSitePhoneBook(reviewer)
                         entries.filter { entry ->
                             val label = "${entry.displayLabel} ${reviewer.displayName} ${reviewer.subdomain}".lowercase(Locale.US)
@@ -315,17 +326,29 @@ object SquigLinkCrawler {
                     } catch (cancel: kotlinx.coroutines.CancellationException) {
                         throw cancel
                     } catch (_: Exception) {
-                        emptyList<SquigPhoneEntry>()
+                        emptyList()
+                    }
+                    mutex.lock()
+                    try {
+                        seen.add(reviewer.baseUrl)
+                        doneCount++
+                        if (matches.isNotEmpty()) {
+                            hits = (hits + matches).sortedWith(order).take(120)
+                        }
+                        if (includeLinked) {
+                            linkedSites.values.forEach { linked ->
+                                if (queued.add(linked.baseUrl)) {
+                                    pending.addLast(linked)
+                                    totalCount++
+                                }
+                            }
+                        }
+                        progress(hits, doneCount, totalCount)
+                    } finally {
+                        mutex.unlock()
                     }
                 }
-            }.awaitAll().flatten()
-            hits = (hits + matches).sortedWith(order).take(120)
-            batch.forEach { seen.add(it.baseUrl) }
-            pending = pending.drop(batch.size)
-            if (includeLinked) {
-                pending = (pending + linkedSites.values.filter { it.baseUrl !in seen }).distinctBy { it.baseUrl }
-            }
-            progress(hits, seen.size, seen.size + pending.size)
+            }.awaitAll()
         }
         hits
     }

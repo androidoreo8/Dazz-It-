@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +63,10 @@ fun FullscreenPeqCurveDialog(
     onDismiss: () -> Unit,
 ) {
     var selectedIdx by remember { mutableIntStateOf(0) }
+    var touchEditMode by remember { androidx.compose.runtime.mutableStateOf(true) }
+    var viewPanX by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var viewPanY by remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+    var viewZoom by remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
     val safeSelected = selectedIdx.coerceIn(0, (bands.size - 1).coerceAtLeast(0))
     val activeBand = bands.getOrNull(safeSelected)
 
@@ -120,6 +125,29 @@ fun FullscreenPeqCurveDialog(
 
             Spacer(Modifier.size(8.dp))
 
+            // Explicit dual-mode switcher: View Drag (pan/zoom) vs Touch Edit (move EQ nodes)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "View Drag",
+                    style = if (!touchEditMode) app.dazzit.player.ui.hig.HigButtonStyle.Filled else app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                    onClick = { touchEditMode = false },
+                    modifier = Modifier.weight(1f).testTag("fullscreen_peq_mode_view_drag"),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Touch Edit",
+                    style = if (touchEditMode) app.dazzit.player.ui.hig.HigButtonStyle.Filled else app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                    onClick = { touchEditMode = true },
+                    modifier = Modifier.weight(1f).testTag("fullscreen_peq_mode_touch_edit"),
+                )
+            }
+
+            Spacer(Modifier.size(8.dp))
+
             val primary = MaterialTheme.colorScheme.primary
             val secondary = MaterialTheme.colorScheme.secondary
             val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
@@ -136,8 +164,20 @@ fun FullscreenPeqCurveDialog(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(12.dp)
-                        .pointerInput(bands, safeSelected) {
+                        .graphicsLayer {
+                            scaleX = viewZoom
+                            scaleY = viewZoom
+                            translationX = viewPanX
+                            translationY = viewPanY
+                        }
+                        .pointerInput(bands, safeSelected, touchEditMode) {
                             detectTransformGestures { centroid, pan, zoom, _ ->
+                                if (!touchEditMode) {
+                                    viewZoom = (viewZoom * zoom).coerceIn(1f, 4f)
+                                    viewPanX += pan.x
+                                    viewPanY += pan.y
+                                    return@detectTransformGestures
+                                }
                                 val w = size.width.toFloat().coerceAtLeast(1f)
                                 val h = size.height.toFloat().coerceAtLeast(1f)
                                 if (bands.isEmpty()) return@detectTransformGestures

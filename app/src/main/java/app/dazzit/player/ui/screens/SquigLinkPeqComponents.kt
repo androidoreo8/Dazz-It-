@@ -1231,15 +1231,6 @@ private fun SquigParamSliderRow(
                 Text(valueText, style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
             }
         }
-        Slider(
-            value = value.coerceIn(range.start, range.endInclusive),
-            onValueChange = { v ->
-                isFocused = false
-                onChange(v)
-            },
-            valueRange = range,
-            modifier = Modifier.testTag(tag),
-        )
     }
 }
 

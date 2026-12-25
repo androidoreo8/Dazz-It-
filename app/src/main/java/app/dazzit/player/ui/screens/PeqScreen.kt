@@ -17,7 +17,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -408,20 +412,17 @@ fun PeqScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = String.format(Locale.US, "Preamp: %.1f dB", uiState.eqPreset.preampDb),
-                                    style = MonoMdStyle,
-                                    color = MaterialTheme.colorScheme.primary,
+                                PeqNumericField(
+                                    label = "Preamp (dB)",
+                                    valueText = String.format(Locale.US, "%.1f", uiState.eqPreset.preampDb),
+                                    allowNegative = true,
+                                    onCommit = { v -> onPreampChange(v.coerceIn(-24f, 12f)) },
+                                    modifier = Modifier.width(140.dp).testTag("peq_preamp_input"),
                                 )
                                 TextButton(onClick = onAutoPreamp) {
                                     Text("Auto Headroom")
                                 }
                             }
-                            Slider(
-                                value = uiState.eqPreset.preampDb,
-                                onValueChange = onPreampChange,
-                                valueRange = -24f..12f,
-                            )
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -510,11 +511,12 @@ fun PeqScreen(
                                         }
                                     }
                                 }
-                                Slider(
-                                    value = bal,
-                                    onValueChange = onChannelBalanceChange,
-                                    valueRange = -1f..1f,
-                                    modifier = Modifier.fillMaxWidth().testTag("eq_lr_balance_slider"),
+                                PeqNumericField(
+                                    label = "Balance (-1.0 L … +1.0 R)",
+                                    valueText = String.format(Locale.US, "%.2f", bal),
+                                    allowNegative = true,
+                                    onCommit = { v -> onChannelBalanceChange(v.coerceIn(-1f, 1f)) },
+                                    modifier = Modifier.fillMaxWidth().testTag("eq_lr_balance_input"),
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("L", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -812,63 +814,114 @@ private fun PeqBandCard(
         }
 
         if (supportsGain) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("Gain", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    text = String.format(Locale.US, "%+.1f dB", band.gainDb),
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            Slider(
-                value = band.gainDb.coerceIn(-PeqEngine.MAX_UI_GAIN_DB, PeqEngine.MAX_UI_GAIN_DB),
-                onValueChange = { onUpdate(band.copy(gainDb = it)) },
-                valueRange = -PeqEngine.MAX_UI_GAIN_DB..PeqEngine.MAX_UI_GAIN_DB,
-                modifier = Modifier.testTag("peq_band_${index}_gain"),
+            PeqNumericField(
+                label = "Gain (dB, ±${PeqEngine.MAX_UI_GAIN_DB.toInt()})",
+                valueText = String.format(Locale.US, "%.1f", band.gainDb),
+                allowNegative = true,
+                onCommit = { v -> onUpdate(band.copy(gainDb = v.coerceIn(-PeqEngine.MAX_UI_GAIN_DB, PeqEngine.MAX_UI_GAIN_DB))) },
+                modifier = Modifier.fillMaxWidth().testTag("peq_band_${index}_gain"),
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+        PeqNumericField(
+            label = "Frequency (Hz, 1 – 28000)",
+            valueText = if (band.freqHz < 10f) String.format(Locale.US, "%.1f", band.freqHz) else "${band.freqHz.toInt()}",
+            allowNegative = false,
+            onCommit = { v -> onUpdate(band.copy(freqHz = v.coerceIn(PeqEngine.MIN_FREQ_HZ, PeqEngine.MAX_FREQ_HZ))) },
+            modifier = Modifier.fillMaxWidth().testTag("peq_band_${index}_freq"),
+        )
+
+        PeqNumericField(
+            label = "Q Factor (0.05 – 40.0)",
+            valueText = String.format(Locale.US, "%.2f", band.q),
+            allowNegative = false,
+            onCommit = { v -> onUpdate(band.copy(q = v.coerceIn(PeqEngine.MIN_Q, PeqEngine.MAX_Q))) },
+            modifier = Modifier.fillMaxWidth().testTag("peq_band_${index}_q"),
+        )
+    }
+}
+
+@Composable
+private fun PeqNumericField(
+    label: String,
+    valueText: String,
+    allowNegative: Boolean,
+    onCommit: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    step: Float = if (label.contains("Freq", ignoreCase = true)) 10f else if (label.contains("Q", ignoreCase = true)) 0.05f else 0.1f,
+) {
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    var draft by remember { mutableStateOf(valueText) }
+    var focused by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.LaunchedEffect(valueText, focused) {
+        if (!focused && draft != valueText) draft = valueText
+    }
+
+    fun applyDelta(delta: Float) {
+        val current = draft.trim().replace(',', '.').toFloatOrNull()
+            ?: valueText.trim().replace(',', '.').toFloatOrNull()
+            ?: 0f
+        onCommit(current + delta)
+    }
+
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TextButton(
+            onClick = { applyDelta(-step) },
+            modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 40.dp),
         ) {
-            Text("Frequency (1 Hz – 28 kHz)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                text = if (band.freqHz < 10f) String.format(Locale.US, "%.1f Hz", band.freqHz) else "${band.freqHz.toInt()} Hz",
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Text("−", style = MonoMdStyle)
         }
-        Slider(
-            value = freqSliderPos,
-            onValueChange = { t ->
-                val hz = (PeqEngine.MIN_FREQ_HZ * (PeqEngine.MAX_FREQ_HZ / PeqEngine.MIN_FREQ_HZ).pow(t))
-                    .coerceIn(PeqEngine.MIN_FREQ_HZ, PeqEngine.MAX_FREQ_HZ)
-                onUpdate(band.copy(freqHz = hz))
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { next ->
+                draft = next.filter { ch ->
+                    ch.isDigit() || ch == '.' || ch == ',' || (allowNegative && ch == '-')
+                }
             },
-            valueRange = 0f..1f,
-            modifier = Modifier.testTag("peq_band_${index}_freq"),
+            label = { Text(label) },
+            singleLine = true,
+            textStyle = MonoSmStyle.copy(color = MaterialTheme.colorScheme.primary),
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                keyboardType = if (allowNegative) {
+                    androidx.compose.ui.text.input.KeyboardType.Text
+                } else {
+                    androidx.compose.ui.text.input.KeyboardType.Decimal
+                },
+                imeAction = androidx.compose.ui.text.input.ImeAction.Done,
+            ),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(
+                onDone = {
+                    draft.trim().replace(',', '.').toFloatOrNull()?.let(onCommit) ?: run { draft = valueText }
+                    focusManager.clearFocus()
+                },
+            ),
+            modifier = Modifier
+                .weight(1f)
+                .pointerInput(valueText, step) {
+                    detectHorizontalDragGestures { _, dragAmount ->
+                        if (!focused) {
+                            val sensitivity = if (kotlin.math.abs(dragAmount) < 4f) 0.35f else 1f
+                            applyDelta((dragAmount * 0.25f) * step * sensitivity)
+                        }
+                    }
+                }
+                .onFocusChanged { state ->
+                    if (focused && !state.isFocused) {
+                        draft.trim().replace(',', '.').toFloatOrNull()?.let(onCommit) ?: run { draft = valueText }
+                    }
+                    focused = state.isFocused
+                },
         )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+        TextButton(
+            onClick = { applyDelta(step) },
+            modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 40.dp),
         ) {
-            Text("Q Factor (0.05 – 40.0)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                text = String.format(Locale.US, "%.2f", band.q),
-                style = MonoSmStyle,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Text("+", style = MonoMdStyle)
         }
-        Slider(
-            value = band.q.coerceIn(PeqEngine.MIN_Q, PeqEngine.MAX_Q),
-            onValueChange = { onUpdate(band.copy(q = it)) },
-            valueRange = PeqEngine.MIN_Q..PeqEngine.MAX_Q,
-            modifier = Modifier.testTag("peq_band_${index}_q"),
-        )
     }
 }

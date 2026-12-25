@@ -81,14 +81,24 @@ data class FolderLevelView(
 fun extractTrackFolderSegments(track: LibraryTrack): List<String> {
     if (track.isReferenceTone) return listOf("Core Test Signals")
     val uri = track.uri ?: return listOf("Local Library")
-    val raw = runCatching { Uri.decode(uri.lastPathSegment.orEmpty()) }.getOrDefault(uri.lastPathSegment.orEmpty())
-    val cleanedPath = raw
-        .substringAfterLast(':', raw)
+    val decodedLast = runCatching { Uri.decode(uri.lastPathSegment.orEmpty()) }.getOrDefault(uri.lastPathSegment.orEmpty())
+    val decodedPath = runCatching { Uri.decode(uri.path.orEmpty()) }.getOrDefault(uri.path.orEmpty())
+    val candidate = when {
+        decodedLast.contains('/') || decodedLast.contains(':') -> decodedLast
+        decodedPath.contains(':') -> decodedPath.substringAfterLast("/document/", decodedPath)
+        decodedPath.count { it == '/' } >= 2 && !decodedPath.startsWith("/external/audio/media/") -> decodedPath
+        else -> ""
+    }
+    val cleanedPath = candidate
+        .substringAfterLast(':', candidate)
         .substringBeforeLast('/', "")
+        .removePrefix("/storage/emulated/0")
+        .removePrefix("storage/emulated/0")
         .trim('/')
     if (cleanedPath.isBlank()) {
-        val auth = uri.authority?.takeIf { it.isNotBlank() } ?: "Device Storage"
-        return listOf(auth)
+        val albumSeg = track.album.trim().takeIf { it.isNotBlank() && !it.equals("Unknown Album", ignoreCase = true) }
+        val artistSeg = track.artist.trim().takeIf { it.isNotBlank() && !it.equals("Unknown Artist", ignoreCase = true) }
+        return listOfNotNull("Device Storage", artistSeg, albumSeg)
     }
     return cleanedPath.split('/')
         .map { it.trim() }
