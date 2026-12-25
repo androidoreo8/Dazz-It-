@@ -475,10 +475,10 @@ enum class DazuSkin(val title: String) {
 
 @Serializable
 enum class DazuFeedbackSoundMode(val label: String) {
+    OFF("Off"),
     BOTH("Both"),
     HIT_ONLY("Hit"),
     MISS_ONLY("Miss"),
-    OFF("Off"),
 }
 
 @Serializable

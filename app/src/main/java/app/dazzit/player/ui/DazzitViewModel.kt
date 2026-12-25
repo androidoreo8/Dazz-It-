@@ -3249,6 +3249,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val cur = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
         val vol01 = (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
         if (kotlin.math.abs(_uiState.value.volume - vol01) > 0.001f) {
+            localEngine.setVolume(vol01)
             _uiState.update { it.copy(volume = vol01) }
         }
     }

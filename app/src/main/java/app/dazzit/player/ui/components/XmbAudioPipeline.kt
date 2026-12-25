@@ -212,11 +212,16 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.r2rDac.enabled) add("R2R On")
             if (uiState.settings.ditherSettings.enabled) add("Dither On")
         }.joinToString(" · ")
+        val es9018HwVol = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
+        val hasHardwareVol = facts?.volumeMode == VolumeMode.HARDWARE || es9018HwVol != null
         val volPct = (uiState.volume * 100f).roundToInt().coerceIn(0, 100)
-        val volumeSummary = if (facts?.volumeMode == VolumeMode.HARDWARE && uiState.usbHardwareVolumeRange != null) {
-            "HW Vol ${String.format(Locale.US, "%+.1f", uiState.usbHardwareVolumeDb)} dB"
-        } else {
-            "Volume $volPct%"
+        val volumeSummary = when {
+            facts?.volumeMode == VolumeMode.HARDWARE && uiState.usbHardwareVolumeRange != null ->
+                "HW Vol ${String.format(Locale.US, "%+.1f", uiState.usbHardwareVolumeDb)} dB"
+            es9018HwVol != null ->
+                "ES9018 HW vol $es9018HwVol"
+            else ->
+                "Volume $volPct%"
         }
         val processingLine = listOf(
             eqSummary,
@@ -226,7 +231,7 @@ object XmbAudioPipelineTelemetry {
             volumeSummary,
         ).joinToString(" · ")
 
-        val unityVolume = facts?.volumeMode == VolumeMode.HARDWARE || volPct >= 100
+        val unityVolume = hasHardwareVol || volPct >= 100
         val processingTone = when {
             track == null -> PipelineStageTone.IDLE_MUTED
             dspActive || rgMode != ReplayGainMode.OFF || !unityVolume -> PipelineStageTone.PROCESSED_AMBER
@@ -255,8 +260,6 @@ object XmbAudioPipelineTelemetry {
             ?: track?.format?.sampleRate
             ?: 0
         val outRateLabel = formatKhzSpaced(outRateHz)
-        val es9018HwVol = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
-        val hasHardwareVol = facts?.volumeMode == app.dazzit.player.core.VolumeMode.HARDWARE || es9018HwVol != null
         val swVolumeAttenuating = track != null &&
             facts != null &&
             !hasHardwareVol &&

@@ -697,27 +697,31 @@ private fun DazuPlayfieldStage(
     var missCount by remember(track?.id, cfg.interactiveMode) { mutableIntStateOf(0) }
     var hp by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableFloatStateOf(1.0f) }
     var hasFailedInRun by remember(track?.id, cfg.interactiveMode, cfg.hpDrainEnabled) { mutableStateOf(false) }
-    val hitSoundVolumePct = (cfg.hitSoundVolume.coerceIn(0f, 1f) * 100f).toInt()
+    val hitSoundVolumePct = if (cfg.hitSoundsEnabled && cfg.soundMode != app.dazzit.player.data.DazuFeedbackSoundMode.OFF) {
+        (cfg.hitSoundVolume.coerceIn(0f, 1f) * 100f).toInt()
+    } else 0
     val hitSoundGen = remember(hitSoundVolumePct) {
         if (hitSoundVolumePct <= 0) null
         else runCatching { android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, hitSoundVolumePct) }.getOrNull()
     }
     val hitSoundExecutor = remember { java.util.concurrent.Executors.newSingleThreadExecutor() }
-    val playHitSound: (Int) -> Unit = remember(cfg.soundMode, cfg.hitSoundVolume) {
+    val playHitSound: (Int) -> Unit = remember(cfg.hitSoundsEnabled, cfg.soundMode, cfg.hitSoundVolume) {
         { _: Int ->
             val mode = cfg.soundMode
-            if (mode == app.dazzit.player.data.DazuFeedbackSoundMode.BOTH ||
-                mode == app.dazzit.player.data.DazuFeedbackSoundMode.HIT_ONLY
+            if (cfg.hitSoundsEnabled &&
+                (mode == app.dazzit.player.data.DazuFeedbackSoundMode.BOTH ||
+                    mode == app.dazzit.player.data.DazuFeedbackSoundMode.HIT_ONLY)
             ) {
                 DazuSoundSynth.playHit(cfg.hitSoundVolume)
             }
         }
     }
-    val playMissSound: () -> Unit = remember(cfg.soundMode, cfg.hitSoundVolume) {
+    val playMissSound: () -> Unit = remember(cfg.hitSoundsEnabled, cfg.soundMode, cfg.hitSoundVolume) {
         {
             val mode = cfg.soundMode
-            if (mode == app.dazzit.player.data.DazuFeedbackSoundMode.BOTH ||
-                mode == app.dazzit.player.data.DazuFeedbackSoundMode.MISS_ONLY
+            if (cfg.hitSoundsEnabled &&
+                (mode == app.dazzit.player.data.DazuFeedbackSoundMode.BOTH ||
+                    mode == app.dazzit.player.data.DazuFeedbackSoundMode.MISS_ONLY)
             ) {
                 DazuSoundSynth.playMiss(cfg.hitSoundVolume)
             }

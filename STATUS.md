@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.10-nightly.5: Fix `dazu!` Hit Sounds Unexpectedly Enabled, Surfans `ES9018 HW vol` Pipeline Readout & Volume Sync
+
+- **Fixed `dazu!` hit sounds playing when switch was OFF (`PlayerUiConfig.kt`, `DazuOsuVisualizerScreen.kt`):** Moved `DazuFeedbackSoundMode.OFF` to ordinal `0` (previously `BOTH`), gated `playHitSound` and `playMissSound` on `cfg.hitSoundsEnabled`, and skipped allocating `ToneGenerator` when hit sounds are off (battery win too).
+- **Fixed Surfans `ES9018 HW vol` in Audio Pipeline (`XmbAudioPipeline.kt`):** Moved `es9018HwVol` detection above Processing calculation so hardware-volume DAPs show **`ES9018 HW vol <n>`** instead of falsely showing amber `Volume 25%`.
+- **Synced `localEngine.setVolume(vol01)` in `DazzitViewModel.syncSystemStreamVolume()`.**
+
 ## v1.0.10-nightly.4: `Iz Dazz It?` Zero-Silence Audible Start Detection for Local Previews
 
 - **`IzDazzItGameScreen.kt`:** Added `findFirstAudibleOffsetMs` (`MediaExtractor` + `MediaCodec`, scans up to `12 s` from `0:00` or `30%` hook until peak amplitude ≥ `-36 dBFS`, cached per `uri|start` for instant replay) so `0.01s` / `0.1s` local snippets never begin on dead silence.
