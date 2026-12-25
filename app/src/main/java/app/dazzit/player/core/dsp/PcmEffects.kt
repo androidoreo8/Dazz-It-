@@ -1,6 +1,12 @@
 package app.dazzit.player.core.dsp
 
+import app.dazzit.player.core.EasyEqCompressorMode
 import app.dazzit.player.core.PeqPreset
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.tanh
 
 /**
  * Per-output PCM filter state shared by local PCM, decimated DSD and receivers.
@@ -10,6 +16,12 @@ internal class PcmEffects {
     companion object {
         @Volatile
         var globalChannelBalance: Float = 0f
+
+        @Volatile
+        var globalCompressorMode: EasyEqCompressorMode = EasyEqCompressorMode.OFF
+
+        @Volatile
+        var globalOutputLimiter: Boolean = false
     }
 
     private var rate = 0
@@ -21,6 +33,7 @@ internal class PcmEffects {
     private var tube: TubeAmpProcessor? = null
     private var dac: R2rDacProcessor? = null
     private var pitch: Tuning432Processor? = null
+    private var env = 0f
 
     fun update(
         sampleRate: Int,
@@ -47,9 +60,11 @@ internal class PcmEffects {
         }
         if (!tuning.enabled || tuning.speedChangeEnabled) pitch = null
         else if (changed || pitch == null) pitch = Tuning432Processor(rate, channels)
-        val balanceActive = kotlin.math.abs(globalChannelBalance) > 0.005f
+        val balanceActive = abs(globalChannelBalance) > 0.005f
+        val compActive = globalCompressorMode != EasyEqCompressorMode.OFF
+        val limiterActive = globalOutputLimiter
         // Varispeed uses AudioTrack's playback rate, so it still disqualifies direct PCM.
-        return eq != null || tube != null || dac != null || tuning.enabled || balanceActive
+        return eq != null || tube != null || dac != null || tuning.enabled || balanceActive || compActive || limiterActive
     }
 
     fun process(samples: FloatArray, gain: ReplayGainProcessor? = null) {
@@ -58,8 +73,52 @@ internal class PcmEffects {
         dac?.processInterleaved(samples)
         gain?.processInPlace(samples)
         pitch?.processPitchShiftInPlace(samples)
+        val comp = globalCompressorMode
+        if (comp != EasyEqCompressorMode.OFF && rate > 0 && channels > 0) {
+            // Stereo-linked single-band soft compressor/limiter (negligible CPU on DAPs).
+            val (threshDb, ratio, atkMs, relMs, makeupDb) = when (comp) {
+                EasyEqCompressorMode.LIGHT -> CompParams(-14f, 2.5f, 12f, 180f, 1.5f)
+                EasyEqCompressorMode.NIGHT -> CompParams(-22f, 4.0f, 6f, 260f, 3.0f)
+                EasyEqCompressorMode.OFF -> CompParams(0f, 1f, 10f, 100f, 0f)
+            }
+            val threshLin = 10.0.pow(threshDb / 20.0).toFloat()
+            val makeupLin = 10.0.pow(makeupDb / 20.0).toFloat()
+            val atkCoeff = exp(-1.0 / (atkMs * 0.001 * rate)).toFloat()
+            val relCoeff = exp(-1.0 / (relMs * 0.001 * rate)).toFloat()
+            val invRatioDiff = 1f - (1f / ratio)
+            var e = env
+            var i = 0
+            while (i < samples.size) {
+                var peak = 0f
+                for (ch in 0 until channels) {
+                    val idx = i + ch
+                    if (idx < samples.size) peak = max(peak, abs(samples[idx]))
+                }
+                val coeff = if (peak > e) atkCoeff else relCoeff
+                e = coeff * e + (1f - coeff) * peak
+                val compGain = if (e > threshLin && e > 1e-6f) {
+                    (threshLin / e).pow(invRatioDiff)
+                } else {
+                    1f
+                }
+                val totalGain = compGain * makeupLin
+                for (ch in 0 until channels) {
+                    val idx = i + ch
+                    if (idx < samples.size) samples[idx] *= totalGain
+                }
+                i += channels
+            }
+            env = e
+        }
+        if (globalOutputLimiter) {
+            for (i in samples.indices) {
+                val x = samples[i]
+                if (x > 0.92f) samples[i] = 0.92f + 0.08f * tanh((x - 0.92f) / 0.08f)
+                else if (x < -0.92f) samples[i] = -0.92f + 0.08f * tanh((x + 0.92f) / 0.08f)
+            }
+        }
         val bal = globalChannelBalance.coerceIn(-1f, 1f)
-        if (channels >= 2 && kotlin.math.abs(bal) > 0.005f) {
+        if (channels >= 2 && abs(bal) > 0.005f) {
             val leftGain = if (bal > 0f) (1f - bal) else 1f
             val rightGain = if (bal < 0f) (1f + bal) else 1f
             var i = 0
@@ -70,4 +129,12 @@ internal class PcmEffects {
             }
         }
     }
+
+    private data class CompParams(
+        val threshDb: Float,
+        val ratio: Float,
+        val atkMs: Float,
+        val relMs: Float,
+        val makeupDb: Float,
+    )
 }

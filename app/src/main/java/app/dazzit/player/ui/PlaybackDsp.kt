@@ -46,7 +46,15 @@ internal class PlaybackDsp(
             local.copy(replayGain = ReplayGainSettings()) else local
         val gain = extras.replayGain.trackGain(track, st.playbackMode)
         val balanceActive = kotlin.math.abs(settings.channelBalance) > 0.005f
+        val easyState = EasyEqPrefs.state.value.activeProfile
         app.dazzit.player.core.dsp.PcmEffects.globalChannelBalance = settings.channelBalance.coerceIn(-1f, 1f)
+        app.dazzit.player.core.dsp.PcmEffects.globalCompressorMode = if (easyState.enabled) {
+            easyState.compressorMode
+        } else {
+            app.dazzit.player.core.EasyEqCompressorMode.OFF
+        }
+        app.dazzit.player.core.dsp.PcmEffects.globalOutputLimiter = (easyState.enabled && easyState.outputLimiter) ||
+            SpeakerAutoEqEngine.state.value.speakerProfileEnabled
         val baseComposed = DspChainComposer.composeEffectivePreset(st.eqEnabled, st.eqPreset, extras)
         val overlayBands = buildList<PeqBand> {
             val easy = EasyEqPrefs.state.value.activeProfile
@@ -70,18 +78,6 @@ internal class PlaybackDsp(
                     // Gentle loudness-leveling vocal presence & peak-taming contour.
                     add(PeqBand(true, FilterKind.PEAKING, 1800f, 1.5f, 0.9f))
                     add(PeqBand(true, FilterKind.HIGH_SHELF, 12000f, -1.0f, 0.707f))
-                }
-                when (easy.compressorMode) {
-                    app.dazzit.player.core.EasyEqCompressorMode.OFF -> Unit
-                    app.dazzit.player.core.EasyEqCompressorMode.LIGHT -> {
-                        add(PeqBand(true, FilterKind.LOW_SHELF, 110f, 1.8f, 0.707f))
-                        add(PeqBand(true, FilterKind.HIGH_SHELF, 9000f, -0.8f, 0.707f))
-                    }
-                    app.dazzit.player.core.EasyEqCompressorMode.NIGHT -> {
-                        add(PeqBand(true, FilterKind.LOW_SHELF, 85f, -2.5f, 0.707f))
-                        add(PeqBand(true, FilterKind.PEAKING, 2400f, 2.5f, 0.9f))
-                        add(PeqBand(true, FilterKind.HIGH_SHELF, 8000f, -2.0f, 0.707f))
-                    }
                 }
             }
             val spk = SpeakerAutoEqEngine.state.value

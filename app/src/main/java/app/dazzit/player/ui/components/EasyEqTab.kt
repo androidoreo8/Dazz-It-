@@ -81,15 +81,6 @@ fun EasyEqTab(
     var activeDoc by remember { mutableStateOf<EasyEqDoc?>(null) }
     var showDazzu by remember { mutableStateOf(false) }
 
-    val irFilePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            val label = uri.lastPathSegment?.substringAfterLast('/') ?: "Custom IR file"
-            EasyEqPrefs.updateActiveProfile(context) { it.copy(irConvolverLabel = label, enabled = true) }
-        }
-    }
-
     fun showInfo(title: String, body: String) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         activeDoc = EasyEqDoc(title, body)
@@ -349,34 +340,6 @@ fun EasyEqTab(
                         }
                     }
                 }
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .combinedClickable(
-                        onClick = { irFilePicker.launch(arrayOf("audio/wav", "audio/x-wav", "*/*")) },
-                        onLongClick = {
-                            showInfo(
-                                "Impulse-Response (IR) Convolver",
-                                "Loads a local .wav or .irs impulse file to emulate real studio rooms, vintage amps, or speaker acoustics.",
-                            )
-                        },
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("IR Room / Convolver", style = HigType.body, color = colors.label)
-                    Text(
-                        text = profile.irConvolverLabel.ifBlank { "Tap to select a local .wav / .irs file (DSP hook pending)" },
-                        style = HigType.caption1,
-                        color = colors.secondaryLabel,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Icon(Icons.Outlined.Info, contentDescription = "Info", tint = colors.tertiaryLabel, modifier = Modifier.size(18.dp))
             }
         }
 
