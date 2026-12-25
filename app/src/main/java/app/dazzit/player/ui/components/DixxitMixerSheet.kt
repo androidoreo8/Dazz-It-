@@ -118,6 +118,7 @@ fun DixxitMixerSheet(
     var autoPickStyle by remember(context) { mutableStateOf(DixxitMixStore.isAutoPickStyle(context)) }
     var autoMatchLoudness by remember(context) { mutableStateOf(DixxitMixStore.isAutoMatchLoudness(context)) }
     var autoSmartQueue by remember(context) { mutableStateOf(DixxitMixStore.isAutoSmartQueue(context)) }
+    var autoSkipSilence by remember(context) { mutableStateOf(DixxitMixStore.isAutoSkipSilence(context)) }
     val p1 = remember(song1?.uri) { app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(song1?.uri) }
     val p2 = remember(song2?.uri) { app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(song2?.uri) }
 
@@ -217,6 +218,15 @@ fun DixxitMixerSheet(
                     onCheckedChange = { enabled ->
                         autoMatchLoudness = enabled
                         DixxitMixStore.setAutoMatchLoudness(context, enabled)
+                    },
+                )
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "Skip fading silences",
+                    subtitle = "Trim quiet intro/outro dead air and start blending early on fade-outs.",
+                    checked = autoSkipSilence,
+                    onCheckedChange = { enabled ->
+                        autoSkipSilence = enabled
+                        DixxitMixStore.setAutoSkipSilence(context, enabled)
                     },
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(

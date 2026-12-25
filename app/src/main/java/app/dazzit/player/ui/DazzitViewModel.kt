@@ -2255,6 +2255,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             resumeSource?.takeIf { it.first == track.id }?.let { seekTo(it.second) }
             resumeSource = null
             persistPlaybackCheckpoint(force = true)
+            scheduleAutomixBpmAnalysis(track)
             prefetchUpcomingStreamTrack()
         } else if (shouldGatePlayback) {
             val pausedState = PlaybackState.Paused(0L)

@@ -391,6 +391,7 @@ class DixxitMixStore private constructor(
         private const val KEY_AUTO_PICK_STYLE = "auto_pick_style"
         private const val KEY_AUTO_MATCH_LOUDNESS = "auto_match_loudness"
         private const val KEY_AUTO_SMART_QUEUE = "auto_smart_queue"
+        private const val KEY_AUTO_SKIP_SILENCE = "auto_skip_silence"
 
         private val _autoEnabled = kotlinx.coroutines.flow.MutableStateFlow(false)
         val autoEnabledFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoEnabled
@@ -402,6 +403,8 @@ class DixxitMixStore private constructor(
         val autoMatchLoudnessFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoMatchLoudness
         private val _autoSmartQueue = kotlinx.coroutines.flow.MutableStateFlow(false)
         val autoSmartQueueFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoSmartQueue
+        private val _autoSkipSilence = kotlinx.coroutines.flow.MutableStateFlow(true)
+        val autoSkipSilenceFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _autoSkipSilence
         @Volatile private var prefsLoaded = false
 
         fun ensureAutoPrefsLoaded(context: Context) {
@@ -414,7 +417,20 @@ class DixxitMixStore private constructor(
             _autoPickStyle.value = prefs.getBoolean(KEY_AUTO_PICK_STYLE, true)
             _autoMatchLoudness.value = prefs.getBoolean(KEY_AUTO_MATCH_LOUDNESS, true)
             _autoSmartQueue.value = prefs.getBoolean(KEY_AUTO_SMART_QUEUE, false)
+            _autoSkipSilence.value = prefs.getBoolean(KEY_AUTO_SKIP_SILENCE, true)
             prefsLoaded = true
+        }
+
+        fun isAutoSkipSilence(context: Context): Boolean {
+            ensureAutoPrefsLoaded(context)
+            return _autoSkipSilence.value
+        }
+
+        fun setAutoSkipSilence(context: Context, enabled: Boolean) {
+            ensureAutoPrefsLoaded(context)
+            _autoSkipSilence.value = enabled
+            context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putBoolean(KEY_AUTO_SKIP_SILENCE, enabled).apply()
         }
 
         fun isAutoEnabled(context: Context): Boolean {

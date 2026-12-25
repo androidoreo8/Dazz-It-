@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.10-nightly.9: `Mixxit!` Fade-Out & Leading Silence Skipping + Track-Start Analysis Fix
+
+- **Trailing fade-out & leading silence trimming (`LocalAudioEngine.kt`, `DixxitMixStore.kt`, `DixxitMixerSheet.kt`):** Added **`Skip fading silences`** toggle (ON by default when Live Mixxit! is enabled). Preloads Deck 2 `28 s` early, monitors live outgoing RMS in the final `28 s` and triggers Mixxit! immediately when audio stays below `~-34 dBFS` for `380 ms` (instead of waiting through dead fade-out tails), and skips up to `6 s` of near-zero leading silence on Deck 2 before mixing.
+- **Fixed first-track BPM/Key analysis (`DazzitViewModel.kt`):** Called `scheduleAutomixBpmAnalysis(track)` on normal track starts (`selectTrackAndPlay`), not only after gapless transitions.
+- **Fixed Mixxit! preload gate (`LocalAudioEngine.kt`):** Allowed `maybePreloadNext()`, early preload, and handover whenever `gaplessEnabled || automixEnabled` (even if gapless is toggled off).
+
 ## v1.0.10-nightly.8: `Mixxit!` (Auto Mode, Camelot Harmonic Key, Loudness Match, Smart Queue Order) & `Curtain Call` (Stop After Track)
 
 - **Renamed Automix → `Mixxit!` (`DixxitMixerSheet.kt`, `SettingsScreen.kt`, `AutomixPhasePill.kt`):** Added **Auto transition style**, **Loudness matching** (±6 dB RMS level-matching inside `LocalAudioEngine.kt` / `AutomixEngine.kt`), and **Smart queue order** toggles plus detected `BPM · Key` readout right inside **Settings → Player UI → Mixxit!**.

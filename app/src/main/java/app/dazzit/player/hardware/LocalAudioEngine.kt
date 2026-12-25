@@ -682,9 +682,9 @@ class LocalAudioEngine(
                 }
 
                 fun maybePreloadNext() {
-                    if (!gaplessEnabledRef.get()) return
-                    val candidate = gaplessBridge?.peekNextCandidate(activeTrackId) ?: return
                     val automixAllowed = automixBridge?.isEnabled() == true
+                    if (!gaplessEnabledRef.get() && !automixAllowed) return
+                    val candidate = gaplessBridge?.peekNextCandidate(activeTrackId) ?: return
                     if (!automixAllowed && !GaplessPolicy.canStreamGaplessly(activeSourceFormat, candidate.format)) return
                     // Adjacent CUE slices already have a live decoder on this file.
                     if (activeCueEnd > 0 && candidate.uri == activeUri &&
@@ -755,6 +755,7 @@ class LocalAudioEngine(
                 var mixProducerThread: Thread? = null
                 var mixUnderrunBaseline = -1
                 var mixShedHeavyFx = isLightDapTier
+                var mixQuietAccumMs = 0f
                 var mixHandedOver = false
                 var currentSmoothedGain = if (effFadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
                 var playedFrames = 0L
@@ -783,6 +784,7 @@ class LocalAudioEngine(
                     mixResampler = null
                     mixUnderrunBaseline = -1
                     mixShedHeavyFx = isLightDapTier
+                    mixQuietAccumMs = 0f
                     mixFilter1.reset()
                     mixFilter2.reset()
                     mixVocalDucker.reset()
@@ -809,8 +811,12 @@ class LocalAudioEngine(
                         cubic = !isLightDapTier,
                     )
                     mixProducerStop.set(false)
+                    val skipLeadingSilence = app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(context)
                     mixProducerThread = Thread({
                         val info = MediaCodec.BufferInfo()
+                        var passedLeadingSilence = !skipLeadingSilence
+                        var skippedLeadingSamples = 0L
+                        val maxSkipSamples = ready.sampleRate.toLong() * ready.channels.coerceAtLeast(1) * 6L
                         while (!mixProducerStop.get() && !stopRequested.get() && !mixDeck2OutputEos) {
                             if (ring.freeSpace() < 8_192) {
                                 try { Thread.sleep(6L) } catch (_: InterruptedException) { break }
@@ -840,6 +846,17 @@ class LocalAudioEngine(
                                     ob.limit(info.offset + info.size)
                                     val decoded2 = toFloatSamples(ob, info.size, ready.pcmEncoding)
                                     var off = 0
+                                    if (!passedLeadingSilence) {
+                                        while (off < decoded2.size && skippedLeadingSamples < maxSkipSamples) {
+                                            if (kotlin.math.abs(decoded2[off]) >= 0.008f) {
+                                                passedLeadingSilence = true
+                                                break
+                                            }
+                                            off++
+                                            skippedLeadingSamples++
+                                        }
+                                        if (skippedLeadingSamples >= maxSkipSamples) passedLeadingSilence = true
+                                    }
                                     while (off < decoded2.size && !mixProducerStop.get() && !stopRequested.get()) {
                                         val wrote = ring.write(decoded2, off, decoded2.size - off)
                                         off += wrote
@@ -905,7 +922,7 @@ class LocalAudioEngine(
                     if (sawOutputEos) {
                         val ready = preloaded
                         // Queue edits and gain changes during preload invalidate the old candidate.
-                        if (ready != null && gaplessEnabledRef.get() &&
+                        if (ready != null && (gaplessEnabledRef.get() || automixBridge?.isEnabled() == true) &&
                             gaplessBridge?.peekNextCandidate(activeTrackId) == ready.candidate) {
                             stopMixProducer()
                             val carriedFrames = if (mixDeck2Started) mixDeck2FramesPlayed else 0L
@@ -1082,12 +1099,41 @@ class LocalAudioEngine(
                                     val mixReady = preloaded
                                     val activeAutomix = automixBridge
                                     if (activeAutomix != null && activeAutomix.isEnabled() && mixReady != null && durationMs > 4_000L) {
-                                        val cfg = activeMixConfig ?: activeAutomix.getMixConfig(
+                                        var cfg = activeMixConfig ?: activeAutomix.getMixConfig(
                                             song1Id = activeTrackId,
                                             song2Id = mixReady.candidate.trackId,
                                             song1DurationMs = durationMs,
                                             song2DurationMs = mixReady.durationMs,
                                         )?.also { activeMixConfig = it }
+                                        // Trailing silence / fade-out detector: trigger Mixxit! early instead of waiting through dead air
+                                        if (cfg != null && mixPosMs < cfg.mixStartMs &&
+                                            mixPosMs >= (durationMs - 28_000L).coerceAtLeast(2_000L) &&
+                                            app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(context)
+                                        ) {
+                                            var sumSq = 0.0
+                                            var step = 0
+                                            val stride = maxOf(1, channels * 4)
+                                            var idx = 0
+                                            while (idx < floatSamples.size) {
+                                                val s = floatSamples[idx]
+                                                sumSq += (s * s).toDouble()
+                                                step++
+                                                idx += stride
+                                            }
+                                            val rms = kotlin.math.sqrt(sumSq / step.coerceAtLeast(1)).toFloat()
+                                            val chunkMs = (floatSamples.size.toFloat() / (channels.coerceAtLeast(1) * sampleRate.coerceAtLeast(1))) * 1000f
+                                            if (rms < 0.022f) {
+                                                mixQuietAccumMs += chunkMs
+                                            } else {
+                                                mixQuietAccumMs = (mixQuietAccumMs - chunkMs * 0.5f).coerceAtLeast(0f)
+                                            }
+                                            if (mixQuietAccumMs >= 380f) {
+                                                val earlyEnd = minOf(durationMs, mixPosMs + 5_500L).coerceAtLeast(mixPosMs + 1_200L)
+                                                cfg = cfg.copy(mixStartMs = mixPosMs, mixEndMs = earlyEnd).sanitized()
+                                                activeMixConfig = cfg
+                                                mixQuietAccumMs = 0f
+                                            }
+                                        }
                                         if (cfg != null && mixPosMs >= cfg.mixStartMs) {
                                             val sample = cfg.evaluateAtSong1Ms(mixPosMs)
                                             if (sample.inMix) {
@@ -1249,10 +1295,11 @@ class LocalAudioEngine(
                                 ((queuedFrames * 1000L) / rate).coerceIn(0L, 1_500L)
                             } ?: 0L
                             val relPosMs = (rawRelPosMs - latencyMs).coerceAtLeast(0L)
-                            // Early gapless / Automix pre-buffer (16s early when Automix is enabled, 5s otherwise)
-                            val preloadLeadMs = if (automixBridge?.isEnabled() == true) 18_000L else 5_000L
-                            if (!preloadAttempted && gaplessEnabledRef.get() && durationMs > preloadLeadMs + 1_000L &&
-                                rawRelPosMs >= durationMs - preloadLeadMs) {
+                            // Early gapless / Mixxit! pre-buffer (28s early when Mixxit! is enabled so fade-outs can be trimmed)
+                            val automixOn = automixBridge?.isEnabled() == true
+                            val preloadLeadMs = if (automixOn) 28_000L else 5_000L
+                            if (!preloadAttempted && (gaplessEnabledRef.get() || automixOn) && durationMs > 6_000L &&
+                                rawRelPosMs >= (durationMs - preloadLeadMs).coerceAtLeast(1_000L)) {
                                 preloadAttempted = true
                                 maybePreloadNext()
                             }
