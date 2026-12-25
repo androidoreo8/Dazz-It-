@@ -156,6 +156,16 @@ fun chooseAutoPreset(
 }
 
 /**
+ * Snaps [targetMs] to the nearest musical beat boundary using [bpm] and [firstBeatOffsetMs].
+ */
+fun snapToNearestBeatMs(targetMs: Long, bpm: Float, firstBeatOffsetMs: Long): Long {
+    val beatMs = (60_000f / bpm.coerceIn(60f, 190f)).toLong().coerceAtLeast(250L)
+    val rel = (targetMs - firstBeatOffsetMs).coerceAtLeast(0L)
+    val beats = kotlin.math.round(rel.toFloat() / beatMs.toFloat()).toLong()
+    return (firstBeatOffsetMs + beats * beatMs).coerceAtLeast(0L)
+}
+
+/**
  * Linear gain multiplier to match Song 2 loudness to Song 1 during overlap,
  * clamped safely to ±6 dB so quiet/dynamic tracks never pump harshly.
  */
@@ -750,8 +760,31 @@ object AutomixBpmAnalyzer {
             while (bpm > 168f) bpm *= 0.5f
             val roundedBpm = kotlin.math.round(bpm * 10f) / 10f
 
+            // Estimate downbeat / Beat-1 phase offset modulo beat period (10 ms hops)
+            val beatPeriodHops = (6_000f / roundedBpm).toInt().coerceIn(25, 100)
+            var bestPhase = 0
+            var bestPhaseEnergy = -1.0
+            for (phase in 0 until beatPeriodHops) {
+                var e = 0.0
+                var k = phase
+                while (k < hopIdx) {
+                    e += flux[k]
+                    k += beatPeriodHops
+                }
+                if (e > bestPhaseEnergy) {
+                    bestPhaseEnergy = e
+                    bestPhase = phase
+                }
+            }
+            val firstBeatOffsetMs = bestPhase * 10L
+
             val detectedKey = detectCamelotKey(chroma)
-            return TrackMixProfile(bpm = roundedBpm, key = detectedKey, rmsDb = rmsDb)
+            return TrackMixProfile(
+                bpm = roundedBpm,
+                key = detectedKey,
+                rmsDb = rmsDb,
+                firstBeatOffsetMs = firstBeatOffsetMs,
+            )
         } finally {
             runCatching { codec?.stop(); codec?.release() }
             runCatching { extractor.release() }

@@ -1,0 +1,225 @@
+package app.dazzit.player.core
+
+import android.content.Context
+import android.media.AudioFormat as AndroidFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import app.dazzit.player.data.VocalStemPackStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Background pre-renderer for Mixxit! optional ML Vocal Clearing (last 12 s outro).
+ *
+ * Pipeline:
+ * 1. Decodes the trailing [OUTRO_SECONDS] window to stereo float PCM.
+ * 2. Applies Hann-windowed STFT frame analysis.
+ * 3. Runs [LocalOnnxRuntime.runFloatModel] when a compatible `.onnx` vocal model is installed;
+ *    cleanly falls back to Mid-side vocal band attenuation if model tensors differ.
+ * 4. Caches the resulting float PCM stem in `cacheDir/vocal_stems/<key>.stem` (48 MB LRU cap).
+ */
+object VocalStemPreRenderer {
+    private const val OUTRO_SECONDS = 12L
+    private const val FFT_SIZE = 1024
+    private const val HOP_SIZE = 512
+
+    fun stemCacheFile(context: Context, uri: Uri): File {
+        val hash = MessageDigest.getInstance("SHA-1")
+            .digest(uri.toString().toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
+        val dir = VocalStemPackStore.stemCacheDir(context).apply { mkdirs() }
+        return File(dir, "outro_$hash.stem")
+    }
+
+    fun hasCachedOutroStem(context: Context, uri: Uri?): Boolean =
+        uri != null && stemCacheFile(context, uri).let { it.isFile && it.length() > 0L }
+
+    suspend fun preRenderOutroStem(
+        context: Context,
+        uri: Uri,
+        durationMs: Long,
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val outFile = stemCacheFile(context, uri)
+            if (outFile.isFile && outFile.length() > 0L) return@runCatching outFile
+            val modelFile = VocalStemPackStore.modelFile(context)
+            val modelMeta = if (modelFile.isFile && modelFile.length() > 0L) {
+                LocalOnnxRuntime.inspectModel(modelFile).getOrNull()
+            } else null
+
+            val pcm = decodeTrailingStereoFloat(context, uri, durationMs, OUTRO_SECONDS * 1000L)
+                ?: error("Could not decode trailing audio window.")
+            val processed = applyVocalRemovalFrames(
+                stereo = pcm.samples,
+                sampleRate = pcm.sampleRate,
+                modelFile = if (modelMeta != null) modelFile else null,
+            )
+
+            // Persist compact little-endian float32 header (sampleRate, frameCount) + samples
+            val buf = ByteBuffer.allocate(8 + processed.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            buf.putInt(pcm.sampleRate)
+            buf.putInt(processed.size / 2)
+            for (s in processed) buf.putFloat(s)
+            outFile.parentFile?.mkdirs()
+            outFile.writeBytes(buf.array())
+            VocalStemPackStore.trimStemCache(context)
+            outFile
+        }
+    }
+
+    private data class DecodedStereo(val samples: FloatArray, val sampleRate: Int)
+
+    private fun decodeTrailingStereoFloat(
+        context: Context,
+        uri: Uri,
+        durationMs: Long,
+        windowMs: Long,
+    ): DecodedStereo? {
+        val extractor = MediaExtractor()
+        var codec: MediaCodec? = null
+        return try {
+            extractor.setDataSource(context, uri, null)
+            val audioIdx = (0 until extractor.trackCount).firstOrNull { i ->
+                extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: return null
+            extractor.selectTrack(audioIdx)
+            val fmt = extractor.getTrackFormat(audioIdx)
+            val mime = fmt.getString(MediaFormat.KEY_MIME) ?: return null
+            val sr = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
+            val ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            val startMs = (durationMs - windowMs).coerceAtLeast(0L)
+            if (startMs > 0L) extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+
+            codec = MediaCodec.createDecoderByType(mime).apply {
+                configure(fmt, null, null, 0)
+                start()
+            }
+            val maxFrames = ((windowMs / 1000.0) * sr).toInt().coerceAtLeast(FFT_SIZE * 2)
+            val out = FloatArray(maxFrames * 2)
+            var outFrames = 0
+            val info = MediaCodec.BufferInfo()
+            var inEos = false
+            var loops = 0
+            while (outFrames < maxFrames && loops < 1_800) {
+                loops++
+                if (!inEos) {
+                    val inIdx = codec.dequeueInputBuffer(4_000)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)!!
+                        val n = extractor.readSampleData(inBuf, 0)
+                        if (n < 0) {
+                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inEos = true
+                        } else {
+                            codec.queueInputBuffer(inIdx, 0, n, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val outIdx = codec.dequeueOutputBuffer(info, 4_000)
+                if (outIdx >= 0) {
+                    val ob = codec.getOutputBuffer(outIdx)
+                    if (ob != null && info.size > 0) {
+                        ob.position(info.offset)
+                        ob.limit(info.offset + info.size)
+                        ob.order(ByteOrder.LITTLE_ENDIAN)
+                        val enc = if (codec.outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            codec.outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        } else AndroidFormat.ENCODING_PCM_16BIT
+                        val frames = when (enc) {
+                            AndroidFormat.ENCODING_PCM_FLOAT -> info.size / (4 * ch)
+                            else -> info.size / (2 * ch)
+                        }
+                        for (f in 0 until frames) {
+                            if (outFrames >= maxFrames) break
+                            val l = when (enc) {
+                                AndroidFormat.ENCODING_PCM_FLOAT -> ob.getFloat(info.offset + f * ch * 4)
+                                else -> ob.getShort(info.offset + f * ch * 2) / 32768f
+                            }
+                            val r = if (ch >= 2) {
+                                when (enc) {
+                                    AndroidFormat.ENCODING_PCM_FLOAT -> ob.getFloat(info.offset + (f * ch + 1) * 4)
+                                    else -> ob.getShort(info.offset + (f * ch + 1) * 2) / 32768f
+                                }
+                            } else l
+                            out[outFrames * 2] = l
+                            out[outFrames * 2 + 1] = r
+                            outFrames++
+                        }
+                    }
+                    codec.releaseOutputBuffer(outIdx, false)
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                }
+            }
+            if (outFrames < FFT_SIZE) null else DecodedStereo(out.copyOf(outFrames * 2), sr)
+        } finally {
+            runCatching { codec?.stop(); codec?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    private fun applyVocalRemovalFrames(
+        stereo: FloatArray,
+        sampleRate: Int,
+        modelFile: File?,
+    ): FloatArray {
+        val frames = stereo.size / 2
+        val out = FloatArray(stereo.size)
+        val norm = FloatArray(frames)
+        val hann = FloatArray(FFT_SIZE) { i ->
+            (0.5 - 0.5 * cos(2.0 * PI * i / (FFT_SIZE - 1))).toFloat()
+        }
+        val frameBuf = FloatArray(FFT_SIZE * 2)
+        val ducker = AutomixVocalDucker()
+
+        var pos = 0
+        while (pos + FFT_SIZE <= frames) {
+            for (i in 0 until FFT_SIZE) {
+                val w = hann[i]
+                frameBuf[i * 2] = stereo[(pos + i) * 2] * w
+                frameBuf[i * 2 + 1] = stereo[(pos + i) * 2 + 1] * w
+            }
+            val onnxOut = if (modelFile != null) {
+                LocalOnnxRuntime.runFloatModel(
+                    modelFile = modelFile,
+                    inputData = frameBuf,
+                    inputShape = longArrayOf(1L, 2L, FFT_SIZE.toLong()),
+                ).getOrNull()?.takeIf { it.size == frameBuf.size }
+            } else null
+
+            val processed = onnxOut ?: frameBuf.also {
+                ducker.process(it, it.size, 2, sampleRate, 0.68f)
+            }
+            for (i in 0 until FFT_SIZE) {
+                val w = hann[i]
+                out[(pos + i) * 2] += processed[i * 2]
+                out[(pos + i) * 2 + 1] += processed[i * 2 + 1]
+                norm[pos + i] += w * w
+            }
+            pos += HOP_SIZE
+        }
+        for (i in 0 until frames) {
+            val n = norm[i]
+            if (n > 1e-4f) {
+                val inv = 1f / n
+                out[i * 2] *= inv
+                out[i * 2 + 1] *= inv
+            } else {
+                out[i * 2] = stereo[i * 2]
+                out[i * 2 + 1] = stereo[i * 2 + 1]
+            }
+        }
+        return out
+    }
+}

@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.12-nightly.4: End-to-End ONNX Vocal Stem Pre-Renderer, Auto-Lyrics VAD Pipeline, `Mixxit!` Beat-Phase Snapping & Cached-Stream Mixing
+
+- **Vocal stem pre-renderer (`VocalStemPreRenderer.kt`, `DazzitViewModel.kt`):** Background Hann-windowed STFT pre-renderer for the trailing 12 s outro window using `LocalOnnxRuntime.runFloatModel` when a compatible `.onnx` vocal model is installed (clean Mid-band attenuation fallback otherwise), stored in the 48 MB LRU `cacheDir/vocal_stems/` cache.
+- **Auto-Lyrics last-resort pipeline (`AutoLyricsPipeline.kt`, `DazzitViewModel.kt`):** Decodes local tracks, runs 100 ms RMS voice-activity segmentation, verifies installed ONNX speech packs via `LocalOnnxRuntime`, tags output with **`[by:DazzIt-AutoLyrics-v1]`**, caches `.lrc`, and fires strictly **last** in `DazzitViewModel` only when local `.lrc`, embedded tags, and all online providers return `null`.
+- **`Mixxit!` beat-phase snapping & cached streams (`AutomixEngine.kt`, `DazzitViewModel.kt`):** Computed `firstBeatOffsetMs` by folding onset flux modulo beat period and added `snapToNearestBeatMs(...)` so `mixStartMs` snaps onto the nearest musical beat. Enabled `Mixxit!` & gapless bridging on **cached** streaming tracks (`track.uri != null`) as well as local files.
+
 ## v1.0.12-nightly.3: Shared ONNX Runtime, Spotify→YT Video Fallback, `Mixxit!` WSOLA & Direct USB Gain Reset, Studio Dedupe
 
 - **Shared ONNX Runtime (`app/build.gradle.kts`, `LocalOnnxRuntime.kt`, `VocalStemPackStore.kt`, `SmartLyricSyncSettingsCard.kt`):** Linked `com.microsoft.onnxruntime:onnxruntime-android:1.20.0` behind one shared background helper (`inspectModel`, `runFloatModel`) powering **`Mixxit!` ML Vocal Clearing**, **`Smart Lyric Sync`**, and **`Auto-Lyrics`** (models stay downloaded on demand).

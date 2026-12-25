@@ -1131,6 +1131,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
             if (curUri != null && cur.videoId == null) {
                 app.dazzit.player.core.AutomixBpmAnalyzer.analyzeBpm(ctx, curUri, cur.durationMs)
+                if (app.dazzit.player.data.VocalStemPackStore.ensureLoaded(ctx).enabled) {
+                    app.dazzit.player.core.VocalStemPreRenderer.preRenderOutroStem(ctx, curUri, cur.durationMs)
+                }
             }
             if (needsNext && nextUri != null && next != null) {
                 app.dazzit.player.core.AutomixBpmAnalyzer.analyzeBpm(ctx, nextUri, next.durationMs)
@@ -1177,6 +1180,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
             val d1 = song1DurationMs.coerceAtLeast(1_000L)
             val overlap = minOf(10_000L, (d1 * 0.25f).toLong().coerceAtLeast(2_500L))
+            val rawStart = (d1 - overlap).coerceAtLeast(0L)
+            val snappedStart = if (p1 != null) {
+                app.dazzit.player.core.snapToNearestBeatMs(rawStart, b1, p1.firstBeatOffsetMs)
+                    .coerceIn(0L, (d1 - 1_200L).coerceAtLeast(0L))
+            } else rawStart
             return app.dazzit.player.data.DixxitMixConfig.defaultForPair(
                 song1Id = song1Id,
                 song2Id = song2Id,
@@ -1185,7 +1193,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 song1Bpm = b1,
                 song2Bpm = b2,
             ).copy(
-                mixStartMs = (d1 - overlap).coerceAtLeast(0L),
+                mixStartMs = snappedStart,
                 mixEndMs = d1,
             ).withPreset(preset).sanitized()
         }
@@ -2142,10 +2150,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 },
                 gaplessBridge = if ((currentSettings.gaplessPlaybackEnabled || app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) &&
                     !currentSettings.playerUiStyle.isMechanicalGateStyle &&
-                    track.videoId == null && !track.id.startsWith("byos:")
+                    track.uri != null && !track.id.startsWith("byos:")
                 ) gaplessBridge else null,
                 automixBridge = if (!currentSettings.playerUiStyle.isMechanicalGateStyle &&
-                    track.videoId == null && !track.id.startsWith("byos:")
+                    track.uri != null && !track.id.startsWith("byos:")
                 ) automixBridge else null,
                 streamSource = songReader?.let { RangeSource(it, true) },
                 startPositionMs = track.cueStartMs,
@@ -2876,7 +2884,20 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 forceOnlineOnly = forceOnlineOnly,
             )
             if (sameSong(_uiState.value.activeTrack, track)) {
-                val baseResolved = resolved ?: stLyricsFallback(forceOnlineOnly)
+                val baseResolved = resolved ?: stLyricsFallback(forceOnlineOnly) ?: run {
+                    val uri = track.uri
+                    if (uri != null && app.dazzit.player.core.AutoLyricsPipeline.isEnabled(getApplication())) {
+                        val lrc = app.dazzit.player.core.AutoLyricsPipeline.generateFallbackLrc(
+                            context = getApplication(),
+                            uri = uri,
+                            selectedModelIds = _uiState.value.settings.smartLyricEnabledModels,
+                            manager = smartLyricSyncManager,
+                        )
+                        if (!lrc.isNullOrBlank()) {
+                            LyricsResolver.parseLyricsText(lrc, "Auto-Lyrics")
+                        } else null
+                    } else null
+                }
                 val activeResolved = maybeApplySmartLyricSync(track, baseResolved)
                 _uiState.update { st ->
                     if (!sameSong(st.activeTrack, track)) return@update st
