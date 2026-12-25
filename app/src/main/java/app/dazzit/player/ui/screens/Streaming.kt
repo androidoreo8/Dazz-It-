@@ -93,12 +93,7 @@ import app.dazzit.player.ui.components.HomeFindYourMoodShelf
 import app.dazzit.player.ui.components.HomeQuickNavRows
 import app.dazzit.player.ui.components.HomeSquareCardShelf
 import java.util.Locale
-import androidx.compose.material3.Text
-import app.dazzit.player.ui.components.HomeCompactFourRowShelf
-import app.dazzit.player.ui.components.HomeFindYourMoodShelf
-import app.dazzit.player.ui.components.HomeQuickNavRows
-import app.dazzit.player.ui.components.HomeSquareCardShelf
-import java.util.LocaleButton
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
