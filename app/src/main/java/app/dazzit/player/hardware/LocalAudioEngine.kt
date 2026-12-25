@@ -758,6 +758,9 @@ class LocalAudioEngine(
                 var mixQuietAccumMs = 0f
                 var mixCachedStemAttempted = false
                 var mixCachedStem: app.dazzit.player.core.VocalStemPreRenderer.CachedOutroStem? = null
+                var mixWsola: app.dazzit.player.core.AutomixWsolaStretcher? = null
+                var mixWsolaSr = 0
+                var mixWsolaCh = 0
                 var mixHandedOver = false
                 var currentSmoothedGain = if (effFadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
                 var playedFrames = 0L
@@ -1219,8 +1222,14 @@ class LocalAudioEngine(
                                                     mixDeck2Started = true
                                                     val rawDeck2 = readMixDeck2Samples(mixReady, floatSamples.size)
                                                     val deck2 = if (!mixShedHeavyFx && kotlin.math.abs(sample.song2TempoRatio - 1f) > 0.015f) {
-                                                        app.dazzit.player.core.AutomixWsolaStretcher(sampleRate, channels)
-                                                            .stretch(rawDeck2, rawDeck2.size, floatSamples.size, sample.song2TempoRatio)
+                                                        val stretcher = if (mixWsola != null && mixWsolaSr == sampleRate && mixWsolaCh == channels) {
+                                                            mixWsola!!
+                                                        } else {
+                                                            app.dazzit.player.core.AutomixWsolaStretcher(sampleRate, channels).also {
+                                                                mixWsola = it; mixWsolaSr = sampleRate; mixWsolaCh = channels
+                                                            }
+                                                        }
+                                                        stretcher.stretch(rawDeck2, rawDeck2.size, floatSamples.size, sample.song2TempoRatio)
                                                     } else {
                                                         rawDeck2
                                                     }

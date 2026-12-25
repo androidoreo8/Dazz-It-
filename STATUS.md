@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.12-nightly.6: Optimization Checkpoint — Reusable ONNX Sessions & Zero-Alloc WSOLA Loop
+
+- **`LocalOnnxRuntime.kt`:** Added `withSession(modelFile)` and `runOnSession(env, session, ...)` so multi-frame STFT and multi-segment ASR pipelines open the `.onnx` graph **once** per file instead of recreating `OrtSession` on every frame.
+- **`VocalStemPreRenderer.kt`:** Reuses a single `OrtSession` across the entire 12 s outro and **latches the detected tensor mode** (`[1, 4, 512, 1]` spectrogram vs `[1, 2, 1024]` waveform vs fallback) on frame 0 instead of re-probing failing shapes on every frame.
+- **`LocalAudioEngine.kt`:** Hoisted `AutomixWsolaStretcher` out of the hot PCM loop (cached per `(sampleRate, channels)`) to eliminate per-buffer heap allocations and GC churn during `Mixxit!` transitions.
+
 ## v1.0.12-nightly.5: Cached Vocal Stem Read-Back, MDX-Net STFT Adapter, Auto-Lyrics Log-Mel/CTC Decoder & Studio UI Cleanup
 
 - **`Mixxit!` cached stem read-back (`VocalStemPreRenderer.kt`, `LocalAudioEngine.kt`):** Added `readCachedOutroStem(context, uri)` and wired it into `LocalAudioEngine` so pre-rendered instrumental `.stem` files blend directly during transitions (falling back cleanly to `AutomixVocalDucker` if missing/mismatched).

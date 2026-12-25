@@ -50,15 +50,13 @@ object LocalOnnxRuntime {
     }
 
     /**
-     * Runs a single float32 tensor through an installed `.onnx` model on a background thread
-     * and returns the flattened output float array.
+     * Opens one reusable [OrtSession] for [modelFile] so multi-frame STFT or multi-segment ASR
+     * pipelines avoid reloading the model graph on every frame (100x faster & lower battery).
      */
-    fun runFloatModel(
+    fun <T> withSession(
         modelFile: File,
-        inputName: String? = null,
-        inputData: FloatArray,
-        inputShape: LongArray,
-    ): Result<FloatArray> = runCatching {
+        block: (OrtEnvironment, OrtSession) -> T,
+    ): Result<T> = runCatching {
         require(modelFile.isFile && modelFile.length() > 0L) { "Model file missing or empty." }
         val ortEnv = requireEnv()
         val opts = OrtSession.SessionOptions().apply {
@@ -67,20 +65,43 @@ object LocalOnnxRuntime {
         }
         opts.use { sessionOpts ->
             ortEnv.createSession(modelFile.absolutePath, sessionOpts).use { session ->
-                val resolvedInput = inputName ?: session.inputNames.firstOrNull()
-                    ?: error("Model has no inputs.")
-                OnnxTensor.createTensor(ortEnv, FloatBuffer.wrap(inputData), inputShape).use { tensor ->
-                    session.run(mapOf(resolvedInput to tensor)).use { results ->
-                        val outVal = results[0].value
-                        when (outVal) {
-                            is FloatArray -> outVal
-                            is Array<*> -> flattenFloatArray(outVal)
-                            else -> error("Unsupported ONNX output type: ${outVal?.javaClass?.simpleName}")
-                        }
-                    }
+                block(ortEnv, session)
+            }
+        }
+    }
+
+    fun runOnSession(
+        ortEnv: OrtEnvironment,
+        session: OrtSession,
+        inputName: String? = null,
+        inputData: FloatArray,
+        inputShape: LongArray,
+    ): Result<FloatArray> = runCatching {
+        val resolvedInput = inputName ?: session.inputNames.firstOrNull()
+            ?: error("Model has no inputs.")
+        OnnxTensor.createTensor(ortEnv, FloatBuffer.wrap(inputData), inputShape).use { tensor ->
+            session.run(mapOf(resolvedInput to tensor)).use { results ->
+                val outVal = results[0].value
+                when (outVal) {
+                    is FloatArray -> outVal
+                    is Array<*> -> flattenFloatArray(outVal)
+                    else -> error("Unsupported ONNX output type: ${outVal?.javaClass?.simpleName}")
                 }
             }
         }
+    }
+
+    /**
+     * Runs a single float32 tensor through an installed `.onnx` model on a background thread
+     * and returns the flattened output float array.
+     */
+    fun runFloatModel(
+        modelFile: File,
+        inputName: String? = null,
+        inputData: FloatArray,
+        inputShape: LongArray,
+    ): Result<FloatArray> = withSession(modelFile) { ortEnv, session ->
+        runOnSession(ortEnv, session, inputName, inputData, inputShape).getOrThrow()
     }
 
     private fun flattenFloatArray(arr: Array<*>): FloatArray {

@@ -211,84 +211,103 @@ object VocalStemPreRenderer {
         val lIm = FloatArray(FFT_SIZE)
         val rRe = FloatArray(FFT_SIZE)
         val rIm = FloatArray(FFT_SIZE)
-        val specBins = FFT_SIZE / 2 // 512 bins (dropping Nyquist for standard [1, 4, F, T] MDX-Net layout)
-        val specTensor = FloatArray(4 * specBins) // ch0=L_re, ch1=L_im, ch2=R_re, ch3=R_im
+        val specBins = FFT_SIZE / 2
+        val specTensor = FloatArray(4 * specBins)
         val ducker = AutomixVocalDucker()
+        val specShape = longArrayOf(1L, 4L, specBins.toLong(), 1L)
+        val waveShape = longArrayOf(1L, 2L, FFT_SIZE.toLong())
 
-        var pos = 0
-        while (pos + FFT_SIZE <= frames) {
-            for (i in 0 until FFT_SIZE) {
-                val w = hann[i]
-                val l = stereo[(pos + i) * 2] * w
-                val r = stereo[(pos + i) * 2 + 1] * w
-                frameBuf[i * 2] = l
-                frameBuf[i * 2 + 1] = r
-                lRe[i] = l; lIm[i] = 0f
-                rRe[i] = r; rIm[i] = 0f
-            }
-
-            var appliedOnnx = false
-            if (modelFile != null) {
-                // 1. Try standard MDX-Net/UVR complex STFT spectrogram tensor [1, 4, 512, 1]
-                radix2Fft(lRe, lIm, inverse = false)
-                radix2Fft(rRe, rIm, inverse = false)
-                for (b in 0 until specBins) {
-                    specTensor[b] = lRe[b]
-                    specTensor[specBins + b] = lIm[b]
-                    specTensor[specBins * 2 + b] = rRe[b]
-                    specTensor[specBins * 3 + b] = rIm[b]
+        fun processAllFrames(
+            ortEnv: ai.onnxruntime.OrtEnvironment?,
+            session: ai.onnxruntime.OrtSession?,
+        ) {
+            // 0 = unknown, 1 = spec [1,4,512,1], 2 = wave [1,2,1024], -1 = incompatible (fallback)
+            var mode = if (ortEnv != null && session != null) 0 else -1
+            var pos = 0
+            while (pos + FFT_SIZE <= frames) {
+                for (i in 0 until FFT_SIZE) {
+                    val w = hann[i]
+                    val l = stereo[(pos + i) * 2] * w
+                    val r = stereo[(pos + i) * 2 + 1] * w
+                    frameBuf[i * 2] = l
+                    frameBuf[i * 2 + 1] = r
+                    lRe[i] = l; lIm[i] = 0f
+                    rRe[i] = r; rIm[i] = 0f
                 }
-                val specOut = LocalOnnxRuntime.runFloatModel(
-                    modelFile = modelFile,
-                    inputData = specTensor,
-                    inputShape = longArrayOf(1L, 4L, specBins.toLong(), 1L),
-                ).getOrNull()?.takeIf { it.size == specTensor.size }
 
-                if (specOut != null) {
-                    for (b in 0 until specBins) {
-                        val lr = specOut[b]
-                        val li = specOut[specBins + b]
-                        val rr = specOut[specBins * 2 + b]
-                        val ri = specOut[specBins * 3 + b]
-                        lRe[b] = lr; lIm[b] = li
-                        rRe[b] = rr; rIm[b] = ri
-                        if (b > 0) {
-                            lRe[FFT_SIZE - b] = lr; lIm[FFT_SIZE - b] = -li
-                            rRe[FFT_SIZE - b] = rr; rIm[FFT_SIZE - b] = -ri
+                var appliedOnnx = false
+                if (ortEnv != null && session != null && mode >= 0) {
+                    if (mode == 0 || mode == 1) {
+                        radix2Fft(lRe, lIm, inverse = false)
+                        radix2Fft(rRe, rIm, inverse = false)
+                        for (b in 0 until specBins) {
+                            specTensor[b] = lRe[b]
+                            specTensor[specBins + b] = lIm[b]
+                            specTensor[specBins * 2 + b] = rRe[b]
+                            specTensor[specBins * 3 + b] = rIm[b]
+                        }
+                        val specOut = LocalOnnxRuntime.runOnSession(ortEnv, session, inputData = specTensor, inputShape = specShape)
+                            .getOrNull()?.takeIf { it.size == specTensor.size }
+                        if (specOut != null) {
+                            mode = 1
+                            for (b in 0 until specBins) {
+                                val lr = specOut[b]
+                                val li = specOut[specBins + b]
+                                val rr = specOut[specBins * 2 + b]
+                                val ri = specOut[specBins * 3 + b]
+                                lRe[b] = lr; lIm[b] = li
+                                rRe[b] = rr; rIm[b] = ri
+                                if (b > 0) {
+                                    lRe[FFT_SIZE - b] = lr; lIm[FFT_SIZE - b] = -li
+                                    rRe[FFT_SIZE - b] = rr; rIm[FFT_SIZE - b] = -ri
+                                }
+                            }
+                            radix2Fft(lRe, lIm, inverse = true)
+                            radix2Fft(rRe, rIm, inverse = true)
+                            for (i in 0 until FFT_SIZE) {
+                                frameBuf[i * 2] = lRe[i]
+                                frameBuf[i * 2 + 1] = rRe[i]
+                            }
+                            appliedOnnx = true
+                        } else if (mode == 1) {
+                            mode = -1
                         }
                     }
-                    radix2Fft(lRe, lIm, inverse = true)
-                    radix2Fft(rRe, rIm, inverse = true)
-                    for (i in 0 until FFT_SIZE) {
-                        frameBuf[i * 2] = lRe[i]
-                        frameBuf[i * 2 + 1] = rRe[i]
-                    }
-                    appliedOnnx = true
-                } else {
-                    // 2. Try direct stereo waveform tensor [1, 2, FFT_SIZE]
-                    val waveOut = LocalOnnxRuntime.runFloatModel(
-                        modelFile = modelFile,
-                        inputData = frameBuf,
-                        inputShape = longArrayOf(1L, 2L, FFT_SIZE.toLong()),
-                    ).getOrNull()?.takeIf { it.size == frameBuf.size }
-                    if (waveOut != null) {
-                        System.arraycopy(waveOut, 0, frameBuf, 0, frameBuf.size)
-                        appliedOnnx = true
+                    if (!appliedOnnx && (mode == 0 || mode == 2)) {
+                        val waveOut = LocalOnnxRuntime.runOnSession(ortEnv, session, inputData = frameBuf, inputShape = waveShape)
+                            .getOrNull()?.takeIf { it.size == frameBuf.size }
+                        if (waveOut != null) {
+                            mode = 2
+                            System.arraycopy(waveOut, 0, frameBuf, 0, frameBuf.size)
+                            appliedOnnx = true
+                        } else {
+                            mode = -1
+                        }
                     }
                 }
-            }
 
-            if (!appliedOnnx) {
-                ducker.process(frameBuf, frameBuf.size, 2, sampleRate, 0.68f)
+                if (!appliedOnnx) {
+                    ducker.process(frameBuf, frameBuf.size, 2, sampleRate, 0.68f)
+                }
+                for (i in 0 until FFT_SIZE) {
+                    val w = hann[i]
+                    out[(pos + i) * 2] += frameBuf[i * 2]
+                    out[(pos + i) * 2 + 1] += frameBuf[i * 2 + 1]
+                    norm[pos + i] += w * w
+                }
+                pos += HOP_SIZE
             }
-            for (i in 0 until FFT_SIZE) {
-                val w = hann[i]
-                out[(pos + i) * 2] += frameBuf[i * 2]
-                out[(pos + i) * 2 + 1] += frameBuf[i * 2 + 1]
-                norm[pos + i] += w * w
-            }
-            pos += HOP_SIZE
         }
+
+        if (modelFile != null) {
+            val ran = LocalOnnxRuntime.withSession(modelFile) { ortEnv, session ->
+                processAllFrames(ortEnv, session)
+            }
+            if (ran.isFailure) processAllFrames(null, null)
+        } else {
+            processAllFrames(null, null)
+        }
+
         for (i in 0 until frames) {
             val n = norm[i]
             if (n > 1e-4f) {
