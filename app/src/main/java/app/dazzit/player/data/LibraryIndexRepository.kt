@@ -122,38 +122,67 @@ class LibraryIndexRepository(private val context: Context) {
         ignoreUnknownKeys = true
         encodeDefaults = false
     }
-    private val indexMutex = kotlinx.coroutines.sync.Mutex()
 
     private val indexFile: File
         get() = File(context.filesDir, "library_index.json")
 
+    private val backupFile: File
+        get() = File(context.filesDir, "library_index.json.bak")
+
+    private fun readFromFile(file: File): LibraryIndexState? {
+        if (!file.exists() || file.length() == 0L) return null
+        return runCatching {
+            val saved = json.decodeFromString<LibraryIndexState>(file.readText())
+            val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID || it.uriString.isNullOrBlank() }
+            saved.copy(tracks = tracks)
+        }.getOrNull()
+    }
+
     suspend fun load(): LibraryIndexState = withContext(Dispatchers.IO) {
-        indexMutex.withLock {
-            val file = indexFile
-            if (!file.exists()) return@withLock LibraryIndexState()
-            try {
-                val saved = json.decodeFromString<LibraryIndexState>(file.readText())
-                val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID || it.uriString.isNullOrBlank() }
-                saved.copy(tracks = tracks)
-            } catch (_: Exception) {
-                LibraryIndexState()
+        sharedIndexMutex.withLock {
+            // Try primary first, then automatic fallback to .bak so a mid-exit write never wipes scanned files.
+            val primary = readFromFile(indexFile)
+            if (primary != null && (primary.tracks.isNotEmpty() || primary.folderEntries.isNotEmpty())) {
+                return@withLock primary
             }
+            val backup = readFromFile(backupFile)
+            if (backup != null && (backup.tracks.isNotEmpty() || backup.folderEntries.isNotEmpty())) {
+                runCatching { backupFile.copyTo(indexFile, overwrite = true) }
+                return@withLock backup
+            }
+            primary ?: backup ?: LibraryIndexState()
         }
     }
 
     suspend fun save(state: LibraryIndexState) = withContext(Dispatchers.IO) {
-        indexMutex.withLock {
+        sharedIndexMutex.withLock {
             try {
-                val encoded = json.encodeToString(state)
+                val encoded = json.encodeToString(state).toByteArray(Charsets.UTF_8)
                 val tmp = File(context.filesDir, "library_index.json.tmp")
-                tmp.writeText(encoded)
+                java.io.FileOutputStream(tmp).use { out ->
+                    out.write(encoded)
+                    out.flush()
+                    out.fd.sync()
+                }
+                // Preserve previous valid file as .bak before swapping.
+                if (indexFile.exists() && indexFile.length() > 0L) {
+                    runCatching { indexFile.copyTo(backupFile, overwrite = true) }
+                }
                 if (!tmp.renameTo(indexFile)) {
-                    indexFile.writeText(encoded)
+                    java.io.FileOutputStream(indexFile).use { out ->
+                        out.write(encoded)
+                        out.flush()
+                        out.fd.sync()
+                    }
                     tmp.delete()
                 }
             } catch (_: Exception) {
             }
         }
+    }
+
+    companion object {
+        private val sharedIndexMutex = kotlinx.coroutines.sync.Mutex()
     }
 }
 

@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.7-nightly.3: Fix Scanned Library Disappearing on Immediate Exit/Reopen
+
+- **Hardened `LibraryIndexRepository.kt`:**
+  - Replaced per-instance mutex with process-wide `sharedIndexMutex` to prevent concurrent write races when closing & immediately reopening during playback.
+  - Added `fd.sync()` + automatic `library_index.json.bak` backup on every save.
+  - `load()` now automatically recovers from `library_index.json.bak` if primary is empty/corrupted instead of silently wiping scanned tracks to `emptyList()`.
+
 ## v1.0.7-nightly.1: Interactive Right-Thumb Volume HUD, DAP Home Launcher Mode, SurFi Controls, Dazzle Seekbar & Locked Game Fullscreen
 
 - **Patch Roll (`AGENTS.md` scheme):** Rolled `v1.0.6-nightly.9` → **`v1.0.7-nightly.1`** (`versionCode = 62`).
