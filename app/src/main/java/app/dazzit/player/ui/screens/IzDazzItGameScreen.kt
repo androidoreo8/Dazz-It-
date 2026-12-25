@@ -250,6 +250,37 @@ private suspend fun fetchPublicQuizTracks(): List<QuizTrack> = withContext(Dispa
 }
 
 /**
+ * Fetches Deezer Search results (no auth, direct 30s MP3 previews) for deep genre coverage
+ * alongside Deezer Global Top 100 charts.
+ */
+private suspend fun fetchDeezerSearchQuizTracks(): List<QuizTrack> = withContext(Dispatchers.IO) {
+    val seeds = PUBLIC_DB_QUERIES.shuffled().take(2)
+    val all = mutableListOf<QuizTrack>()
+    for (seed in seeds) {
+        val q = URLEncoder.encode(seed, "UTF-8")
+        runCatching {
+            val req = Request.Builder().url("https://api.deezer.com/search?q=$q&limit=50").build()
+            quizHttpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use
+                val arr = JSONObject(resp.body?.string().orEmpty()).optJSONArray("data") ?: return@use
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val preview = obj.optString("preview")
+                    val title = obj.optString("title")
+                    val artist = obj.optJSONObject("artist")?.optString("name").orEmpty()
+                    val album = obj.optJSONObject("album")?.optString("title").orEmpty()
+                    val cover = obj.optJSONObject("album")?.optString("cover_big").orEmpty().ifBlank { null }
+                    if (preview.isNotBlank() && title.isNotBlank()) {
+                        all.add(QuizTrack(title, artist, album, cover, preview))
+                    }
+                }
+            }
+        }
+    }
+    all
+}
+
+/**
  * Supplements iTunes Search with Deezer's public global top charts (no API key required,
  * fast direct 30s MP3 previews) for a massive, recognizable SongSpot-grade track pool.
  */
@@ -574,9 +605,13 @@ internal fun IzDazzItGameScreen(
                         .map { QuizTrack(it.title, it.artist, it.album, libraryTrack = it) }
                 }
 
-                // Combine Apple Music/iTunes Search (same catalog SongSpot uses) + Deezer Global Top 100 charts!
+                // Combine every free no-auth direct-preview source:
+                // 1) Apple Music / iTunes Search (40 genres, same catalog SongSpot uses)
+                // 2) Deezer Global Top 100 Charts
+                // 3) Deezer Search (random genre seeds)
+                // Fallback: Built-in YouTube Music search
                 IzDazzItMode.PUBLIC_DATABASE -> {
-                    val combined = (fetchPublicQuizTracks() + fetchDeezerChartQuizTracks())
+                    val combined = (fetchPublicQuizTracks() + fetchDeezerChartQuizTracks() + fetchDeezerSearchQuizTracks())
                         .distinctBy { "${it.title.lowercase(Locale.US)}|${it.artist.lowercase(Locale.US)}" }
                         .shuffled()
                     combined.ifEmpty { fetchYouTubeQuizTracks(innerTubeSession) }
