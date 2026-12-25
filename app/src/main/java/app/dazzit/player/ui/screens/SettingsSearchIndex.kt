@@ -1,0 +1,157 @@
+package app.dazzit.player.ui.screens
+
+import app.dazzit.player.data.SettingsCategory
+import java.util.Locale
+
+enum class SettingsSearchAction {
+    OPEN_CATEGORY,
+    OPEN_MIXXIT,
+    OPEN_PLAYER_UI_STUDIO,
+    OPEN_USB_PROBE,
+    OPEN_ADD_AND_SCAN,
+}
+
+data class IndexedSetting(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val category: SettingsCategory,
+    val keywords: List<String> = emptyList(),
+    val action: SettingsSearchAction = SettingsSearchAction.OPEN_CATEGORY,
+)
+
+data class RankedSettingResult(
+    val item: IndexedSetting,
+    val score: Int,
+)
+
+/**
+ * Clean, deterministic multi-token relevance search for Settings.
+ * - Multi-word queries require ALL tokens to match (strict AND elimination).
+ * - Exact/prefix title matches strongly outrank keyword/subtitle hits.
+ * - Low-scoring tail hits are pruned relative to the top result so more specific
+ *   queries return fewer, sharper matches.
+ */
+object SettingsSearchEngine {
+    val index: List<IndexedSetting> = listOf(
+        // PLAYER UI
+        IndexedSetting("player_ui_studio", "Player UI Studio", "Switch player decks, edit layout & preview styles", SettingsCategory.PLAYER_UI, listOf("studio", "deck", "style", "theme", "player", "preview", "customize", "edit layout", "freeform", "stack"), SettingsSearchAction.OPEN_PLAYER_UI_STUDIO),
+        IndexedSetting("open_transition", "Open Transition Style", "Paint droplet or behind miniplayer transition", SettingsCategory.PLAYER_UI, listOf("miniplayer", "transition", "droplet", "paint", "morph", "open")),
+        IndexedSetting("mixxit", "Mixxit!", "Live automix, BPM & Camelot key transitions, loudness match, silence skip", SettingsCategory.PLAYER_UI, listOf("automix", "dixxit", "mix", "crossfade", "fade", "bpm", "key", "camelot", "harmonic", "loudness", "silence", "bass swap", "echo drop", "filter ride"), SettingsSearchAction.OPEN_MIXXIT),
+        IndexedSetting("custom_volume_hud", "Custom Volume HUD (Replace System Popup)", "Dynamic Island-style in-app volume pill when pressing volume keys", SettingsCategory.PLAYER_UI, listOf("volume", "volume bar", "volume pill", "volume popup", "volume hud", "system popup", "hijack", "hardware volume", "replace")),
+        IndexedSetting("drag_only_volume", "Drag-Only Volume Sliders", "Require horizontal drag on volume sliders to ignore stray taps", SettingsCategory.PLAYER_UI, listOf("volume", "slider", "drag", "tap", "accidental")),
+        IndexedSetting("seekbar_volume_dist", "Seekbar Volume Drag Distance", "Sensitivity for dragging volume on the player seekbar", SettingsCategory.PLAYER_UI, listOf("volume", "seekbar", "drag", "distance", "sensitivity")),
+        IndexedSetting("fit_artwork", "Fit Artwork (No Crop)", "Show full album cover without cropping edges", SettingsCategory.PLAYER_UI, listOf("artwork", "cover", "crop", "fit", "aspect ratio", "full artwork")),
+        IndexedSetting("controls_fade", "Controls Auto-Fade", "Fade playback controls after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "timer", "controls", "hide")),
+        IndexedSetting("text_fade", "Track Text Auto-Fade", "Fade title and artist text after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "text", "title", "artist", "timer")),
+        IndexedSetting("hud_fade", "Status HUD Auto-Fade", "Fade top status HUD after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "hud", "status", "timer")),
+        IndexedSetting("ghost_fade", "Ghost Fade", "Dim faded controls instead of hiding them completely", SettingsCategory.PLAYER_UI, listOf("fade", "ghost", "opacity", "dim")),
+        IndexedSetting("gestures", "Transport Gestures", "Customize Play/Mode swipe actions", SettingsCategory.PLAYER_UI, listOf("gesture", "swipe", "play up", "play down", "mode left", "mode right", "transport")),
+        IndexedSetting("animations", "Animations", "Enable smooth spring transitions and motion", SettingsCategory.PLAYER_UI, listOf("animation", "motion", "speed", "smooth", "reduced motion")),
+        IndexedSetting("hide_status_bar", "Hide Status Bar", "Immersive full-screen player UI", SettingsCategory.PLAYER_UI, listOf("status bar", "fullscreen", "immersive", "hide")),
+        IndexedSetting("battery_bar", "Battery Indicator", "Show slim battery bar indicator", SettingsCategory.PLAYER_UI, listOf("battery", "indicator", "power", "bar")),
+        IndexedSetting("remaining_time", "Remaining Time", "Display countdown instead of total duration", SettingsCategory.PLAYER_UI, listOf("remaining", "time", "duration", "countdown", "clock")),
+        IndexedSetting("wave_overlay", "Wave Overlay", "Show reactive waveform over artwork", SettingsCategory.PLAYER_UI, listOf("wave", "waveform", "overlay", "visualizer", "artwork")),
+        IndexedSetting("codec_badge", "Audio Codec Logo", "Show FLAC / Hi-Res / DSD badge on Now Playing", SettingsCategory.PLAYER_UI, listOf("codec", "logo", "badge", "hi-res", "hires", "flac", "dsd")),
+        IndexedSetting("auto_play_select", "Auto-Play Select", "Start playback immediately when picking a track", SettingsCategory.PLAYER_UI, listOf("auto play", "autoplay", "select", "library", "start")),
+        IndexedSetting("first_tap_play", "First-Tap Play", "Play songs on single tap", SettingsCategory.PLAYER_UI, listOf("first tap", "single tap", "insta play", "play")),
+        IndexedSetting("smart_transitions", "Smart Transitions", "Smooth visual transitions between tracks", SettingsCategory.PLAYER_UI, listOf("smart", "transitions", "crossfade", "blend")),
+        IndexedSetting("smart_dj_voice", "Smart DJ Voice", "Spoken intros between Smart DJ tracks", SettingsCategory.PLAYER_UI, listOf("smart dj", "voice", "tts", "intro", "radio")),
+        IndexedSetting("keep_screen_on", "Keep Screen On", "Prevent screen sleep during playback", SettingsCategory.PLAYER_UI, listOf("keep screen on", "sleep", "awake", "prevent sleep", "display")),
+        IndexedSetting("auto_pause_resume", "Auto Pause / Resume", "Respond to wired, Bluetooth & DAC disconnect", SettingsCategory.PLAYER_UI, listOf("auto pause", "auto resume", "bluetooth", "wired", "disconnect", "headphone")),
+
+        // AUDIO & DAC
+        IndexedSetting("usb_dac_probe", "USB DAC Probe", "Inspect connected USB DAC sample rates & formats", SettingsCategory.AUDIO_DAC, listOf("usb", "dac", "probe", "bit-perfect", "exclusive", "direct", "sample rate"), SettingsSearchAction.OPEN_USB_PROBE),
+        IndexedSetting("gapless", "Gapless Playback", "Stream consecutive same-format tracks with zero gap", SettingsCategory.AUDIO_DAC, listOf("gapless", "seamless", "continuous", "zero gap")),
+        IndexedSetting("replaygain", "ReplayGain", "Normalize loudness using Track / Album / Auto tags", SettingsCategory.AUDIO_DAC, listOf("replaygain", "loudness", "normalize", "gain", "volume")),
+        IndexedSetting("dsd_output", "DSD Output Mode", "DoP or PCM decimation for DSD files", SettingsCategory.AUDIO_DAC, listOf("dsd", "dop", "dsf", "dff", "native", "direct")),
+        IndexedSetting("bit_perfect", "Bit-Perfect USB Output", "Bypass Android mixer when using a supported USB DAC", SettingsCategory.AUDIO_DAC, listOf("bit-perfect", "bitperfect", "exclusive", "direct usb", "mixer", "resample")),
+
+        // DSP & PEQ
+        IndexedSetting("peq", "Parametric EQ (PEQ)", "Precision multi-band parametric equalizer", SettingsCategory.DSP_PEQ, listOf("eq", "peq", "parametric", "equalizer", "filter", "band")),
+        IndexedSetting("geq", "10-Band Graphic EQ", "Classic slider equalizer", SettingsCategory.DSP_PEQ, listOf("eq", "geq", "graphic", "10-band", "slider", "equalizer")),
+        IndexedSetting("easyeq", "EasyEQ & Compressor", "Mood presets, gentle night compressor & headroom limiter", SettingsCategory.DSP_PEQ, listOf("easyeq", "compressor", "night", "limiter", "mood", "agc", "speaker", "calm")),
+        IndexedSetting("tone", "Tone Controls", "Quick bass and treble shelves", SettingsCategory.DSP_PEQ, listOf("tone", "bass", "treble", "shelf")),
+        IndexedSetting("dither", "TPDF Dither & Noise Shaping", "Clean bit-depth reduction when DSP is active", SettingsCategory.DSP_PEQ, listOf("dither", "tpdf", "noise", "shaping", "16-bit", "24-bit")),
+        IndexedSetting("tuning_432", "432 Hz Tuning", "Pitch shift or varispeed tuning", SettingsCategory.DSP_PEQ, listOf("432", "tuning", "pitch", "varispeed", "hz")),
+        IndexedSetting("tube_amp", "Tube Amp Simulation", "Warm even/odd harmonic saturation", SettingsCategory.DSP_PEQ, listOf("tube", "amp", "warmth", "harmonic", "saturation")),
+        IndexedSetting("r2r_dac", "R2R Ladder Filter", "Subtle NOS/ladder voicing", SettingsCategory.DSP_PEQ, listOf("r2r", "nos", "ladder", "dac", "filter")),
+
+        // LIBRARY UI
+        IndexedSetting("add_scan", "Add & Scan Music", "Scan local folders and SD cards for audio files", SettingsCategory.LIBRARY_UI, listOf("scan", "add", "folder", "sd card", "storage", "library", "index", "local"), SettingsSearchAction.OPEN_ADD_AND_SCAN),
+        IndexedSetting("ui_sounds", "UI Sound Effects", "Tactile click & snap feedback", SettingsCategory.LIBRARY_UI, listOf("sound", "sfx", "click", "haptic", "feedback", "ui sound")),
+        IndexedSetting("library_view", "Library View & Sorting", "Layout, categories, and folder hierarchy", SettingsCategory.LIBRARY_UI, listOf("library", "folder", "album", "artist", "playlist", "view", "cover flow", "sort")),
+        IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
+
+        // STREAMING
+        IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),
+        IndexedSetting("quality_upgrade", "Seamless Quality Upgrade (Pidazz It!)", "Find lossless or higher-quality addon matches", SettingsCategory.STREAMING, listOf("upgrade", "quality", "pidazz", "lossless", "addon", "flac", "serein", "qobuz", "tidal")),
+        IndexedSetting("merge_stats", "Merge Listening Stats", "Combine local and streaming play counts", SettingsCategory.STREAMING, listOf("stats", "merge", "scrobble", "last.fm", "discord", "history")),
+        IndexedSetting("recent_limit", "Streaming Recently Added Limit", "Cap number of recent online tracks shown", SettingsCategory.STREAMING, listOf("recent", "limit", "streaming", "added")),
+
+        // ADVANCED
+        IndexedSetting("surface_theme", "Surface Theme & Colors", "App shell (Daxx / Obby), OLED dark & accent colors", SettingsCategory.ADVANCED, listOf("theme", "color", "accent", "daxx", "obby", "oled", "dark", "shell")),
+        IndexedSetting("backup", "Backup & Restore", "Export or import settings, playlists, EQ & themes", SettingsCategory.ADVANCED, listOf("backup", "restore", "export", "import", "json", "save")),
+        IndexedSetting("updates", "App Updates & Release Channel", "Check GitHub Releases (Nightly / Beta / Stable)", SettingsCategory.ADVANCED, listOf("update", "updater", "release", "nightly", "beta", "stable", "version", "download")),
+        IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
+        IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),
+    )
+
+    fun search(rawQuery: String): List<RankedSettingResult> {
+        val q = rawQuery.trim().lowercase(Locale.US)
+        if (q.isEmpty()) return emptyList()
+        val tokens = q.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return emptyList()
+
+        val scored = ArrayList<RankedSettingResult>()
+        for (item in index) {
+            val titleLower = item.title.lowercase(Locale.US)
+            val subLower = item.subtitle.lowercase(Locale.US)
+            val catLower = item.category.label.lowercase(Locale.US)
+            val kwLower = item.keywords.map { it.lowercase(Locale.US) }
+            val titleWords = titleLower.split(Regex("[^a-z0-9]+")).filter { it.isNotBlank() }
+
+            // Strict AND requirement across multi-word queries so more specific searches eliminate noise
+            val haystack = buildString {
+                append(titleLower).append(' ')
+                append(subLower).append(' ')
+                append(catLower).append(' ')
+                kwLower.forEach { append(it).append(' ') }
+            }
+            if (!tokens.all { haystack.contains(it) }) continue
+
+            var score = 0
+            when {
+                titleLower == q -> score += 1000
+                titleLower.startsWith(q) -> score += 700
+                tokens.all { t -> titleLower.contains(t) } -> score += 520
+                titleLower.contains(q) -> score += 420
+            }
+
+            if (kwLower.any { it == q }) score += 460
+            else if (kwLower.any { it.startsWith(q) }) score += 260
+
+            for (t in tokens) {
+                score += when {
+                    titleWords.any { it == t } -> 85
+                    titleWords.any { it.startsWith(t) } -> 55
+                    titleLower.contains(t) -> 35
+                    kwLower.any { it == t } -> 45
+                    kwLower.any { it.contains(t) } -> 24
+                    subLower.contains(t) -> 16
+                    else -> 8
+                }
+            }
+
+            // Reward tighter title match on ties
+            score -= (titleLower.length / 10)
+            scored.add(RankedSettingResult(item, score))
+        }
+
+        if (scored.isEmpty()) return emptyList()
+        scored.sortWith(compareByDescending<RankedSettingResult> { it.score }.thenBy { it.item.title.length })
+        val topScore = scored.first().score
+        val cutoff = maxOf(60, (topScore * 0.42f).toInt())
+        return scored.filter { it.score >= cutoff }.take(15)
+    }
+}

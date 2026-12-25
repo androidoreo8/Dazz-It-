@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.11-nightly.2: Reindexed Ranked Settings Search Engine
+
+- **Replaced giant bucket-based search with ranked multi-token search (`SettingsSearchIndex.kt`, `SettingsScreen.kt`):** ~360 lines fewer in `SettingsScreen.kt`. Uses strict AND matching across multi-word queries, weighted exact/prefix/title/keyword/subtitle scoring, relative-score noise elimination (`>= 42%` of top score), and direct jumps to the exact setting category or action (`Mixxit!`, `Player UI Studio`, `USB DAC Probe`, `Add & Scan`).
+- **Indexed missing settings:** Added `Mixxit!` (plus aliases `automix`, `dixxit`, `camelot`, `bpm`, `bass swap`), `Custom Volume HUD (Replace System Popup)` (plus `volume bar`, `volume pill`, `volume popup`), `Drag-Only Volume Sliders`, `Seekbar Volume Drag Distance`, `Fit Artwork (No Crop)`, `EasyEQ & Compressor`, `Seamless Quality Upgrade`, `Backup & Restore`, and `App Updates`.
+
 ## v1.0.11-nightly.1: Dynamic Island `Mixxit!` & Volume Pills + All-Deck Pill Coverage
 
 - **Patch roll (`AGENTS.md` scheme):** Rolled `v1.0.10-nightly.9` → **`v1.0.11-nightly.1`** (`versionCode = 98`).

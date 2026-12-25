@@ -526,9 +526,9 @@ fun SettingsScreen(
 
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
                 if (normalizedQuery.isNotBlank()) {
-                    fun matches(vararg keywords: String): Boolean =
-                        keywords.any { it.lowercase(Locale.US).contains(normalizedQuery) }
-
+                    val rankedResults = remember(normalizedQuery) {
+                        SettingsSearchEngine.search(normalizedQuery)
+                    }
                     LazyColumn(
                         modifier = Modifier
                             .weight(1f)
@@ -537,391 +537,9 @@ fun SettingsScreen(
                             .observeVerticalScrollForChrome(collapseState)
                             .testTag("settings_search_results"),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        var matchCount = 0
-
-                        // PLAYER UI
-                        if (matches("style", "player ui", "player studio", "studio", "preview", "customize", "cassette", "vinyl", "cd player", "cd tray", "discman", "tray", "full-disc", "full disc", "tonearm", "cover flow", "seekbar", "wave", "size", "scale", "opacity", "translucency", "transition", "droplet", "paint", "morph", "z-index")) {
-                            matchCount++
-                            item(key = "srch_style_seekbar") {
-                                SectionHeader("Player Interface")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Tune,
-                                        title = "Player UI Studio",
-                                        value = settings.playerUiStyle.title,
-                                        onClick = onOpenPlayerUiStudio,
-                                        tag = "settings_search_open_player_ui_studio",
-                                    )
-                                    MiniplayerTransitionStyle.entries.forEach { trStyle ->
-                                        SelectableOptionCard(
-                                            icon = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) {
-                                                Icons.Outlined.AutoAwesome
-                                            } else {
-                                                Icons.Outlined.Tune
-                                            },
-                                            title = "Open Transition · ${trStyle.title}",
-                                            badge = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) "~750ms" else "Behind",
-                                            selected = settings.miniplayerTransitionStyle == trStyle,
-                                            tag = "settings_search_transition_${trStyle.name.lowercase()}",
-                                            onClick = { onSelectMiniplayerTransitionStyle(trStyle) },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        if (matches("gesture", "swipe", "play up", "play down", "mode left", "mode right", "transport")) {
-                            matchCount++
-                            item(key = "srch_gestures") {
-                                SectionHeader("Transport Gestures")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsNavRow(Icons.Outlined.ArrowUpward, "Play · Up", settings.playSwipeUpAction.title, { editingSlot = GestureSlot.PLAY_UP }, "settings_search_play_up")
-                                    SettingsNavRow(Icons.Outlined.ArrowDownward, "Play · Down", settings.playSwipeDownAction.title, { editingSlot = GestureSlot.PLAY_DOWN }, "settings_search_play_down")
-                                    SettingsNavRow(Icons.AutoMirrored.Outlined.ArrowBack, "Mode · Left", settings.modeSwipeLeftAction.title, { editingSlot = GestureSlot.MODE_LEFT }, "settings_search_mode_left")
-                                    SettingsNavRow(Icons.AutoMirrored.Outlined.ArrowForward, "Mode · Right", settings.modeSwipeRightAction.title, { editingSlot = GestureSlot.MODE_RIGHT }, "settings_search_mode_right")
-                                }
-                            }
-                        }
-                        if (matches("fade", "auto-fade", "ghost", "timer", "hud", "controls")) {
-                            matchCount++
-                            item(key = "srch_autofade") {
-                                SectionHeader("Auto-Fade")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsNavRow(Icons.Outlined.Timer, "Controls Auto-Fade", formatFadeSeconds(settings.controlsFadeSeconds), { editingFadeSlot = FadeTimerSlot.CONTROLS }, "settings_search_controls_fade")
-                                    SettingsNavRow(Icons.Outlined.Subtitles, "Track Text Auto-Fade", formatFadeSeconds(settings.textFadeSeconds), { editingFadeSlot = FadeTimerSlot.TEXT }, "settings_search_text_fade")
-                                    SettingsNavRow(Icons.Outlined.VisibilityOff, "Status HUD Auto-Fade", formatFadeSeconds(settings.hudFadeSeconds), { editingFadeSlot = FadeTimerSlot.HUD }, "settings_search_hud_fade")
-                                    SettingsSwitchRow(Icons.Outlined.BlurOn, "Ghost Fade", settings.fadeGhostOpacity, "settings_search_ghost_fade", onSetFadeGhostOpacity)
-                                }
-                            }
-                        }
-                        if (matches("performance", "animation", "speed", "status bar", "battery", "startup", "startup page", "remaining", "remaining time", "time", "wave overlay", "center player", "chrome", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume", "fit artwork", "no crop", "aspect ratio", "full artwork", "drag only", "drag-only", "bottom player", "miniplayer", "custom miniplayer", "compact dap", "slots")) {
-                            matchCount++
-                            item(key = "srch_display_chrome") {
-                                SectionHeader("Display & Chrome")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("performance", "animation", "speed", "keep screen on", "prevent sleep", "sleep", "fullscreen", "lyrics fullscreen", "auto pause", "auto resume", "pause", "resume", "bluetooth", "wired", "dac disconnect", "other media", "volume")) {
-                                        PerformanceSwitch()
-                                    SectionHeader("Auto Pause / Resume", modifier = Modifier.padding(top = 6.dp))
-                                    PlaybackAutoRulesCard()
-                                    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
-                                    var ksoRules by remember(ksoCtx) {
-                                        mutableStateOf(app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx))
-                                    }
-                                    SectionHeader("Keep Screen On", modifier = Modifier.padding(top = 6.dp))
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.LightMode,
-                                        title = "Prevent Sleep in Player UI",
-                                        checked = ksoRules.preventSleepInPlayer,
-                                        tag = "settings_keep_on_player",
-                                        onToggle = { on ->
-                                            val next = ksoRules.copy(preventSleepInPlayer = on)
-                                            ksoRules = next
-                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.LightMode,
-                                        title = "Prevent Sleep in Player Fullscreen",
-                                        checked = ksoRules.preventSleepInPlayerFullscreen,
-                                        tag = "settings_keep_on_player_fs",
-                                        onToggle = { on ->
-                                            val next = ksoRules.copy(preventSleepInPlayerFullscreen = on)
-                                            ksoRules = next
-                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.LightMode,
-                                        title = "Prevent Sleep in Lyrics Fullscreen",
-                                        checked = ksoRules.preventSleepInLyricsFullscreen,
-                                        tag = "settings_keep_on_lyrics_fs",
-                                        onToggle = { on ->
-                                            val next = ksoRules.copy(preventSleepInLyricsFullscreen = on)
-                                            ksoRules = next
-                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
-                                        },
-                                    )
-                                    SettingsSwitchRow(Icons.Outlined.SlowMotionVideo, "Animations", settings.animationsEnabled, "settings_search_animations", onSetAnimationsEnabled)
-                                        AnimationSpeedSliderCard(settings.animationsEnabled, settings.animationSpeed, onSetAnimationSpeed)
-                                    }
-                                    if (matches("status bar", "battery", "hide")) {
-                                        SettingsSwitchRow(Icons.Outlined.Fullscreen, "Hide Status Bar", settings.hideStatusBar, "settings_search_hide_status", onSetHideStatusBar)
-                                        SettingsSwitchRow(Icons.Outlined.BatteryStd, "Battery Indicator", settings.batteryBarIndicatorEnabled, "settings_search_battery_bar", onSetBatteryBarIndicatorEnabled)
-                                    }
-                                    if (matches("startup", "page")) {
-                                        StartupPageRow(settings.startupPageMode, onSetStartupPageMode)
-                                    }
-                                    if (matches("remaining", "remaining time", "time", "wave", "wave overlay", "center player", "audio codec logo", "codec", "logo", "hi-res", "hires", "badge", "player nav")) {
-                                        SettingsSwitchRow(Icons.Outlined.Schedule, "Remaining Time", settings.showRemainingTime, "settings_search_remaining_time", onSetShowRemainingTime)
-                                        SettingsSwitchRow(Icons.Outlined.Waves, "Wave Overlay", settings.showArtworkWaveOverlay, "settings_search_wave_overlay", onSetShowArtworkWaveOverlay)
-                                        SettingsSwitchRow(Icons.Outlined.Verified, "Audio Codec Logo", settings.showAudioCodecBadge, "settings_search_audio_codec_badge", onSetShowAudioCodecBadge)
-                                        PlayerNavTargetRow(settings.playerNavButtonTarget, onSetPlayerNavButtonTarget)
-                                    }
-                                }
-                            }
-                        }
-                        if (matches("lyric", "romanize", "caption", "backdrop", "font", "size", "align", "cache", "japanese", "chinese", "korean", "provider", "lrclib", "karalyr", "netease", "kugou", "qq", "lyrics.ovh", "custom", "window", "apple", "spotify", "youtube", "karaoke", "cinema", "minimal", "offset", "delay", "advance", "behavior", "word", "disappear", "fade", "single line")) {
-                            matchCount++
-                            item(key = "srch_lyrics") {
-                                SectionHeader("Lyrics & Romanization")
-                                Spacer(Modifier.height(6.dp))
-                                LyricsCustomizationSection(
-                                    settings = settings,
-                                    tagPrefix = "settings_search_",
-                                    onSetAutoRomanizeLyrics = onSetAutoRomanizeLyrics,
-                                    onSetSwapRomanizationAsMain = onSetSwapRomanizationAsMain,
-                                    onSetMiniLyricsStyle = onSetMiniLyricsStyle,
-                                    onSetLyricsAnimationStyle = onSetLyricsAnimationStyle,
-                                    onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
-                                    onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
-                onSetTrackArtworkVideoEnabled = onSetTrackArtworkVideoEnabled,
-                onSetPlayAlongsideOtherApps = onSetPlayAlongsideOtherApps,
-                onSetStreamQualityWifi = onSetStreamQualityWifi,
-                onSetStreamQualityCellular = onSetStreamQualityCellular,
-                                    onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
-                                    onMoveLyricProvider = onMoveLyricProvider,
-                                    onToggleLyricProvider = onToggleLyricProvider,
-                                    onAddCustomLyricProvider = onAddCustomLyricProvider,
-                                    onRemoveCustomLyricProvider = onRemoveCustomLyricProvider,
-                                    onSetLyricsWindowStyle = onSetLyricsWindowStyle,
-                                    onSetLyricsBehavior = onSetLyricsBehavior,
-                                    onSetLyricsOffsetMs = onSetLyricsOffsetMs,
-                                    onSetLyricsCenterAligned = onSetLyricsCenterAligned,
-                                    onSetLyricsFontScale = onSetLyricsFontScale,
-                                    onSetLyricsSaveDestination = onSetLyricsSaveDestination,
-                                    onClearLyricsCache = onClearLyricsCache,
-                                )
-                            }
-                        }
-                        if (matches("dap", "home", "launcher", "wheel", "buttons", "scroll", "physics", "auto-play", "first-tap", "smart transition", "smart dj", "voice")) {
-                            matchCount++
-                            item(key = "srch_behavior") {
-                                SectionHeader("Scroll & Smart DJ")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    DapSettingsRow()
-                                    SettingsSwitchRow(Icons.Outlined.PlayCircleOutline, "Auto-Play Select", settings.autoPlayOnLibrarySelect, "settings_search_autoplay", onSetAutoPlayOnLibrarySelect)
-                                    SettingsSwitchRow(Icons.Outlined.TouchApp, "First-Tap Play", settings.firstTapInstaPlay, "settings_search_first_tap", onSetFirstTapInstaPlay)
-                                    SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Smart Transitions", settings.smartTransitions, "settings_search_smart_transitions", onSetSmartTransitions)
-                                    SettingsSwitchRow(Icons.Outlined.RecordVoiceOver, "Smart DJ Voice", settings.smartDjVoice, "settings_search_smart_dj", onSetSmartDjVoice)
-                                }
-                            }
-                        }
-
-                        // STREAMING
-                        if (matches("stream", "youtube", "opus", "stats", "merge", "recently added", "limit", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "web module", "module", "manifest", "allowlist", "sandbox", "http", "local server", "monochrome", "muzo", "flacdownloader", "github", "source", "sources", "scrobble", "last.fm", "libre.fm", "listenbrainz", "discord", "rich presence", "qobuz", "tidal", "hi-res", "hires", "serein", "ephemera", "jellyfin", "subsonic", "navidrome", "dlna", "upnp")) {
-                            matchCount++
-                            item(key = "srch_streaming") {
-                                SectionHeader("Streaming")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("stream", "youtube", "opus", "spotify", "canvas", "sp_dc", "playlist", "sync", "client-token", "pathfinder", "canvaz", "addon", "web module", "module", "manifest", "allowlist", "sandbox", "http", "local server", "monochrome", "muzo", "flacdownloader", "github", "source", "scrobble", "last.fm", "libre.fm", "listenbrainz", "discord", "rich presence")) {
-                                        StreamingSettings(
-                                            options = uiState.streaming,
-                                            report = uiState.opusReport,
-                                            onOpenSpotifyLogin = onOpenSpotifyLogin,
-                                            onOpenModuleDetails = onOpenModuleDetails,
-                                        )
-                                    }
-                                    SettingsSwitchRow(Icons.AutoMirrored.Outlined.CompareArrows, "Merge Stats", settings.mergeListeningStats, "settings_search_merge_stats", onSetMergeListeningStats)
-                                    app.dazzit.player.ui.components.QobuzStreamingSettingsCard()
-                                    app.dazzit.player.ui.components.TidalStreamingSettingsCard()
-                                    app.dazzit.player.ui.components.SereinAddonSetupCard()
-                                    SettingsNavRow(Icons.Outlined.Schedule, "Streaming Recently Added Limit", "${settings.streamingRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.STREAMING }, "settings_search_streaming_limit")
-                                }
-                            }
-                        }
-
-                        // AUDIO / DAC
-                        if (matches("dac", "usb", "probe", "bit-perfect", "direct usb", "dsd", "dop", "scan", "add & scan", "facts", "buffer", "dap", "surfans", "es9018", "fiio", "fiiodpa", "besloudness", "hiby", "shanling", "ibasso", "rate-match", "internal dac", "play alongside other apps", "alongside", "other apps", "dac it", "output & usb", "audio & dac", "headphone jack", "jack override", "speaker", "mqa", "passthrough", "active path", "android 14", "vendor hal", "gaming", "gaming mode", "valorant", "duck", "music mix", "game trigger", "per-app trigger", "dsp bypass")) {
-                            matchCount++
-                            item(key = "srch_dac") {
-                                val realCount = uiState.queue.count { !it.isReferenceTone }
-                                SectionHeader("Audio & DAC")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsNavRow(Icons.Outlined.ManageSearch, "Add & Scan", if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks", { showIndexingScanSheet = true }, "settings_search_open_files")
-                                    SettingsNavRow(Icons.Outlined.Usb, "USB DAC Probe", uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan", onOpenProbe, "settings_search_open_probe")
-                                    SettingsNavRow(Icons.Outlined.WifiTethering, "DAC It!", if (uiState.receiverSnapshot.listening) ":${uiState.receiverSnapshot.controlPort}" else "Off", onOpenStreamReceiver, "settings_search_open_stream_receiver")
-                                    SettingsSwitchRow(Icons.Outlined.Verified, "Bit-Perfect Mode", settings.tierABitPerfectEnabled, "settings_search_tier_a", onSetTierABitPerfectEnabled)
-                                    SettingsSwitchRow(Icons.Outlined.Usb, "Direct USB", settings.tierBUsbExclusiveEnabled, "settings_search_tier_b", onSetTierBUsbExclusiveEnabled)
-                                    if (matches("dsd", "dop")) {
-                                        DsdOutputMode.entries.forEach { mode ->
-                                            SelectableOptionCard(Icons.Outlined.GraphicEq, "DSD · ${mode.title}", mode.badge, settings.dsdOutputMode == mode, "settings_search_dsd_${mode.name.lowercase()}", mode.subtitle) {
-                                                onSetDsdOutputMode(mode)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-
-                        // LIBRARY UI
-                        if (matches(
-                                "library ui", "library studio", "library theme", "studio", "preview", "customize",
-                                "default", "arc", "card deck", "cluster", "door flip", "3d wall", "cover flow", "book spread",
-                            )
-                        ) {
-                            matchCount++
-                            item(key = "srch_lib_studio") {
-                                SectionHeader("Library Interface")
-                                Spacer(Modifier.height(6.dp))
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.Tune,
-                                    title = "Library UI Studio",
-                                    value = settings.libraryTheme.title,
-                                    onClick = onOpenLibraryUiStudio,
-                                    tag = "settings_search_open_library_ui_studio",
-                                )
-                            }
-                        }
-                        if (matches("sound", "ui sound", "sfx", "click", "volume", "rescan", "indexing", "recently added", "local", "folder", "media", "notification", "system", "player sound", "vinyl", "cassette", "cd", "cd tray", "disc")) {
-                            matchCount++
-                            item(key = "srch_sounds_indexing") {
-                                val realCount = uiState.queue.count { !it.isReferenceTone }
-                                SectionHeader("UI Sounds & Library Indexing")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (matches("sound", "ui sound", "sfx", "click", "volume", "media", "notification", "system", "player sound", "vinyl", "cassette", "cd", "cd tray", "disc")) {
-                                        SettingsSwitchRow(Icons.Outlined.VolumeUp, "Library UI Sounds", settings.libraryUiSoundsEnabled, "settings_search_ui_sounds", onSetUiSoundsEnabled)
-                                        UiSoundOutputChannelRow(
-                                            title = "Library Sound Output",
-                                            selected = settings.libraryUiSoundChannel,
-                                            tagPrefix = "settings_search_library_ui_sound_channel",
-                                            onSelect = onSetLibraryUiSoundChannel,
-                                        )
-                                        SettingsSwitchRow(Icons.Outlined.VolumeUp, "Player UI Sounds", settings.playerUiSoundsEnabled, "settings_search_player_ui_sounds", onSetPlayerUiSoundsEnabled)
-                                        UiSoundOutputChannelRow(
-                                            title = "Player Sound Output",
-                                            selected = settings.playerUiSoundChannel,
-                                            tagPrefix = "settings_search_player_ui_sound_channel",
-                                            onSelect = onSetPlayerUiSoundChannel,
-                                        )
-                                        UiSoundVolumeSliderCard(settings.libraryUiSoundsEnabled || settings.playerUiSoundsEnabled, settings.uiSoundVolume, onSetUiSoundVolume)
-                                        SettingsSwitchRow(Icons.Outlined.VolumeOff, "Mute Library Sounds While Playing", settings.muteUiSoundsWhilePlaying, "settings_search_ui_sounds_mute", onSetMuteUiSoundsWhilePlaying)
-                                    }
-                                    if (matches("rescan", "indexing", "recently added", "local", "folder", "scan", "metadata", "cover", "art", "tag")) {
-                                        SettingsSwitchRow(Icons.Outlined.AutoAwesome, "Auto Online Art & Tags", settings.onlineMetadataAndArtEnabled, "settings_search_online_metadata_art", onSetOnlineMetadataAndArtEnabled)
-                                        SettingsNavRow(Icons.Outlined.Schedule, "Auto-Rescan", formatRescanInterval(settings.rescanIntervalValue, settings.rescanIntervalUnit), { editingRescanInterval = true }, "settings_search_rescan_interval")
-                                        SettingsNavRow(Icons.Outlined.ManageSearch, "Add & Scan", if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks", { showIndexingScanSheet = true }, "settings_search_rescan_now")
-                                        SettingsNavRow(Icons.Outlined.Schedule, "Local Recently Added Limit", "${settings.localRecentlyAddedLimit} tracks", { editingRecentLimitKind = RecentLimitKind.LOCAL }, "settings_search_local_limit")
-                                    }
-                                }
-                            }
-                        }
-
-                        // DSP / PEQ
-                        if (matches("eq", "equalizer", "peq", "geq", "squig", "autoeq", "dsp", "dither", "tone", "432", "432hz", "tuning", "varispeed", "speed", "tube", "triode", "pentode", "300b", "el34", "kt88", "12ax7", "amp", "saturation", "harmonic", "r2r")) {
-                            matchCount++
-                            item(key = "srch_dsp") {
-                                val modeSummary = when {
-                                    settings.graphicEqEnabled -> "10-Band GEQ"
-                                    uiState.eqEnabled -> uiState.eqPreset.name
-                                    else -> "Bypass"
-                                }
-                                SectionHeader("DSP & Equalizer")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsNavRow(Icons.Outlined.GraphicEq, "Equalizer", modeSummary, onOpenEq, "settings_search_open_eq")
-                                    Tuning432Card(settings = settings.tuning432, onUpdate = onSetTuning432)
-                                    TubeAmpSimulatorCard(settings = settings.tubeAmp, onUpdate = onSetTubeAmp)
-                                    DitherCustomizableCard(settings = settings.ditherSettings, onUpdate = onSetDitherSettings)
-                                }
-                            }
-                        }
-
-                        // ADVANCED
-                        if (matches("update", "auto update", "check for updates", "dark", "dark surface", "theme", "telemetry", "performance telemetry", "diagnostic", "report", "memory", "fps", "jank", "metadata", "cover", "differing metadata", "duplicate", "potential duplicates", "enrich", "batch", "security", "privacy", "terms", "tos", "legal", "about", "issue", "bug", "support", "contact", "http", "allow http", "local server", "sandbox", "ssrf", "dazzer", "dazzer points badge", "points", "score", "grade", "badge", "crash", "log", "launcher", "dap launcher", "home app", "home screen")) {
-                            matchCount++
-                            item(key = "srch_advanced") {
-                                SectionHeader("Advanced & Diagnostics")
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    SettingsSwitchRow(Icons.Outlined.Security, "Allow HTTP for local servers", settings.allowLocalHttpForModules, "settings_search_allow_local_http", onSetAllowLocalHttpForModules)
-                                    val launcherCtx = androidx.compose.ui.platform.LocalContext.current
-                                    var launcherOn by remember(launcherCtx) {
-                                        mutableStateOf(app.dazzit.player.dap.DapLauncherManager.isEnabled(launcherCtx))
-                                    }
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Tune,
-                                        title = "DAP Home Screen Launcher",
-                                        checked = launcherOn,
-                                        tag = "settings_dap_launcher_toggle",
-                                        onToggle = { on ->
-                                            launcherOn = on
-                                            app.dazzit.player.dap.DapLauncherManager.setEnabled(launcherCtx, on)
-                                        },
-                                    )
-                                    if (launcherOn) {
-                                        SettingsNavRow(
-                                            icon = Icons.Outlined.Tune,
-                                            title = "Open Default Home Picker",
-                                            value = "Escape / Switch",
-                                            onClick = { app.dazzit.player.dap.DapLauncherManager.openHomePicker(launcherCtx) },
-                                            tag = "settings_dap_launcher_home_picker",
-                                        )
-                                    }
-                                    SettingsSwitchRow(Icons.Outlined.DarkMode, "Dark Surface", settings.darkTheme, "settings_search_dark_theme", onToggleDarkTheme)
-                                    SettingsSwitchRow(Icons.Outlined.Analytics, "Performance Telemetry", settings.performanceTelemetryEnabled, "settings_search_telemetry", onSetPerformanceTelemetryEnabled)
-                                    val searchDazzerCtx = androidx.compose.ui.platform.LocalContext.current
-                                    remember(searchDazzerCtx) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(searchDazzerCtx) }
-                                    val searchDazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
-                                    val searchPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        title = "Dazzer Points Badge",
-                                        value = searchDazzerMode.title,
-                                        onClick = { app.dazzit.player.core.DazzerPointsState.cycle(searchDazzerCtx) },
-                                        tag = "settings_search_dazzer_points_mode",
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Analytics,
-                                        title = "Play Counts Pill",
-                                        checked = searchPlayCountPill,
-                                        tag = "settings_search_play_counts_pill",
-                                        onToggle = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, searchDazzerCtx) },
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ManageSearch,
-                                        title = "Songs with differing metadata and cover",
-                                        value = if (uiState.isScanningConflicts) "Scanning..." else "${uiState.metadataConflicts.size} flagged",
-                                        onClick = {
-                                            showConflictsSheet = true
-                                            if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
-                                                onScanMetadataConflicts()
-                                            }
-                                        },
-                                        tag = "settings_search_diagnostics_conflicts",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ContentCopy,
-                                        title = "Potential Duplicates",
-                                        value = if (uiState.isScanningDuplicates) "Scanning..." else "${uiState.potentialDuplicates.size} groups",
-                                        onClick = {
-                                            showDuplicatesSheet = true
-                                            if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
-                                                onScanPotentialDuplicates()
-                                            }
-                                        },
-                                        tag = "settings_search_diagnostics_duplicates",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        title = "Add lyrics, cover, and metadata to all songs if matched",
-                                        value = if (uiState.batchEnrichProgress?.isRunning == true) "Running..." else "Batch",
-                                        onClick = { showBatchEnrichSheet = true },
-                                        tag = "settings_search_diagnostics_batch_enrich",
-                                    )
-                                }
-                            }
-                        }
-
-                        if (matchCount == 0) {
+                        if (rankedResults.isEmpty()) {
                             item(key = "srch_empty") {
                                 Column(
                                     modifier = Modifier
@@ -939,6 +557,41 @@ fun SettingsScreen(
                                         Text("Clear search")
                                     }
                                 }
+                            }
+                        } else {
+                            item(key = "srch_count") {
+                                Text(
+                                    text = if (rankedResults.size == 1) "1 result" else "${rankedResults.size} results",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            items(rankedResults.size, key = { idx -> "srch_${rankedResults[idx].item.id}" }) { idx ->
+                                val entry = rankedResults[idx].item
+                                SettingsNavRow(
+                                    icon = when (entry.action) {
+                                        SettingsSearchAction.OPEN_MIXXIT -> Icons.Outlined.GraphicEq
+                                        SettingsSearchAction.OPEN_PLAYER_UI_STUDIO -> Icons.Outlined.Tune
+                                        SettingsSearchAction.OPEN_USB_PROBE -> Icons.Outlined.Usb
+                                        SettingsSearchAction.OPEN_ADD_AND_SCAN -> Icons.Outlined.ManageSearch
+                                        SettingsSearchAction.OPEN_CATEGORY -> Icons.Outlined.Search
+                                    },
+                                    title = entry.title,
+                                    value = entry.category.label,
+                                    onClick = {
+                                        when (entry.action) {
+                                            SettingsSearchAction.OPEN_MIXXIT -> showDixxitSheet = true
+                                            SettingsSearchAction.OPEN_PLAYER_UI_STUDIO -> onOpenPlayerUiStudio()
+                                            SettingsSearchAction.OPEN_USB_PROBE -> onOpenProbe()
+                                            SettingsSearchAction.OPEN_ADD_AND_SCAN -> showIndexingScanSheet = true
+                                            SettingsSearchAction.OPEN_CATEGORY -> {
+                                                searchQuery = ""
+                                                onSelectSettingsCategory(entry.category)
+                                            }
+                                        }
+                                    },
+                                    tag = "settings_search_${entry.id}",
+                                )
                             }
                         }
                     }
