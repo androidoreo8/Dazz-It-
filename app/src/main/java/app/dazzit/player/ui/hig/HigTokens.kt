@@ -237,55 +237,71 @@ fun HigMaterial.toHazeStyle(isDark: Boolean, transparency: Float = 1f): HazeStyl
 }
 
 /**
+ * Shared surface tint resolver keeping sheets, dialogs, popovers, and material modifiers
+ * consistent across opaque (deep perf / Tonal / Matte / glass-off) and translucent modes.
+ */
+internal fun resolveHigSurfaceColor(
+    material: HigMaterial,
+    isDark: Boolean,
+    policy: HigSurfacePolicy,
+    minTranslucentAlpha: Float = 0.55f,
+): Color {
+    if (policy.solidSurface) return material.tintColor(isDark, 1f).copy(alpha = 1f)
+    val base = material.tintColor(isDark, policy.glassTransparency)
+    return base.copy(alpha = base.alpha.coerceAtLeast(minTranslucentAlpha))
+}
+
+/**
  * Applies a frosted-glass HIG material surface using Haze backdrop blur when a
- * [HazeState] is provided (or available via [LocalHigHazeState]) and deep performance
- * mode is off; otherwise falls back cleanly to a translucent tint + hairline border.
+ * [HazeState] is provided (or available via [LocalHigHazeState]) and blur is permitted by
+ * [rememberHigSurfacePolicy]; otherwise falls back cleanly to a consistent tint + hairline border.
+ * Optional [blurProgress] (`0f..1f`) scales blur radius and tint smoothly during popup enter/exit.
  */
 fun Modifier.higMaterial(
     material: HigMaterial,
     shape: Shape,
     hazeState: HazeState? = null,
+    blurProgress: Float = 1f,
 ): Modifier = composed {
     val colors = rememberHigColors()
     val hairline = higHairline()
     val activeHaze = hazeState ?: LocalHigHazeState.current
-    val deepPerf = LocalDeepPerformanceMode.current
+    val policy = rememberHigSurfacePolicy()
     val finish = LocalSurfaceFinish.current
-    val solidSurface = deepPerf ||
-        finish == app.dazzit.player.data.SurfaceFinish.TONAL ||
-        finish == app.dazzit.player.data.SurfaceFinish.MATTE
-    val glassEnabled = LocalLiquidGlassEnabled.current
-    val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val weakChip = androidx.compose.runtime.remember(ctx) {
-        app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).disableHeavyBlur
+    if (!finish.usesBlur) {
+        return@composed this.higLiquidGlass(LiquidGlassStyle.Overlay, shape, activeHaze)
     }
-    val skipBlur = solidSurface || weakChip || !glassEnabled
-    val resolvedTransparency = if (glassEnabled && !solidSurface) glassTransparency else 1f
+    val progress = blurProgress.coerceIn(0f, 1f)
     val borderColor = if (colors.isDark) {
         Color.White.copy(alpha = 0.08f)
     } else {
         Color.Black.copy(alpha = 0.06f)
     }
-    if (activeHaze != null && !skipBlur) {
-        val hazeStyle = androidx.compose.runtime.remember(material, colors.isDark, resolvedTransparency) {
-            material.toHazeStyle(colors.isDark, resolvedTransparency)
-        }
+    if (activeHaze != null && !policy.skipBlur) {
+        val step = quantizeBlurStep(progress, 8)
+        val stepFraction = step / 8f
+        val base = if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+        val targetTint = resolveHigSurfaceColor(material, colors.isDark, policy)
+        val animatedTint = if (progress >= 0.999f) targetTint else targetTint.copy(alpha = targetTint.alpha * focusCurve(progress))
+        val targetRadius = material.blurRadius * stepFraction
         this
             .clip(shape)
-            .hazeEffect(state = activeHaze, style = hazeStyle)
+            .hazeEffect(state = activeHaze) {
+                backgroundColor = if (progress >= 0.999f) base else Color.Transparent
+                tints = listOf(HazeTint(animatedTint))
+                blurRadius = targetRadius
+            }
             .border(width = hairline, color = borderColor, shape = shape)
     } else {
-        val fallbackColor = when {
-            solidSurface || !glassEnabled -> material.tintColor(colors.isDark, 1f).copy(alpha = 1f)
-            !weakChip -> material.tintColor(colors.isDark, resolvedTransparency).let { c ->
-                c.copy(alpha = c.alpha.coerceAtLeast(0.55f))
-            }
-            else -> material.tintColor(colors.isDark, 1f)
+        val fallbackColor = resolveHigSurfaceColor(material, colors.isDark, policy)
+        val resolvedColor = if (policy.solidSurface || progress >= 0.999f) {
+            fallbackColor
+        } else {
+            fallbackColor.copy(alpha = fallbackColor.alpha * focusCurve(progress))
         }
         this
             .clip(shape)
-            .background(color = fallbackColor, shape = shape)
+            .background(color = resolvedColor, shape = shape)
             .border(width = hairline, color = borderColor, shape = shape)
     }
 }

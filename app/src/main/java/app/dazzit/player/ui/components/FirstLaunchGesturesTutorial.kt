@@ -34,13 +34,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigMaterial
+import app.dazzit.player.ui.hig.HigOverlayDialog
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higMaterial
@@ -84,19 +84,7 @@ fun FirstLaunchGesturesTutorialDialog(
     val motion = LocalDazzitMotion.current
     val scope = rememberCoroutineScope()
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet) }
-    val scale = remember { Animatable(if (motion.enabled) 0.93f else 1f) }
-    val alpha = remember { Animatable(if (motion.enabled) 0f else 1f) }
     val springSpec = higSnappySpring<Float>()
-
-    LaunchedEffect(Unit) {
-        if (motion.enabled) {
-            launch { scale.animateTo(1f, springSpec) }
-            launch { alpha.animateTo(1f, springSpec) }
-        } else {
-            scale.snapTo(1f)
-            alpha.snapTo(1f)
-        }
-    }
 
     val cards = remember {
         listOf(
@@ -124,22 +112,15 @@ fun FirstLaunchGesturesTutorialDialog(
     }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { cards.size })
 
-    Dialog(
+    HigOverlayDialog(
         onDismissRequest = onDismiss,
+        shape = shape,
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
-    ) {
+    ) { blurProgress ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                    this.alpha = alpha.value
-                    shadowElevation = 24.dp.toPx()
-                    this.shape = shape
-                    clip = false
-                }
-                .higMaterial(material = HigMaterial.Thick, shape = shape)
+                .higMaterial(material = HigMaterial.Thick, shape = shape, blurProgress = blurProgress)
                 .padding(20.dp)
                 .testTag("first_launch_gestures_tutorial"),
             verticalArrangement = Arrangement.spacedBy(14.dp),

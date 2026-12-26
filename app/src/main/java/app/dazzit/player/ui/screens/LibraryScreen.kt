@@ -147,6 +147,12 @@ import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
+import app.dazzit.player.ui.components.stitchDockDeck
+import app.dazzit.player.ui.components.stitchDockDeckShape
+import app.dazzit.player.ui.components.stitchDockThumbBandHeight
+import app.dazzit.player.ui.components.stitchDockTopPadding
+import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
+import app.dazzit.player.ui.hig.higLiquidGlass
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
@@ -385,10 +391,17 @@ fun LibraryScreen(
     LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
+    val imeVisible = rememberIsImeVisible()
+    val hideBottomChromeForKeyboard = searchExpanded && imeVisible
+    val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
     val isEmptyUnfilteredLibrary =
         items.isEmpty() && activeDrillDownItem == null && !searchExpanded && searchQuery.isBlank()
     val canMorphMiniplayer =
-        uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary && !adaptive.useNavigationRail
+        uiState.isMiniplayerVisible &&
+            !isEmptyUnfilteredLibrary &&
+            !adaptive.useNavigationRail &&
+            !hideBottomChromeForKeyboard &&
+            appUiShell.supportsCollapsedNavMiniplayer
     val collapseFraction by animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
         animationSpec = motion.smoothSpringSpec(),
@@ -475,7 +488,7 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isObbyShell) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else Color.Transparent)
+                    .background(Color.Transparent)
                     .browseAmbience(uiState.activeTrack?.uri)
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center),
@@ -1012,9 +1025,7 @@ fun LibraryScreen(
             var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val surfaceTopPadding = if (isCompactVertical) 4.dp else with(density) {
-                lerp(6.dp.toPx(), 3.dp.toPx(), collapseFraction).toDp()
-            }
+            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
             val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty(), isSingleTrackCategory) {
                 val hasMiddleButton = selectedCategory == LibraryCategory.PLAYLISTS ||
                     (isSingleTrackCategory && items.isNotEmpty())
@@ -1031,8 +1042,6 @@ fun LibraryScreen(
                 label = "libraryPillReserveWidth",
             )
 
-            val imeVisible = rememberIsImeVisible()
-            val hideBottomChromeForKeyboard = searchExpanded && imeVisible
             val librarySearchFocusRequester = remember { FocusRequester() }
             LaunchedEffect(searchExpanded) {
                 if (searchExpanded) {
@@ -1040,15 +1049,13 @@ fun LibraryScreen(
                 }
             }
 
-            Surface(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .widthIn(max = adaptive.stageMaxWidth)
+                    .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.BottomCenter)
-                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shadowElevation = 8.dp,
+                    .onSizeChanged { shadowSurfaceHeightPx = it.height }
+                    .stitchDockDeck(shape = stitchDockDeckShape()),
             ) {
                 Column(
                     modifier = Modifier
@@ -1091,12 +1098,22 @@ fun LibraryScreen(
                                 }
                             },
                             shape = RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = Color.Transparent,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = hPad)
                                 .padding(
                                     top = surfaceTopPadding + 2.dp,
                                     bottom = if (hideBottomChromeForKeyboard) 8.dp else 4.dp,
+                                )
+                                .higLiquidGlass(
+                                    style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
+                                    shape = RoundedCornerShape(14.dp),
                                 )
                                 .focusRequester(librarySearchFocusRequester)
                                 .testTag("library_search_input"),
@@ -1186,16 +1203,23 @@ fun LibraryScreen(
                             .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        LibraryCategoryTabs(
-                            selected = selectedCategory,
-                            compact = isCompactVertical,
-                            onSelect = { cat ->
-                                if (cat != selectedCategory) emitUiTick()
-                                selectedCategory = cat
-                                activeIndex = 0
-                                activeDrillDownId = null
-                            },
-                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical)),
+                            contentAlignment = Alignment.BottomCenter,
+                        ) {
+                            LibraryCategoryTabs(
+                                selected = selectedCategory,
+                                compact = isCompactVertical,
+                                onSelect = { cat ->
+                                    if (cat != selectedCategory) emitUiTick()
+                                    selectedCategory = cat
+                                    activeIndex = 0
+                                    activeDrillDownId = null
+                                },
+                            )
+                        }
 
                         if (!adaptive.useNavigationRail) {
                             Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -1241,13 +1265,13 @@ fun LibraryScreen(
                     collapsedPillBottomOffsetPx
                 }
 
-                if (uiState.settings.miniplayerManualToggleEnabled && uiState.isMiniplayerVisible && !adaptive.useNavigationRail) {
+                if (uiState.settings.miniplayerManualToggleEnabled && canMorphMiniplayer) {
                     app.dazzit.player.ui.components.MiniplayerManualToggleButton(
                         isCollapsed = collapseState.isCollapsed,
                         onToggle = { collapseState.toggle() },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = hPad, bottom = 104.dp),
+                            .padding(end = hPad, bottom = with(density) { shadowSurfaceHeightPx.toDp() } + 10.dp),
                     )
                 }
 
@@ -1255,11 +1279,11 @@ fun LibraryScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .widthIn(max = adaptive.stageMaxWidth)
+                        .widthIn(max = adaptive.contentMaxWidth)
                         .padding(horizontal = hPad),
                     contentAlignment = Alignment.BottomStart,
                 ) {
-                    Surface(
+                    Box(
                         modifier = Modifier
                             .offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
                             .onSizeChanged {
@@ -1267,11 +1291,11 @@ fun LibraryScreen(
                                 pillHeightPx = it.height
                             }
                             .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                            .higLiquidGlass(
+                                style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
+                                shape = CircleShape,
+                            )
                             .testTag("library_bottom_action_dock"),
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                        tonalElevation = 4.dp,
-                        shadowElevation = 6.dp,
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -2152,7 +2176,7 @@ private fun LibraryCategoryTabs(
                     )
                     val barColor by animateColorAsState(
                         targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.surface,
+                        else Color.Transparent,
                         animationSpec = motion.tweenSpec(200),
                         label = "libraryCategoryBarColor",
                     )

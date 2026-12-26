@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.rememberDeckLight
+import app.dazzit.player.ui.components.Pressing
+import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
@@ -208,7 +211,7 @@ internal fun computeEdgeTonearmGeometry(
         y = if (isLandscape) hPx * 0.05f + discRadiusPx else discRadiusPx,
     )
     val labelRadiusPx = discRadiusPx * 0.42f
-    val rOuterGroove = discRadiusPx * 0.94f
+    val rOuterGroove = discRadiusPx * 0.96f // Lead-in just inside the pressed rim
     val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
     // Bottom-right gimbal mount sweeping up-left across outer -> inner grooves
     val pivot = Offset(
@@ -218,16 +221,16 @@ internal fun computeEdgeTonearmGeometry(
             (discCenter.x + discRadiusPx * 1.18f).coerceAtMost(wPx * 0.89f)
         },
         y = if (isLandscape) {
-            hPx * 0.78f
+            hPx * 0.81f
         } else {
-            (discCenter.y + discRadiusPx * 0.68f).coerceAtMost(hPx * 0.72f)
+            (discCenter.y + discRadiusPx * 1.04f).coerceAtMost(hPx * 0.81f)
         },
     )
     val d = hypot(discCenter.x - pivot.x, discCenter.y - pivot.y)
     // Ensure arm reaches both rInnerGroove and rOuterGroove cleanly on any aspect ratio
     val minReachLen = kotlin.math.max(kotlin.math.abs(d - rInnerGroove), kotlin.math.abs(d - rOuterGroove))
     val maxReachLen = (d + rInnerGroove).coerceAtLeast(minReachLen + 8f)
-    val desiredLen = (minReachLen + discRadiusPx * 0.14f).coerceIn(minReachLen + 4f, maxReachLen - 4f)
+    val desiredLen = (discRadiusPx * 1.32f).coerceIn(minReachLen + 4f, maxReachLen - 4f)
     val outerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rOuterGroove) ?: 132f
     val innerDeg = solveEdgeTonearmAngleDeg(pivot, discCenter, desiredLen, rInnerGroove) ?: 106f
     // Swing clockwise (right, away from the disc edge) when paused
@@ -317,6 +320,7 @@ fun VinylEdgeNowPlayingScreen(
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
+    val deckLight = rememberDeckLight(uiState.activeTrack)
     val scope = rememberCoroutineScope()
     val vinylCfg = uiState.settings.vinylPlayerConfig
     val isFrostedClear = vinylCfg.recordFinish == app.dazzit.player.data.VinylRecordFinish.FROSTED_CLEAR
@@ -895,6 +899,12 @@ fun VinylEdgeNowPlayingScreen(
                                 style = Stroke(width = 3.dp.toPx()),
                             )
                         }
+                        if (deckLight != null) pressedSurface(
+                            Pressing.VINYL, activeCenter,
+                            maxOf(labelRadiusPx, discRadiusPx * 0.45f), discRadiusPx * 0.965f,
+                            if (isFrostedClear || vinylCfg.fullDiscArtwork) 0.35f else 1f,
+                            vinylCfg.grooveSheenIntensity, deckLight,
+                        )
                     }
 
                     // 2. Spinning Center Album Art Label (positioned over activeCenter)
@@ -946,14 +956,15 @@ fun VinylEdgeNowPlayingScreen(
                         )
                     }
 
-                    // 3. Machined Aluminum Tonearm Assembly (Top-Right Pivot, Parked on Right When Paused)
+                    // 3. Machined Aluminum Tonearm Assembly (Lower-Right Pivot, Parked on Right When Paused)
                     Canvas(modifier = Modifier.fillMaxSize()) {
+                        val armUnit = 1.dp.toPx() * (discRadiusPx / 165.dp.toPx()).coerceIn(1.12f, 1.6f)
                         val liftScale = if (isTonearmLifted) 1.025f else 1.0f
-                        val shadowOffset = if (isTonearmLifted) Offset(12.dp.toPx(), 16.dp.toPx()) else Offset(5.dp.toPx(), 7.dp.toPx())
+                        val shadowOffset = if (isTonearmLifted) Offset(12f * armUnit, 16f * armUnit) else Offset(5f * armUnit, 7f * armUnit)
 
-                        // Dark rounded pivot baseplate (matches top-right housing in reference)
-                        val baseW = 46.dp.toPx()
-                        val baseH = 92.dp.toPx()
+                        // Dark rounded pivot baseplate
+                        val baseW = 46f * armUnit
+                        val baseH = 92f * armUnit
                         drawRoundRect(
                             color = Color(0xFF14181C),
                             topLeft = Offset(pivot.x - baseW * 0.56f, pivot.y - baseH * 0.34f),
@@ -965,17 +976,17 @@ fun VinylEdgeNowPlayingScreen(
                             topLeft = Offset(pivot.x - baseW * 0.56f, pivot.y - baseH * 0.34f),
                             size = Size(baseW, baseH),
                             cornerRadius = CornerRadius(baseW * 0.5f, baseW * 0.5f),
-                            style = Stroke(width = 1.dp.toPx()),
+                            style = Stroke(width = 1f * armUnit),
                         )
 
                         // Gimbal outer ring
                         drawCircle(
                             brush = Brush.linearGradient(
                                 colors = listOf(Color(0xFFB5C0C9), Color(0xFF47515A)),
-                                start = Offset(pivot.x - 18.dp.toPx(), pivot.y - 18.dp.toPx()),
-                                end = Offset(pivot.x + 18.dp.toPx(), pivot.y + 18.dp.toPx()),
+                                start = Offset(pivot.x - 18f * armUnit, pivot.y - 18f * armUnit),
+                                end = Offset(pivot.x + 18f * armUnit, pivot.y + 18f * armUnit),
                             ),
-                            radius = 18.dp.toPx(),
+                            radius = 18f * armUnit,
                             center = pivot,
                         )
 
@@ -983,7 +994,7 @@ fun VinylEdgeNowPlayingScreen(
                         // Define local stylus tip so hypot(localTipX, localTipY) == armLengthPx and
                         // compensate Canvas rotation so the visible stylus dot lands exactly on the solved groove.
                         val effectiveLen = armLengthPx * liftScale
-                        val localTipX = 14.dp.toPx()
+                        val localTipX = 14f * armUnit
                         val localTipY = kotlin.math.sqrt(
                             (effectiveLen * effectiveLen - localTipX * localTipX).coerceAtLeast(1f),
                         )
@@ -993,7 +1004,7 @@ fun VinylEdgeNowPlayingScreen(
                             localTipY = localTipY,
                         )
                         rotate(degrees = canvasRotateDeg, pivot = pivot) {
-                            val tailLen = 36.dp.toPx()
+                            val tailLen = 36f * armUnit
                             val elbowY = pivot.y + localTipY * 0.78f
                             val tipX = pivot.x + localTipX
                             val tipY = pivot.y + localTipY
@@ -1003,14 +1014,14 @@ fun VinylEdgeNowPlayingScreen(
                                 color = Color.Black.copy(alpha = 0.34f),
                                 start = Offset(pivot.x, pivot.y - tailLen) + shadowOffset,
                                 end = Offset(pivot.x, elbowY) + shadowOffset,
-                                strokeWidth = 9.dp.toPx(),
+                                strokeWidth = 9f * armUnit,
                                 cap = StrokeCap.Round,
                             )
                             drawLine(
                                 color = Color.Black.copy(alpha = 0.34f),
                                 start = Offset(pivot.x, elbowY) + shadowOffset,
                                 end = Offset(tipX, tipY) + shadowOffset,
-                                strokeWidth = 9.dp.toPx(),
+                                strokeWidth = 9f * armUnit,
                                 cap = StrokeCap.Round,
                             )
 
@@ -1018,12 +1029,12 @@ fun VinylEdgeNowPlayingScreen(
                             drawRoundRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(Color(0xFF7B858E), Color(0xFFE7EEF4), Color(0xFF7E8891)),
-                                    startX = pivot.x - 10.dp.toPx(),
-                                    endX = pivot.x + 10.dp.toPx(),
+                                    startX = pivot.x - 10f * armUnit,
+                                    endX = pivot.x + 10f * armUnit,
                                 ),
-                                topLeft = Offset(pivot.x - 9.dp.toPx(), pivot.y - tailLen - 8.dp.toPx()),
-                                size = Size(18.dp.toPx(), 26.dp.toPx()),
-                                cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                topLeft = Offset(pivot.x - 9f * armUnit, pivot.y - tailLen - 8f * armUnit),
+                                size = Size(18f * armUnit, 26f * armUnit),
+                                cornerRadius = CornerRadius(4f * armUnit, 4f * armUnit),
                             )
 
                             // Brushed aluminum arm tube (honors Tonearm Finish + Tonearm Style!)
@@ -1035,49 +1046,49 @@ fun VinylEdgeNowPlayingScreen(
                             val isSCurveArm = vinylCfg.tonearmStyle == app.dazzit.player.data.VinylTonearmStyle.STYLE_1_FULL_PLATTER
                             if (isSCurveArm) {
                                 val sCurvePath = androidx.compose.ui.graphics.Path().apply {
-                                    moveTo(pivot.x, pivot.y - 12.dp.toPx())
+                                    moveTo(pivot.x, pivot.y - 12f * armUnit)
                                     lineTo(pivot.x, pivot.y + localTipY * 0.35f)
                                     cubicTo(
                                         pivot.x, pivot.y + localTipY * 0.56f,
-                                        pivot.x - 16.dp.toPx(), pivot.y + localTipY * 0.68f,
-                                        pivot.x - 9.dp.toPx(), pivot.y + localTipY * 0.80f,
+                                        pivot.x - 16f * armUnit, pivot.y + localTipY * 0.68f,
+                                        pivot.x - 9f * armUnit, pivot.y + localTipY * 0.80f,
                                     )
                                     cubicTo(
-                                        pivot.x - 2.dp.toPx(), pivot.y + localTipY * 0.88f,
-                                        tipX - 2.dp.toPx(), tipY - 30.dp.toPx(),
-                                        tipX, tipY - 22.dp.toPx(),
+                                        pivot.x - 2f * armUnit, pivot.y + localTipY * 0.88f,
+                                        tipX - 2f * armUnit, tipY - 30f * armUnit,
+                                        tipX, tipY - 22f * armUnit,
                                     )
                                 }
                                 drawPath(
                                     path = sCurvePath,
                                     brush = Brush.horizontalGradient(
                                         colors = edgeArmColors,
-                                        startX = pivot.x - 16.dp.toPx(),
-                                        endX = tipX + 6.dp.toPx(),
+                                        startX = pivot.x - 16f * armUnit,
+                                        endX = tipX + 6f * armUnit,
                                     ),
-                                    style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round),
+                                    style = Stroke(width = 7f * armUnit, cap = StrokeCap.Round),
                                 )
                             } else {
                                 drawLine(
                                     brush = Brush.horizontalGradient(
                                         colors = edgeArmColors,
-                                        startX = pivot.x - 4.dp.toPx(),
-                                        endX = pivot.x + 4.dp.toPx(),
+                                        startX = pivot.x - 4f * armUnit,
+                                        endX = pivot.x + 4f * armUnit,
                                     ),
-                                    start = Offset(pivot.x, pivot.y - 12.dp.toPx()),
+                                    start = Offset(pivot.x, pivot.y - 12f * armUnit),
                                     end = Offset(pivot.x, elbowY),
-                                    strokeWidth = 7.dp.toPx(),
+                                    strokeWidth = 7f * armUnit,
                                     cap = StrokeCap.Round,
                                 )
                                 drawLine(
                                     brush = Brush.horizontalGradient(
                                         colors = edgeArmColors,
-                                        startX = pivot.x - 4.dp.toPx(),
-                                        endX = tipX + 4.dp.toPx(),
+                                        startX = pivot.x - 4f * armUnit,
+                                        endX = tipX + 4f * armUnit,
                                     ),
                                     start = Offset(pivot.x, elbowY),
-                                    end = Offset(tipX, tipY - 22.dp.toPx()),
-                                    strokeWidth = 6.5.dp.toPx(),
+                                    end = Offset(tipX, tipY - 22f * armUnit),
+                                    strokeWidth = 6.5f * armUnit,
                                     cap = StrokeCap.Round,
                                 )
                             }
@@ -1086,54 +1097,54 @@ fun VinylEdgeNowPlayingScreen(
                             drawRoundRect(
                                 brush = Brush.linearGradient(
                                     colors = listOf(Color(0xFFF2F6FA), Color(0xFF9AA5AF)),
-                                    start = Offset(pivot.x - 14.dp.toPx(), pivot.y - 16.dp.toPx()),
-                                    end = Offset(pivot.x + 14.dp.toPx(), pivot.y + 18.dp.toPx()),
+                                    start = Offset(pivot.x - 14f * armUnit, pivot.y - 16f * armUnit),
+                                    end = Offset(pivot.x + 14f * armUnit, pivot.y + 18f * armUnit),
                                 ),
-                                topLeft = Offset(pivot.x - 13.dp.toPx(), pivot.y - 14.dp.toPx()),
-                                size = Size(26.dp.toPx(), 34.dp.toPx()),
-                                cornerRadius = CornerRadius(7.dp.toPx(), 7.dp.toPx()),
+                                topLeft = Offset(pivot.x - 13f * armUnit, pivot.y - 14f * armUnit),
+                                size = Size(26f * armUnit, 34f * armUnit),
+                                cornerRadius = CornerRadius(7f * armUnit, 7f * armUnit),
                             )
                             drawCircle(
                                 color = Color(0xFF2B3137),
-                                radius = 3.2.dp.toPx(),
-                                center = Offset(pivot.x, pivot.y - 3.dp.toPx()),
+                                radius = 3.2f * armUnit,
+                                center = Offset(pivot.x, pivot.y - 3f * armUnit),
                             )
                             drawCircle(
                                 color = Color(0xFF5A656E),
-                                radius = 2.0.dp.toPx(),
-                                center = Offset(pivot.x, pivot.y + 8.dp.toPx()),
+                                radius = 2.0f * armUnit,
+                                center = Offset(pivot.x, pivot.y + 8f * armUnit),
                             )
 
                             // Matte black headshell cartridge with dual silver screws + cue finger lift
-                            val cartW = 19.dp.toPx()
-                            val cartH = 38.dp.toPx()
+                            val cartW = 19f * armUnit
+                            val cartH = 38f * armUnit
                             drawLine(
                                 color = Color(0xFFE6EDF3).copy(alpha = 0.80f),
-                                start = Offset(tipX + cartW * 0.4f, tipY - 12.dp.toPx()),
-                                end = Offset(tipX + cartW * 0.95f, tipY - 2.dp.toPx()),
-                                strokeWidth = 2.4.dp.toPx(),
+                                start = Offset(tipX + cartW * 0.4f, tipY - 12f * armUnit),
+                                end = Offset(tipX + cartW * 0.95f, tipY - 2f * armUnit),
+                                strokeWidth = 2.4f * armUnit,
                                 cap = StrokeCap.Round,
                             )
                             drawRoundRect(
                                 color = Color(0xFF15181C),
-                                topLeft = Offset(tipX - cartW * 0.5f, tipY - cartH + 4.dp.toPx()),
+                                topLeft = Offset(tipX - cartW * 0.5f, tipY - cartH + 4f * armUnit),
                                 size = Size(cartW, cartH),
-                                cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx()),
+                                cornerRadius = CornerRadius(5f * armUnit, 5f * armUnit),
                             )
                             drawCircle(
                                 color = Color(0xFFDDE5EC),
-                                radius = 2.dp.toPx(),
-                                center = Offset(tipX - 3.5.dp.toPx(), tipY - 17.dp.toPx()),
+                                radius = 2f * armUnit,
+                                center = Offset(tipX - 3.5f * armUnit, tipY - 17f * armUnit),
                             )
                             drawCircle(
                                 color = Color(0xFFDDE5EC),
-                                radius = 2.dp.toPx(),
-                                center = Offset(tipX + 3.5.dp.toPx(), tipY - 17.dp.toPx()),
+                                radius = 2f * armUnit,
+                                center = Offset(tipX + 3.5f * armUnit, tipY - 17f * armUnit),
                             )
                             // Stylus tip highlight aligned identically to solved localTipX, localTipY
                             drawCircle(
                                 color = Color.White,
-                                radius = 2.4.dp.toPx(),
+                                radius = 2.4f * armUnit,
                                 center = Offset(tipX, tipY),
                             )
                         }

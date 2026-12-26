@@ -841,7 +841,7 @@ class DazzitCoreTests {
         assertTrue(settings.lyricsCanvasBackdrop)
         assertTrue(settings.onlineLyricsEnabled)
         assertEquals(
-            app.dazzit.player.data.LyricsAnimationStyle.VINYL_SCROLL,
+            app.dazzit.player.data.LyricsAnimationStyle.SPOTLIGHT,
             settings.lyricsAnimationStyle,
         )
 
@@ -854,7 +854,7 @@ class DazzitCoreTests {
             app.dazzit.player.data.UiSoundPreset.fromStoredName("UNKNOWN"),
         )
         assertEquals(
-            app.dazzit.player.data.LyricsAnimationStyle.CINETYPE_FLOAT,
+            app.dazzit.player.data.LyricsAnimationStyle.SPOTLIGHT,
             app.dazzit.player.data.LyricsAnimationStyle.fromStoredName("CINETYPE_FLOAT"),
         )
     }

@@ -65,7 +65,7 @@ internal fun BrowseList(
     val context = LocalContext.current
     val motion = LocalDazzitMotion.current
     val simple = LocalDeepPerformanceMode.current || !motion.enabled
-    val blur = !simple && Build.VERSION.SDK_INT >= 31 &&
+    val blur = !simple && app.dazzit.player.ui.hig.useFrostedBackdrop() && Build.VERSION.SDK_INT >= 31 &&
         !remember(context) { LowEndChipsetProfile.detect(context).disableHeavyBlur }
     val haze = if (blur) remember { HazeState() } else null
     Box(modifier) {

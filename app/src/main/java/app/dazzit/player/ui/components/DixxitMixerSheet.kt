@@ -268,9 +268,15 @@ fun DixxitMixerSheet(
                         }
                     }
                     if (showStemUrlDialog) {
-                        androidx.compose.material3.AlertDialog(
+                        app.dazzit.player.ui.hig.HigAlertDialog(
                             onDismissRequest = { showStemUrlDialog = false },
-                            title = { Text("Vocal Model Pack URL") },
+                            title = {
+                                Text(
+                                    text = "Vocal Model Pack URL",
+                                    style = app.dazzit.player.ui.hig.HigType.headline,
+                                    color = app.dazzit.player.ui.hig.rememberHigColors().label,
+                                )
+                            },
                             text = {
                                 androidx.compose.material3.OutlinedTextField(
                                     value = stemUrlDraft,
@@ -281,16 +287,26 @@ fun DixxitMixerSheet(
                                 )
                             },
                             confirmButton = {
-                                androidx.compose.material3.TextButton(onClick = {
-                                    val url = stemUrlDraft.trim()
-                                    showStemUrlDialog = false
-                                    stemScope.launch {
-                                        app.dazzit.player.data.VocalStemPackStore.downloadModel(context, url)
-                                    }
-                                }) { Text("Download") }
+                                app.dazzit.player.ui.hig.HigButton(
+                                    text = "Download",
+                                    onClick = {
+                                        val url = stemUrlDraft.trim()
+                                        showStemUrlDialog = false
+                                        stemScope.launch {
+                                            app.dazzit.player.data.VocalStemPackStore.downloadModel(context, url)
+                                        }
+                                    },
+                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                                    size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                                )
                             },
                             dismissButton = {
-                                androidx.compose.material3.TextButton(onClick = { showStemUrlDialog = false }) { Text("Cancel") }
+                                app.dazzit.player.ui.hig.HigButton(
+                                    text = "Cancel",
+                                    onClick = { showStemUrlDialog = false },
+                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                                    size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                                )
                             },
                         )
                     }

@@ -32,7 +32,7 @@ data class DeclarativeThemePack(
     val cassetteDeckLayout: String = CassetteDeckLayout.CLASSIC_DECK.name,
     val lyricsWindowStyle: String = LyricsWindowStyle.APPLE_MUSIC.name,
     val miniLyricsStyle: String = MiniLyricsStyle.SEAMLESS_BORDERLESS.name,
-    val lyricsAnimationStyle: String = LyricsAnimationStyle.VINYL_SCROLL.name,
+    val lyricsAnimationStyle: String = LyricsAnimationStyle.SPOTLIGHT.name,
     val lyricsFontScale: Float = 1.0f,
     val animationSpeed: Float = 1.0f,
 ) {

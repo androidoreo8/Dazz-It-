@@ -17,25 +17,26 @@ import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlinx.coroutines.launch
 
 /**
  * Apple HIG bottom sheet wrapper using continuous top corners, Regular material tint,
- * and a 36×5dp capsule grabber.
+ * a 36×5dp capsule grabber, and unified interruptible backdrop depth tracking.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,21 +47,14 @@ fun HigSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = rememberHigColors()
-    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
-    val finish = LocalSurfaceFinish.current
-    val glassEnabled = LocalLiquidGlassEnabled.current
-    val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
-    val solidSurface = deepPerf || !glassEnabled ||
-        finish == app.dazzit.player.data.SurfaceFinish.TONAL ||
-        finish == app.dazzit.player.data.SurfaceFinish.MATTE
-    val sheetContainerColor = remember(colors.isDark, solidSurface, glassTransparency) {
-        if (solidSurface) {
-            HigMaterial.Regular.tintColor(colors.isDark, 1f).copy(alpha = 1f)
-        } else {
-            HigMaterial.Regular.tintColor(colors.isDark, glassTransparency).let { c ->
-                c.copy(alpha = c.alpha.coerceAtLeast(0.55f))
-            }
-        }
+    val policy = rememberHigSurfacePolicy()
+    val sheetContainerColor = remember(colors.isDark, policy) {
+        resolveHigSurfaceColor(HigMaterial.Regular, colors.isDark, policy)
+    }
+    val scrimColor = if (policy.solidSurface) {
+        Color.Black.copy(alpha = 0.42f)
+    } else {
+        Color.Black.copy(alpha = 0.34f)
     }
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
@@ -70,17 +64,19 @@ fun HigSheet(
     val window = LocalView.current
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier.focusBehind(6f, 0.014f, childDepth::amount).onGloballyPositioned { coords ->
-            val height = window.rootView.height.toFloat()
-            exposure.floatValue = sheetExposure(height, coords.size.height.toFloat(), coords.positionInWindow().y)
-        },
+        modifier = modifier
+            .onGloballyPositioned { coords ->
+                val height = window.rootView.height.toFloat()
+                exposure.floatValue = sheetExposure(height, coords.size.height.toFloat(), coords.positionInWindow().y)
+            }
+            .focusBehind(6f, 0.014f, childDepth::amount),
         sheetState = sheetState,
         shape = shape,
         containerColor = sheetContainerColor,
-        scrimColor = Color.Black.copy(alpha = 0.34f),
+        scrimColor = scrimColor,
         dragHandle = { HigGrabber() },
         content = {
-            androidx.compose.runtime.CompositionLocalProvider(LocalLayerDepth provides childDepth) {
+            CompositionLocalProvider(LocalLayerDepth provides childDepth) {
                 content()
             }
         },
@@ -99,27 +95,24 @@ fun HigGrabber(modifier: Modifier = Modifier) {
 }
 
 /**
- * Apple HIG dialog surface using continuous squircle corners, Thick frosted material,
- * spring scale/opacity materialization, and dark audiophile legibility.
+ * Shared spring-materialized dialog shell that tracks backdrop depth via [LocalLayerDepth]
+ * and honors reduced motion, deep performance mode, and opaque surface finishes.
  */
 @Composable
-fun HigAlertDialog(
+fun HigOverlayDialog(
     onDismissRequest: () -> Unit,
-    confirmButton: @Composable () -> Unit,
     modifier: Modifier = Modifier,
-    dismissButton: (@Composable () -> Unit)? = null,
-    title: (@Composable () -> Unit)? = null,
-    text: (@Composable () -> Unit)? = null,
+    shape: Shape = remember { ContinuousRoundedShape(HigRadius.sheet) },
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = true),
+    content: @Composable (progress: Float) -> Unit,
 ) {
-    val motion = LocalDazzitMotion.current
-    val shape = remember { ContinuousRoundedShape(HigRadius.sheet) }
-    val scale = remember { Animatable(if (motion.enabled) 0.92f else 1f) }
-    val alpha = remember { Animatable(if (motion.enabled) 0f else 1f) }
+    val policy = rememberHigSurfacePolicy()
+    val scale = remember { Animatable(if (policy.animateMotion) 0.92f else 1f) }
+    val alpha = remember { Animatable(if (policy.animateMotion) 0f else 1f) }
     val enterSpring = higSnappySpring<Float>()
 
-    LaunchedEffect(Unit) {
-        if (motion.enabled) {
+    LaunchedEffect(policy.animateMotion, enterSpring) {
+        if (policy.animateMotion) {
             launch { scale.animateTo(1f, enterSpring) }
             launch { alpha.animateTo(1f, enterSpring) }
         } else {
@@ -137,37 +130,63 @@ fun HigAlertDialog(
             modifier = modifier
                 .fillMaxWidth()
                 .graphicsLayer {
+                    val progress = alpha.value.coerceIn(0f, 1f)
                     scaleX = scale.value
                     scaleY = scale.value
-                    this.alpha = alpha.value
-                    shadowElevation = 24.dp.toPx()
+                    this.alpha = progress
+                    shadowElevation = (if (policy.solidSurface) 16.dp else 24.dp).toPx() * progress
                     this.shape = shape
                     clip = false
                 },
         ) {
-            Column(
+            content(alpha.value.coerceIn(0f, 1f))
+        }
+    }
+}
+
+/**
+ * Apple HIG dialog surface using continuous squircle corners, Thick frosted material,
+ * spring scale/opacity materialization, and dark audiophile legibility.
+ */
+@Composable
+fun HigAlertDialog(
+    onDismissRequest: () -> Unit,
+    confirmButton: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissButton: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = true),
+) {
+    val shape = remember { ContinuousRoundedShape(HigRadius.sheet) }
+    HigOverlayDialog(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        shape = shape,
+        properties = properties,
+    ) { progress ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .higMaterial(material = HigMaterial.Thick, shape = shape, blurProgress = progress)
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (title != null) {
+                title()
+            }
+            if (text != null) {
+                text()
+            }
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .higMaterial(material = HigMaterial.Thick, shape = shape)
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                    .padding(top = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (title != null) {
-                    title()
-                }
-                if (text != null) {
-                    text()
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    dismissButton?.invoke()
-                    confirmButton()
-                }
+                dismissButton?.invoke()
+                confirmButton()
             }
         }
     }

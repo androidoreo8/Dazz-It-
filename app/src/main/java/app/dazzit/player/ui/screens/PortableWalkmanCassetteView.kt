@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.rememberDeckLight
+import app.dazzit.player.ui.components.deckGrain
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -126,6 +128,7 @@ internal fun PortableWalkmanCassetteDeck(
     val emitSfx = LocalPlayerUiSfx.current
     val colorScheme = MaterialTheme.colorScheme
     val track = uiState.activeTrack
+    val deckLight = rememberDeckLight(uiState.activeTrack)
     val durationMs = uiState.durationMs.coerceAtLeast(1L)
     val clampedProgress = progress.coerceIn(0f, 1f)
 
@@ -273,6 +276,7 @@ internal fun PortableWalkmanCassetteDeck(
                 ) {
                     // Subtle brushed metal micro-grain & corner Phillips screws for skeuomorphic depth
                     Canvas(modifier = Modifier.matchParentSize()) {
+                        deckGrain(deckLight, brushed = true)
                         val grainCount = 26
                         for (i in 0 until grainCount) {
                             val y = size.height * (i.toFloat() / grainCount)
@@ -530,6 +534,7 @@ internal fun PortableWalkmanCassetteDeck(
                                         val hubR = (minOf(w * 0.14f, h * 0.34f)).coerceAtLeast(10f)
                                         val maxSpoolR = (minOf(w * 0.24f, h * 0.50f)).coerceAtLeast(hubR + 6f)
 
+                                        deckGrain(deckLight, recessed = true)
                                         // Horizontal clear tape bridge line connecting spools
                                         drawLine(
                                             color = Color.White.copy(alpha = 0.14f),
@@ -546,6 +551,7 @@ internal fun PortableWalkmanCassetteDeck(
 
                                         // Left supply reel + right take-up reel with 6-tooth hexagonal splines
                                         drawCustomizedTapeSpoolAndHexHub(
+                                            textureEnabled = deckLight != null,
                                             center = leftCenter,
                                             hubR = hubR,
                                             maxSpoolR = maxSpoolR,
@@ -561,6 +567,7 @@ internal fun PortableWalkmanCassetteDeck(
                                             leaderBlend = packState.supplyLeaderBlend,
                                         )
                                         drawCustomizedTapeSpoolAndHexHub(
+                                            textureEnabled = deckLight != null,
                                             center = rightCenter,
                                             hubR = hubR,
                                             maxSpoolR = maxSpoolR,

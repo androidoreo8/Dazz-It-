@@ -269,7 +269,7 @@ fun ArtistDetailScreen(
                                 .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
                         ) {
                             val coverUrl = heroTrack?.coverUrl.orEmpty()
-                            if (coverUrl.isNotBlank() && !deepPerf) {
+                            if (coverUrl.isNotBlank() && !deepPerf && app.dazzit.player.ui.hig.useFrostedBackdrop()) {
                                 AsyncImage(
                                     model = upgradeYouTubeArtworkUrl(coverUrl),
                                     contentDescription = null,

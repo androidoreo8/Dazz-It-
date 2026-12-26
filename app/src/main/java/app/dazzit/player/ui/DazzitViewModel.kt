@@ -5006,14 +5006,30 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun setSurfaceFinish(finish: app.dazzit.player.data.SurfaceFinish) {
+        _uiState.update { it.copy(settings = it.settings.copy(surfaceFinish = finish)) }
         viewModelScope.launch { settingsRepo.setSurfaceFinish(finish) }
+    }
+
+    fun setWoodSpecies(species: app.dazzit.player.data.WoodSpecies) {
+        _uiState.update { it.copy(settings = it.settings.copy(woodSpecies = species)) }
+        viewModelScope.launch { settingsRepo.setWoodSpecies(species) }
+    }
+
+    fun setWoodGrain(grain: app.dazzit.player.data.WoodGrain) {
+        _uiState.update { it.copy(settings = it.settings.copy(woodGrain = grain)) }
+        viewModelScope.launch { settingsRepo.setWoodGrain(grain) }
+    }
+
+    fun setWoodTint(tint: app.dazzit.player.data.WoodTint) {
+        _uiState.update { it.copy(settings = it.settings.copy(woodTint = tint)) }
+        viewModelScope.launch { settingsRepo.setWoodTint(tint) }
     }
 
     fun setLiquidGlassEnabled(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.setLiquidGlassEnabled(enabled)
             _uiState.update {
-                it.copy(transientStatus = if (enabled) "Liquid Glass on" else "Liquid Glass off")
+                it.copy(transientStatus = if (enabled) "Surface effects on" else "Surface effects off")
             }
         }
     }

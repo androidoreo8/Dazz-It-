@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.rememberDeckLight
+import app.dazzit.player.ui.components.deckGrain
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
@@ -140,6 +142,7 @@ fun CdTrayNowPlayingScreen(
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
+    val deckLight = rememberDeckLight(uiState.activeTrack)
     val scope = rememberCoroutineScope()
     val trayCfg = uiState.settings.cdTrayPlayerConfig
 
@@ -823,6 +826,7 @@ fun CdTrayNowPlayingScreen(
                             val c = Offset(w * 0.5f, h * 0.5f)
                             val railInset = 10.dp.toPx()
 
+                            deckGrain(deckLight, recessed = true)
                             // Left & Right Vertical Stainless Tray Guide Rails
                             listOf(railInset, w - railInset).forEach { rx ->
                                 drawLine(

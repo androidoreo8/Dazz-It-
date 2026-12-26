@@ -1028,6 +1028,8 @@ fun StitchMiniplayerCard(
             onSkipPrevious = onSkipPrevious,
             onTogglePlayPause = onTogglePlayPause,
             onDismissMiniplayer = onDismissMiniplayer,
+            coverUrl = track?.coverUrl.orEmpty(),
+            isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
             modifier = modifier,
         )
         return
@@ -1243,14 +1245,14 @@ fun StitchMiniplayerCard(
                 modifier = Modifier
                     .width(1.dp)
                     .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.outlineVariant)
+                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             )
             Box(
                 modifier = Modifier
                     .width(actionWidth)
                     .fillMaxHeight()
                     .applePressScale(0.92f)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f))
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestShuffle() })
                     }
@@ -1462,6 +1464,40 @@ fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState =
  */
 fun Modifier.observeVerticalScrollForChrome(state: ScrollChromeCollapseState): Modifier = this
 
+/** Shared rounded top shape for the bottom dock deck across Home, Library, and Settings. */
+@Composable
+fun stitchDockDeckShape(): androidx.compose.ui.graphics.Shape =
+    if (LocalAppUiShell.current == AppUiShell.PIXEL) {
+        RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)
+    } else {
+        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+    }
+
+/** Shared top padding for the bottom dock deck across Home, Library, and Settings. */
+@Composable
+fun stitchDockTopPadding(
+    isCompactVertical: Boolean,
+    collapseFraction: Float,
+): androidx.compose.ui.unit.Dp =
+    if (isCompactVertical) {
+        4.dp
+    } else {
+        androidx.compose.ui.unit.lerp(6.dp, 3.dp, collapseFraction.coerceIn(0f, 1f))
+    }
+
+/** Shared minimum height for the thumb-zone band (Home search bar / Library & Settings category tabs). */
+fun stitchDockThumbBandHeight(isCompactVertical: Boolean): androidx.compose.ui.unit.Dp =
+    if (isCompactVertical) 48.dp else 56.dp
+
+/** Shared material surface for the bottom dock deck behind the miniplayer across all tabs and shells. */
+fun Modifier.stitchDockDeck(
+    shape: androidx.compose.ui.graphics.Shape,
+): Modifier = this.higLiquidGlass(style = LiquidGlassStyle.Overlay, shape = shape)
+
+/** Only Daxx morphs the miniplayer into the primary nav bar; Obby/Pixel keep the expanded miniplayer visible. */
+val AppUiShell.supportsCollapsedNavMiniplayer: Boolean
+    get() = this == AppUiShell.XROSS_MEDIA_BAR
+
 /**
  * Floating corner toggle button that raises or lowers the miniplayer manually across pages.
  * Reserves a minimum 48.dp touch target for accessibility.
@@ -1472,31 +1508,22 @@ fun MiniplayerManualToggleButton(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
-        onClick = onToggle,
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.94f),
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
-        ),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .size(48.dp)
+            .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = CircleShape)
+            .applePressScale(0.94f)
+            .clickable(role = Role.Button, onClick = onToggle)
             .testTag("miniplayer_manual_toggle_btn"),
     ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                imageVector = if (isCollapsed) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                contentDescription = if (isCollapsed) "Raise miniplayer" else "Lower miniplayer",
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
+        Icon(
+            imageVector = if (isCollapsed) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+            contentDescription = if (isCollapsed) "Raise miniplayer" else "Lower miniplayer",
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }
 
@@ -1920,10 +1947,8 @@ private fun StitchCompactNavMiniplayer(
     Row(
         modifier = modifier
             .then(containerSharedMod)
-            .clip(cardShape)
+            .higLiquidGlass(style = LiquidGlassStyle.MiniPlayer, shape = cardShape)
             .clipToBounds()
-            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.88f))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
             .testTag("nav_morphed_miniplayer"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2029,14 +2054,14 @@ private fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .width(1.dp)
                 .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outlineVariant),
+                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
         )
         Box(
             modifier = Modifier
                 .width(44.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f))
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestShuffle() })
                 }
@@ -2129,11 +2154,12 @@ fun StitchPrimaryNavRail(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
+    val railShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
     Column(
         modifier = modifier
             .width(76.dp)
             .fillMaxHeight()
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f))
+            .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = railShape)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(vertical = 20.dp, horizontal = 8.dp),

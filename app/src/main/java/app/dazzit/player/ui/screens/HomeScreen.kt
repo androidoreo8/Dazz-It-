@@ -2,9 +2,7 @@ package app.dazzit.player.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,14 +13,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -30,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
@@ -47,6 +48,11 @@ import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
+import app.dazzit.player.ui.components.stitchDockDeck
+import app.dazzit.player.ui.components.stitchDockDeckShape
+import app.dazzit.player.ui.components.stitchDockThumbBandHeight
+import app.dazzit.player.ui.components.stitchDockTopPadding
+import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 
@@ -78,6 +84,10 @@ fun HomeScreen(
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val isObby = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
+    val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
+    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val density = LocalDensity.current
+    var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
     val extraActions = LocalPlayerExtraActions.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
@@ -96,7 +106,10 @@ fun HomeScreen(
     }
 
     val hideBottomChromeForKeyboard = imeVisible && isSearchFocused
-    val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail && !hideBottomChromeForKeyboard
+    val canMorphMiniplayer = uiState.isMiniplayerVisible &&
+        !adaptive.useNavigationRail &&
+        !hideBottomChromeForKeyboard &&
+        appUiShell.supportsCollapsedNavMiniplayer
     val collapseFraction by animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
         animationSpec = motion.smoothSpringSpec(),
@@ -138,7 +151,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isObby) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else Color.Transparent)
+                    .background(Color.Transparent)
                     .browseAmbience(uiState.activeTrack?.uri),
             ) {
                 if (adaptive.useNavigationRail) {
@@ -202,47 +215,34 @@ fun HomeScreen(
                             )
                         }
 
-                        // Bottom OneUI Thumb Zone: Search Bar lifts cleanly above keyboard while hiding bottom chrome
+                        Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
+                    }
+
+                    // Bottom dock deck matches Library & Settings: rounded top corners, shared higLiquidGlass, identical expanded height.
+                    val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = adaptive.contentMaxWidth)
+                            .align(Alignment.BottomCenter)
+                            .onSizeChanged { shadowSurfaceHeightPx = it.height }
+                            .stitchDockDeck(shape = stitchDockDeckShape()),
+                    ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.90f))
                                 .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
                                 .padding(horizontal = hPad)
                                 .padding(
-                                    top = if (adaptive.isTinyScreen) 6.dp else 8.dp,
+                                    top = surfaceTopPadding,
                                     bottom = if (hideBottomChromeForKeyboard) 8.dp else adaptive.footerBottomPadding,
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
-                            if (batchSelection.isActive) {
-                                BatchSelectionFloatingBar(
-                                    selectedCount = batchSelection.count,
-                                    totalCount = homeFeedTracks.size,
-                                    onSelectAll = { batchSelection.selectAll(homeFeedTracks) },
-                                    onClear = { batchSelection.clear() },
-                                    onOpenBatchMenu = { batchSelection.isMenuOpen = true },
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
-                            } else {
-                                MusicHomeBottomThumbDock(
-                                    feedState = feedState,
-                                    uiState = uiState,
-                                    isFocused = isSearchFocused,
-                                    onFocusChanged = { isSearchFocused = it },
-                                    onOpenExplore = onOpenExplore,
-                                    onQuickPickArtist = extraActions.onOpenArtist,
-                                )
-                            }
-                            if (!hideBottomChromeForKeyboard) {
-                                Spacer(modifier = Modifier.height(adaptive.footerSpacing))
-                            }
-
                             AnimatedVisibility(
                                 visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
-                                enter = motion.expandVerticalEnter(),
-                                exit = motion.shrinkVerticalExit() +
-                                    if (motion.enabled) slideOutVertically(motion.tweenSpec(220)) { -it / 2 } else ExitTransition.None,
+                                enter = motion.expandVerticalEnter(280),
+                                exit = motion.shrinkVerticalExit(220),
                             ) {
                                 StitchCollapsibleMiniplayerSlot(
                                     collapseFraction = collapseFraction,
@@ -266,7 +266,34 @@ fun HomeScreen(
                                 }
                             }
 
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = stitchDockThumbBandHeight(isCompactVertical)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (batchSelection.isActive) {
+                                    BatchSelectionFloatingBar(
+                                        selectedCount = batchSelection.count,
+                                        totalCount = homeFeedTracks.size,
+                                        onSelectAll = { batchSelection.selectAll(homeFeedTracks) },
+                                        onClear = { batchSelection.clear() },
+                                        onOpenBatchMenu = { batchSelection.isMenuOpen = true },
+                                    )
+                                } else {
+                                    MusicHomeBottomThumbDock(
+                                        feedState = feedState,
+                                        uiState = uiState,
+                                        isFocused = isSearchFocused,
+                                        onFocusChanged = { isSearchFocused = it },
+                                        onOpenExplore = onOpenExplore,
+                                        onQuickPickArtist = extraActions.onOpenArtist,
+                                    )
+                                }
+                            }
+
                             if (!adaptive.useNavigationRail && !hideBottomChromeForKeyboard) {
+                                Spacer(modifier = Modifier.height(adaptive.footerSpacing))
                                 StitchPrimaryNavBar(
                                     activeTab = PrimaryNavTab.HOME,
                                     onSelectTab = onNavigateTab,
@@ -298,7 +325,7 @@ fun HomeScreen(
                     onToggle = { collapseState.toggle() },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = hPad, bottom = 104.dp),
+                        .padding(end = hPad, bottom = with(density) { shadowSurfaceHeightPx.toDp() } + 10.dp),
                 )
             }
 

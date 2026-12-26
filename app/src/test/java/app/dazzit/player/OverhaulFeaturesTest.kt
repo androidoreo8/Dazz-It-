@@ -64,9 +64,9 @@ class OverhaulFeaturesTest {
         assertTrue(defaults.swapRomanizationAsMain)
         assertEquals(LyricsBehaviorMode.LINE_SCROLL, LyricsBehaviorMode.fromStoredName("SINGLE_LINE_FOCUS"))
         assertFalse(LyricsBehaviorMode.entries.any { it.name == "SINGLE_LINE_FOCUS" })
-        assertTrue(LyricsAnimationStyle.entries.contains(LyricsAnimationStyle.PER_WORD_LIFT))
-        assertTrue(LyricsAnimationStyle.entries.contains(LyricsAnimationStyle.PER_LINE_LIFT))
-        assertTrue(LyricsAnimationStyle.entries.contains(LyricsAnimationStyle.GLOW_RISE))
+        assertEquals(LyricsAnimationStyle.APPLE_WORD_GLOW, LyricsAnimationStyle.fromStoredName("PER_WORD_LIFT"))
+        assertEquals(LyricsAnimationStyle.VINYL_SCROLL, LyricsAnimationStyle.fromStoredName("VINYL_SCROLL"))
+        assertEquals(LyricsAnimationStyle.CUE_CARDS, LyricsAnimationStyle.fromStoredName("STAGE_OVERLAP"))
         assertTrue(LyricsAnimationStyle.entries.contains(LyricsAnimationStyle.JAPANESE_KARAOKE))
     }
 

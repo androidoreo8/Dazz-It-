@@ -91,7 +91,7 @@ class DazuDazhuAudiophileAndJpLyricsTest {
         val lyricsDefaults = LyricsBehaviorConfig()
         assertEquals(LyricsBehaviorMode.LINE_SCROLL, lyricsDefaults.mode)
         assertFalse("Word-by-word sweep must default OFF", lyricsDefaults.wordSweepEnabled)
-        assertEquals(LyricsAnimationStyle.VINYL_SCROLL, UserSettings().lyricsAnimationStyle)
+        assertEquals(LyricsAnimationStyle.SPOTLIGHT, UserSettings().lyricsAnimationStyle)
     }
 
     // 2. dazu! (osu!) and dazhu (Geometry Dash) smart beatmap/level generators + auto song-start blur

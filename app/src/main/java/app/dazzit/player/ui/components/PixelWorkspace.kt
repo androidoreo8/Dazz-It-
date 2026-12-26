@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
@@ -59,13 +60,18 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
             repeat(3) { Box(Modifier.size(8.dp).border(higHairline(), edge)) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(higHairline())
-            .background(if (solidSurface) colors.surface else colors.surface.copy(alpha = scaleGlassAlpha(0.85f, glassTransparency).coerceAtLeast(0.55f)))) { content() }
+            .background(if (solidSurface) colors.surface else Color.Transparent)) { content() }
     }
 }
 
 @Composable
 internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
+    val deepPerf = LocalDeepPerformanceMode.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val finish = LocalSurfaceFinish.current
+    val solidSurface = deepPerf || !glassEnabled || finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE
     val shape = RoundedCornerShape(2.dp)
     Row(
         modifier.fillMaxWidth().selectableGroup()
@@ -75,9 +81,9 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = active == tab
-            Box(Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
-                .background(if (selected) colors.primary else colors.surface, shape)
-                .border(higHairline(), colors.onSurface.copy(alpha = 0.38f), shape)
+            Box(Modifier.weight(1f).defaultMinSize(minHeight = (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(40.dp))
+                .background(if (selected) colors.primary.copy(alpha = if (solidSurface) 1f else 0.86f) else Color.Transparent, shape)
+                .border(higHairline(), colors.onSurface.copy(alpha = if (selected) 0.55f else 0.30f), shape)
                 .selectable(selected, role = Role.Tab) { select(tab) }
                 .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center) {

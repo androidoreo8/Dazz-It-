@@ -732,7 +732,7 @@ data class UserSettings(
     val translateLyrics: Boolean = false,
     val lyricLanguage: String = "en",
     val autoRomanizeLyrics: Boolean = true,
-    val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.VINYL_SCROLL,
+    val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.SPOTLIGHT,
     val lyricsWindowStyle: LyricsWindowStyle = LyricsWindowStyle.APPLE_MUSIC,
     val lyricsBehavior: LyricsBehaviorConfig = LyricsBehaviorConfig(),
     val lyricsOffsetMs: Int = 0,
@@ -821,6 +821,9 @@ data class UserSettings(
     val widditDisplayName: String = "",
     val deepPerformanceMode: Boolean = false,
     val surfaceFinish: SurfaceFinish = SurfaceFinish.LIQUID,
+    val woodSpecies: WoodSpecies = WoodSpecies.WALNUT,
+    val woodGrain: WoodGrain = WoodGrain.MEDIUM,
+    val woodTint: WoodTint = WoodTint.NATURAL,
     val liquidGlassEnabled: Boolean = true,
     val glassTransparency: Float = 0.7f,
     val seamlessQualityUpgradeEnabled: Boolean = false,
@@ -1014,6 +1017,9 @@ class SettingsRepository(private val context: Context) {
         val WIDDIT_DISPLAY_NAME = stringPreferencesKey("widdit_display_name")
         val DEEP_PERFORMANCE_MODE = booleanPreferencesKey("deep_performance_mode")
         val FINISH = stringPreferencesKey("surface_finish")
+        val WOOD_SPECIES = stringPreferencesKey("wood_species")
+        val WOOD_GRAIN = stringPreferencesKey("wood_grain")
+        val WOOD_TINT = stringPreferencesKey("wood_tint")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
@@ -1266,6 +1272,9 @@ class SettingsRepository(private val context: Context) {
             widditDisplayName = prefs[Keys.WIDDIT_DISPLAY_NAME]?.trim()?.take(32).orEmpty(),
             deepPerformanceMode = prefs[Keys.DEEP_PERFORMANCE_MODE] ?: false,
             surfaceFinish = SurfaceFinish.fromName(prefs[Keys.FINISH]),
+            woodSpecies = WoodSpecies.fromName(prefs[Keys.WOOD_SPECIES]),
+            woodGrain = WoodGrain.fromName(prefs[Keys.WOOD_GRAIN]),
+            woodTint = WoodTint.fromName(prefs[Keys.WOOD_TINT]),
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
             glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.7f).coerceIn(0.2f, 1.0f),
             seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
@@ -2139,6 +2148,18 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSurfaceFinish(finish: SurfaceFinish) {
         context.dazzitDataStore.edit { it[Keys.FINISH] = finish.name }
+    }
+
+    suspend fun setWoodSpecies(species: WoodSpecies) {
+        context.dazzitDataStore.edit { it[Keys.WOOD_SPECIES] = species.name }
+    }
+
+    suspend fun setWoodGrain(grain: WoodGrain) {
+        context.dazzitDataStore.edit { it[Keys.WOOD_GRAIN] = grain.name }
+    }
+
+    suspend fun setWoodTint(tint: WoodTint) {
+        context.dazzitDataStore.edit { it[Keys.WOOD_TINT] = tint.name }
     }
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {

@@ -584,6 +584,7 @@ fun DrawScope.drawCustomizedTapeSpoolAndHexHub(
     tapeColor: TapeMagneticColor,
     outlineColor: Color,
     leaderBlend: Float = if (leaderOnly) 1f else 0f,
+    textureEnabled: Boolean = false,
 ) {
     val tapeBaseColor = when (tapeColor) {
         TapeMagneticColor.CLASSIC_BROWN -> Color(0xFF3E2618)
@@ -637,6 +638,7 @@ fun DrawScope.drawCustomizedTapeSpoolAndHexHub(
             radius = spoolR,
             center = center,
         )
+        if (textureEnabled) pressedSurface(Pressing.OXIDE, center, hubR, spoolR, 1f - blend)
         // Smooth leader anchor ring fading cleanly into magnetic wraps
         drawCircle(
             color = lerp(tapeRibbonHighlight, leaderWhite, (0.45f + blend * 0.55f).coerceIn(0f, 1f)).copy(alpha = 0.62f),

@@ -43,7 +43,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -138,34 +137,18 @@ fun OutputCastWidditSheet(
 
     var selectedTab by remember { mutableStateOf(OutputHubTab.OUTPUT) }
     var confirmSwitch by remember { mutableStateOf(false) }
-    if (confirmSwitch) app.dazzit.player.ui.hig.HigSheet(
+    if (confirmSwitch) app.dazzit.player.ui.hig.HigSimpleAlertDialog(
+        title = "Stop DAC It! to use Widdit?",
+        message = "Switching to Widdit stops the active DAC It! stream.",
+        confirmLabel = "Stop stream",
+        dismissLabel = "Keep streaming",
+        onConfirm = {
+            confirmSwitch = false
+            if (streamBusy) stopStream()
+            selectedTab = OutputHubTab.WIDDIT
+        },
         onDismissRequest = { confirmSwitch = false },
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text("Stop DAC It! to use Widdit?", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                app.dazzit.player.ui.hig.HigButton(
-                    text = "Keep streaming",
-                    onClick = { confirmSwitch = false },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                    modifier = Modifier.weight(1f),
-                )
-                app.dazzit.player.ui.hig.HigButton(
-                    text = "Stop stream",
-                    onClick = {
-                        confirmSwitch = false
-                        if (streamBusy) stopStream()
-                        selectedTab = OutputHubTab.WIDDIT
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
+    )
     var offline by remember(offlineActive) { mutableStateOf(offlineActive) }
     var refreshNonce by remember { mutableIntStateOf(0) }
     var selectedEndpointId by remember { mutableStateOf<Int?>(null) }

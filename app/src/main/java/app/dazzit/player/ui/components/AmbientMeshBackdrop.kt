@@ -111,7 +111,7 @@ fun AmbientAlbumMeshBackdrop(
         }
     }
 
-    val phase = if (animate) {
+    val phaseState = if (animate) {
         val driftTransition = rememberInfiniteTransition(label = "ambientMeshDrift")
         val durationMs = when {
             isCider && isPlaying -> (11000f / tempoScale).toInt().coerceIn(7200, 19000)
@@ -119,7 +119,7 @@ fun AmbientAlbumMeshBackdrop(
             isPlaying -> 26000
             else -> 40000
         }
-        val driftPhase by driftTransition.animateFloat(
+        driftTransition.animateFloat(
             initialValue = 0f,
             targetValue = (2.0 * PI).toFloat(),
             animationSpec = infiniteRepeatable(
@@ -128,12 +128,11 @@ fun AmbientAlbumMeshBackdrop(
             ),
             label = "ambientMeshPhase",
         )
-        driftPhase
     } else {
-        0.72f
+        null
     }
 
-    val blurMod = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val blurMod = if (!LocalDeepPerformanceMode.current && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         modifier.blur(if (isCider) 34.dp else 44.dp)
     } else {
         modifier
@@ -150,6 +149,7 @@ fun AmbientAlbumMeshBackdrop(
     ) {
         val w = size.width
         val h = size.height
+        val phase = phaseState?.value ?: 0.72f
         if (w <= 0f || h <= 0f) return@Canvas
         val maxDim = size.maxDimension
 

@@ -1,19 +1,15 @@
 package app.dazzit.player.ui.hig
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.runtime.mutableFloatStateOf
-import app.dazzit.player.data.SurfaceFinish
-import app.dazzit.player.ui.theme.LocalDazzitMotion
+import android.graphics.Bitmap
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -23,16 +19,36 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PointMode
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.LowEndChipsetProfile
+import app.dazzit.player.data.SurfaceFinish
+import app.dazzit.player.data.WoodFinishConfig
+import app.dazzit.player.data.WoodGrain
+import app.dazzit.player.data.resolveWoodPalette
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.random.Random
 
 /**
  * Optical presets for Dazz It!'s cross-shell Liquid Glass surface system.
@@ -53,29 +69,29 @@ enum class LiquidGlassStyle(
         blurRadius = 16.dp,
         darkTintAlpha = 0.56f,
         lightTintAlpha = 0.68f,
-        specularTopAlpha = 0.30f,
-        specularBottomAlpha = 0.08f,
-        innerSheenAlpha = 0.14f,
+        specularTopAlpha = 0.36f,
+        specularBottomAlpha = 0.14f,
+        innerSheenAlpha = 0.16f,
     ),
 
     /** Floating miniplayer bars sitting above scrolled artwork. */
     MiniPlayer(
         blurRadius = 18.dp,
-        darkTintAlpha = 0.64f,
-        lightTintAlpha = 0.76f,
-        specularTopAlpha = 0.24f,
-        specularBottomAlpha = 0.06f,
-        innerSheenAlpha = 0.10f,
+        darkTintAlpha = 0.62f,
+        lightTintAlpha = 0.74f,
+        specularTopAlpha = 0.30f,
+        specularBottomAlpha = 0.11f,
+        innerSheenAlpha = 0.12f,
     ),
 
     /** Elevated dialogs, pickers, and transient overlays. */
     Overlay(
         blurRadius = 18.dp,
-        darkTintAlpha = 0.76f,
-        lightTintAlpha = 0.86f,
-        specularTopAlpha = 0.28f,
-        specularBottomAlpha = 0.07f,
-        innerSheenAlpha = 0.0f,
+        darkTintAlpha = 0.74f,
+        lightTintAlpha = 0.84f,
+        specularTopAlpha = 0.32f,
+        specularBottomAlpha = 0.10f,
+        innerSheenAlpha = 0.08f,
     ),
 }
 
@@ -134,24 +150,124 @@ object LiquidGlassAgsl {
     fun createShader(): RuntimeShader = RuntimeShader(SHADER_SRC)
 }
 
-/** Controls whether Liquid Glass blur, sheen, and Fresnel rim are active across both app shells. */
+/** Active surface finish across both app shells. */
 val LocalSurfaceFinish = staticCompositionLocalOf { SurfaceFinish.LIQUID }
+
+/** Global surface effects toggle across both app shells. */
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
-/** Global glass opacity multiplier (`0.2f..1.0f`, default `0.7f`) shared across glass modes. */
+/** Global opacity multiplier (`0.2f..1.0f`, default `0.7f`) shared across translucent/glass modes. */
 val LocalGlassTransparency = staticCompositionLocalOf { 0.7f }
+
+/** Active customizable wood finish settings across both app shells. */
+val LocalWoodFinish = staticCompositionLocalOf { WoodFinishConfig() }
 
 fun scaleGlassAlpha(baseAlpha: Float, transparency: Float): Float =
     (baseAlpha * transparency.coerceIn(0.2f, 1.0f)).coerceIn(0.08f, 1.0f)
 
+fun resolveMaterialTintAlpha(
+    finish: SurfaceFinish,
+    baseTintAlpha: Float,
+    transparency: Float,
+    hasBackdrop: Boolean,
+    isSolidFallback: Boolean,
+): Float {
+    if (isSolidFallback || finish.isSolid || finish.isOpaquePhysical) return 1f
+    val t = transparency.coerceIn(0.2f, 1.0f)
+    return when (finish) {
+        // Translucent directly tracks the slider with no blur, gloss, or artificial high floor.
+        SurfaceFinish.TRANSLUCENT -> scaleGlassAlpha(0.92f, t)
+        SurfaceFinish.LIQUID -> if (hasBackdrop) {
+            scaleGlassAlpha(baseTintAlpha * 0.72f, t)
+        } else {
+            scaleGlassAlpha(0.86f, t).coerceAtLeast(0.42f)
+        }
+        SurfaceFinish.ACRYLIC, SurfaceFinish.FROST, SurfaceFinish.PRISM -> if (hasBackdrop) {
+            scaleGlassAlpha(baseTintAlpha, t)
+        } else {
+            scaleGlassAlpha(0.94f, t).coerceAtLeast(0.52f)
+        }
+        SurfaceFinish.BRUSHED, SurfaceFinish.Y2K -> scaleGlassAlpha(baseTintAlpha, t).coerceAtLeast(0.48f)
+        else -> 1f
+    }
+}
+
+fun blurRadiusForFinish(finish: SurfaceFinish, style: LiquidGlassStyle, isOverlay: Boolean): Dp {
+    if (!finish.usesBlur) return 0.dp
+    val raw = when (finish) {
+        SurfaceFinish.LIQUID -> style.blurRadius + 2.dp
+        SurfaceFinish.FROST -> 22.dp
+        SurfaceFinish.ACRYLIC -> 14.dp
+        SurfaceFinish.PRISM -> 10.dp
+        else -> 0.dp
+    }
+    return if (isOverlay) raw.coerceAtMost(18.dp) else raw
+}
+
+fun noiseFactorForFinish(finish: SurfaceFinish): Float = when (finish) {
+    SurfaceFinish.ACRYLIC -> 0.12f
+    SurfaceFinish.FROST -> 0.06f
+    SurfaceFinish.LIQUID -> 0.02f
+    else -> 0f
+}
+
+/** Pure deterministic 2x2 twill carbon weave pixel generator (opaque ARGB Int). */
+fun carbonWeavePixel(x: Int, y: Int, isDark: Boolean): Int {
+    val mx = ((x % 16) + 16) % 16
+    val my = ((y % 16) + 16) % 16
+    val cellX = mx / 4
+    val cellY = my / 4
+    val u = mx % 4
+    val v = my % 4
+    val diag = (cellX + cellY) and 3
+    val warpOver = diag < 2
+    val strand = if (warpOver) u else v
+    val along = if (warpOver) v else u
+    val profile = when (strand) {
+        0 -> 0.70f
+        1 -> 1.00f
+        2 -> 0.90f
+        else -> 0.62f
+    }
+    val edgeShade = if (along == 0 || along == 3) 0.84f else 1.0f
+    val baseLum = if (isDark) (if (warpOver) 38f else 22f) else (if (warpOver) 74f else 48f)
+    val tone = (baseLum * profile * edgeShade).toInt().coerceIn(8, 120)
+    val blueBias = (tone + if (isDark) 4 else 6).coerceAtMost(132)
+    return (0xFF shl 24) or (tone shl 16) or ((tone + 1).coerceAtMost(128) shl 8) or blueBias
+}
+
+@Volatile
+private var cachedDarkCarbonBrush: ShaderBrush? = null
+
+@Volatile
+private var cachedLightCarbonBrush: ShaderBrush? = null
+
+private fun rememberCarbonBrush(isDark: Boolean): ShaderBrush {
+    val existing = if (isDark) cachedDarkCarbonBrush else cachedLightCarbonBrush
+    if (existing != null) return existing
+    val size = 32
+    val pixels = IntArray(size * size)
+    for (y in 0 until size) {
+        val rowOffset = y * size
+        for (x in 0 until size) {
+            pixels[rowOffset + x] = carbonWeavePixel(x, y, isDark)
+        }
+    }
+    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    bmp.setPixels(pixels, 0, size, 0, 0, size, size)
+    val brush = ShaderBrush(ImageShader(bmp.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+    if (isDark) cachedDarkCarbonBrush = brush else cachedLightCarbonBrush = brush
+    return brush
+}
+
 /**
- * Applies a layered Liquid Glass surface compatible with both `Daxx` and `Obby` shells:
- * 1. Frosted Haze backdrop blur when [LocalHigHazeState] (or [hazeState]) is active.
- * 2. Curved inner luminance sheen simulating light pooling across a glass lens (compact pills/bars only).
- * 3. Diagonal Fresnel specular rim hairline (bright top-left → soft bottom-right).
+ * Applies a layered, cached surface material compatible with both `Daxx` and `Obby` shells:
+ * - Optical modes (`Liquid Glass`, `Acrylic`, `Frosted`, `Prism`): real Haze backdrop blur + tailored depth/glints/rim.
+ * - `Translucent`: clean alpha-scaled tint driven by the transparency slider, zero blur and zero gloss.
+ * - Physical audiophile materials (`Wood`, `Anodized`, `Carbon Fiber`): opaque zero-blur cached procedural finishes.
+ * - Solid fallbacks (`UMat3`, `Matte`): flat opaque surface + hairline border.
  *
- * Automatically degrades to a flat translucent tint + hairline stroke under
- * [LocalDeepPerformanceMode] or [LowEndChipsetProfile.disableHeavyBlur].
+ * Automatically drops blur, glints, and textures under [LocalDeepPerformanceMode] or when disabled.
  */
 fun Modifier.higLiquidGlass(
     style: LiquidGlassStyle,
@@ -171,96 +287,154 @@ fun Modifier.higLiquidGlass(
     val glassEnabled = LocalLiquidGlassEnabled.current
     val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     val finish = LocalSurfaceFinish.current
+    val woodConfig = LocalWoodFinish.current
     val palette = MaterialTheme.colorScheme
     val accent = palette.primary
     val base = palette.surface
-    val optical = finish in setOf(SurfaceFinish.LIQUID, SurfaceFinish.ACRYLIC, SurfaceFinish.FROST, SurfaceFinish.PRISM)
+
     val isOverlay = style == LiquidGlassStyle.Overlay
-    val skipBlur = deepPerf || weakChip || !glassEnabled || !optical
+    val solidFallback = !glassEnabled || deepPerf || finish.isSolid
+    val skipBlur = solidFallback || weakChip || !finish.usesBlur
+    val hasBackdrop = activeHaze != null && !skipBlur
     val boost = glintBoost.coerceIn(0f, 1f)
+
     val baseTintAlpha = if (colors.isDark) style.darkTintAlpha else style.lightTintAlpha
-    val tintAlpha = if (glassEnabled) scaleGlassAlpha(baseTintAlpha, glassTransparency) else 1f
-    val rawRadius = when (finish) {
-        SurfaceFinish.FROST -> 20.dp
-        SurfaceFinish.ACRYLIC -> 14.dp
-        SurfaceFinish.PRISM -> 8.dp
-        else -> style.blurRadius
+    val tintAlpha = resolveMaterialTintAlpha(
+        finish = finish,
+        baseTintAlpha = baseTintAlpha,
+        transparency = glassTransparency,
+        hasBackdrop = hasBackdrop,
+        isSolidFallback = solidFallback || (weakChip && finish != SurfaceFinish.TRANSLUCENT && !finish.isOpaquePhysical),
+    )
+
+    val woodPalette = remember(woodConfig, accent) {
+        resolveWoodPalette(woodConfig, accent.toArgb().toLong() and 0xFFFFFFFFL)
     }
-    val radius = if (isOverlay) rawRadius.coerceAtMost(18.dp) else rawRadius
+
     val tint = when (finish) {
         SurfaceFinish.TONAL -> palette.surfaceContainerHigh
         SurfaceFinish.MATTE -> palette.surfaceContainer
+        SurfaceFinish.TRANSLUCENT -> base.copy(alpha = tintAlpha)
+        SurfaceFinish.WOOD -> Color(woodPalette.base)
+        SurfaceFinish.ANODIZED -> lerp(
+            lerp(base, palette.onSurface, if (colors.isDark) 0.11f else 0.08f),
+            accent,
+            0.04f,
+        )
+        SurfaceFinish.CARBON -> lerp(
+            base,
+            if (colors.isDark) Color(0xFF101216) else Color(0xFF2B2F36),
+            0.72f,
+        )
         SurfaceFinish.BRUSHED -> lerp(base, palette.onSurface, 0.09f).copy(alpha = tintAlpha)
-        SurfaceFinish.Y2K -> lerp(base, accent, 0.20f).copy(alpha = tintAlpha)
-        SurfaceFinish.ACRYLIC -> lerp(base, accent, 0.12f).copy(
-            alpha = if (glassEnabled) scaleGlassAlpha(0.78f, glassTransparency) else 1f,
-        )
-        SurfaceFinish.FROST -> base.copy(
-            alpha = if (glassEnabled) scaleGlassAlpha(0.84f, glassTransparency) else 1f,
-        )
-        else -> lerp(base, accent, 0.06f).copy(alpha = tintAlpha)
+        SurfaceFinish.Y2K -> lerp(base, accent, 0.22f).copy(alpha = tintAlpha)
+        SurfaceFinish.ACRYLIC -> lerp(base, accent, 0.08f).copy(alpha = tintAlpha)
+        SurfaceFinish.FROST -> base.copy(alpha = tintAlpha)
+        SurfaceFinish.PRISM -> lerp(base, accent, 0.09f).copy(alpha = tintAlpha)
+        SurfaceFinish.LIQUID -> lerp(base, accent, 0.05f).copy(alpha = tintAlpha)
     }
-    val solidFinish = finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE
+
     val resolvedTint = when {
-        !glassEnabled || deepPerf || weakChip || solidFinish -> tint.copy(alpha = 1f)
-        tintOverride != null -> tintOverride
-        skipBlur || activeHaze == null -> tint.copy(
-            alpha = scaleGlassAlpha(0.96f, glassTransparency).coerceAtLeast(0.55f),
-        )
+        !glassEnabled || deepPerf -> base.copy(alpha = 1f)
+        solidFallback || finish.isOpaquePhysical -> tint.copy(alpha = 1f)
+        tintOverride != null && finish != SurfaceFinish.TRANSLUCENT -> tintOverride
+        tintOverride != null -> tintOverride.copy(alpha = tintAlpha)
         else -> tint
     }
-    val glint = remember { mutableFloatStateOf(-1f) }
-    val interactive = !isOverlay && !skipBlur && LocalDazzitMotion.current.enabled &&
-        (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
 
-    val rimBrush = remember(colors.isDark, style, boost) {
-        val topAlpha = (style.specularTopAlpha + boost * 0.16f).coerceIn(0f, 0.65f)
-        val bottomAlpha = (style.specularBottomAlpha + boost * 0.06f).coerceIn(0f, 0.35f)
-        val rimColor = if (colors.isDark) Color.White else Color.Black
-        val topHighlight = Color.White
-        Brush.linearGradient(
-            0f to topHighlight.copy(alpha = topAlpha),
-            0.35f to rimColor.copy(alpha = topAlpha * 0.35f),
-            0.70f to rimColor.copy(alpha = bottomAlpha * 0.65f),
-            1f to rimColor.copy(alpha = bottomAlpha),
-        )
-    }
+    val radius = blurRadiusForFinish(finish, style, isOverlay)
+    val noise = noiseFactorForFinish(finish)
+    val flatRim = palette.onSurface.copy(alpha = if (finish == SurfaceFinish.TRANSLUCENT) 0.16f else 0.12f)
 
-    val sheenAlpha = (style.innerSheenAlpha + boost * 0.08f).coerceIn(0f, 0.32f)
-    val baseLayer = if (activeHaze != null && !skipBlur) {
-        val hazeStyle = remember(base, resolvedTint, radius) {
-            HazeStyle(
-                backgroundColor = base,
-                tint = HazeTint(resolvedTint),
-                blurRadius = radius,
-            )
-        }
+    val baseLayer = if (hasBackdrop && activeHaze != null) {
         this
             .clip(shape)
-            .hazeEffect(state = activeHaze, style = hazeStyle)
+            .hazeEffect(state = activeHaze) {
+                backgroundColor = base
+                blurRadius = radius
+                noiseFactor = noise
+                tints = listOf(HazeTint(resolvedTint))
+            }
     } else {
         this
             .clip(shape)
             .background(color = resolvedTint, shape = shape)
     }
 
-    val flatRim = palette.onSurface.copy(alpha = 0.12f)
-    if (!glassEnabled || deepPerf || weakChip || solidFinish) {
+    // Translucent, UMat3, Matte, disabled, or Performance Mode: zero blur/gloss, crisp hairline only.
+    if (solidFallback || finish == SurfaceFinish.TRANSLUCENT || (weakChip && !finish.isOpaquePhysical)) {
         return@composed baseLayer.border(hairline, flatRim, shape)
     }
-    val borderWidth = hairline.coerceAtLeast(0.75.dp)
-    // Skip redundant inner sheen, grain, lens radial, and pointer tracking on large overlays.
-    if (isOverlay && (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.ACRYLIC || finish == SurfaceFinish.FROST)) {
-        return@composed baseLayer.border(borderWidth, rimBrush, shape)
+
+    val borderWidth = hairline.coerceAtLeast(if (finish == SurfaceFinish.LIQUID) 0.9.dp else 0.75.dp)
+    val rimBrush = remember(finish, colors.isDark, style, boost, accent, palette.tertiary, woodPalette) {
+        val topAlpha = (style.specularTopAlpha + boost * 0.16f).coerceIn(0f, 0.72f)
+        val bottomAlpha = (style.specularBottomAlpha + boost * 0.08f).coerceIn(0f, 0.40f)
+        when (finish) {
+            SurfaceFinish.LIQUID -> Brush.linearGradient(
+                0f to Color.White.copy(alpha = (topAlpha + 0.12f).coerceAtMost(0.68f)),
+                0.24f to Color.White.copy(alpha = topAlpha * 0.42f),
+                0.55f to Color.White.copy(alpha = 0.06f),
+                0.82f to accent.copy(alpha = (bottomAlpha * 1.15f).coerceAtMost(0.32f)),
+                1f to Color.White.copy(alpha = (bottomAlpha + 0.10f).coerceAtMost(0.36f)),
+            )
+            SurfaceFinish.PRISM -> Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.50f),
+                0.30f to accent.copy(alpha = 0.34f),
+                0.68f to palette.tertiary.copy(alpha = 0.32f),
+                1f to Color.White.copy(alpha = 0.24f),
+            )
+            SurfaceFinish.FROST -> Brush.linearGradient(
+                0f to Color.White.copy(alpha = if (colors.isDark) 0.20f else 0.48f),
+                0.5f to Color.White.copy(alpha = 0.06f),
+                1f to Color.Black.copy(alpha = if (colors.isDark) 0.18f else 0.08f),
+            )
+            SurfaceFinish.Y2K -> Brush.verticalGradient(
+                0f to Color.White.copy(alpha = 0.62f),
+                0.45f to accent.copy(alpha = 0.28f),
+                1f to Color.White.copy(alpha = 0.24f),
+            )
+            SurfaceFinish.BRUSHED -> Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (colors.isDark) 0.32f else 0.62f),
+                0.5f to Color.White.copy(alpha = 0.08f),
+                1f to Color.Black.copy(alpha = 0.34f),
+            )
+            SurfaceFinish.ANODIZED -> Brush.verticalGradient(
+                0f to Color.White.copy(alpha = if (colors.isDark) 0.28f else 0.56f),
+                0.28f to Color.White.copy(alpha = 0.08f),
+                1f to Color.Black.copy(alpha = 0.40f),
+            )
+            SurfaceFinish.CARBON -> Brush.linearGradient(
+                0f to Color.White.copy(alpha = 0.26f),
+                0.45f to Color.White.copy(alpha = 0.05f),
+                1f to accent.copy(alpha = 0.22f),
+            )
+            SurfaceFinish.WOOD -> Brush.verticalGradient(
+                0f to Color(woodPalette.sheen).copy(alpha = 0.68f),
+                0.5f to Color(woodPalette.base).copy(alpha = 0.30f),
+                1f to Color(woodPalette.grain).copy(alpha = 0.85f),
+            )
+            else -> Brush.linearGradient(
+                0f to Color.White.copy(alpha = topAlpha),
+                0.35f to Color.White.copy(alpha = topAlpha * 0.28f),
+                0.75f to Color.Black.copy(alpha = bottomAlpha * 0.45f),
+                1f to Color.White.copy(alpha = bottomAlpha),
+            )
+        }
     }
-    // Observe the initial pass without consuming taps or scrubs intended for the controls.
+
+    val glint = remember { mutableFloatStateOf(-1f) }
+    val interactive = !isOverlay && LocalDazzitMotion.current.enabled &&
+        (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
+
+    // Observe initial pass without consuming taps or scrubs intended for child controls.
     val tracking = if (!interactive) Modifier else Modifier.pointerInput(finish) {
         awaitEachGesture {
-            val down = awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            val down = awaitFirstDown(false, PointerEventPass.Initial)
             try {
                 glint.floatValue = down.position.x
                 while (true) {
-                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
                     val finger = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
                     glint.floatValue = finger.position.x
                 }
@@ -269,53 +443,290 @@ fun Modifier.higLiquidGlass(
             }
         }
     }
-    val drawLens = !isOverlay && (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
-    baseLayer.then(tracking).drawWithCache {
-        val white = Color.White
-        val wash = when (finish) {
-            SurfaceFinish.Y2K -> Brush.verticalGradient(
-                0f to white.copy(0.30f), 0.48f to white.copy(0.10f),
-                0.50f to Color.Black.copy(0.16f), 1f to accent.copy(0.19f),
-            )
-            SurfaceFinish.PRISM -> Brush.linearGradient(listOf(
-                accent.copy(0.24f), Color.Transparent, palette.tertiary.copy(0.23f),
-            ))
-            SurfaceFinish.BRUSHED -> Brush.horizontalGradient(listOf(
-                Color.Transparent, white.copy(0.14f), Color.Transparent, white.copy(0.07f),
-            ))
-            else -> Brush.verticalGradient(
-                0f to white.copy(sheenAlpha), 0.38f to Color.Transparent,
-                0.86f to Color.Transparent, 1f to accent.copy(0.10f),
-            )
-        }
-        val lens = if (drawLens) {
-            Brush.radialGradient(
-                listOf(white.copy(0.23f), Color.Transparent),
-                center = Offset.Zero, radius = size.height.coerceAtLeast(1f) * 1.7f,
-            )
-        } else null
-        val grain = if (finish == SurfaceFinish.ACRYLIC && !isOverlay) {
-            val random = kotlin.random.Random(27)
-            List((size.width * size.height / 180f).toInt().coerceIn(0, 900)) {
-                Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
+
+    val sheenAlpha = (style.innerSheenAlpha + boost * 0.08f).coerceIn(0f, 0.34f)
+    val carbonBrush = if (finish == SurfaceFinish.CARBON) {
+        remember(colors.isDark) { rememberCarbonBrush(colors.isDark) }
+    } else null
+
+    // Keep large overlays crisp and light while preserving optical depth and rim.
+    if (isOverlay && (finish == SurfaceFinish.ACRYLIC || finish == SurfaceFinish.FROST)) {
+        return@composed baseLayer.border(borderWidth, rimBrush, shape)
+    }
+
+    baseLayer
+        .then(tracking)
+        .drawWithCache {
+            val w = size.width.coerceAtLeast(1f)
+            val h = size.height.coerceAtLeast(1f)
+            val white = Color.White
+
+            val wash = when (finish) {
+                SurfaceFinish.LIQUID -> Brush.verticalGradient(
+                    0f to white.copy(alpha = if (colors.isDark) sheenAlpha + 0.06f else sheenAlpha + 0.20f),
+                    0.26f to white.copy(alpha = if (colors.isDark) 0.06f else 0.14f),
+                    0.58f to Color.Transparent,
+                    0.86f to accent.copy(alpha = 0.08f),
+                    1f to accent.copy(alpha = 0.14f),
+                )
+                SurfaceFinish.Y2K -> Brush.verticalGradient(
+                    0f to white.copy(alpha = 0.34f),
+                    0.47f to white.copy(alpha = 0.10f),
+                    0.50f to Color.Black.copy(alpha = 0.18f),
+                    0.86f to accent.copy(alpha = 0.14f),
+                    1f to accent.copy(alpha = 0.26f),
+                )
+                SurfaceFinish.PRISM -> Brush.linearGradient(
+                    0f to accent.copy(alpha = 0.24f),
+                    0.35f to Color.Transparent,
+                    0.65f to white.copy(alpha = 0.07f),
+                    1f to palette.tertiary.copy(alpha = 0.24f),
+                )
+                SurfaceFinish.FROST -> Brush.linearGradient(
+                    0f to white.copy(alpha = if (colors.isDark) 0.09f else 0.24f),
+                    0.5f to white.copy(alpha = 0.02f),
+                    1f to Color.Black.copy(alpha = if (colors.isDark) 0.08f else 0.03f),
+                )
+                SurfaceFinish.BRUSHED -> Brush.horizontalGradient(
+                    0f to Color.Black.copy(alpha = 0.08f),
+                    0.22f to white.copy(alpha = 0.14f),
+                    0.48f to Color.Transparent,
+                    0.76f to white.copy(alpha = 0.10f),
+                    1f to Color.Black.copy(alpha = 0.10f),
+                )
+                SurfaceFinish.ANODIZED -> Brush.linearGradient(
+                    0f to white.copy(alpha = if (colors.isDark) 0.08f else 0.22f),
+                    0.45f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = if (colors.isDark) 0.16f else 0.08f),
+                )
+                SurfaceFinish.CARBON -> Brush.verticalGradient(
+                    0f to white.copy(alpha = 0.14f),
+                    0.32f to Color.Transparent,
+                    0.72f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.30f),
+                )
+                SurfaceFinish.WOOD -> {
+                    val cSheen = Color(woodPalette.sheen)
+                    val cGrain = Color(woodPalette.grain)
+                    if (woodConfig.grain.vertical) {
+                        Brush.horizontalGradient(
+                            0f to cSheen.copy(alpha = 0.22f),
+                            0.38f to Color.Transparent,
+                            0.78f to cGrain.copy(alpha = 0.16f),
+                            1f to cGrain.copy(alpha = 0.28f),
+                        )
+                    } else {
+                        Brush.verticalGradient(
+                            0f to cSheen.copy(alpha = 0.24f),
+                            0.36f to Color.Transparent,
+                            0.80f to cGrain.copy(alpha = 0.16f),
+                            1f to cGrain.copy(alpha = 0.28f),
+                        )
+                    }
+                }
+                else -> Brush.verticalGradient(
+                    0f to white.copy(alpha = sheenAlpha),
+                    0.38f to Color.Transparent,
+                    1f to accent.copy(alpha = 0.08f),
+                )
             }
-        } else {
-            emptyList()
-        }
-        onDrawBehind {
-            drawRect(wash)
-            if (grain.isNotEmpty()) drawPoints(grain, androidx.compose.ui.graphics.PointMode.Points, white.copy(0.11f), 1f)
-            if (finish == SurfaceFinish.BRUSHED) {
-                for (y in 0 until size.height.toInt() step 3) {
-                    drawLine(white.copy(0.07f), Offset(0f, y.toFloat()), Offset(size.width, y.toFloat()))
+
+            // Curved optical brow along top edge of Liquid Glass surfaces.
+            val browBrush = if (finish == SurfaceFinish.LIQUID) {
+                Brush.verticalGradient(
+                    0f to white.copy(alpha = if (colors.isDark) 0.26f else 0.44f),
+                    0.60f to white.copy(alpha = if (colors.isDark) 0.06f else 0.12f),
+                    1f to Color.Transparent,
+                    startY = 0f,
+                    endY = (h * 0.32f).coerceAtMost(20.dp.toPx()),
+                )
+            } else null
+
+            // Inner meniscus vignette suggesting curved glass thickness at the bottom edge.
+            val meniscusBrush = if (finish == SurfaceFinish.LIQUID) {
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.68f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = if (colors.isDark) 0.22f else 0.09f),
+                )
+            } else null
+
+            // Primary dynamic caustic lens + subtle secondary opposite bounce glint.
+            val drawLens = !isOverlay && (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
+            val lens = if (drawLens) {
+                Brush.radialGradient(
+                    0f to white.copy(alpha = if (finish == SurfaceFinish.LIQUID) 0.28f else 0.24f),
+                    0.45f to white.copy(alpha = 0.08f),
+                    1f to Color.Transparent,
+                    center = Offset.Zero,
+                    radius = h * 1.65f,
+                )
+            } else null
+            val secondaryGlint = if (finish == SurfaceFinish.LIQUID && !isOverlay) {
+                Brush.radialGradient(
+                    0f to accent.copy(alpha = 0.20f),
+                    0.5f to white.copy(alpha = 0.06f),
+                    1f to Color.Transparent,
+                    center = Offset(w * 0.86f, h * 0.92f),
+                    radius = h * 1.2f,
+                )
+            } else null
+
+            // Cached grain / bead-blast point clouds.
+            val grainPoints = when {
+                finish == SurfaceFinish.ACRYLIC && !isOverlay -> {
+                    val rng = Random(27)
+                    List((w * h / 220f).toInt().coerceIn(0, 700)) {
+                        Offset(rng.nextFloat() * w, rng.nextFloat() * h)
+                    }
+                }
+                finish == SurfaceFinish.ANODIZED && !isOverlay -> {
+                    val rng = Random(41)
+                    List((w * h / 190f).toInt().coerceIn(0, 650)) {
+                        Offset(rng.nextFloat() * w, rng.nextFloat() * h)
+                    }
+                }
+                else -> emptyList()
+            }
+
+            // Single batched path for brushed aluminum hairlines.
+            val brushedPath = if (finish == SurfaceFinish.BRUSHED && !isOverlay) {
+                Path().apply {
+                    val step = (2.5f * density).coerceAtLeast(3f)
+                    var y = 0f
+                    while (y < h) {
+                        moveTo(0f, y)
+                        lineTo(w, y)
+                        y += step
+                    }
+                }
+            } else null
+
+            // Cached organic wood grain paths (primary cathedral fibers + fine secondary lines).
+            var woodPrimary: Path? = null
+            var woodFine: Path? = null
+            if (finish == SurfaceFinish.WOOD) {
+                val cfg = woodConfig.grain
+                val primary = Path()
+                val fine = Path()
+                val span = if (cfg.vertical) w else h
+                val length = if (cfg.vertical) h else w
+                val baseStep = (if (cfg.vertical) 6f else 5.5f) * density / cfg.density
+                val step = baseStep.coerceAtLeast(3f)
+                val segCount = (length / 18f).toInt().coerceIn(6, 26)
+                val knotX = length * 0.72f
+                val knotY = span * 0.48f
+                val hasKnot = cfg == WoodGrain.BOLD && span > 24f && length > 48f
+                var idx = 0
+                var pos = 0f
+                while (pos <= span + step) {
+                    val target = if (idx % 3 == 0) primary else fine
+                    val seed = idx * 0.87f
+                    val amp = (1.6f + (idx % 4) * 0.75f) * density
+                    val freq1 = (2f * PI / (length * 0.85f).coerceAtLeast(24f)).toFloat()
+                    val freq2 = freq1 * 2.15f
+                    for (s in 0..segCount) {
+                        val along = length * (s.toFloat() / segCount)
+                        var wave = sin(along * freq1 + seed) * amp + sin(along * freq2 + seed * 1.6f) * (amp * 0.38f)
+                        if (hasKnot) {
+                            val da = (along - knotX) / (18f * density)
+                            val dp = (pos - knotY) / (8f * density)
+                            val d2 = da * da + dp * dp
+                            if (d2 < 3.2f) {
+                                val sign = if (pos >= knotY) 1f else -1f
+                                wave += sign * (3.8f * density) / (1f + d2)
+                            }
+                        }
+                        val px = if (cfg.vertical) pos + wave else along
+                        val py = if (cfg.vertical) along else pos + wave
+                        if (s == 0) target.moveTo(px, py) else target.lineTo(px, py)
+                    }
+                    idx++
+                    pos += step
+                }
+                woodPrimary = primary
+                woodFine = fine
+            }
+
+            // Keep dark type readable on ebony and carbon, and light type on maple.
+            val surfaceWash = when {
+                finish == SurfaceFinish.CARBON && !colors.isDark -> 0.64f
+                finish != SurfaceFinish.WOOD -> 0f
+                colors.isDark -> ((tint.luminance() - 0.08f) * 1.25f).coerceIn(0f, 0.56f)
+                else -> (0.68f - tint.luminance()).coerceIn(0f, 0.65f)
+            }
+            val woodGrainColor = Color(woodPalette.grain)
+            val woodSheenColor = Color(woodPalette.sheen)
+            val primaryStroke = Stroke(width = (1.25f * density).coerceAtLeast(1f))
+            val fineStroke = Stroke(width = (0.7f * density).coerceAtLeast(0.75f))
+            val brushStroke = Stroke(width = 1f)
+            val grainContrast = woodConfig.grain.contrast
+            val chamferInset = (1.1f * density).coerceAtLeast(1f)
+
+            onDrawBehind {
+                if (carbonBrush != null) {
+                    drawRect(brush = carbonBrush)
+                }
+                drawRect(wash)
+
+                when (finish) {
+                    SurfaceFinish.LIQUID -> {
+                        if (browBrush != null) {
+                            drawRect(
+                                brush = browBrush,
+                                topLeft = Offset(0f, 0f),
+                                size = androidx.compose.ui.geometry.Size(w, (h * 0.32f).coerceAtMost(20.dp.toPx())),
+                            )
+                        }
+                        if (meniscusBrush != null) drawRect(meniscusBrush)
+                        if (secondaryGlint != null) drawRect(secondaryGlint)
+                    }
+                    SurfaceFinish.ACRYLIC -> {
+                        if (grainPoints.isNotEmpty()) {
+                            drawPoints(grainPoints, PointMode.Points, white.copy(alpha = 0.09f), 1f)
+                        }
+                    }
+                    SurfaceFinish.ANODIZED -> {
+                        if (grainPoints.isNotEmpty()) {
+                            drawPoints(grainPoints, PointMode.Points, white.copy(alpha = if (colors.isDark) 0.06f else 0.14f), 1f)
+                        }
+                        drawLine(
+                            color = white.copy(alpha = if (colors.isDark) 0.18f else 0.38f),
+                            start = Offset(0f, chamferInset),
+                            end = Offset(w, chamferInset),
+                            strokeWidth = 1f,
+                        )
+                    }
+                    SurfaceFinish.BRUSHED -> {
+                        if (brushedPath != null) {
+                            drawPath(brushedPath, white.copy(alpha = if (colors.isDark) 0.07f else 0.15f), style = brushStroke)
+                        }
+                    }
+                    SurfaceFinish.WOOD -> {
+                        if (woodFine != null) {
+                            drawPath(woodFine, woodGrainColor.copy(alpha = grainContrast * 0.55f), style = fineStroke)
+                        }
+                        if (woodPrimary != null) {
+                            drawPath(woodPrimary, woodGrainColor.copy(alpha = grainContrast), style = primaryStroke)
+                        }
+                        drawLine(
+                            color = woodSheenColor.copy(alpha = 0.28f),
+                            start = Offset(0f, chamferInset),
+                            end = Offset(w, chamferInset),
+                            strokeWidth = 1f,
+                        )
+                    }
+                    else -> Unit
+                }
+
+                if (surfaceWash > 0f) drawRect(base.copy(alpha = surfaceWash))
+                if (lens != null) {
+                    val x = if (interactive && glint.floatValue >= 0f) glint.floatValue else w * 0.18f
+                    translate(left = x) {
+                        drawRect(lens, topLeft = Offset(-x, 0f), size = size)
+                    }
                 }
             }
-            if (lens != null) {
-                val x = if (interactive && glint.floatValue >= 0f) glint.floatValue else size.width * 0.18f
-                translate(left = x) {
-                    drawRect(lens, topLeft = Offset(-x, 0f), size = size)
-                }
-            }
         }
-    }.border(borderWidth, rimBrush, shape)
+        .border(borderWidth, rimBrush, shape)
 }

@@ -106,6 +106,9 @@ fun PerformanceAndFpsSettingsCard(
     liquidGlassEnabled: Boolean = true,
     glassTransparency: Float = 0.7f,
     onSelectFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit = {},
+    onSelectWoodSpecies: (app.dazzit.player.data.WoodSpecies) -> Unit = {},
+    onSelectWoodGrain: (app.dazzit.player.data.WoodGrain) -> Unit = {},
+    onSelectWoodTint: (app.dazzit.player.data.WoodTint) -> Unit = {},
     onToggleLiquidGlass: (Boolean) -> Unit = {},
     onGlassTransparencyChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
@@ -135,37 +138,45 @@ fun PerformanceAndFpsSettingsCard(
                 testTag = "liquid_glass_toggle",
             )
             if (liquidGlassEnabled) {
-                FinishPicker(onSelectFinish)
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+                val activeFinish = app.dazzit.player.ui.hig.LocalSurfaceFinish.current
+                FinishPicker(
+                    onSelectFinish = onSelectFinish,
+                    onSelectWoodSpecies = onSelectWoodSpecies,
+                    onSelectWoodGrain = onSelectWoodGrain,
+                    onSelectWoodTint = onSelectWoodTint,
+                )
+                if (activeFinish.usesTransparencySlider) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Transparency",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Medium,
+                        )
+                        Text(
+                            text = "${(glassTransparency.coerceIn(0.2f, 1.0f) * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
-                        text = "Glass transparency",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Text(
-                        text = "${(glassTransparency.coerceIn(0.2f, 1.0f) * 100f).roundToInt()}%",
-                        style = MaterialTheme.typography.labelMedium,
+                        text = "Lower values let more background show through bars and overlays.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Slider(
+                        value = glassTransparency.coerceIn(0.2f, 1.0f),
+                        onValueChange = { onGlassTransparencyChange(it.coerceIn(0.2f, 1.0f)) },
+                        valueRange = 0.2f..1.0f,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("glass_transparency_slider"),
+                    )
                 }
-                Text(
-                    text = "Lower values let more background show through bars and overlays.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Slider(
-                    value = glassTransparency.coerceIn(0.2f, 1.0f),
-                    onValueChange = { onGlassTransparencyChange(it.coerceIn(0.2f, 1.0f)) },
-                    valueRange = 0.2f..1.0f,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("glass_transparency_slider"),
-                )
             }
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),

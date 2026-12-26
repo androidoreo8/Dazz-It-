@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.rememberDeckLight
+import app.dazzit.player.ui.components.Pressing
+import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
@@ -228,6 +231,7 @@ fun VinylNowPlayingScreen(
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
+    val deckLight = rememberDeckLight(uiState.activeTrack)
     val scope = rememberCoroutineScope()
     val vinylCfg = uiState.settings.vinylPlayerConfig
     if (vinylCfg.deckVariation == app.dazzit.player.data.VinylDeckVariation.EDGE_ZOOMED) {
@@ -1067,6 +1071,7 @@ fun VinylNowPlayingScreen(
                                 }
                             }
 
+                            if (deckLight != null) pressedSurface(Pressing.VINYL, c, deadwaxR, r * 0.965f, if (isPictureDisc) 0.35f else 1f, sheenGain, deckLight)
                             // Outer raised vinyl lip, mid-track band divider & deadwax groove ring
                             drawCircle(
                                 color = colorScheme.onSurface.copy(alpha = 0.10f),

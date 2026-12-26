@@ -234,6 +234,12 @@ import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
+import app.dazzit.player.ui.components.stitchDockDeck
+import app.dazzit.player.ui.components.stitchDockDeckShape
+import app.dazzit.player.ui.components.stitchDockThumbBandHeight
+import app.dazzit.player.ui.components.stitchDockTopPadding
+import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
+import app.dazzit.player.ui.hig.higLiquidGlass
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
@@ -395,6 +401,9 @@ fun SettingsScreen(
     onPreviewAppUpdate: (Boolean) -> Unit = {},
     onSetDeepPerformanceMode: (Boolean) -> Unit = {},
     onSetSurfaceFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit = {},
+    onSetWoodSpecies: (app.dazzit.player.data.WoodSpecies) -> Unit = {},
+    onSetWoodGrain: (app.dazzit.player.data.WoodGrain) -> Unit = {},
+    onSetWoodTint: (app.dazzit.player.data.WoodTint) -> Unit = {},
     onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetGlassTransparency: (Float) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
@@ -441,7 +450,14 @@ fun SettingsScreen(
     androidx.compose.runtime.LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
-    val canMorphMiniplayer = uiState.isMiniplayerVisible && !adaptive.useNavigationRail
+    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val imeVisible = rememberIsImeVisible()
+    val hideBottomChromeForKeyboard = searchExpanded && imeVisible
+    val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
+    val canMorphMiniplayer = uiState.isMiniplayerVisible &&
+        !adaptive.useNavigationRail &&
+        !hideBottomChromeForKeyboard &&
+        appUiShell.supportsCollapsedNavMiniplayer
     val collapseFraction by animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
         animationSpec = motion.smoothSpringSpec(),
@@ -465,7 +481,7 @@ fun SettingsScreen(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isObbyShell) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else Color.Transparent),
+            .background(Color.Transparent),
     ) {
         if (adaptive.useNavigationRail) {
             StitchPrimaryNavRail(
@@ -1694,6 +1710,9 @@ fun SettingsScreen(
                                     refreshRateTarget = settings.displayRefreshRateTarget,
                                     onToggleDeepPerformance = onSetDeepPerformanceMode,
                                     onSelectFinish = onSetSurfaceFinish,
+                                    onSelectWoodSpecies = onSetWoodSpecies,
+                                    onSelectWoodGrain = onSetWoodGrain,
+                                    onSelectWoodTint = onSetWoodTint,
                                     onToggleLiquidGlass = onSetLiquidGlassEnabled,
                                     onGlassTransparencyChange = onSetGlassTransparency,
                                     onSelectRefreshRate = onSetDisplayRefreshRateTarget,
@@ -2416,7 +2435,7 @@ fun SettingsScreen(
             var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val surfaceTopPadding = with(density) { lerp(6.dp.toPx(), 3.dp.toPx(), collapseFraction).toDp() }
+            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
             val measuredPillWidthDp = if (pillWidthPx > 0) {
                 with(density) { pillWidthPx.toDp() }
             } else {
@@ -2428,8 +2447,6 @@ fun SettingsScreen(
                 label = "settingsPillReserveWidth",
             )
 
-            val imeVisible = rememberIsImeVisible()
-            val hideBottomChromeForKeyboard = searchExpanded && imeVisible
             val settingsSearchFocusRequester = remember { FocusRequester() }
             LaunchedEffect(searchExpanded) {
                 if (searchExpanded) {
@@ -2437,15 +2454,13 @@ fun SettingsScreen(
                 }
             }
 
-            Surface(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.BottomCenter)
-                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
-                shadowElevation = 8.dp,
+                    .onSizeChanged { shadowSurfaceHeightPx = it.height }
+                    .stitchDockDeck(shape = stitchDockDeckShape()),
             ) {
                 Column(
                     modifier = Modifier
@@ -2485,12 +2500,22 @@ fun SettingsScreen(
                                 }
                             },
                             shape = RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                focusedContainerColor = Color.Transparent,
+                                unfocusedContainerColor = Color.Transparent,
+                                focusedBorderColor = MaterialTheme.colorScheme.primary,
+                                unfocusedBorderColor = Color.Transparent,
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = adaptive.horizontalPadding)
                                 .padding(
                                     top = surfaceTopPadding + 2.dp,
                                     bottom = if (hideBottomChromeForKeyboard) 8.dp else 4.dp,
+                                )
+                                .higLiquidGlass(
+                                    style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
+                                    shape = RoundedCornerShape(14.dp),
                                 )
                                 .focusRequester(settingsSearchFocusRequester)
                                 .testTag("settings_search_input"),
@@ -2557,6 +2582,7 @@ fun SettingsScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical))
                                 .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
                                 .drawWithContent {
                                     drawContent()
@@ -2570,6 +2596,7 @@ fun SettingsScreen(
                                         blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
                                     )
                                 },
+                            contentAlignment = Alignment.BottomCenter,
                         ) {
                             XmbSettingsCategoryBar(
                                 selectedIndex = selectedTab,
@@ -2631,7 +2658,7 @@ fun SettingsScreen(
                     onToggle = { collapseState.toggle() },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = adaptive.horizontalPadding, bottom = 104.dp),
+                        .padding(end = adaptive.horizontalPadding, bottom = with(density) { shadowSurfaceHeightPx.toDp() } + 10.dp),
                 )
             }
 
@@ -2643,7 +2670,7 @@ fun SettingsScreen(
                     .padding(horizontal = adaptive.horizontalPadding),
                 contentAlignment = Alignment.BottomStart,
             ) {
-                Surface(
+                Box(
                     modifier = Modifier
                         .offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
                         .onSizeChanged {
@@ -2651,11 +2678,11 @@ fun SettingsScreen(
                             pillHeightPx = it.height
                         }
                         .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                        .higLiquidGlass(
+                            style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
+                            shape = CircleShape,
+                        )
                         .testTag("settings_bottom_search_dock"),
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
-                    tonalElevation = 4.dp,
-                    shadowElevation = 6.dp,
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
@@ -2961,13 +2988,13 @@ private fun XmbSettingsCategoryBar(
                             onClick = { if (!selected) onSelect(idx) },
                         )
                         .semantics { contentDescription = cat.label }
-                        .padding(vertical = 8.dp)
+                        .padding(vertical = 5.dp)
                         .testTag("settings_cat_$idx"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Canvas(
                             modifier = Modifier

@@ -216,6 +216,9 @@ class VinylEdgeWidditR2rSquigTest {
         )
         for ((w, h) in viewports) {
             val g = computeEdgeTonearmGeometry(widthPx = w, heightPx = h)
+            assertEquals(0.96f, g.rOuterGroove / g.discRadiusPx, 0.001f)
+            assertTrue(g.effectiveArmLenPx >= 1.25f * g.discRadiusPx)
+            assertTrue(g.pivot.y <= h * 0.82f && g.pivot.y >= g.discCenter.y + 0.7f * g.discRadiusPx)
             val isLand = w > h * 1.1f
             if (!isLand) {
                 assertEquals("Top edge on ${w}x$h", 0f, g.discCenter.y - g.discRadiusPx, 1f)
@@ -228,6 +231,7 @@ class VinylEdgeWidditR2rSquigTest {
                 val solvedDeg = solveEdgeTonearmAngleDeg(g.pivot, g.discCenter, g.effectiveArmLenPx, targetR)
                 assertNotNull("Groove angle solvable at p=$progress on ${w}x$h", solvedDeg)
                 val tip = edgeStylusTipOffset(g.pivot, g.effectiveArmLenPx, solvedDeg!!)
+                assertTrue("Visible stylus at $progress on ${w}x$h", tip.x in 0f..w && tip.y in 0f..h)
                 val actualR = kotlin.math.hypot(tip.x - g.discCenter.x, tip.y - g.discCenter.y)
                 assertEquals("Stylus lands on groove at p=$progress on ${w}x$h", targetR, actualR, 1.5f)
             }

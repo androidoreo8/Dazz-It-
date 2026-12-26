@@ -65,6 +65,21 @@ fun <T> higToggleSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> 
     )
 }
 
+/**
+ * Tightly damped, interruptible spring for backdrop blur and layer-depth recession.
+ * Zero overshoot keeps focus transitions calm during rapid open/close reversals.
+ */
+@Composable
+fun <T> higDepthSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
+    val motion = LocalDazzitMotion.current
+    if (!motion.enabled || LocalDeepPerformanceMode.current) return snap()
+    return spring(
+        dampingRatio = 0.92f,
+        stiffness = higSpringStiffness(responseSeconds = 0.28f, speed = motion.clampedSpeed),
+        visibilityThreshold = visibilityThreshold,
+    )
+}
+
 // Scroll containers delay PressInteraction. Observe down without taking ownership of taps or drags.
 internal fun Modifier.observeHigPress(pressed: MutableState<Boolean>, enabled: Boolean): Modifier =
     if (!enabled) this else pointerInput(pressed) {

@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import app.dazzit.player.ui.hig.higLiquidGlass
 import app.dazzit.player.ui.hig.pageDepth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -1826,11 +1827,12 @@ internal fun MusicHomeBottomThumbDock(
                     .testTag("home_command_preview_pills"),
             ) {
                 items(previewPills, key = { "${it.second}_${it.first}" }) { (label, isArtist) ->
-                    Surface(
-                        shape = MetaPillShape,
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    Box(
                         modifier = Modifier
-                            .clip(MetaPillShape)
+                            .higLiquidGlass(
+                                style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
+                                shape = MetaPillShape,
+                            )
                             .clickable {
                                 keyboard?.hide()
                                 if (isArtist) {
@@ -1859,6 +1861,10 @@ internal fun MusicHomeBottomThumbDock(
             modifier = Modifier
                 .fillMaxWidth()
                 .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                .higLiquidGlass(
+                    style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
+                    shape = MetaPillShape,
+                )
                 .onFocusChanged { onFocusChanged(it.isFocused) }
                 .testTag("home_bottom_search_field"),
             singleLine = true,
@@ -1889,10 +1895,10 @@ internal fun MusicHomeBottomThumbDock(
                 },
             ),
             colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                focusedContainerColor = Color.Transparent,
+                unfocusedContainerColor = Color.Transparent,
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                unfocusedBorderColor = Color.Transparent,
             ),
             trailingIcon = {
                 IconButton(

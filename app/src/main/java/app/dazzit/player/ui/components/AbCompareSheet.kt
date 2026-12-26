@@ -572,7 +572,7 @@ fun AbCompareSheetHost(
     }
 
     if (showResults) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showResults = false }) {
+        app.dazzit.player.ui.hig.HigOverlayDialog(onDismissRequest = { showResults = false }) {
             AbCompareResultsCard(
                 state = abState,
                 onDismiss = {

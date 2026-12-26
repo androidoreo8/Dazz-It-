@@ -1,5 +1,24 @@
 # Status
 
+## v1.0.14-nightly.7 - Main lyrics
+
+Spotlight defaults for new settings. Saved Line by Line, Dazzle Flow and both karaoke choices remain selectable. Added Cue Cards, Teletype and motion-aware entrance. Timed words take priority over estimated phrase progress. Unsynced text stays browsable. Grouped settings callbacks to avoid JVM method size limit. Verify on hardware with long phrases, CJK readings and reduced motion.
+
+## v1.0.14-nightly.7 - Edge Deck and analog lighting
+
+Edge Deck uses a lower pivot, a longer scaled arm and a lead-in at 96% radius. Disc placement is unchanged. Added artwork lighting and contact shadows with a Performance Mode bypass. See docs/PLAYER-GAP-REVIEW.md for the comparison. Debug assembly, 425 Android tests and scripts/check.sh passed. Physical reach, appearance and frame times on Surfans remain unverified.
+
+## v1.0.14-nightly.7 - Analog textures and UMat3
+
+- Added procedural surface grain, grooves and reflections on Vinyl, Edge Deck, cassette, portable cassette, CD, tray and open reel variants. No deck layout or behavior changes. Renamed the tonal finish to UMat3 without changing its storage key.
+- Debug APK built. Android tests (total, failures, errors, skipped) [425, 0, 0, 0]. scripts/check.sh passed. Appearance and rendering cost on hardware remain unverified.
+
+## v1.0.14-nightly.7 - Dock, material and popup polish
+
+- Home, Library and Settings share dock geometry and material treatment. Sheets, menus and dialogs share depth policy. Player entry defers depth and ambient animation reads to rendering.
+- Added Translucent with adjustable opacity, customizable wood, anodized aluminum and carbon fiber. Updated glass, surface controls and performance fallbacks.
+- Debug build successful. Android JUnit totals (tests, failures, errors, skipped) [425, 0, 0, 0]. scripts/check.sh passed, including 153 Rust tests. No device screenshots or frame pacing measurements yet.
+
 ## v1.0.14-nightly.3 - Edge Deck portrait vinyl scale & tonearm geometry (nightly, code 127)
 
 - Matched Edge Deck portrait vinyl disc framing to full-bleed top-to-bottom left-cropped proportions (~35% left crop, right rim ~76% width, spindle and label kept visible across phones and tablets).
@@ -34,7 +53,7 @@
 - **Audio codec badges (`AudioCodecBadge.kt`):** Badges now use crisp 1dp-bordered dark technical plates with bolder codec labels and tabular monospace detail segments (`FLAC · 24-bit · 44.1 kHz`, `Hi-Res · 24-bit · 96 kHz`, `DSD 128`, `AAC · 320 kbps`). Legacy preview labels (`24/96k`, `16/44.1k`, `96k`) normalize automatically. Fidelity/OutputStatus logic untouched.
 - **Verification:** On a clean-HEAD worktree containing only these changes, `:app:compileDebugKotlin` passed and targeted unit tests passed (`FolderHierarchyAndCodecFormatTest` 4/4, `PolishDownloadsSyncAndRedesignTest` 5/5). Live Compose UI/animation visuals remain unverified on device. The shared working tree had unrelated in-progress edits causing `MainActivity` `MethodTooLargeException`.
 
-## Unreleased - CI release asset staging & dry-run validation
+## v1.0.14-nightly.7 - CI release asset staging & dry-run validation
 
 - `.github/workflows/ci.yml` now triggers on `v*` tag pushes and runs a `release-assets` job after `rust` and `android`. It stages both ABI APKs with exact `DazzIt.-v<version>-armv7-Android8+.apk` / `-armv8-Android8+.apk` names, verifies ABI contents and shared signer identity, creates a draft release when absent, and uploads only missing assets without overwriting existing ones. Signing configs are unchanged.
 - Added `scripts/check-release-assets.py` dry-run validator for exact filenames, SemVer ordering, ABI naming, signer digest metadata, downloadable asset metadata, and updater fixtures missing armv7, armv8 or both architectures. Local dry run passed 19 checks; the tag-triggered GitHub Actions run, `apksigner` step and live draft attachment are unverified until pushed and tagged.
@@ -47,14 +66,14 @@
 - Speed & Pitch is a default swipebar button after Equalizer. Saved custom layouts remain unchanged. Six pitch processor tests passed using synthetic inputs.
 - Integrated debug APK built. All 383 Android unit tests and 153 Rust tests passed. Windows Clippy failures below remain. Device visuals, playback restoration and listening quality need hardware verification.
 
-## Unreleased - Iz Dazz It?
+## v1.0.14-nightly.7 - Iz Dazz It?
 
 - Added deterministic daily song selection, streak scoring, round history and multilingual title matching. The game launch skips the animated splash in Performance Mode.
 - Integrated daily replay and best score, clue timeline, guess history and spoiler-free share. After lifecycle, contrast and compact layout fixes the debug APK built and all 371 Android tests passed. Device checks remain pending. Windows Clippy still reports the six existing unused-code errors listed below.
 - Online quiz timers now wait for the selected track to report playback. Quiz exit cancels pending streams. Equal-width clue labels and a portable Latin script regex address compact screens and older Android compatibility. The debug build and unit suite passed again. Verify buffering and playback on hardware.
 - Planned follow-ups are in [the upgrade backlog](docs/AGY-UPGRADE-PLAN.md). No backlog changes have been started.
 
-## Unreleased - Surfans playback and shell updates
+## v1.0.14-nightly.7 - Surfans playback and shell updates
 
 - Wired output picker now targets Android media port IDs and updates live local playback. Separate physical sockets require distinct ports exposed by firmware.
 - Mixxit selects the existing transition path for supported lossless tracks and reserves shuffle candidates. Added pre-roll, stereo silence trim, decoder format updates and buffered handoff through the existing PCM writer. Requires two available decoders for overlap. Enable before starting a track. The phase pill follows active playback and overlap only.

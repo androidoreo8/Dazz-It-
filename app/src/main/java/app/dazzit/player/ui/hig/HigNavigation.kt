@@ -48,7 +48,6 @@ import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.projectMomentumPx
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
 import app.dazzit.player.ui.theme.rubberBandPx
 import kotlin.math.roundToInt
 
@@ -78,79 +77,63 @@ fun HigLargeTitleBar(
     val f = collapseFraction.coerceIn(0f, 1f)
     val (largeAlpha, inlineAlpha) = higTitleAlphas(f)
     val activeHaze = hazeState ?: LocalHigHazeState.current
-    val deepPerf = LocalDeepPerformanceMode.current
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val weakChip = androidx.compose.runtime.remember(ctx) {
-        app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).disableHeavyBlur
-    }
-
-    val containerModifier = if (f > 0.05f) {
-        if (activeHaze != null && !deepPerf && !weakChip) {
-            Modifier.hazeEffect(
-                state = activeHaze,
-                style = HigMaterial.Thin.toHazeStyle(colors.isDark),
-            )
-        } else {
-            val baseTint = HigMaterial.Thin.tintColor(colors.isDark)
-            Modifier.background(
-                color = baseTint.copy(alpha = baseTint.alpha * f),
-                shape = RectangleShape,
-            )
+    Box(modifier.fillMaxWidth()) {
+        // Fade only the backing material as the large title collapses.
+        if (f > 0f) {
+            Box(Modifier.matchParentSize().graphicsLayer { alpha = f }
+                .higMaterial(HigMaterial.Thin, RectangleShape, activeHaze, blurProgress = f))
         }
-    } else {
-        Modifier
-    }
-
-    Column(modifier = modifier.fillMaxWidth().then(containerModifier)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(HigSpacing.minTouch)
-                .padding(horizontal = HigSpacing.x1),
-        ) {
-            if (leading != null) {
-                Box(modifier = Modifier.align(Alignment.CenterStart)) {
-                    leading()
+        Column(Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HigSpacing.minTouch)
+                    .padding(horizontal = HigSpacing.x1),
+            ) {
+                if (leading != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterStart)) {
+                        leading()
+                    }
+                }
+                Text(
+                    text = title,
+                    style = HigType.headline,
+                    color = colors.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .graphicsLayer { alpha = inlineAlpha },
+                )
+                if (trailing != null) {
+                    Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                        trailing()
+                    }
                 }
             }
-            Text(
-                text = title,
-                style = HigType.headline,
-                color = colors.label,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .graphicsLayer { alpha = inlineAlpha },
-            )
-            if (trailing != null) {
-                Box(modifier = Modifier.align(Alignment.CenterEnd)) {
-                    trailing()
-                }
+            if (largeAlpha > 0.01f) {
+                Text(
+                    text = title,
+                    style = HigType.largeTitle,
+                    color = colors.label,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(horizontal = HigSpacing.x2)
+                        .padding(bottom = HigSpacing.x1 * largeAlpha)
+                        .graphicsLayer {
+                            alpha = largeAlpha
+                            val scale = 0.92f + 0.08f * largeAlpha
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                )
             }
-        }
-        if (largeAlpha > 0.01f) {
-            Text(
-                text = title,
-                style = HigType.largeTitle,
-                color = colors.label,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .padding(horizontal = HigSpacing.x2)
-                    .padding(bottom = HigSpacing.x1 * largeAlpha)
-                    .graphicsLayer {
-                        alpha = largeAlpha
-                        val scale = 0.92f + 0.08f * largeAlpha
-                        scaleX = scale
-                        scaleY = scale
-                    },
+            HorizontalDivider(
+                thickness = higHairline(),
+                color = colors.separator.copy(alpha = colors.separator.alpha * f),
             )
         }
-        HorizontalDivider(
-            thickness = higHairline(),
-            color = colors.separator.copy(alpha = colors.separator.alpha * f),
-        )
     }
 }
 

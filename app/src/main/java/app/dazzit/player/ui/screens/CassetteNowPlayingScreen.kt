@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.rememberDeckLight
+import app.dazzit.player.ui.components.mouldedShell
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
@@ -187,6 +189,7 @@ fun CassetteNowPlayingScreen(
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
+    val deckLight = rememberDeckLight(uiState.activeTrack)
     val scope = rememberCoroutineScope()
     val cassetteCfg = uiState.settings.cassettePlayerConfig
 
@@ -1537,6 +1540,7 @@ fun CassetteNowPlayingScreen(
                                         )
                                     },
                                 )
+                                .mouldedShell(deckLight)
                                 .border(
                                     1.dp,
                                     if (cassetteCfg.shellStyle == app.dazzit.player.data.CassetteShellStyle.CRYSTAL_CLEAR) {
@@ -1782,6 +1786,7 @@ fun CassetteNowPlayingScreen(
                                             )
 
                                             drawCustomizedTapeSpoolAndHexHub(
+                                                textureEnabled = deckLight != null,
                                                 center = leftCenter,
                                                 hubR = hubR,
                                                 maxSpoolR = maxSpoolR,
@@ -1797,6 +1802,7 @@ fun CassetteNowPlayingScreen(
                                                 leaderBlend = tapePack.supplyLeaderBlend,
                                             )
                                             drawCustomizedTapeSpoolAndHexHub(
+                                                textureEnabled = deckLight != null,
                                                 center = rightCenter,
                                                 hubR = hubR,
                                                 maxSpoolR = maxSpoolR,

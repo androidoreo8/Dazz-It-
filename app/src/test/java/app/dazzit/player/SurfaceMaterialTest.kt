@@ -1,0 +1,127 @@
+package app.dazzit.player
+
+import app.dazzit.player.data.SurfaceFinish
+import app.dazzit.player.data.WoodFinishConfig
+import app.dazzit.player.data.WoodGrain
+import app.dazzit.player.data.WoodSpecies
+import app.dazzit.player.data.WoodTint
+import app.dazzit.player.data.blendOpaqueArgb
+import app.dazzit.player.data.resolveWoodPalette
+import app.dazzit.player.ui.hig.LiquidGlassStyle
+import app.dazzit.player.ui.hig.blurRadiusForFinish
+import app.dazzit.player.ui.hig.carbonWeavePixel
+import app.dazzit.player.ui.hig.noiseFactorForFinish
+import app.dazzit.player.ui.hig.resolveMaterialTintAlpha
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SurfaceMaterialTest {
+    @Test
+    fun surfaceFinishRoundTripsAndIncludesNewMaterials() {
+        assertEquals(SurfaceFinish.LIQUID, SurfaceFinish.fromName(null))
+        assertEquals(SurfaceFinish.LIQUID, SurfaceFinish.fromName("NO_SUCH_FINISH"))
+        SurfaceFinish.entries.forEach { assertEquals(it, SurfaceFinish.fromName(it.name)) }
+        assertTrue(SurfaceFinish.TRANSLUCENT in SurfaceFinish.entries)
+        assertTrue(SurfaceFinish.WOOD in SurfaceFinish.entries)
+        assertTrue(SurfaceFinish.ANODIZED in SurfaceFinish.entries)
+        assertTrue(SurfaceFinish.CARBON in SurfaceFinish.entries)
+    }
+
+    @Test
+    fun translucentHasNoBlurOrGlossAndTracksSliderWithoutHighFloor() {
+        val t = SurfaceFinish.TRANSLUCENT
+        assertFalse(t.usesBlur)
+        assertFalse(t.isGlossy)
+        assertFalse(t.isSolid)
+        assertTrue(t.usesTransparencySlider)
+        assertEquals(0f, blurRadiusForFinish(t, LiquidGlassStyle.NavPill, isOverlay = false).value, 0.001f)
+        assertEquals(0f, noiseFactorForFinish(t), 0.001f)
+
+        val low = resolveMaterialTintAlpha(t, 0.6f, 0.2f, hasBackdrop = false, isSolidFallback = false)
+        val mid = resolveMaterialTintAlpha(t, 0.6f, 0.7f, hasBackdrop = false, isSolidFallback = false)
+        val high = resolveMaterialTintAlpha(t, 0.6f, 1.0f, hasBackdrop = false, isSolidFallback = false)
+        assertTrue("Expected low translucent alpha < 0.25, got $low", low < 0.25f)
+        assertTrue("Expected monotonic alpha: $low < $mid < $high", low < mid && mid < high)
+    }
+
+    @Test
+    fun liquidGlassUsesRealBackdropAndCapsOverlayBlur() {
+        val navBlur = blurRadiusForFinish(SurfaceFinish.LIQUID, LiquidGlassStyle.NavPill, isOverlay = false)
+        val overlayBlur = blurRadiusForFinish(SurfaceFinish.FROST, LiquidGlassStyle.Overlay, isOverlay = true)
+        assertTrue(navBlur.value > 0f)
+        assertTrue(overlayBlur.value <= 18f)
+
+        val withBackdrop = resolveMaterialTintAlpha(
+            SurfaceFinish.LIQUID,
+            baseTintAlpha = 0.56f,
+            transparency = 0.7f,
+            hasBackdrop = true,
+            isSolidFallback = false,
+        )
+        val withoutBackdrop = resolveMaterialTintAlpha(
+            SurfaceFinish.LIQUID,
+            baseTintAlpha = 0.56f,
+            transparency = 0.7f,
+            hasBackdrop = false,
+            isSolidFallback = false,
+        )
+        assertTrue("Live backdrop should be clearer than fallback", withBackdrop < withoutBackdrop)
+    }
+
+    @Test
+    fun opaqueMaterialsAndSolidFallbackStayFullyOpaque() {
+        val opaques = listOf(
+            SurfaceFinish.TONAL,
+            SurfaceFinish.MATTE,
+            SurfaceFinish.WOOD,
+            SurfaceFinish.ANODIZED,
+            SurfaceFinish.CARBON,
+        )
+        opaques.forEach { finish ->
+            assertFalse("${finish.name} should not blur", finish.usesBlur)
+            assertFalse("${finish.name} should not show transparency slider", finish.usesTransparencySlider)
+            assertEquals(1f, resolveMaterialTintAlpha(finish, 0.5f, 0.2f, hasBackdrop = true, isSolidFallback = false), 0.001f)
+        }
+        assertEquals(
+            1f,
+            resolveMaterialTintAlpha(SurfaceFinish.LIQUID, 0.5f, 0.2f, hasBackdrop = true, isSolidFallback = true),
+            0.001f,
+        )
+    }
+
+    @Test
+    fun woodEnumsAndPaletteBlendCleanly() {
+        assertEquals(WoodSpecies.WALNUT, WoodSpecies.fromName(null))
+        assertEquals(WoodGrain.MEDIUM, WoodGrain.fromName("invalid"))
+        assertEquals(WoodTint.NATURAL, WoodTint.fromName("missing"))
+        WoodSpecies.entries.forEach { assertEquals(it, WoodSpecies.fromName(it.name)) }
+        WoodGrain.entries.forEach { assertEquals(it, WoodGrain.fromName(it.name)) }
+        WoodTint.entries.forEach { assertEquals(it, WoodTint.fromName(it.name)) }
+
+        val natural = resolveWoodPalette(WoodFinishConfig(WoodSpecies.OAK, WoodGrain.MEDIUM, WoodTint.NATURAL), 0xFF00AAFFL)
+        assertEquals(WoodSpecies.OAK.baseArgb, natural.base)
+
+        val accent = 0xFF00AAFFL
+        val themed = resolveWoodPalette(WoodFinishConfig(WoodSpecies.WALNUT, WoodGrain.BOLD, WoodTint.ACCENT), accent)
+        assertNotEquals(WoodSpecies.WALNUT.baseArgb, themed.base)
+        assertEquals(0xFF000000L, themed.base and 0xFF000000L)
+        assertEquals(blendOpaqueArgb(WoodSpecies.WALNUT.baseArgb, accent, WoodTint.ACCENT.blend), themed.base)
+
+        val smoked = resolveWoodPalette(WoodFinishConfig(WoodSpecies.MAPLE, WoodGrain.VERTICAL, WoodTint.SMOKED), accent)
+        assertNotEquals(WoodSpecies.MAPLE.baseArgb, smoked.base)
+        assertEquals(0xFF000000L, smoked.grain and 0xFF000000L)
+    }
+
+    @Test
+    fun carbonWeaveIsOpaqueAndHasTwillVariation() {
+        val sample = (0 until 16).flatMap { y -> (0 until 16).map { x -> carbonWeavePixel(x, y, isDark = true) } }
+        assertTrue(sample.all { (it ushr 24) == 0xFF })
+        assertTrue("Carbon weave must vary across twill cells", sample.toSet().size >= 4)
+        // Tile period repeats every 16 px.
+        assertEquals(carbonWeavePixel(3, 5, isDark = true), carbonWeavePixel(19, 21, isDark = true))
+        assertNotEquals(carbonWeavePixel(1, 1, isDark = true), carbonWeavePixel(1, 1, isDark = false))
+    }
+}

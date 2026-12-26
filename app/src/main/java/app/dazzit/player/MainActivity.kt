@@ -624,6 +624,11 @@ class MainActivity : ComponentActivity() {
                     app.dazzit.player.ui.screens.LocalAudioTools provides vm,
                     app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
                     app.dazzit.player.ui.hig.LocalSurfaceFinish provides uiState.settings.surfaceFinish,
+                    app.dazzit.player.ui.hig.LocalWoodFinish provides app.dazzit.player.data.WoodFinishConfig(
+                        species = uiState.settings.woodSpecies,
+                        grain = uiState.settings.woodGrain,
+                        tint = uiState.settings.woodTint,
+                    ),
                     app.dazzit.player.ui.hig.LocalLiquidGlassEnabled provides uiState.settings.liquidGlassEnabled,
                     app.dazzit.player.ui.hig.LocalGlassTransparency provides uiState.settings.glassTransparency,
                     app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
@@ -863,7 +868,6 @@ class MainActivity : ComponentActivity() {
                         animationSpec = motion.smoothSpringSpec(),
                         label = "playerDepth",
                     )
-                    val backgroundCornerDp = (18f * playerDepth.coerceIn(0f, 1f) * depthScale).dp
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,
                         animationSpec = motion.tweenSpec(360),
@@ -891,7 +895,10 @@ class MainActivity : ComponentActivity() {
                     val themeSecondary = MaterialTheme.colorScheme.secondary
                     val themeTertiary = MaterialTheme.colorScheme.tertiary
                     val activeArtUri = uiState.activeTrack?.uri
-                    LaunchedEffect(activeArtUri, themePrimary, themeSecondary, themeTertiary) {
+                    val useDroplet = motion.enabled && !uiState.settings.deepPerformanceMode &&
+                        uiState.settings.miniplayerTransitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET
+                    LaunchedEffect(useDroplet, activeArtUri, themePrimary, themeSecondary, themeTertiary) {
+                        if (!useDroplet) return@LaunchedEffect
                         val bmp = activeArtUri?.let { uri ->
                             EmbeddedArtCache.getBestCached(uri, 128)
                                 ?: EmbeddedArtCache.load(activityContext, uri, 128)
@@ -914,9 +921,7 @@ class MainActivity : ComponentActivity() {
                         val expandingNow = isPlayerExpanded && !wasPlayerExpandedForDroplet
                         wasPlayerExpandedForDroplet = isPlayerExpanded
                         if (!isPlayerExpanded) clusterLaunch.clear()
-                        val shouldRunDroplet = expandingNow && clusterLaunch.flight == null &&
-                            motion.enabled &&
-                            uiState.settings.miniplayerTransitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET
+                        val shouldRunDroplet = expandingNow && clusterLaunch.flight == null && useDroplet
                         if (shouldRunDroplet) {
                             paintDropletState.isActive = true
                             paintDropletState.progress = 0f
@@ -1033,8 +1038,11 @@ class MainActivity : ComponentActivity() {
                             .focusBehind(10f, 0.055f) { playerDepth * depthScale }
                             .graphicsLayer {
                                 alpha = splashContentAlpha
+                                // Keep animated depth reads in the layer, outside the whole navigation composition.
+                                val radius = 18f * playerDepth.coerceIn(0f, 1f) * depthScale
+                                clip = radius > 0f
+                                if (clip) shape = app.dazzit.player.ui.hig.ContinuousRoundedShape(radius.dp)
                             }
-                            .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(backgroundCornerDp))
                             .higBlurSource(rootHazeState),
                     ) {
                     app.dazzit.player.ui.components.PixelWorkspace(xmbPageIndex) {
@@ -2123,6 +2131,28 @@ private fun renderLibraryScreen(
     )
 }
 
+// Group stable callbacks to keep the generated settings method below the JVM size limit.
+private class DisplayActions(vm: DazzitViewModel) {
+    val setControlsFadeSeconds = vm::setControlsFadeSeconds
+    val setFadeSeekbar = vm::setFadeSeekbar
+    val setFadeBottomButtons = vm::setFadeBottomButtons
+    val setFadeTopButtons = vm::setFadeTopButtons
+    val setFadeActionDock = vm::setFadeActionDock
+    val setTextFadeSeconds = vm::setTextFadeSeconds
+    val setHudFadeSeconds = vm::setHudFadeSeconds
+    val setFadeGhostOpacity = vm::setFadeGhostOpacity
+    val setShowRemainingTime = vm::setShowRemainingTime
+    val setShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay
+    val setShowAudioCodecBadge = vm::setShowAudioCodecBadge
+    val setPlayerNavButtonTarget = vm::setPlayerNavButtonTarget
+    val setLastSettingsCategory = vm::setLastSettingsCategory
+    val setStartupPageMode = vm::setStartupPageMode
+    val setAnimationsEnabled = vm::setAnimationsEnabled
+    val setAnimationSpeed = vm::setAnimationSpeed
+    val setHideStatusBar = vm::setHideStatusBar
+    val setBatteryBarIndicatorEnabled = vm::setBatteryBarIndicatorEnabled
+}
+
 @androidx.compose.runtime.Composable
 private fun renderSettingsScreen(
     uiState: app.dazzit.player.ui.DazzitUiState,
@@ -2140,6 +2170,7 @@ private fun renderSettingsScreen(
     onOpenEq: () -> Unit,
     onOpenEditPlayerLayout: () -> Unit,
 ) {
+    val displayActions = androidx.compose.runtime.remember(vm) { DisplayActions(vm) }
     SettingsScreen(
         uiState = uiState,
         onNavigateTab = onNavigateTab,
@@ -2154,24 +2185,24 @@ private fun renderSettingsScreen(
         onSelectPlaySwipeDown = vm::setPlaySwipeDownAction,
         onSelectModeSwipeLeft = vm::setModeSwipeLeftAction,
         onSelectModeSwipeRight = vm::setModeSwipeRightAction,
-        onSetControlsFadeSeconds = vm::setControlsFadeSeconds,
-        onSetFadeSeekbar = vm::setFadeSeekbar,
-        onSetFadeBottomButtons = vm::setFadeBottomButtons,
-        onSetFadeTopButtons = vm::setFadeTopButtons,
-        onSetFadeActionDock = vm::setFadeActionDock,
-        onSetTextFadeSeconds = vm::setTextFadeSeconds,
-        onSetHudFadeSeconds = vm::setHudFadeSeconds,
-        onSetFadeGhostOpacity = vm::setFadeGhostOpacity,
-        onSetShowRemainingTime = vm::setShowRemainingTime,
-        onSetShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay,
-        onSetShowAudioCodecBadge = vm::setShowAudioCodecBadge,
-        onSetPlayerNavButtonTarget = vm::setPlayerNavButtonTarget,
-        onSelectSettingsCategory = vm::setLastSettingsCategory,
-        onSetStartupPageMode = vm::setStartupPageMode,
-        onSetAnimationsEnabled = vm::setAnimationsEnabled,
-        onSetAnimationSpeed = vm::setAnimationSpeed,
-        onSetHideStatusBar = vm::setHideStatusBar,
-        onSetBatteryBarIndicatorEnabled = vm::setBatteryBarIndicatorEnabled,
+        onSetControlsFadeSeconds = displayActions.setControlsFadeSeconds,
+        onSetFadeSeekbar = displayActions.setFadeSeekbar,
+        onSetFadeBottomButtons = displayActions.setFadeBottomButtons,
+        onSetFadeTopButtons = displayActions.setFadeTopButtons,
+        onSetFadeActionDock = displayActions.setFadeActionDock,
+        onSetTextFadeSeconds = displayActions.setTextFadeSeconds,
+        onSetHudFadeSeconds = displayActions.setHudFadeSeconds,
+        onSetFadeGhostOpacity = displayActions.setFadeGhostOpacity,
+        onSetShowRemainingTime = displayActions.setShowRemainingTime,
+        onSetShowArtworkWaveOverlay = displayActions.setShowArtworkWaveOverlay,
+        onSetShowAudioCodecBadge = displayActions.setShowAudioCodecBadge,
+        onSetPlayerNavButtonTarget = displayActions.setPlayerNavButtonTarget,
+        onSelectSettingsCategory = displayActions.setLastSettingsCategory,
+        onSetStartupPageMode = displayActions.setStartupPageMode,
+        onSetAnimationsEnabled = displayActions.setAnimationsEnabled,
+        onSetAnimationSpeed = displayActions.setAnimationSpeed,
+        onSetHideStatusBar = displayActions.setHideStatusBar,
+        onSetBatteryBarIndicatorEnabled = displayActions.setBatteryBarIndicatorEnabled,
         onSetLocalRecentlyAddedLimit = vm::setLocalRecentlyAddedLimit,
         onSetStreamingRecentlyAddedLimit = vm::setStreamingRecentlyAddedLimit,
         onSetLibraryScrollMode = vm::setLibraryScrollMode,
@@ -2294,6 +2325,9 @@ private fun renderSettingsScreen(
         onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
         onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
         onSetSurfaceFinish = vm::setSurfaceFinish,
+        onSetWoodSpecies = vm::setWoodSpecies,
+        onSetWoodGrain = vm::setWoodGrain,
+        onSetWoodTint = vm::setWoodTint,
         onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
         onSetGlassTransparency = vm::setGlassTransparency,
         onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,

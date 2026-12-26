@@ -1,5 +1,9 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.rememberDeckLight
+import app.dazzit.player.ui.components.deckGrain
+import app.dazzit.player.ui.components.Pressing
+import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
@@ -167,6 +171,7 @@ fun CdPlayerNowPlayingScreen(
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
+    val deckLight = rememberDeckLight(uiState.activeTrack)
     val scope = rememberCoroutineScope()
     val cdCfg = uiState.settings.cdPlayerConfig
 
@@ -844,6 +849,7 @@ fun CdPlayerNowPlayingScreen(
                             val h = size.height
                             val c = Offset(w * 0.5f, h * 0.5f)
 
+                            deckGrain(deckLight, recessed = true)
                             // Horizontal Twin Stainless Laser Guide Rails (RIGHT half: 61%..91% of well width)
                             val railStartX = w * 0.61f
                             val railEndX = w * 0.91f
@@ -1399,6 +1405,7 @@ internal fun CompactDiscSurfaceContent(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val discLight = rememberDeckLight(track)
     val clampedArtAlpha = artworkOpacity.coerceIn(0.10f, 1.0f)
     Box(
         modifier = modifier
@@ -1489,6 +1496,7 @@ internal fun CompactDiscSurfaceContent(
                 }
             }
 
+            if (discLight != null) pressedSurface(Pressing.OPTICAL, c, r * 0.53f, r * 0.987f, if (fullDiscArtwork) 0.28f else 1f, sheen, discLight)
             // Concentric optical microgroove rings (.cd-microgrooves)
             var tr = r * 0.28f
             val step = (3.dp.toPx()).coerceAtLeast(2.2f)

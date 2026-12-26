@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.rememberDeckLight
+import app.dazzit.player.ui.components.Pressing
+import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -225,6 +228,7 @@ internal fun OpenReelDeckStage(
     }
 
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
+    val deckLight = rememberDeckLight(uiState.activeTrack)
     val playSfx: (PlayerUiSfx) -> Unit = { sfx ->
         if (config.uiSoundsEnabled) {
             UiSoundEngine.playPlayerSfx(
@@ -754,6 +758,7 @@ internal fun OpenReelDeckStage(
 
                 // Draw Supply (Left) & Take-Up (Right) Flanged NAB Reels
                 drawOpenReelSpool(
+                    light = deckLight,
                     center = supplyCenter,
                     outerRadius = supplyRadiusPx,
                     tapeRadius = leftPackR,
@@ -765,6 +770,7 @@ internal fun OpenReelDeckStage(
                     alphaScale = leftAlpha,
                 )
                 drawOpenReelSpool(
+                    light = deckLight,
                     center = takeupCenter,
                     outerRadius = takeupRadiusPx,
                     tapeRadius = rightPackR,
@@ -998,6 +1004,7 @@ fun OpenReelNowPlayingScreen(
 }
 
 private fun DrawScope.drawOpenReelSpool(
+    light: app.dazzit.player.ui.components.DeckLight?,
     center: Offset,
     outerRadius: Float,
     tapeRadius: Float,
@@ -1055,6 +1062,7 @@ private fun DrawScope.drawOpenReelSpool(
         radius = clampedTapeR,
         center = center,
     )
+    if (light != null) pressedSurface(Pressing.OXIDE, center, outerRadius * 0.36f, clampedTapeR, alphaScale, light = light)
     val windSteps = 10
     for (i in 1..windSteps) {
         val r = outerRadius * 0.36f + (clampedTapeR - outerRadius * 0.36f) * (i / windSteps.toFloat())
@@ -1077,6 +1085,7 @@ private fun DrawScope.drawOpenReelSpool(
             center = center,
             style = Stroke(width = outerRadius * 0.12f),
         )
+        if (light != null) pressedSurface(Pressing.ALLOY, center, outerRadius * 0.94f, outerRadius * 1.06f, alphaScale * if (isClear) 0.25f else 1f, light = light)
         // Outer chamfer highlight + inner shadow groove
         drawCircle(
             color = Color.White.copy(alpha = (if (isClear) 0.36f else 0.65f) * alphaScale),

@@ -19,6 +19,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.background
@@ -636,12 +638,23 @@ fun CanvasLyricsStage(
         label = "lyricsChromeAlpha",
     )
 
+    val animateEntry = motion.enabled && !deepMode
+    val reveal = remember { androidx.compose.animation.core.Animatable(if (animateEntry) 0f else 1f) }
+    LaunchedEffect(animateEntry) {
+        if (animateEntry) reveal.animateTo(1f, motion.smoothSpringSpec()) else reveal.snapTo(1f)
+    }
     val spotifyDominantBg = lerp(MaterialTheme.colorScheme.primary, Color(0xFF1A2230), 0.56f)
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
+            .graphicsLayer {
+                alpha = reveal.value.coerceIn(0f, 1f)
+                translationY = (1f - reveal.value) * 24.dp.toPx()
+                scaleX = 0.97f + reveal.value * 0.03f
+                scaleY = scaleX
+            }
             .testTag("canvas_lyrics_stage")
             .semantics {
                 contentDescription = "Lyrics window (${lyricsWindowStyle.title} style)"
@@ -775,6 +788,15 @@ fun CanvasLyricsStage(
 
                         Box(modifier = Modifier.fillMaxSize()) {
                             when {
+                                !autoScrollLockedOff && lyrics.isSynced && (animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
+                                    animationStyle == LyricsAnimationStyle.CUE_CARDS ||
+                                    animationStyle == LyricsAnimationStyle.TELETYPE) -> {
+                                    PhraseStage(track, lyrics, displayActiveLineIdx, effectivePosMs, fontScale,
+                                        animationStyle, lyricsWindowStyle, autoRomanize, swapRomanizationAsMain,
+                                        romanizedLinesMap, animateEntry, lyricsBehavior.singleLineOnly) {
+                                        onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L))
+                                    }
+                                }
                                 animationStyle == LyricsAnimationStyle.MELODY_KARAOKE -> {
                                     MelodyKaraokeGuideViewport(
                                         lyrics = lyrics,
@@ -1404,7 +1426,7 @@ private fun StyledLyricRow(
 
     val useWordSweep = behavior.wordSweepEnabled ||
         behavior.mode == LyricsBehaviorMode.WORD_SWEEP ||
-        animationStyle == LyricsAnimationStyle.KARAOKE_WIPE
+        animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW
 
     val progressiveAlpha = if (!hasActiveLock) {
         0.92f
@@ -1442,8 +1464,7 @@ private fun StyledLyricRow(
     val driftOffsetY by animateFloatAsState(
         targetValue = when {
             !hasActiveLock -> 0f
-            animationStyle == LyricsAnimationStyle.PER_LINE_LIFT && isActive -> -10f
-            animationStyle == LyricsAnimationStyle.GLOW_RISE && isActive -> -8f
+            animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW && isActive -> -8f
             windowStyle == LyricsWindowStyle.APPLE_MUSIC && isActive -> -5f
             behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE && isActive -> -2f
             else -> 0f
@@ -1535,8 +1556,8 @@ private fun StyledLyricRow(
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
     }
 
-    val usePerWordLift = animationStyle == LyricsAnimationStyle.PER_WORD_LIFT
-    val useGlowRise = animationStyle == LyricsAnimationStyle.GLOW_RISE
+    val usePerWordLift = animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW
+    val useGlowRise = animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW
     val (primaryLineText, secondaryLineText) = lyricPair(line.text, romanizedText, swapRomanizationAsMain)
     val activeShadow = if ((useGlowRise || night) && isActive && !LocalDeepPerformanceMode.current) {
         Shadow(
@@ -2763,5 +2784,116 @@ private fun KaraokeQuickOffsetBar(
                 .clickable { onChange(offsetMs + 25) }
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
+    }
+}
+
+@Composable
+private fun PhraseStage(
+    track: LibraryTrack?, lyrics: TrackLyrics, active: Int, position: Long, scale: Float,
+    mode: LyricsAnimationStyle, window: LyricsWindowStyle, romanize: Boolean, swap: Boolean,
+    readings: Map<String, String>, animate: Boolean, single: Boolean, seek: (Long) -> Unit,
+) {
+    val motion = LocalDazzitMotion.current
+    val ink = when (window) {
+        LyricsWindowStyle.PAPER -> Color(0xFF392317)
+        LyricsWindowStyle.APPLE_MUSIC, LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
+        LyricsWindowStyle.MINIMAL_SINGLE_LINE -> MaterialTheme.colorScheme.onSurface
+        else -> Color.White
+    }
+    val spotlight = mode == LyricsAnimationStyle.SPOTLIGHT
+    val typed = mode == LyricsAnimationStyle.TELETYPE
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth > maxHeight * 1.35f
+        val showArt = spotlight && track != null && maxHeight >= 260.dp && !wide
+        val size = ((maxWidth.value * 0.086f).coerceIn(24f, 46f) * scale)
+        Column(Modifier.fillMaxSize()) {
+            if (showArt) {
+                StitchTrackArtwork(uri = track?.uri, contentDescription = null, maxDimPx = 720,
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.42f).drawWithCache {
+                        val w = this.size.width
+                        val h = this.size.height
+                        val edge = androidx.compose.ui.graphics.Path().apply {
+                            moveTo(0f, 0f)
+                            lineTo(w, 0f)
+                            lineTo(w, h * 0.72f)
+                            quadraticTo(w * 0.56f, h, 0f, h)
+                            close()
+                        }
+                        onDrawWithContent {
+                            clipPath(edge) {
+                                this@onDrawWithContent.drawContent()
+                            }
+                        }
+                    })
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp), contentAlignment = Alignment.CenterStart) {
+                AnimatedContent(targetState = active.coerceIn(0, lyrics.lines.lastIndex),
+                    transitionSpec = {
+                        if (!animate) (fadeIn(tween(0)) togetherWith fadeOut(tween(0))).using(null)
+                        else (fadeIn(motion.microSpringSpec()) + slideInVertically(motion.smoothSpringSpec()) { it / 5 }) togetherWith
+                            (fadeOut(motion.microSpringSpec()) + slideOutVertically(motion.smoothSpringSpec()) { -it / 5 })
+                    }, label = "lyricPhrase") { index ->
+                    val line = lyrics.lines[index]
+                    val next = lyrics.lines.getOrNull(index + 1)
+                    val (lead, support) = lyricPair(line.text, if (romanize) readings[line.text] else null, swap)
+                    val progress = LyricsResolver.lineProgressFraction(line, next?.timeMs, position).coerceIn(0f, 1f)
+                    val ranges = remember(line, lead) {
+                        var cursor = 0
+                        val timed = if (lead == line.text) line.words.mapNotNull { word ->
+                            val part = word.text.trim()
+                            val start = lead.indexOf(part, cursor)
+                            if (start < 0 || part.isEmpty()) null else {
+                                cursor = start + part.length
+                                start until cursor
+                            }
+                        } else emptyList()
+                        if (timed.isNotEmpty() && timed.size == line.words.size) timed to true
+                        else Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]|[^\s\p{IsHan}\p{IsHiragana}\p{IsKatakana}]+""")
+                            .findAll(lead).map { it.range }.toList() to false
+                    }
+                    val parts = ranges.first
+                    val current = when {
+                        position < (line.timeMs ?: 0L) -> -1
+                        ranges.second -> line.words.indexOfLast { it.timeMs <= position }
+                        else -> (progress * parts.size).toInt().coerceAtMost(parts.lastIndex)
+                    }
+                    val cutoff = (if (typed && animate) progress * lead.length else 0f).toInt().let {
+                        if (lead.getOrNull(it)?.isLowSurrogate() == true) it + 1 else it
+                    }
+                    val phrase = remember(lead, parts, current, if (typed && animate) cutoff else 0, ink, size, animate, mode) {
+                        buildAnnotatedString {
+                            append(lead)
+                            if (typed && animate) {
+                                addStyle(SpanStyle(color = Color.Transparent), cutoff, lead.length)
+                            } else if (spotlight) {
+                                parts.forEachIndexed { i, span ->
+                                    val focus = i == current && animate
+                                    addStyle(SpanStyle(
+                                        color = if (i <= current) ink else ink.copy(alpha = 0.44f),
+                                        fontSize = (size * if (focus) 1.36f else 1f).sp,
+                                        fontWeight = if (focus) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    ), span.first, span.last + 1)
+                                }
+                            }
+                        }
+                    }
+                    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(phrase, Modifier.clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }, color = ink,
+                            fontFamily = if (typed) androidx.compose.ui.text.font.FontFamily.Monospace else null,
+                            fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size * 1.45f).sp)
+                        if (support != null) Text(support, color = ink.copy(alpha = 0.8f), fontSize = (15f * scale).sp)
+                        if (mode == LyricsAnimationStyle.CUE_CARDS && !single && next != null) {
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
+                                .background(ink.copy(alpha = 0.09f)).clickable(enabled = next.timeMs != null) { next.timeMs?.let(seek) }.padding(16.dp)) {
+                                Text("UP NEXT", color = ink.copy(alpha = 0.72f), style = HigType.caption1)
+                                Text(lyricPair(next.text, if (romanize) readings[next.text] else null, swap).first,
+                                    color = ink, fontSize = (size * 0.68f).sp, lineHeight = size.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

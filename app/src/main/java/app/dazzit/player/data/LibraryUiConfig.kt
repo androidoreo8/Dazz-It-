@@ -224,22 +224,23 @@ enum class LyricsAnimationStyle(
     val title: String,
     val badge: String,
 ) {
+    SPOTLIGHT("Spotlight", "Main"),
     VINYL_SCROLL("Line by Line", "Default"),
     APPLE_WORD_GLOW("Dazzle Flow", "Smooth"),
-    STAGE_OVERLAP("Stage Overlap", "Layer"),
-    KARAOKE_WIPE("Word Sweep", "Beta"),
-    TYPEWRITER_PULSE("Beat Pulse", "Sync"),
-    CINETYPE_FLOAT("Cinetype Float", "Motion"),
-    PER_WORD_LIFT("Per-Word Lift", "Lift"),
-    PER_LINE_LIFT("Per-Line Lift", "Lift"),
-    GLOW_RISE("Glow & Rise", "Glow"),
+    CUE_CARDS("Cue Cards", "Next"),
+    TELETYPE("Teletype", "Type"),
     JAPANESE_KARAOKE("Karaoke", "Ball"),
     MELODY_KARAOKE("Melody Karaoke", "Guide"),
     ;
 
     companion object {
         fun fromStoredName(raw: String?): LyricsAnimationStyle {
-            return entries.firstOrNull { it.name == raw } ?: VINYL_SCROLL
+            return when (raw) {
+                "STAGE_OVERLAP" -> CUE_CARDS
+                "TYPEWRITER_PULSE" -> TELETYPE
+                "PER_LINE_LIFT", "GLOW_RISE", "PER_WORD_LIFT", "KARAOKE_WIPE" -> APPLE_WORD_GLOW
+                else -> entries.firstOrNull { it.name == raw } ?: SPOTLIGHT
+            }
         }
     }
 }

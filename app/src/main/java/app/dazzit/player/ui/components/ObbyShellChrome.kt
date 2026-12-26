@@ -139,10 +139,8 @@ fun ObbyFloatingIconNavBar(
     }
 
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
-    val outerHPad = if (adaptive.isTinyScreen) 8.dp else 16.dp
     val innerHPad = if (adaptive.isTinyScreen) 6.dp else 10.dp
-    val outerVPad = if (adaptive.isTinyScreen) 6.dp else 10.dp
-    val innerVPad = if (adaptive.isTinyScreen) 4.dp else 8.dp
+    val innerVPad = if (adaptive.isTinyScreen) 2.dp else 4.dp
 
     val deepPerf = LocalDeepPerformanceMode.current
     val glassEnabled = LocalLiquidGlassEnabled.current
@@ -153,7 +151,7 @@ fun ObbyFloatingIconNavBar(
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = outerHPad, vertical = outerVPad),
+            .defaultMinSize(minHeight = adaptive.navBarMinHeight),
         contentAlignment = Alignment.Center,
     ) {
         val count = items.size.coerceAtLeast(1)
@@ -166,7 +164,7 @@ fun ObbyFloatingIconNavBar(
         Box(
             modifier = Modifier
                 .graphicsLayer {
-                    shadowElevation = if (isSolid) 0f else 20.dp.toPx()
+                    shadowElevation = if (isSolid) 0f else 6.dp.toPx()
                     shape = pillShape
                     clip = false
                 }
@@ -366,9 +364,12 @@ fun ObbyFloatingMiniplayer(
     onDismissMiniplayer: () -> Unit,
     modifier: Modifier = Modifier,
     bufferedMs: Long = 0L,
+    coverUrl: String = "",
+    isUnavailable: Boolean = false,
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
+    val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val mpCtx = androidx.compose.ui.platform.LocalContext.current
     remember(mpCtx) { app.dazzit.player.core.CustomPlayerBarsPrefs.ensureLoaded(mpCtx) }
     val mpCfg by app.dazzit.player.core.CustomPlayerBarsPrefs.miniplayer.collectAsState()
@@ -388,15 +389,15 @@ fun ObbyFloatingMiniplayer(
         app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL -> colors.groupedBackground
         app.dazzit.player.core.PlayerBarTheme.OBBY_DAZZLE ->
             MaterialTheme.colorScheme.surfaceContainerLow.let {
-                if (isSolid) it else it.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.94f, glassTransparency).coerceAtLeast(0.45f))
+                if (isSolid) it else it.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.68f, glassTransparency))
             }
         app.dazzit.player.core.PlayerBarTheme.ARTWORK_TINT ->
             MaterialTheme.colorScheme.primaryContainer.let {
-                if (isSolid) it else it.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.88f, glassTransparency).coerceAtLeast(0.45f))
+                if (isSolid) it else it.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.62f, glassTransparency))
             }
         app.dazzit.player.core.PlayerBarTheme.FROSTED_GLASS ->
             if (isSolid) colors.secondaryGroupedBackground
-            else colors.secondaryGroupedBackground.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.72f, glassTransparency).coerceAtLeast(0.35f))
+            else colors.secondaryGroupedBackground.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.56f, glassTransparency))
         app.dazzit.player.core.PlayerBarTheme.MATCH_SHELL -> null
     }
     val primary = MaterialTheme.colorScheme.primary
@@ -415,8 +416,7 @@ fun ObbyFloatingMiniplayer(
             else -> Color.Black
         }
     }
-    val barHeight = if (isArtFocus) 68.dp else 60.dp
-    val hPad = if (isClassicBar) 6.dp else 18.dp
+    val barHeight = if (isArtFocus) maxOf(adaptive.miniplayerMinHeight, 68.dp) else adaptive.miniplayerMinHeight
 
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
@@ -431,37 +431,33 @@ fun ObbyFloatingMiniplayer(
     } else progress
 
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = hPad, vertical = 4.dp),
+        modifier = modifier.fillMaxWidth(),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = barHeight)
                 .graphicsLayer {
-                    shadowElevation = if (isSolid || isClassicBar) 0f else 18.dp.toPx()
+                    shadowElevation = if (isSolid || isClassicBar) 0f else 6.dp.toPx()
                     shape = pillShape
                     clip = false
                 }
                 .then(
-                    if (barBgOverride != null) {
+                    if (mpCfg.theme == app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL) {
                         Modifier
                             .clip(pillShape)
-                            .background(barBgOverride)
-                            .then(
-                                if (isSolid) {
-                                    Modifier.border(
-                                        width = higHairline(),
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                        shape = pillShape,
-                                    )
-                                } else {
-                                    Modifier
-                                },
+                            .background(colors.groupedBackground)
+                            .border(
+                                width = higHairline(),
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                                shape = pillShape,
                             )
                     } else {
-                        Modifier.higLiquidGlass(style = LiquidGlassStyle.MiniPlayer, shape = pillShape)
+                        Modifier.higLiquidGlass(
+                            style = LiquidGlassStyle.MiniPlayer,
+                            shape = pillShape,
+                            tintOverride = barBgOverride,
+                        )
                     },
                 )
                 .pointerInput(Unit) {
@@ -523,6 +519,8 @@ fun ObbyFloatingMiniplayer(
                         uri = track?.uri,
                         contentDescription = track?.let { "${it.title} artwork" } ?: "Track artwork",
                         maxDimPx = 128,
+                        coverUrl = coverUrl,
+                        isUnavailable = isUnavailable,
                         modifier = Modifier
                             .size(if (isArtFocus) 50.dp else 44.dp)
                             .clip(artShape),
