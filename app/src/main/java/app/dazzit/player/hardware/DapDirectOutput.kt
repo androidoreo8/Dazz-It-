@@ -91,16 +91,21 @@ object DapDirectOutput {
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
         val override = context?.let { app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(it).headphoneJackOverride }
             ?: app.dazzit.player.core.HeadphoneJackOverride.AUTO
+        val wiredOutputs = outputs.filter {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
+                it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL
+        }
         return when (override) {
             app.dazzit.player.core.HeadphoneJackOverride.SPEAKER ->
                 outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            app.dazzit.player.core.HeadphoneJackOverride.JACK ->
-                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
-                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
-                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_ANALOG }
-                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL }
+            // On DAPs with multiple phone outs (e.g. 3.5 mm SE + 4.4 mm / 2.5 mm balanced),
+            // pinning to firstOrNull() locks AudioTrack to 3.5 mm and breaks balanced POs.
+            app.dazzit.player.core.HeadphoneJackOverride.JACK,
             app.dazzit.player.core.HeadphoneJackOverride.AUTO ->
-                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
+                if (wiredOutputs.size > 1) null
+                else outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
                     ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
                     ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL }
                     ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_ANALOG }

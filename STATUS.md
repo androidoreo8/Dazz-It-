@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.13-nightly.6 - Multi-PO DAP routing & Mixxit! fixes (nightly, code 121)
+
+- **Multi-PO DAP routing (`DapDirectOutput.kt`):** On DAPs exposing multiple wired/line outputs (e.g. 3.5 mm SE + 4.4 mm / 2.5 mm balanced), `findPreferredInternalDapDevice` no longer pins `AudioTrack` to `firstOrNull()` (which locked output to 3.5 mm). It now returns `null` when `wiredOutputs.size > 1` so the DAP HAL routes to whichever physical phone out is active.
+- **Mixxit! trailing silence & deck-2 format handling (`LocalAudioEngine.kt`):**
+  - Added trailing-silence early advance fallback even when a second simultaneous `MediaCodec` decoder cannot open (`mixReady == null`) on single-codec DAPs.
+  - Handled `MediaCodec.INFO_OUTPUT_FORMAT_CHANGED` in the Mixxit! deck-2 producer thread so sample rate / channel count changes rebuild `AutomixResampler` cleanly.
+
 ## v1.0.13-nightly.5 - Surfans F20 Pro Plus fixes (nightly, code 120)
 
 - **Lyrics edition matching (`LyricsResolver.kt`):** Blocked the ±3s duration bypass (`allowTvSizeOverride`) when edition qualifiers differ (`rock`, `acoustic`, `live`, `remix`, `version`, `edit`, `demo`, `instrumental`, etc.), preventing mismatched studio cuts (e.g. `Ghost (Rock version) - muque`) from pulling shifted LRC timestamps.

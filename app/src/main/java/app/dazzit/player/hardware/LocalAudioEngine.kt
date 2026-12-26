@@ -849,7 +849,23 @@ class LocalAudioEngine(
                                 }
                             }
                             val outIdx = runCatching { ready.codec.dequeueOutputBuffer(info, 4_000) }.getOrDefault(-1)
-                            if (outIdx >= 0) {
+                            if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                                val fmt = runCatching { ready.codec.outputFormat }.getOrNull()
+                                if (fmt != null) {
+                                    val sr = if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE) else ready.sampleRate
+                                    val ch = if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else ready.channels
+                                    val enc = if (fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) fmt.getInteger(MediaFormat.KEY_PCM_ENCODING) else ready.pcmEncoding
+                                    if (sr != ready.sampleRate || ch != ready.channels || enc != ready.pcmEncoding) {
+                                        mixResampler = app.dazzit.player.core.AutomixResampler(
+                                            srcSr = sr,
+                                            dstSr = sampleRate,
+                                            srcCh = ch,
+                                            dstCh = channels,
+                                            cubic = !isLightDapTier,
+                                        )
+                                    }
+                                }
+                            } else if (outIdx >= 0) {
                                 val ob = runCatching { ready.codec.getOutputBuffer(outIdx) }.getOrNull()
                                 if (ob != null && info.size > 0) {
                                     ob.position(info.offset)
@@ -1155,6 +1171,30 @@ class LocalAudioEngine(
                                     val mixPosMs = ((bufferInfo.presentationTimeUs / 1000L) - activeCueStart).coerceAtLeast(0L)
                                     val mixReady = preloaded
                                     val activeAutomix = automixBridge
+                                    // Trailing silence skip must work even when a second decoder can't open (e.g. single-codec DAPs).
+                                    if (activeAutomix != null && activeAutomix.isEnabled() && mixReady == null &&
+                                        durationMs > 4_000L &&
+                                        mixPosMs >= (durationMs - 20_000L).coerceAtLeast(2_000L) &&
+                                        app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(context)
+                                    ) {
+                                        var sumSq = 0.0
+                                        var step = 0
+                                        val stride = maxOf(1, channels * 4)
+                                        var idx = 0
+                                        while (idx < floatSamples.size) {
+                                            val s = floatSamples[idx]
+                                            sumSq += (s * s).toDouble()
+                                            step++
+                                            idx += stride
+                                        }
+                                        val rms = kotlin.math.sqrt(sumSq / step.coerceAtLeast(1)).toFloat()
+                                        val chunkMs = (floatSamples.size.toFloat() / (channels.coerceAtLeast(1) * sampleRate.coerceAtLeast(1))) * 1000f
+                                        if (rms < 0.022f) mixQuietAccumMs += chunkMs else mixQuietAccumMs = (mixQuietAccumMs - chunkMs * 0.5f).coerceAtLeast(0f)
+                                        if (mixQuietAccumMs >= 650f) {
+                                            mixHandedOver = true
+                                            mixQuietAccumMs = 0f
+                                        }
+                                    }
                                     if (activeAutomix != null && activeAutomix.isEnabled() && mixReady != null && durationMs > 4_000L) {
                                         var cfg = activeMixConfig ?: activeAutomix.getMixConfig(
                                             song1Id = activeTrackId,
