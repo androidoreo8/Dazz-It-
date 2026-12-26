@@ -583,6 +583,7 @@ internal fun MusicHomeFeedList(
                             canvasOpacity = uiState.settings.spotifyCanvasOpacity,
                             isPlaying = uiState.isPlaying,
                             onViewRecap = onRecap,
+                            onOpenRanking = onOpenRanking,
                             onShareRecap = onShareRecap,
                             onPlaySlide = {
                                 if (slide.id == "earmagination_hero") {
@@ -1415,6 +1416,7 @@ private fun HomeRecommendationCardPage(
     canvasOpacity: Float = 0.65f,
     isPlaying: Boolean = false,
     onViewRecap: () -> Unit,
+    onOpenRanking: () -> Unit = onViewRecap,
     onShareRecap: () -> Unit,
     onPlaySlide: () -> Unit,
 ) {
