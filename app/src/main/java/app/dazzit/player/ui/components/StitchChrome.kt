@@ -1643,11 +1643,12 @@ fun StitchPrimaryNavBar(
     }
 
     val navShape = RoundedCornerShape(14.dp)
-    Box(
+    app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp)
-            .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = navShape),
+            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp),
+        shape = navShape,
+        corner = 14.dp,
     ) {
         if (showBatteryBar) {
             // Subtle Apple-style gradient battery wash blending smoothly into the nav bar

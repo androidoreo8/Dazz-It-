@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.14-nightly.8 - Surface effects and Advanced settings
+
+Moved picker spacing inside its animated panels. Grouped Advanced settings by task. Daxx and Obby navigation now refract the backdrop on eligible Android 13+ devices, with lightweight fallbacks. Device checks pending for appearance, frame pacing and dropdown collapse. See docs/NEXT-PHASE-HANDOFF.md for the merged post-testing roadmap.
+
 ## v1.0.14-nightly.7 - Main lyrics
 
 Spotlight defaults for new settings. Saved Line by Line, Dazzle Flow and both karaoke choices remain selectable. Added Cue Cards, Teletype and motion-aware entrance. Timed words take priority over estimated phrase progress. Unsynced text stays browsable. Grouped settings callbacks to avoid JVM method size limit. Verify on hardware with long phrases, CJK readings and reduced motion.

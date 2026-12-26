@@ -121,7 +121,6 @@ fun FinishPicker(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
     ) {
         Row(
             modifier = Modifier
@@ -196,6 +195,7 @@ fun FinishPicker(
         ) {
             Column(
                 modifier = Modifier
+                    .padding(top = HigSpacing.x1)
                     .fillMaxWidth()
                     .graphicsLayer {
                         if (animate) {
@@ -321,6 +321,7 @@ fun FinishPicker(
         ) {
             Column(
                 modifier = Modifier
+                    .padding(top = HigSpacing.x1)
                     .fillMaxWidth()
                     .clip(panelShape)
                     .background(colors.secondaryGroupedBackground, panelShape)

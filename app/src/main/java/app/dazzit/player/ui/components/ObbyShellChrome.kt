@@ -161,19 +161,18 @@ fun ObbyFloatingIconNavBar(
         val rawItemWidth = (availableForRow - itemSpacingDp * (count - 1)) / count
         val itemWidthDp = rawItemWidth.coerceIn(36.dp, 56.dp)
         val stepDp = itemWidthDp + itemSpacingDp
-        Box(
+        app.dazzit.player.ui.hig.NavigationGlass(
             modifier = Modifier
                 .graphicsLayer {
                     shadowElevation = if (isSolid) 0f else 6.dp.toPx()
                     shape = pillShape
                     clip = false
                 }
-                .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = pillShape)
-                .padding(horizontal = innerHPad, vertical = innerVPad)
                 .testTag("obby_floating_nav_bar"),
+            shape = pillShape,
         ) {
             Row(
-                modifier = Modifier.navSelection(
+                modifier = Modifier.padding(horizontal = innerHPad, vertical = innerVPad).navSelection(
                     index = selectedIndex,
                     step = stepDp,
                     width = itemWidthDp,

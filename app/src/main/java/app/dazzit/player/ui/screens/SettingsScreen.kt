@@ -1702,265 +1702,6 @@ fun SettingsScreen(
                         }
 
                         SettingsCategory.ADVANCED -> {
-                            item(key = "adv_perf_and_fps") {
-                                app.dazzit.player.ui.components.PerformanceAndFpsSettingsCard(
-                                    deepPerformanceMode = settings.deepPerformanceMode,
-                                    liquidGlassEnabled = settings.liquidGlassEnabled,
-                                    glassTransparency = settings.glassTransparency,
-                                    refreshRateTarget = settings.displayRefreshRateTarget,
-                                    onToggleDeepPerformance = onSetDeepPerformanceMode,
-                                    onSelectFinish = onSetSurfaceFinish,
-                                    onSelectWoodSpecies = onSetWoodSpecies,
-                                    onSelectWoodGrain = onSetWoodGrain,
-                                    onSelectWoodTint = onSetWoodTint,
-                                    onToggleLiquidGlass = onSetLiquidGlassEnabled,
-                                    onGlassTransparencyChange = onSetGlassTransparency,
-                                    onSelectRefreshRate = onSetDisplayRefreshRateTarget,
-                                )
-                            }
-                            item(key = "adv_github_updater") {
-                                val updaterScope = androidx.compose.runtime.rememberCoroutineScope()
-                                val updaterCtx = androidx.compose.ui.platform.LocalContext.current
-                                var updateChannel by remember {
-                                    mutableStateOf(app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(updaterCtx))
-                                }
-                                var checkingUpdate by remember { mutableStateOf(false) }
-                                var updateMsg by remember { mutableStateOf<String?>(null) }
-                                var pendingRelease by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
-                                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                                app.dazzit.player.ui.components.GitHubUpdaterSettingsCard(
-                                    repoSlug = settings.githubUpdaterRepoSlug,
-                                    currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
-                                    isChecking = checkingUpdate,
-                                    statusMessage = updateMsg,
-                                    selectedChannel = updateChannel,
-                                    onSelectChannel = { ch ->
-                                        updateChannel = ch
-                                        app.dazzit.player.core.GitHubReleaseUpdater.saveChannel(updaterCtx, ch)
-                                        updateMsg = "Channel set to ${ch.label}"
-                                    },
-                                    onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
-                                    onCheckNow = {
-                                        val slug = settings.githubUpdaterRepoSlug
-                                        checkingUpdate = true
-                                        updateMsg = "Checking ${updateChannel.label} releases…"
-                                        updaterScope.launch {
-                                            val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
-                                                repoSlug = slug,
-                                                currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
-                                                neverRemindVersion = settings.updaterNeverRemindVersion,
-                                                snoozedUntilMs = settings.updaterSnoozedUntilMs,
-                                                channel = updateChannel,
-                                            )
-                                            checkingUpdate = false
-                                            res.onSuccess { checked ->
-                                                if (checked.updateAvailable) {
-                                                    updateMsg = "Update ${checked.latestVersion} available"
-                                                    pendingRelease = checked
-                                                } else {
-                                                    updateMsg = "You're up to date (${checked.latestVersion})"
-                                                }
-                                            }.onFailure { err ->
-                                                updateMsg = err.message ?: "Update check failed"
-                                            }
-                                        }
-                                    },
-                                )
-                                pendingRelease?.let { rel ->
-                                    var settingsDlProgress by remember(rel.latestVersion) { mutableStateOf<Int?>(null) }
-                                    var settingsDlStatus by remember(rel.latestVersion) { mutableStateOf<String?>(null) }
-                                    app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
-                                        result = rel,
-                                        downloadProgress = settingsDlProgress,
-                                        downloadStatus = settingsDlStatus,
-                                        onUpdate = {
-                                            val url = rel.releasePageUrl
-                                            if (url.endsWith(".apk", ignoreCase = true)) {
-                                                if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(updaterCtx)) {
-                                                    updateMsg = "Allow \"Install unknown apps\" then tap Update again"
-                                                    settingsDlStatus = updateMsg
-                                                    app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(updaterCtx)
-                                                } else {
-                                                    checkingUpdate = true
-                                                    settingsDlProgress = 0
-                                                    settingsDlStatus = "Starting download…"
-                                                    updateMsg = "Downloading ${rel.latestVersion}… 0%"
-                                                    updaterScope.launch {
-                                                        val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
-                                                            context = updaterCtx,
-                                                            apkUrl = url,
-                                                            versionTag = rel.latestVersion,
-                                                            onProgress = { pct ->
-                                                                settingsDlProgress = pct
-                                                                settingsDlStatus = "$pct% downloaded"
-                                                                updateMsg = "Downloading ${rel.latestVersion}… $pct%"
-                                                            },
-                                                        )
-                                                        checkingUpdate = false
-                                                        dl.onSuccess { apkFile ->
-                                                            settingsDlProgress = 100
-                                                            settingsDlStatus = "Opening installer…"
-                                                            updateMsg = "Opening installer for ${rel.latestVersion}…"
-                                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)
-                                                            pendingRelease = null
-                                                        }.onFailure { err ->
-                                                            settingsDlProgress = null
-                                                            settingsDlStatus = err.message ?: "Download failed"
-                                                            updateMsg = settingsDlStatus
-                                                        }
-                                                    }
-                                                }
-                                            } else if (url.isNotBlank()) {
-                                                pendingRelease = null
-                                                uriHandler.openUri(url)
-                                            }
-                                        },
-                                        onLater = {
-                                            pendingRelease = null
-                                            if (settingsDlProgress == null) onSnoozeUpdateLater()
-                                        },
-                                        onNeverRemind = {
-                                            pendingRelease = null
-                                            onNeverRemindUpdate(rel.latestVersion)
-                                        },
-                                    )
-                                }
-                            }
-                            item(key = "adv_selectable_backup") {
-                                val ctx = androidx.compose.ui.platform.LocalContext.current
-                                var selectedSections by remember {
-                                    mutableStateOf(app.dazzit.player.core.BackupSection.entries.toSet())
-                                }
-                                var backupStatus by remember { mutableStateOf<String?>(null) }
-                                val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
-                                ) { uri ->
-                                    if (uri != null) {
-                                        val ok = runCatching {
-                                            val payload = onBuildBackupJson(selectedSections)
-                                            ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                                                it.write(payload)
-                                            }
-                                        }.isSuccess
-                                        backupStatus = if (ok) {
-                                            "Exported ${selectedSections.size} section(s)"
-                                        } else {
-                                            "Export failed"
-                                        }
-                                    }
-                                }
-                                val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                                ) { uri ->
-                                    if (uri != null) {
-                                        val text = runCatching {
-                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                                                it.readText()
-                                            }
-                                        }.getOrNull().orEmpty()
-                                        onApplyBackupJson(text, selectedSections).onSuccess { sum ->
-                                            backupStatus = "Restored ${sum.restoredSections.size}, skipped ${sum.skippedSections.size}"
-                                        }.onFailure { err ->
-                                            backupStatus = err.message ?: "Import failed"
-                                        }
-                                    }
-                                }
-                                app.dazzit.player.ui.components.SelectableBackupSettingsCard(
-                                    selectedSections = selectedSections,
-                                    statusMessage = backupStatus,
-                                    onToggleSection = { section, checked ->
-                                        selectedSections = if (checked) {
-                                            selectedSections + section
-                                        } else {
-                                            selectedSections - section
-                                        }
-                                    },
-                                    onExportBackup = { exportLauncher.launch("dazzit-backup.json") },
-                                    onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-                                )
-                            }
-                            item(key = "adv_custom_theme_import") {
-                                val ctx = androidx.compose.ui.platform.LocalContext.current
-                                val themeLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                                ) { uri ->
-                                    if (uri != null) {
-                                        val text = runCatching {
-                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                                                it.readText()
-                                            }
-                                        }.getOrNull().orEmpty()
-                                        if (text.isNotBlank()) onImportThemePackJson(text)
-                                    }
-                                }
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.AutoAwesome,
-                                    title = "Import Custom Theme",
-                                    value = settings.activeThemePackName ?: "JSON",
-                                    onClick = { themeLauncher.launch(arrayOf("application/json", "text/plain")) },
-                                    tag = "settings_import_custom_theme",
-                                )
-                            }
-                            item(key = "grp_security_privacy") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Security & Privacy",
-                                    valueBadge = if (settings.allowLocalHttpForModules) "Local HTTP On" else "HTTPS Only",
-                                    icon = Icons.Outlined.Security,
-                                    selected = selectedSubmenuId == "security_privacy",
-                                    expanded = expandedSubmenuId == "security_privacy",
-                                    tag = "settings_group_security_privacy",
-                                    onClick = { handleSubmenuTap("security_privacy") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Security,
-                                        title = "Allow HTTP for local servers",
-                                        checked = settings.allowLocalHttpForModules,
-                                        tag = "settings_allow_local_http_toggle",
-                                        onToggle = onSetAllowLocalHttpForModules,
-                                    )
-                                    FactLine(
-                                        "Module Sandbox",
-                                        if (settings.allowLocalHttpForModules) {
-                                            "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
-                                        } else {
-                                            "Strict HTTPS only · loopback/RFC1918/link-local blocked"
-                                        },
-                                    )
-                                    val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                                    FactLine(
-                                        "About",
-                                        "Dazz It! v${BuildConfig.VERSION_NAME} · Maintainer: androidoreo8 (jjjbal123@gmail.com)",
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        TextButton(
-                                            onClick = {
-                                                runCatching {
-                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/PRIVACY.md")
-                                                }
-                                            },
-                                        ) { Text("Privacy Policy") }
-                                        TextButton(
-                                            onClick = {
-                                                runCatching {
-                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/TERMS.md")
-                                                }
-                                            },
-                                        ) { Text("Terms") }
-                                        TextButton(
-                                            onClick = {
-                                                runCatching {
-                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/issues")
-                                                }
-                                            },
-                                        ) { Text("Report Issue") }
-                                    }
-                                }
-                            }
                             item(key = "grp_appearance_status") {
                                 SettingsSubmenuGroupCard(
                                     title = "Theme & Status",
@@ -2234,6 +1975,265 @@ fun SettingsScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         FidelityStatusPill(status = uiState.outputStatus)
+                                    }
+                                }
+                            }
+                            item(key = "adv_custom_theme_import") {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                val themeLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        val text = runCatching {
+                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                                                it.readText()
+                                            }
+                                        }.getOrNull().orEmpty()
+                                        if (text.isNotBlank()) onImportThemePackJson(text)
+                                    }
+                                }
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.AutoAwesome,
+                                    title = "Import Custom Theme",
+                                    value = settings.activeThemePackName ?: "JSON",
+                                    onClick = { themeLauncher.launch(arrayOf("application/json", "text/plain")) },
+                                    tag = "settings_import_custom_theme",
+                                )
+                            }
+                            item(key = "adv_perf_and_fps") {
+                                app.dazzit.player.ui.components.PerformanceAndFpsSettingsCard(
+                                    deepPerformanceMode = settings.deepPerformanceMode,
+                                    liquidGlassEnabled = settings.liquidGlassEnabled,
+                                    glassTransparency = settings.glassTransparency,
+                                    refreshRateTarget = settings.displayRefreshRateTarget,
+                                    onToggleDeepPerformance = onSetDeepPerformanceMode,
+                                    onSelectFinish = onSetSurfaceFinish,
+                                    onSelectWoodSpecies = onSetWoodSpecies,
+                                    onSelectWoodGrain = onSetWoodGrain,
+                                    onSelectWoodTint = onSetWoodTint,
+                                    onToggleLiquidGlass = onSetLiquidGlassEnabled,
+                                    onGlassTransparencyChange = onSetGlassTransparency,
+                                    onSelectRefreshRate = onSetDisplayRefreshRateTarget,
+                                )
+                            }
+                            item(key = "adv_github_updater") {
+                                val updaterScope = androidx.compose.runtime.rememberCoroutineScope()
+                                val updaterCtx = androidx.compose.ui.platform.LocalContext.current
+                                var updateChannel by remember {
+                                    mutableStateOf(app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(updaterCtx))
+                                }
+                                var checkingUpdate by remember { mutableStateOf(false) }
+                                var updateMsg by remember { mutableStateOf<String?>(null) }
+                                var pendingRelease by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
+                                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                app.dazzit.player.ui.components.GitHubUpdaterSettingsCard(
+                                    repoSlug = settings.githubUpdaterRepoSlug,
+                                    currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
+                                    isChecking = checkingUpdate,
+                                    statusMessage = updateMsg,
+                                    selectedChannel = updateChannel,
+                                    onSelectChannel = { ch ->
+                                        updateChannel = ch
+                                        app.dazzit.player.core.GitHubReleaseUpdater.saveChannel(updaterCtx, ch)
+                                        updateMsg = "Channel set to ${ch.label}"
+                                    },
+                                    onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
+                                    onCheckNow = {
+                                        val slug = settings.githubUpdaterRepoSlug
+                                        checkingUpdate = true
+                                        updateMsg = "Checking ${updateChannel.label} releases…"
+                                        updaterScope.launch {
+                                            val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
+                                                repoSlug = slug,
+                                                currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
+                                                neverRemindVersion = settings.updaterNeverRemindVersion,
+                                                snoozedUntilMs = settings.updaterSnoozedUntilMs,
+                                                channel = updateChannel,
+                                            )
+                                            checkingUpdate = false
+                                            res.onSuccess { checked ->
+                                                if (checked.updateAvailable) {
+                                                    updateMsg = "Update ${checked.latestVersion} available"
+                                                    pendingRelease = checked
+                                                } else {
+                                                    updateMsg = "You're up to date (${checked.latestVersion})"
+                                                }
+                                            }.onFailure { err ->
+                                                updateMsg = err.message ?: "Update check failed"
+                                            }
+                                        }
+                                    },
+                                )
+                                pendingRelease?.let { rel ->
+                                    var settingsDlProgress by remember(rel.latestVersion) { mutableStateOf<Int?>(null) }
+                                    var settingsDlStatus by remember(rel.latestVersion) { mutableStateOf<String?>(null) }
+                                    app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
+                                        result = rel,
+                                        downloadProgress = settingsDlProgress,
+                                        downloadStatus = settingsDlStatus,
+                                        onUpdate = {
+                                            val url = rel.releasePageUrl
+                                            if (url.endsWith(".apk", ignoreCase = true)) {
+                                                if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(updaterCtx)) {
+                                                    updateMsg = "Allow \"Install unknown apps\" then tap Update again"
+                                                    settingsDlStatus = updateMsg
+                                                    app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(updaterCtx)
+                                                } else {
+                                                    checkingUpdate = true
+                                                    settingsDlProgress = 0
+                                                    settingsDlStatus = "Starting download…"
+                                                    updateMsg = "Downloading ${rel.latestVersion}… 0%"
+                                                    updaterScope.launch {
+                                                        val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
+                                                            context = updaterCtx,
+                                                            apkUrl = url,
+                                                            versionTag = rel.latestVersion,
+                                                            onProgress = { pct ->
+                                                                settingsDlProgress = pct
+                                                                settingsDlStatus = "$pct% downloaded"
+                                                                updateMsg = "Downloading ${rel.latestVersion}… $pct%"
+                                                            },
+                                                        )
+                                                        checkingUpdate = false
+                                                        dl.onSuccess { apkFile ->
+                                                            settingsDlProgress = 100
+                                                            settingsDlStatus = "Opening installer…"
+                                                            updateMsg = "Opening installer for ${rel.latestVersion}…"
+                                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)
+                                                            pendingRelease = null
+                                                        }.onFailure { err ->
+                                                            settingsDlProgress = null
+                                                            settingsDlStatus = err.message ?: "Download failed"
+                                                            updateMsg = settingsDlStatus
+                                                        }
+                                                    }
+                                                }
+                                            } else if (url.isNotBlank()) {
+                                                pendingRelease = null
+                                                uriHandler.openUri(url)
+                                            }
+                                        },
+                                        onLater = {
+                                            pendingRelease = null
+                                            if (settingsDlProgress == null) onSnoozeUpdateLater()
+                                        },
+                                        onNeverRemind = {
+                                            pendingRelease = null
+                                            onNeverRemindUpdate(rel.latestVersion)
+                                        },
+                                    )
+                                }
+                            }
+                            item(key = "adv_selectable_backup") {
+                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                var selectedSections by remember {
+                                    mutableStateOf(app.dazzit.player.core.BackupSection.entries.toSet())
+                                }
+                                var backupStatus by remember { mutableStateOf<String?>(null) }
+                                val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        val ok = runCatching {
+                                            val payload = onBuildBackupJson(selectedSections)
+                                            ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
+                                                it.write(payload)
+                                            }
+                                        }.isSuccess
+                                        backupStatus = if (ok) {
+                                            "Exported ${selectedSections.size} section(s)"
+                                        } else {
+                                            "Export failed"
+                                        }
+                                    }
+                                }
+                                val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                ) { uri ->
+                                    if (uri != null) {
+                                        val text = runCatching {
+                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                                                it.readText()
+                                            }
+                                        }.getOrNull().orEmpty()
+                                        onApplyBackupJson(text, selectedSections).onSuccess { sum ->
+                                            backupStatus = "Restored ${sum.restoredSections.size}, skipped ${sum.skippedSections.size}"
+                                        }.onFailure { err ->
+                                            backupStatus = err.message ?: "Import failed"
+                                        }
+                                    }
+                                }
+                                app.dazzit.player.ui.components.SelectableBackupSettingsCard(
+                                    selectedSections = selectedSections,
+                                    statusMessage = backupStatus,
+                                    onToggleSection = { section, checked ->
+                                        selectedSections = if (checked) {
+                                            selectedSections + section
+                                        } else {
+                                            selectedSections - section
+                                        }
+                                    },
+                                    onExportBackup = { exportLauncher.launch("dazzit-backup.json") },
+                                    onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
+                                )
+                            }
+                            item(key = "grp_security_privacy") {
+                                SettingsSubmenuGroupCard(
+                                    title = "Security & Privacy",
+                                    valueBadge = if (settings.allowLocalHttpForModules) "Local HTTP On" else "HTTPS Only",
+                                    icon = Icons.Outlined.Security,
+                                    selected = selectedSubmenuId == "security_privacy",
+                                    expanded = expandedSubmenuId == "security_privacy",
+                                    tag = "settings_group_security_privacy",
+                                    onClick = { handleSubmenuTap("security_privacy") },
+                                ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.Security,
+                                        title = "Allow HTTP for local servers",
+                                        checked = settings.allowLocalHttpForModules,
+                                        tag = "settings_allow_local_http_toggle",
+                                        onToggle = onSetAllowLocalHttpForModules,
+                                    )
+                                    FactLine(
+                                        "Module Sandbox",
+                                        if (settings.allowLocalHttpForModules) {
+                                            "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
+                                        } else {
+                                            "Strict HTTPS only · loopback/RFC1918/link-local blocked"
+                                        },
+                                    )
+                                    val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                    FactLine(
+                                        "About",
+                                        "Dazz It! v${BuildConfig.VERSION_NAME} · Maintainer: androidoreo8 (jjjbal123@gmail.com)",
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/PRIVACY.md")
+                                                }
+                                            },
+                                        ) { Text("Privacy Policy") }
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/TERMS.md")
+                                                }
+                                            },
+                                        ) { Text("Terms") }
+                                        TextButton(
+                                            onClick = {
+                                                runCatching {
+                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/issues")
+                                                }
+                                            },
+                                        ) { Text("Report Issue") }
                                     }
                                 }
                             }
