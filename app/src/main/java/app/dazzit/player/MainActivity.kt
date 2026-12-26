@@ -2184,7 +2184,7 @@ private fun applyPreferredRefreshRate(
     }
 }
 
-@Composable
+@androidx.compose.runtime.Composable
 private fun renderEqScreen(
     uiState: app.dazzit.player.ui.DazzitUiState,
     vm: DazzitViewModel,

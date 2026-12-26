@@ -1,5 +1,11 @@
 # Status
 
+## Unreleased - Earmagination UI & DESIGN.md update
+
+- Polished `EarmaginationScreen.kt` (light/dark target curve colors + high-contrast amber icon badge, readable loading/error overlays over curves, identical-model status copy, left dB axis labels, tightened spacing) and cleaned an unused import in `EarmaginationPill.kt`.
+- Added Section 6 (*Current Refined Visual Look*) to `DESIGN.md`.
+- **Verification:** Kotlin compilation reached bytecode generation with no errors reported in `EarmaginationScreen.kt` or `EarmaginationPill.kt`, then failed on the pre-existing `MainActivity.kt` `MethodTooLargeException` (left untouched per task scope). `EarmaginationEngineTest` could not run because `:app:compileDebugKotlin` failed. Live Compose UI visuals are unverified on device.
+
 ## v1.0.13-nightly.9 - Smart Sync stop/intro guard, Liquid Glass perf, folders & codec badges (nightly, code 124)
 
 - Smart Lyric Sync & non-timestamped lyrics hold during intro melodies and add a **Stop Smart Sync / Stop Auto-Scroll** failsafe button.

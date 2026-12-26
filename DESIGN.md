@@ -92,3 +92,13 @@ After modifying any UI screen or shared component:
 - **One clear primary action per screen:** Never compete with 3 equal-weight filled buttons in the same row; pair `Filled` with `Tinted` / `Gray` / `Plain` (`HigButtonStyle`).
 - **Tactile motion restraint (`emilkowalski` / Apple physics):** Animate only `graphicsLayer` transforms/alpha with critically/tightly damped springs; reserve overshoot for flicks/toggles; cut motion cleanly when `!LocalDazzitMotion.current.enabled`.
 - **Self-review before finish:** Check every new/edited screen for (1) dead/unwired controls, (2) truncated copy or clipped headers on `480×640`, (3) inconsistent spacing/radius magic numbers, and (4) contrast on dark OLED surfaces.
+
+---
+
+## 6. Current Refined Visual Look
+- **Dark obsidian & themed surfaces:** OLED-first grouped backgrounds (`rememberHigColors()`) accented strictly by the active `MaterialTheme.colorScheme.primary`, preserving high text contrast across both `Daxx` and `Obby` shells.
+- **Liquid Glass & surface finishes:** Optical modes (`Liquid Glass`, `Acrylic`, `Frosted`, `Prism`, `Brushed metal`, `Y2K`) plus solid fallbacks (`Material 3`, `Matte`) share one global transparency slider (`20%–100%`) via `Modifier.higLiquidGlass(...)` and automatically drop blur/sheen under Performance Mode or low-end chipsets.
+- **Apple-smooth springs:** Critically damped springs (`higSnappySpring`, `higSmoothSpring`, `higToggleSpring`), instant press scaling (`higPressable`), and center-detent slider haptics keep interactions fluid while honoring `LocalDazzitMotion`.
+- **HIG controls:** Chrome uses `HigSheet`, `HigAlertDialog`, `HigPopoverMenu`, `HigSwitch`, `HigButton`, `HigListSection` / `HigListRow` / `HigToggleRow` / `HigSelectRow`, and `1px` `higHairline()` dividers over continuous squircle radii.
+- **Crisp codec badges:** `AudioCodecBadge` renders 1 dp-bordered technical plates with bold codec labels and tabular monospace detail segments (`FLAC · 24-bit · 44.1 kHz`, `DSD 128`, `AAC · 320 kbps`)—purely reflecting source metadata, never replacing `OutputStatus`.
+- **Flat-folder / drill-down clarity:** `FolderFileManager` pairs clear folder hierarchy, an up-navigation pill, breadcrumbs, artwork thumbnails, and a vertically morphing header with spring-driven horizontal drill-down transitions.

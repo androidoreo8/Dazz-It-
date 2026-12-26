@@ -163,6 +163,42 @@ object VerificationCatalog {
             title = "Prefer Local & Mixed Queue",
             criteria = "Confirm Prefer Local favors matching local lossless tracks and Mixed Queue gates queueing.",
         ),
+        VerificationCheckItem(
+            id = "beta_liquid_glass_perf",
+            phase = VerificationPhase.P4_1_STREAMING,
+            title = "Liquid Glass & transparency slider",
+            criteria = "Open player and queue with Liquid Glass on, test transparency slider (20–100%), and verify Performance Mode freezes motion and blur.",
+        ),
+        VerificationCheckItem(
+            id = "beta_shells_contrast_compact",
+            phase = VerificationPhase.P4_1_STREAMING,
+            title = "Daxx, Obby & Pixel contrast",
+            criteria = "Check bright and dark themes, hidden status bar battery strip, Pixel taskbar with a track loaded, and solid surface mode.",
+        ),
+        VerificationCheckItem(
+            id = "beta_dap_routing_mixxit",
+            phase = VerificationPhase.P4_1_STREAMING,
+            title = "DAP phone outs & Mixxit!",
+            criteria = "Test all wired sockets on your DAP, verify Mixxit! skips trailing dead air and overlaps cleanly when two decoders are available.",
+        ),
+        VerificationCheckItem(
+            id = "beta_folders_artwork_sdcard",
+            phase = VerificationPhase.P4_1_STREAMING,
+            title = "Folders, covers & SD recovery",
+            criteria = "Verify hierarchical folder drill-down, missing cover recovery after rescan, and library/playlist survival after card eject.",
+        ),
+        VerificationCheckItem(
+            id = "beta_lyrics_sync_speed_pitch",
+            phase = VerificationPhase.P4_1_STREAMING,
+            title = "Lyrics, Smart Sync & Speed/Pitch",
+            criteria = "Test intro hold guard, Stop Smart Sync button, per-track offset, and Speed & Pitch swipebar control.",
+        ),
+        VerificationCheckItem(
+            id = "beta_earmagination_autopeq",
+            phase = VerificationPhase.P4_1_STREAMING,
+            title = "Earmagination Auto-PEQ",
+            criteria = "Pick two models locked to one reviewer database, verify dual graph, auto-preamp, bit-perfect warning, and persistent return pill.",
+        ),
     )
 
     fun itemsFor(phase: VerificationPhase): List<VerificationCheckItem> =
