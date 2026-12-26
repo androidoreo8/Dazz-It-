@@ -1,5 +1,14 @@
 # Status
 
+## v1.0.15-nightly.1 - P1 foundation batch (nightly, code 134)
+
+- **Fullscreen lockscreen player:** Added `LockscreenPlayerActivity.kt` (registered in `AndroidManifest.xml`, API 27+ `setShowWhenLocked`/`setTurnScreenOn` with API 26 fallback, playback + unlock only).
+- **USB preferences per DAC:** Added `PerDacUsbPrefs.kt` + `PerDacUsbPrefsTest.kt` (5/5 passed).
+- **Full release-date sorting (#92):** Added `ReleaseDateSort.kt` + `ReleaseDateSortTest.kt` (4/4 passed).
+- **Multi-artist splitter:** Added `ArtistSplitter.kt` + `ArtistSplitterTest.kt` (6/6 passed).
+- **Graphic spectrum visualizer (#141):** Added `SpectrumVisualizerLayout.kt` (32-band live telemetry, Performance Mode freeze).
+- **Subsonic / OpenSubsonic client (#62):** Hardened `SubsonicClient.kt` (https/localhost rules, salted MD5, pure JSON parsers, all 7 URL builders) + `SubsonicClientTest.kt` (6/6 passed).
+
 ## v1.0.14-nightly.9 - dazu! clean-room .osb/.osu storyboard support (nightly, code 133)
 
 - Added clean-room osu! storyboard parser & timeline evaluator (`OsuStoryboard.kt`), bounded `.osz` / folder storyboard importer & store (`OsuBeatmapImporter.kt`, `ImportedOsuStore.kt`), and Compose renderer layer (`DazuStoryboardLayer.kt`) honoring Performance Mode.

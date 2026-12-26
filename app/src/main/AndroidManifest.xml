@@ -102,6 +102,13 @@
                 android:resource="@xml/usb_audio" />
         </activity-alias>
 
+        <activity
+            android:name=".ui.LockscreenPlayerActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:showOnLockScreen="true" />
+
         <service
             android:name=".hardware.PlaybackService"
             android:exported="false"
