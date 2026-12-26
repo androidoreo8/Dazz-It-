@@ -340,6 +340,8 @@ internal fun MusicHomeFeedList(
     onEnqueueTrack: (LibraryTrack) -> Unit,
     onLongPressTrack: (LibraryTrack) -> Unit = {},
     onRecap: () -> Unit,
+    onOpenRanking: () -> Unit = onRecap,
+    onOpenEarmagination: () -> Unit = {},
     onShareRecap: () -> Unit,
     onOpenCookieLogin: () -> Unit,
     onNavigateLibrary: () -> Unit,
@@ -393,12 +395,17 @@ internal fun MusicHomeFeedList(
         localRecPages,
         activeOrFirst?.id,
     ) {
-        RecommendationEngine.assembleHomeRecommendationSlides(
+        val base = RecommendationEngine.assembleHomeRecommendationSlides(
             mode = mode,
             youtubeRewind = feedState.youtubeRewind,
             youtubePages = feedState.youtubePages,
             localPages = localRecPages,
             activeLocalTrack = activeOrFirst,
+        )
+        base + HomeCardSlide(
+            id = "earmagination_hero",
+            title = "Earmagination",
+            sourceTag = "Auto-PEQ",
         )
     }
 
@@ -578,11 +585,15 @@ internal fun MusicHomeFeedList(
                             onViewRecap = onRecap,
                             onShareRecap = onShareRecap,
                             onPlaySlide = {
-                                val tracks = slide.tracks
-                                if (tracks.isNotEmpty()) {
-                                    vm.playTrackList(tracks, 0, false)
+                                if (slide.id == "earmagination_hero") {
+                                    onOpenEarmagination()
                                 } else {
-                                    onRecap()
+                                    val tracks = slide.tracks
+                                    if (tracks.isNotEmpty()) {
+                                        vm.playTrackList(tracks, 0, false)
+                                    } else {
+                                        onRecap()
+                                    }
                                 }
                             },
                         )
@@ -1548,7 +1559,7 @@ private fun HomeRecommendationCardPage(
                         modifier = Modifier
                             .applePressScale(0.92f)
                             .clip(RoundedCornerShape(999.dp))
-                            .clickable(onClick = onViewRecap)
+                            .clickable(onClick = onOpenRanking)
                             .testTag("home_hero_ranking_btn"),
                     ) {
                         Text(

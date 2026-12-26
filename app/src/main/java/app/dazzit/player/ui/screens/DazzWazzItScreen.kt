@@ -166,6 +166,7 @@ fun DazzWazzItScreen(
     onSelectTrack: (LibraryTrack) -> Unit,
     onAddFiles: () -> Unit,
     isPlayerOverlayOpen: Boolean = false,
+    openLeaderboardInitially: Boolean = false,
     recapAudioState: RecapStoryAudioState = RecapStoryAudioState.Idle,
     onSyncRecapAudio: (topStatId: String?, muted: Boolean, paused: Boolean) -> Unit = { _, _, _ -> },
     onExitRecapAudio: (allowResume: Boolean) -> Unit = {},
@@ -192,13 +193,9 @@ fun DazzWazzItScreen(
         mutableStateOf(RecapLeaderboardStore.loadCompetitors(context))
     }
     var leaderboardMetric by remember { mutableStateOf(LeaderboardMetric.MINUTES) }
-    val visibleTabs = remember(competitors.size) {
-        if (competitors.isNotEmpty()) JournalTab.entries
-        else JournalTab.entries.filter { it != JournalTab.LEADERBOARD }
-    }
-    var activeTab by remember { mutableStateOf(JournalTab.STORIES) }
-    if (activeTab == JournalTab.LEADERBOARD && competitors.isEmpty()) {
-        activeTab = JournalTab.STORIES
+    val visibleTabs = remember { JournalTab.entries }
+    var activeTab by remember(openLeaderboardInitially) {
+        mutableStateOf(if (openLeaderboardInitially) JournalTab.LEADERBOARD else JournalTab.STORIES)
     }
 
     var selectedRange by remember { mutableStateOf(JournalRange.ALL) }

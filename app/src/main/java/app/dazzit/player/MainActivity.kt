@@ -194,6 +194,7 @@ object ProbeRoute
 
 @Serializable
 object DazzWazzItRoute
+private var openRankingOnNextRecap = false
 
 @Serializable
 object InnerTubeLoginRoute
@@ -1077,6 +1078,7 @@ class MainActivity : ComponentActivity() {
                                 },
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
                                 isPlayerOverlayOpen = isPlayerExpanded || isNowPlayingRoute,
+                                openLeaderboardInitially = openRankingOnNextRecap,
                                 recapAudioState = recapAudioState,
                                 onSyncRecapAudio = vm::syncRecapStoryAudio,
                                 onExitRecapAudio = vm::exitRecapStoryAudio,
@@ -2027,7 +2029,15 @@ private fun renderHomeScreen(
     onShareRecap: () -> Unit,
 ) {
     HomeScreen(
-        onRecap = { navController.navigate(DazzWazzItRoute) },
+        onRecap = {
+            openRankingOnNextRecap = false
+            navController.navigate(DazzWazzItRoute)
+        },
+        onOpenRanking = {
+            openRankingOnNextRecap = true
+            navController.navigate(DazzWazzItRoute)
+        },
+        onOpenEarmagination = { navController.navigate(EarmaginationRoute) },
         uiState = uiState,
         onOpenNowPlaying = onOpenNowPlaying,
         onNavigateTab = onNavigateTab,

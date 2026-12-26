@@ -54,6 +54,8 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 @Composable
 fun HomeScreen(
     onRecap: () -> Unit,
+    onOpenRanking: () -> Unit = onRecap,
+    onOpenEarmagination: () -> Unit = {},
     uiState: DazzitUiState,
     onOpenNowPlaying: () -> Unit,
     onNavigateTab: (PrimaryNavTab) -> Unit,
@@ -185,6 +187,8 @@ fun HomeScreen(
                                 onEnqueueTrack = onEnqueueTrack,
                                 onLongPressTrack = openHomeSpotlight,
                                 onRecap = onRecap,
+                                onOpenRanking = onOpenRanking,
+                                onOpenEarmagination = onOpenEarmagination,
                                 onShareRecap = onShareRecap,
                                 onOpenCookieLogin = onOpenCookieLogin,
                                 onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },

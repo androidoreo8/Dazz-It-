@@ -102,3 +102,12 @@ After modifying any UI screen or shared component:
 - **HIG controls:** Chrome uses `HigSheet`, `HigAlertDialog`, `HigPopoverMenu`, `HigSwitch`, `HigButton`, `HigListSection` / `HigListRow` / `HigToggleRow` / `HigSelectRow`, and `1px` `higHairline()` dividers over continuous squircle radii.
 - **Crisp codec badges:** `AudioCodecBadge` renders 1 dp-bordered technical plates with bold codec labels and tabular monospace detail segments (`FLAC · 24-bit · 44.1 kHz`, `DSD 128`, `AAC · 320 kbps`)—purely reflecting source metadata, never replacing `OutputStatus`.
 - **Flat-folder / drill-down clarity:** `FolderFileManager` pairs clear folder hierarchy, an up-navigation pill, breadcrumbs, artwork thumbnails, and a vertically morphing header with spring-driven horizontal drill-down transitions.
+
+---
+
+## 7. Anti-Slop Checklist (Inspired by `unslop-ui`)
+- **No filler subtitles:** Delete helper text that only restates the title.
+- **No fake status badges or dots:** Only show "LIVE", pulsing dots, or pills when reflecting real live state.
+- **No uppercase eyebrow noise:** Skip decorative small-caps labels above headings unless they group real sections.
+- **No nested card-in-card chrome:** One clean grouped surface per section with `1px` `higHairline()` dividers.
+- **Short, plain labels:** Prefer scannable everyday words and generous spacing over decorative gradients.
