@@ -88,6 +88,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import app.dazzit.player.ui.hig.LiquidGlassStyle
+import app.dazzit.player.ui.hig.higLiquidGlass
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
@@ -1095,10 +1097,8 @@ fun StitchMiniplayerCard(
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = adaptive.miniplayerMinHeight)
                 .height(IntrinsicSize.Min)
-                .clip(cardShape)
+                .higLiquidGlass(style = LiquidGlassStyle.MiniPlayer, shape = cardShape)
                 .clipToBounds()
-                .background(MaterialTheme.colorScheme.surfaceContainer)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
                 .testTag("miniplayer_card"),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1609,11 +1609,12 @@ fun StitchPrimaryNavBar(
         resolveCollapsedLeftNavTab(activeTab, previousTab)
     }
 
+    val navShape = RoundedCornerShape(14.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp)
-            .clip(RoundedCornerShape(12.dp)),
+            .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = navShape),
     ) {
         if (showBatteryBar) {
             // Subtle Apple-style gradient battery wash blending smoothly into the nav bar

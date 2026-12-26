@@ -65,6 +65,8 @@ import app.dazzit.player.ui.hig.HigProgressBar
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.LiquidGlassStyle
+import app.dazzit.player.ui.hig.higLiquidGlass
 import app.dazzit.player.ui.hig.higMaterial
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.higPressable
@@ -148,7 +150,7 @@ fun ObbyFloatingIconNavBar(
                     shape = pillShape
                     clip = false
                 }
-                .higMaterial(material = HigMaterial.Thin, shape = pillShape)
+                .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = pillShape)
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("obby_floating_nav_bar"),
         ) {
@@ -269,7 +271,7 @@ fun FirstLaunchShellPickerDialog(
                     this.shape = shape
                     clip = false
                 }
-                .higMaterial(material = HigMaterial.Thick, shape = shape)
+                .higLiquidGlass(style = LiquidGlassStyle.Overlay, shape = shape)
                 .padding(20.dp)
                 .testTag("first_launch_shell_picker"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -394,7 +396,7 @@ fun ObbyFloatingMiniplayer(
                     if (barBgOverride != null) {
                         Modifier.clip(pillShape).background(barBgOverride)
                     } else {
-                        Modifier.higMaterial(material = HigMaterial.Regular, shape = pillShape)
+                        Modifier.higLiquidGlass(style = LiquidGlassStyle.MiniPlayer, shape = pillShape)
                     },
                 )
                 .pointerInput(Unit) {

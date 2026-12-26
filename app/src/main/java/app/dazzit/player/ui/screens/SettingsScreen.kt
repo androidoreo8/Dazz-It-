@@ -394,6 +394,7 @@ fun SettingsScreen(
     onSeekTo: (Long) -> Unit = {},
     onPreviewAppUpdate: (Boolean) -> Unit = {},
     onSetDeepPerformanceMode: (Boolean) -> Unit = {},
+    onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
     onSetSeamlessQualityUpgrade: (Boolean) -> Unit = {},
     onSetDirectSourceStream: (Boolean) -> Unit = {},
@@ -1686,8 +1687,10 @@ fun SettingsScreen(
                             item(key = "adv_perf_and_fps") {
                                 app.dazzit.player.ui.components.PerformanceAndFpsSettingsCard(
                                     deepPerformanceMode = settings.deepPerformanceMode,
+                                    liquidGlassEnabled = settings.liquidGlassEnabled,
                                     refreshRateTarget = settings.displayRefreshRateTarget,
                                     onToggleDeepPerformance = onSetDeepPerformanceMode,
+                                    onToggleLiquidGlass = onSetLiquidGlassEnabled,
                                     onSelectRefreshRate = onSetDisplayRefreshRateTarget,
                                 )
                             }

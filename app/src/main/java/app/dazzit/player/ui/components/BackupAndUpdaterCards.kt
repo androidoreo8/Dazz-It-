@@ -101,6 +101,8 @@ fun PerformanceAndFpsSettingsCard(
     refreshRateTarget: DisplayRefreshRateTarget,
     onToggleDeepPerformance: (Boolean) -> Unit,
     onSelectRefreshRate: (DisplayRefreshRateTarget) -> Unit,
+    liquidGlassEnabled: Boolean = true,
+    onToggleLiquidGlass: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -115,6 +117,17 @@ fun PerformanceAndFpsSettingsCard(
                 checked = deepPerformanceMode,
                 onCheckedChange = onToggleDeepPerformance,
                 testTag = "deep_performance_mode_toggle",
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(vertical = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            )
+            AppleToggleRow(
+                title = "Liquid Glass",
+                subtitle = "Frosted glass blur, curved sheen, and specular rim on floating bars in both shells.",
+                checked = liquidGlassEnabled,
+                onCheckedChange = onToggleLiquidGlass,
+                testTag = "liquid_glass_toggle",
             )
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),

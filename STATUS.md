@@ -1,6 +1,14 @@
 # Status
 
-## v1.0.13-nightly.3 - Fluid interface overhaul (local build, code 118)
+## v1.0.13-nightly.4 - Liquid Glass across Daxx and Obby (nightly, code 119)
+
+- Added `app/src/main/java/app/dazzit/player/ui/hig/HigLiquidGlass.kt` with `LiquidGlassStyle` (`NavPill`, `MiniPlayer`, `Overlay`), `Modifier.higLiquidGlass(...)` (Haze frosted blur, curved inner luminance sheen, diagonal Fresnel specular rim), `LocalLiquidGlassEnabled`, and standalone API 33+ `LiquidGlassAgsl` refraction/dispersion shader source.
+- Added a persisted **Liquid Glass** toggle (default on) under **Settings → Advanced** below Performance Mode (`SettingsRepository.liquidGlassEnabled`, `DazzitViewModel.setLiquidGlassEnabled`, `testTag = "liquid_glass_toggle"`). Turning it off drops blur, curved sheen, and Fresnel rim in favor of a flat translucent tint + hairline border.
+- Wired Liquid Glass into both app shells: `ObbyShellChrome.kt` (floating nav pill, miniplayer bar, first-launch picker) and `StitchChrome.kt` (`StitchMiniplayerCard`, `StitchPrimaryNavBar`).
+- Gated cleanly behind `LocalDeepPerformanceMode.current` and `LowEndChipsetProfile.disableHeavyBlur`.
+- Documented Astra 6.3 upgrade path in `docs/LIQUID-GLASS-HANDOFF.md`.
+
+## v1.0.13-nightly.3 - Fluid interface overhaul (nightly, code 118)
 
 - Added Cluster physics (`ClusterPhysics.kt`), `ClusterLaunch.kt`, progressive swipe blur and layered depth (`HigDepth.kt`), `SliderFeedback.kt`, `BrowsePolish.kt`, and spring/haptic updates across Daxx and Obby controls and navigation.
 - Fixed `ClusterPhysicsTest.cascadeFieldStaysAnchoredAtCenterAndTrailsOutwardThenSettles` where `maxLagPx = 120f` clamped all three spring bands on the first 16 ms step toward `200f`; now checks uncapped ordering with `240f` and verifies clamping at `120f`.

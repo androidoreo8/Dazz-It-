@@ -4543,6 +4543,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         app.dazzit.player.core.SmartLyricSyncManager(getApplication())
     }
 
+    fun setLiquidGlassEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepo.setLiquidGlassEnabled(enabled)
+            _uiState.update {
+                it.copy(transientStatus = if (enabled) "Liquid Glass on" else "Liquid Glass off")
+            }
+        }
+    }
+
     fun setDeepPerformanceMode(enabled: Boolean) {
         viewModelScope.launch {
             settingsRepo.setDeepPerformanceMode(enabled)

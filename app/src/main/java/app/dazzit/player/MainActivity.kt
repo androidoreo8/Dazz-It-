@@ -615,6 +615,7 @@ class MainActivity : ComponentActivity() {
                         ),
                     app.dazzit.player.ui.screens.LocalAudioTools provides vm,
                     app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
+                    app.dazzit.player.ui.hig.LocalLiquidGlassEnabled provides uiState.settings.liquidGlassEnabled,
                     app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
                     app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
                 ) {
@@ -1426,6 +1427,7 @@ class MainActivity : ComponentActivity() {
                                 onSeekTo = vm::seekTo,
                                 onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
                                 onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
+                                onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
                                 onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
                                 onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
                                 onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,
