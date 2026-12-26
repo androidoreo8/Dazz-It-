@@ -142,9 +142,9 @@ class WaveLyricsVinylReelOverhaulTest {
         for ((w, h) in cases) {
             val g = computeEdgeTonearmGeometry(w, h)
             val isLandscape = w > h * 1.1f
-            val expectedTopInset = if (isLandscape) h * 0.05f else h * 0.06f
-            val expectedBottomRim = if (isLandscape) h * 0.93f else h * 0.90f
-            val expectedRightRim = if (isLandscape) g.discRadiusPx * 1.42f else w * 0.82f
+            val expectedTopInset = if (isLandscape) h * 0.05f else 0f
+            val expectedBottomRim = if (isLandscape) h * 0.93f else minOf(h * 0.42f, w * 0.585f) * 2f
+            val expectedRightRim = if (isLandscape) g.discRadiusPx * 1.42f else w * 0.76f
             assertEquals("Top inset", expectedTopInset, g.discCenter.y - g.discRadiusPx, 0.5f)
             assertEquals("Bottom rim", expectedBottomRim, g.discCenter.y + g.discRadiusPx, 0.5f)
             assertEquals("Right rim", expectedRightRim, g.discCenter.x + g.discRadiusPx, 0.5f)
