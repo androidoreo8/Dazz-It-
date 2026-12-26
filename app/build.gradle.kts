@@ -39,8 +39,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 115
-        versionName = "1.0.12-nightly.9"
+        versionCode = 116
+        versionName = "1.0.13-nightly.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -151,6 +151,8 @@ dependencies {
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services)
     implementation(libs.googleid)
+    implementation("com.google.mlkit:translate:17.0.3")
+    implementation("com.google.mlkit:language-id:17.0.6")
     implementation(libs.kotlinx.coroutines.play.services)
 
     // Retain preview tooling in Android Studio, omit it from CI device builds.

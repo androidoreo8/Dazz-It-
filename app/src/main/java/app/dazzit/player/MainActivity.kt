@@ -595,6 +595,13 @@ class MainActivity : ComponentActivity() {
                 onPlayerUiSfx = vm::playPlayerUiSfx,
             ) {
                 CompositionLocalProvider(
+                    app.dazzit.player.ui.components.LocalLyricTranslation provides
+                        app.dazzit.player.ui.components.rememberLyricTranslation(
+                            uiState.activeLyrics,
+                            uiState.settings.translateLyrics && (uiState.showLyrics || uiState.settings.showBottomLyricsCaption),
+                            uiState.settings.lyricLanguage,
+                        ),
+                    app.dazzit.player.ui.screens.LocalAudioTools provides vm,
                     app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
                     app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
                     app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,

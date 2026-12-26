@@ -1269,7 +1269,7 @@ fun FileInfoSheet(
             add(
                 StreamInfoRowItem(
                     "Tuning",
-                    if (uiState.settings.tuning432.enabled) "432 Hz" else "440 Hz",
+                    uiState.settings.tuning432.referenceLabel,
                 ),
             )
             if (uiState.settings.tubeAmp.enabled) {
@@ -2546,7 +2546,7 @@ fun PlayerMoreActionsSheet(
     onDismiss: () -> Unit,
 ) {
     val complementary = remember(activeDockIds) {
-        PlayerDockAction.complementaryMoreActions(activeDockIds)
+        PlayerDockAction.complementaryMoreActions(activeDockIds).filterNot { it == PlayerDockAction.EQUALIZER }
     }
 
     Column(
@@ -2593,14 +2593,11 @@ fun PlayerMoreActionsSheet(
             }
         }
 
-        if (complementary.isEmpty()) {
-            Text(
-                text = "All actions are already in your swipe bar.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(vertical = 12.dp),
-            )
-        } else {
+        PlayerAudioTools {
+            onDismiss()
+            onExecuteAction(PlayerDockAction.EQUALIZER)
+        }
+        if (complementary.isNotEmpty()) {
             complementary.forEach { action ->
                 val item = action.toXmbDockAction(isLiked = isLiked, sleepTimerMinutes = sleepTimerMinutes)
                 Row(

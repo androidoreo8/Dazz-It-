@@ -58,8 +58,13 @@ internal class PcmEffects {
             dacSettings = ladder
             dac = if (ladder.isAudiblyChanging()) R2rDacProcessor(ladder, rate, channels) else null
         }
-        if (!tuning.enabled || tuning.speedChangeEnabled) pitch = null
-        else if (changed || pitch == null) pitch = Tuning432Processor(rate, channels)
+        val shift = tuning.shiftRatio
+        if (shift == 1.0) {
+            pitch = null
+        } else {
+            if (changed || pitch == null) pitch = Tuning432Processor(rate, channels)
+            pitch?.setShiftRatio(shift)
+        }
         val balanceActive = abs(globalChannelBalance) > 0.005f
         val compActive = globalCompressorMode != EasyEqCompressorMode.OFF
         val limiterActive = globalOutputLimiter

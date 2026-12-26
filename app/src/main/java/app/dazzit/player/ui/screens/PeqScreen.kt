@@ -6,6 +6,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import app.dazzit.player.ui.prepareProfile
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -129,34 +137,46 @@ fun PeqScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showFullscreenCurve by remember { mutableStateOf(false) }
     var activeTab by remember { mutableStateOf(DspSectionTab.EASY_EQ) }
-    var importNameDraft by remember { mutableStateOf("Custom AutoEq") }
-    var importTextDraft by remember {
-        mutableStateOf("Preamp: -4.0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 4.0 dB Q 1.41")
-    }
-    val pickApoFileLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            val fileName = runCatching {
-                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                    if (c.moveToFirst()) c.getString(0) else null
-                }
-            }.getOrNull()?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Imported AutoEq"
-            val text = runCatching {
-                context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()
-            if (!text.isNullOrBlank()) {
-                importNameDraft = fileName
-                importTextDraft = text
-                if (onImportText(fileName, text)) {
-                    showImportDialog = false
-                } else {
-                    showImportDialog = true
+    var importNameDraft by remember { mutableStateOf("") }
+    var importTextDraft by remember { mutableStateOf("") }
+    var readError by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val pickApoFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            loading = true
+            readError = null
+            importTextDraft = ""
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = context.contentResolver
+                    val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                        if (it.moveToFirst()) it.getString(0) else null
+                    }?.substringBeforeLast('.').orEmpty()
+                    val text = checkNotNull(resolver.openInputStream(uri)).bufferedReader().use { reader ->
+                        val buffer = CharArray(4096)
+                        buildString {
+                            while (true) {
+                                val count = reader.read(buffer)
+                                if (count < 0) break
+                                require(length + count <= 512 * 1024) { "Profile exceeds 512 KiB." }
+                                append(buffer, 0, count)
+                            }
+                        }
+                    }
+                    require(text.isNotBlank()) { "The file is empty." }
+                    name to text
                 }
             }
+            result.onSuccess { (name, text) ->
+                importNameDraft = name
+                importTextDraft = text
+            }.onFailure { readError = it.message ?: "Could not read this file." }
+            loading = false
         }
     }
     val sampleRate = uiState.activeTrack?.format?.sampleRate ?: 48_000
+    val linkedProfile = LocalAudioTools.current?.peqLibrary?.assigned?.collectAsState()?.value
     val pinnedForDevice = uiState.settings.deviceEqBindings[uiState.activeOutputDeviceType.name]
     val dspExtras = uiState.dspExtras()
     val effectiveCurvePreset = remember(uiState.eqEnabled, uiState.eqPreset, dspExtras) {
@@ -179,7 +199,7 @@ fun PeqScreen(
     val toneActive = uiState.settings.toneEnabled && (kotlin.math.abs(uiState.settings.bassDb) > 0.01f || kotlin.math.abs(uiState.settings.trebleDb) > 0.01f)
     val eqActiveInChain = peqActive || geqActive || toneActive
     val otherDspModules = buildList {
-        if (uiState.settings.tuning432.enabled) add(if (uiState.settings.tuning432.speedChangeEnabled) "432 Hz Varispeed" else "432 Hz Pitch")
+        if (uiState.settings.tuning432.enabled) add(uiState.settings.tuning432.summaryLabel)
         if (uiState.settings.tubeAmp.isAudiblyChanging()) add("Tube Amp")
         if (uiState.settings.r2rDac.isAudiblyChanging()) add("R2R DAC")
         if (uiState.settings.ditherSettings.enabled) add("Dither")
@@ -263,7 +283,9 @@ fun PeqScreen(
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
-                                    text = if (pinnedForDevice != null) {
+                                    text = if (linkedProfile != null) {
+                                        "Linked profile \u00b7 $linkedProfile"
+                                    } else if (pinnedForDevice != null) {
                                         "${pinnedForDevice.presetName} (${if (pinnedForDevice.enabled) "ON" else "OFF"})"
                                     } else {
                                         "None pinned"
@@ -288,7 +310,7 @@ fun PeqScreen(
                                     .weight(1f)
                                     .testTag("eq_pin_device_button"),
                             ) {
-                                Text("Pin to ${uiState.activeOutputDeviceType.name.replace('_', ' ')}")
+                                Text(if (linkedProfile != null) "Pin fallback" else "Pin to ${uiState.activeOutputDeviceType.name.replace('_', ' ')}")
                             }
                             if (pinnedForDevice != null) {
                                 TextButton(
@@ -301,6 +323,16 @@ fun PeqScreen(
                         }
                     }
                 }
+
+                item(key = "profile_import") {
+                    app.dazzit.player.ui.hig.HigNavigationRow(
+                        title = "Import PEQ",
+                        subtitle = "AutoEQ, Peace or Squiglink \u00b7 TXT or JSON",
+                        onClick = { showImportDialog = true },
+                        modifier = Modifier.testTag("eq_import_button"),
+                    )
+                }
+                item(key = "profile_library") { SavedProfiles() }
 
                 item {
                     // Unified Frequency response curve (gesture-locked inline; edit in Fullscreen)
@@ -426,7 +458,7 @@ fun PeqScreen(
                                     label = "Preamp (dB)",
                                     valueText = String.format(Locale.US, "%.1f", uiState.eqPreset.preampDb),
                                     allowNegative = true,
-                                    onCommit = { v -> onPreampChange(v.coerceIn(-24f, 12f)) },
+                                    onCommit = { v -> onPreampChange(v.coerceIn(-40f, 12f)) },
                                     modifier = Modifier.width(140.dp).testTag("peq_preamp_input"),
                                 )
                                 TextButton(onClick = onAutoPreamp) {
@@ -437,16 +469,6 @@ fun PeqScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                OutlinedButton(
-                                    onClick = { showImportDialog = true },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("eq_import_button"),
-                                ) {
-                                    Icon(Icons.Outlined.UploadFile, contentDescription = null)
-                                    Spacer(modifier = Modifier.padding(4.dp))
-                                    Text("Import AutoEq")
-                                }
                                 OutlinedButton(
                                     onClick = { showExportDialog = true },
                                     modifier = Modifier
@@ -568,16 +590,31 @@ fun PeqScreen(
     }
 
     if (showImportDialog) {
+        val tools = LocalAudioTools.current
+        val library = tools?.peqLibrary
+        val saved = library?.profiles?.collectAsState()?.value.orEmpty()
+        val preview by produceState<Result<PeqPreset>?>(null, importTextDraft, importNameDraft, sampleRate, dspExtras) {
+            value = null
+            if (importTextDraft.isNotBlank()) {
+                kotlinx.coroutines.delay(150)
+                value = withContext(Dispatchers.Default) {
+                    runCatching { uiState.prepareProfile(importNameDraft, importTextDraft) }
+                }
+            }
+        }
+        val candidate = preview?.getOrNull()
+        val replaces = saved.any { it.name == candidate?.name }
         app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showImportDialog = false },
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Import EQ preset", style = MaterialTheme.typography.titleMedium)
+                Text("Import PEQ", style = MaterialTheme.typography.titleMedium)
                 app.dazzit.player.ui.hig.HigButton(
-                    text = "Pick .txt File",
+                    text = if (loading) "Reading..." else "Choose TXT or JSON",
+                    enabled = !loading,
                     onClick = { pickApoFileLauncher.launch(arrayOf("text/*", "*/*")) },
                     style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
                     modifier = Modifier.fillMaxWidth().testTag("eq_pick_file_button"),
@@ -591,13 +628,17 @@ fun PeqScreen(
                 )
                 OutlinedTextField(
                     value = importTextDraft,
-                    onValueChange = { importTextDraft = it },
-                    label = { Text("APO text") },
-                    minLines = 5,
-                    maxLines = 10,
+                    onValueChange = { readError = null; importTextDraft = it.take(512 * 1024) },
+                    label = { Text("Paste filters or JSON") },
+                    minLines = 2,
+                    maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                uiState.eqError?.let {
+                candidate?.let { preset ->
+                    Text("${preset.bands.count { it.enabled }} active filters \u00b7 Preamp ${preset.preampDb} dB")
+                    PeqResponseCurve(preset, sampleRate, true, null)
+                }
+                (readError ?: preview?.exceptionOrNull()?.message)?.let {
                     Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -608,8 +649,16 @@ fun PeqScreen(
                         modifier = Modifier.weight(1f),
                     )
                     app.dazzit.player.ui.hig.HigButton(
-                        text = "Import",
-                        onClick = { if (onImportText(importNameDraft, importTextDraft)) showImportDialog = false },
+                        text = if (replaces) "Replace & apply" else "Save & apply",
+                        enabled = candidate != null && !loading,
+                        onClick = {
+                            if (candidate != null && (tools?.saveAndActivate(candidate) ?: onImportText(importNameDraft, importTextDraft))) {
+                                showImportDialog = false
+                                activeTab = DspSectionTab.PARAMETRIC
+                                importTextDraft = ""
+                                importNameDraft = ""
+                            } else readError = "Could not save this profile."
+                        },
                         style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                         modifier = Modifier.weight(1f),
                     )
@@ -658,7 +707,7 @@ private fun PeqResponseCurve(
     preset: PeqPreset,
     sampleRate: Int,
     enabled: Boolean,
-    onOpenFullscreen: () -> Unit,
+    onOpenFullscreen: (() -> Unit)?,
 ) {
     val motion = LocalDazzitMotion.current
     val lineColor by animateColorAsState(
@@ -687,7 +736,7 @@ private fun PeqResponseCurve(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text("±18 dB", style = MonoSmStyle, color = MaterialTheme.colorScheme.outline)
-                TextButton(
+                if (onOpenFullscreen != null) TextButton(
                     onClick = onOpenFullscreen,
                     modifier = Modifier.testTag("peq_open_fullscreen_button"),
                 ) {

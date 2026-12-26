@@ -231,18 +231,19 @@ internal fun LyricsCustomizationSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsSwitchRow(
             icon = Icons.Outlined.Translate,
-            title = "Auto-Romanize (Context CJK)",
+            title = "Romanized lyrics",
             checked = settings.autoRomanizeLyrics,
             tag = "${tagPrefix}lyrics_auto_romanize",
             onToggle = onSetAutoRomanizeLyrics,
         )
         SettingsSwitchRow(
             icon = Icons.Outlined.Translate,
-            title = "Swap Romanization as Main Text",
+            title = "Romanization first",
             checked = settings.swapRomanizationAsMain,
             tag = "${tagPrefix}lyrics_swap_romanization",
             onToggle = onSetSwapRomanizationAsMain,
         )
+        app.dazzit.player.ui.components.LyricLanguageSettings()
         SettingsSwitchRow(
             icon = Icons.Outlined.Subtitles,
             title = "Bottom Captions",
@@ -330,26 +331,10 @@ internal fun LyricsCustomizationSection(
             onToggle = onSetOnlineLyricsEnabled,
         )
 
-        SectionHeader("Lyrics Window UI", modifier = Modifier.padding(top = 6.dp))
-        LyricsWindowStyle.simplifiedEntries.forEach { windowStyle ->
-            val (label, desc) = when (windowStyle) {
-                LyricsWindowStyle.APPLE_MUSIC -> "Default (Editorial)" to "Large left-aligned type, spring lock & depth blur"
-                LyricsWindowStyle.KARAOKE_STAGE -> "Karaoke Stage" to "Centered dual-line stage with live phrase progress bar"
-                LyricsWindowStyle.SPOTIFY -> "Spotify Card" to "Bold solid dominant-color card, zero blur"
-                LyricsWindowStyle.YOUTUBE_MUSIC -> "YouTube Clean" to "Compact hairline bar built for high density & DAPs"
-                LyricsWindowStyle.CINEMA -> "Cinema Focus" to "Single centered line with slow filmic cross-dissolve"
-                else -> windowStyle.title to windowStyle.subtitle
-            }
-            SelectableOptionCard(
-                icon = Icons.Outlined.Lyrics,
-                title = label,
-                subtitle = desc,
-                badge = null,
-                selected = settings.lyricsWindowStyle == windowStyle,
-                tag = "${tagPrefix}lyrics_window_${windowStyle.name.lowercase(Locale.US)}",
-                onClick = { onSetLyricsWindowStyle(windowStyle) },
-            )
-        }
+        SectionHeader("Lyrics style", modifier = Modifier.padding(top = 6.dp))
+        app.dazzit.player.ui.components.LyricStyleGallery(
+            settings.lyricsWindowStyle, onSetLyricsWindowStyle, tagPrefix,
+        )
 
         val behavior = settings.lyricsBehavior
         SettingsSwitchRow(

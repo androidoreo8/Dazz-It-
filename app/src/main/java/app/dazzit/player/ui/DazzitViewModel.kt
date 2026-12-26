@@ -512,6 +512,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         isEnabled = { _uiState.value.settings.spotifyUnofficialEnabled },
     )
     val uiState: StateFlow<DazzitUiState> = _uiState.asStateFlow()
+    val peqLibrary by lazy { PeqLibrary(application, ::activateProfile) }
+
+    fun activateProfile(preset: PeqPreset) = equalizer.activateProfile(preset)
+
+    fun saveAndActivate(preset: PeqPreset): Boolean {
+        if (!peqLibrary.save(preset)) return false
+        activateProfile(preset)
+        return true
+    }
 
     private val observer = object : PlaybackObserver {
         override fun onStateChanged(state: PlaybackState) {
@@ -991,6 +1000,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         viewModelScope.launch(startupExceptionHandler) {
             settingsRepo.settingsFlow.collect { settings ->
+                val enableBindings = !settingsReady || !_uiState.value.settings.autoSwitchEqByDevice
                 PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
                 settings.customLrcUris.forEach { (id, uriStr) ->
                     runCatching { Uri.parse(uriStr) }.getOrNull()?.let { customLrcUris[id] = it }
@@ -1021,7 +1031,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 }
                 syncDspChain(settings = settings)
                 val devType = _uiState.value.activeOutputDeviceType
-                if (lastAppliedDeviceType == null && settings.autoSwitchEqByDevice) {
+                if (enableBindings && settings.autoSwitchEqByDevice) {
                     applyDeviceEqBindingIfPresent(devType, settings)
                 }
             }
@@ -3584,7 +3594,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun updateBand(index: Int, band: PeqBand) = equalizer.updateBand(index, band)
     fun addBand() = equalizer.addBand()
     fun removeBand(index: Int) = equalizer.removeBand(index)
-    fun importPeqText(name: String, text: String): Boolean = equalizer.importPeqText(name, text)
+    fun importPeqText(name: String, text: String): Boolean = runCatching {
+        saveAndActivate(_uiState.value.prepareProfile(name, text))
+    }.getOrElse { error ->
+        _uiState.update { it.copy(eqError = error.message ?: "Invalid profile") }
+        false
+    }
     fun exportCurrentPeqText(): String = equalizer.exportCurrentPeqText()
     fun setGraphicEqEnabled(enabled: Boolean) = equalizer.setGraphicEqEnabled(enabled)
     fun updateGraphicEqBand(index: Int, gainDb: Float) = equalizer.updateGraphicEqBand(index, gainDb)
@@ -3743,6 +3758,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private fun refreshActiveOutputDevice(autoApplyEq: Boolean) {
         val info = audioProbe.activeOutputDeviceInfo()
+        val routeChanged = peqLibrary.refresh()
         val prevType = lastAppliedDeviceType
         lastAppliedDeviceType = info.deviceType
         val activeFmt = _uiState.value.activeTrack?.let { hardwareTargetFormatFor(it, _uiState.value.settings) }
@@ -3759,12 +3775,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             )
         }
         val settings = _uiState.value.settings
-        if (autoApplyEq && settings.autoSwitchEqByDevice && prevType != info.deviceType) {
+        if (autoApplyEq && settings.autoSwitchEqByDevice && (routeChanged || prevType != info.deviceType)) {
             applyDeviceEqBindingIfPresent(info.deviceType, settings)
         }
     }
 
     private fun applyDeviceEqBindingIfPresent(deviceType: OutputDeviceType, settings: UserSettings) {
+        if (peqLibrary.activateAssigned()) return
         val binding = settings.deviceEqBindings[deviceType.name] ?: return
         val parsed = runCatching {
             PeqEngine.parseText(binding.presetName, binding.apoText)
@@ -3956,6 +3973,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private fun syncReplayGainAndReevaluateFidelity() {
         syncDspChain()
+    }
+
+    fun setLyricTranslation(enabled: Boolean, language: String) {
+        _uiState.update { it.copy(settings = it.settings.copy(translateLyrics = enabled, lyricLanguage = language)) }
+        viewModelScope.launch { settingsRepo.setLyricTranslation(enabled, language) }
     }
 
     fun setAutoRomanizeLyrics(enabled: Boolean) {

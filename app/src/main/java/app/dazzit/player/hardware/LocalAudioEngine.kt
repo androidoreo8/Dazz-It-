@@ -34,7 +34,6 @@ import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.ReplayGainProcessor
 import app.dazzit.player.core.dsp.TpdfDitherState
 import app.dazzit.player.core.dsp.TubeAmpSettings
-import app.dazzit.player.core.dsp.Tuning432Processor
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.core.usb.UsbDirectStreamSink
 import java.nio.ByteBuffer
@@ -628,7 +627,9 @@ class LocalAudioEngine(
 
                 fun ensureAudioTrack(sr: Int, ch: Int, outEnc: Int, bitPerfectMode: Boolean): AudioTrack {
                     track?.let {
-                        if (it.sampleRate == sr && it.channelCount == ch && it.audioFormat == outEnc) {
+                        // A managed track running off nominal speed cannot become a direct track.
+                        val rateMatches = !bitPerfectMode || lastAppliedVarispeedRate == null || lastAppliedVarispeedRate == sr
+                        if (rateMatches && it.sampleRate == sr && it.channelCount == ch && it.audioFormat == outEnc) {
                             if (activeBitPerfectReported != bitPerfectMode) {
                                 activeBitPerfectReported = bitPerfectMode
                                 onTierChanged(bitPerfectMode, outEnc, sr, ch)
@@ -674,6 +675,7 @@ class LocalAudioEngine(
                     }
                     created.play()
                     track = created
+                    lastAppliedVarispeedRate = sr
                     if (activeBitPerfectReported != bitPerfectMode) {
                         activeBitPerfectReported = bitPerfectMode
                         onTierChanged(bitPerfectMode, outEnc, sr, ch)
@@ -1339,13 +1341,9 @@ class LocalAudioEngine(
                                         outEnc,
                                         bitPerfectMode = false,
                                     )
-                                    val desiredVarispeedRate = if (currentTuning.enabled && currentTuning.speedChangeEnabled) {
-                                        Tuning432Processor.varispeedSampleRateHz(sampleRate)
-                                    } else {
-                                        sampleRate
-                                    }
+                                    val desiredVarispeedRate = currentTuning.playbackRateHz(sampleRate)
                                     if (lastAppliedVarispeedRate != desiredVarispeedRate) {
-                                        runCatching { outTrack.setPlaybackRate(desiredVarispeedRate) }
+                                        check(outTrack.setPlaybackRate(desiredVarispeedRate) == AudioTrack.SUCCESS) { "Playback speed unsupported" }
                                         lastAppliedVarispeedRate = desiredVarispeedRate
                                     }
                                     playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
@@ -1544,6 +1542,7 @@ class LocalAudioEngine(
             outTrack.play()
 
             val effects = PcmEffects()
+            var lastRate = sampleRate
             var playedFrames = 0L
             var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
             var lastPosEmitMs = 0L
@@ -1577,13 +1576,19 @@ class LocalAudioEngine(
                 if (chunk.isEmpty()) break
 
                 val floatSamples = FloatArray(chunk.size) { chunk[it] }
+                val tuning = tuning432Ref.get()
+                val desiredRate = tuning.playbackRateHz(sampleRate)
+                if (desiredRate != lastRate) {
+                    check(outTrack.setPlaybackRate(desiredRate) == AudioTrack.SUCCESS) { "Playback speed unsupported" }
+                    lastRate = desiredRate
+                }
                 effects.update(
                     sampleRate,
                     channels,
                     eqPresetRef.get(),
                     tubeAmpRef.get(),
                     r2rDacRef.get(),
-                    tuning432Ref.get(),
+                    tuning,
                 )
                 effects.process(floatSamples, replayGainProcessor)
 
@@ -1923,16 +1928,12 @@ class LocalAudioEngine(
                     } ?: run {
                         track?.stop()
                         track?.release()
-                        dsdLastVarispeedRate = null
+                        dsdLastVarispeedRate = outRate
                         buildTrack(outRate, outEnc).also { track = it }
                     }
-                    val desiredDsdRate = if (curTuning.enabled && curTuning.speedChangeEnabled) {
-                        Tuning432Processor.varispeedSampleRateHz(outRate)
-                    } else {
-                        outRate
-                    }
+                    val desiredDsdRate = curTuning.playbackRateHz(outRate)
                     if (dsdLastVarispeedRate != desiredDsdRate) {
-                        runCatching { outTrack.setPlaybackRate(desiredDsdRate) }
+                        check(outTrack.setPlaybackRate(desiredDsdRate) == AudioTrack.SUCCESS) { "Playback speed unsupported" }
                         dsdLastVarispeedRate = desiredDsdRate
                     }
                     when (outEnc) {

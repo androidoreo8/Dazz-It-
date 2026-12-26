@@ -44,7 +44,7 @@ internal class EqualizerCommands(
     }
 
     fun updatePreampDb(preampDb: Float) {
-        val updated = _uiState.value.eqPreset.copy(preampDb = preampDb.coerceIn(-24f, 12f))
+        val updated = _uiState.value.eqPreset.copy(preampDb = preampDb.coerceIn(-40f, 12f))
         applyEqEdit(updated)
     }
 
@@ -56,7 +56,7 @@ internal class EqualizerCommands(
             peqPreset = st.eqPreset.copy(preampDb = 0f),
             extras = st.dspExtras(),
         ) ?: st.eqPreset
-        val rec = PeqEngine.recommendedPreampDb(effective, rate).coerceIn(-24f, 0f)
+        val rec = PeqEngine.recommendedPreampDb(effective, rate).coerceIn(-40f, 0f)
         updatePreampDb(rec)
     }
 
@@ -81,15 +81,9 @@ internal class EqualizerCommands(
         applyEqEdit(_uiState.value.eqPreset.copy(bands = bands))
     }
 
-    fun importPeqText(name: String, text: String): Boolean {
-        return try {
-            val parsed = PeqEngine.parseText(name.ifBlank { "Imported AutoEq" }, text)
-            selectEqPreset(parsed)
-            true
-        } catch (e: Exception) {
-            _uiState.update { it.copy(eqError = e.message ?: "Invalid AutoEq preset") }
-            false
-        }
+    fun activateProfile(preset: PeqPreset) {
+        _uiState.update { it.copy(eqPreset = preset, eqError = null) }
+        toggleEqEnabled(true)
     }
 
     fun exportCurrentPeqText(): String = PeqEngine.toText(_uiState.value.eqPreset)
@@ -181,7 +175,8 @@ internal class EqualizerCommands(
         viewModelScope.launch { settingsRepo.setDitherSettings(dither) }
     }
 
-    fun setTuning432(tuning: Tuning432Settings) {
+    fun setTuning432(value: Tuning432Settings) {
+        val tuning = value.clamped()
         _uiState.update { it.copy(settings = it.settings.copy(tuning432 = tuning)) }
         syncDspChain()
         syncMediaSession(true)
@@ -211,4 +206,18 @@ internal class EqualizerCommands(
         syncMediaSession(true)
         viewModelScope.launch { settingsRepo.setChannelBalance(clamped) }
     }
+}
+
+internal fun DazzitUiState.prepareProfile(name: String, text: String): PeqPreset {
+    val profile = app.dazzit.player.core.dsp.PeqProfiles.parse(name, text)
+    val effective = DspChainComposer.composeEffectivePreset(
+        peqEnabled = true,
+        peqPreset = profile,
+        extras = dspExtras().copy(graphicEqEnabled = false),
+    ) ?: profile
+    val preamp = app.dazzit.player.core.dsp.PeqProfiles.safePreamp(
+        effective, activeTrack?.format?.sampleRate ?: 48_000,
+    )
+    require(preamp >= -PeqEngine.MAX_ABS_GAIN_DB) { "Reduce filter boosts before importing." }
+    return profile.copy(preampDb = preamp)
 }

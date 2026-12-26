@@ -1,5 +1,13 @@
 # Status
 
+## v1.0.13-nightly.1 - Lyrics, PEQ profiles and concert tuning (nightly, code 116)
+
+- Settings > Audio > Equalizer now previews APO-compatible TXT and supported JSON filters, preserves quieter preamps, accounts for active tone controls, and saves profiles. Manage, export and link profiles under Saved profiles. Specific links take priority over output-type pins.
+- Now Playing > More provides quick profile selection and Speed & Pitch. Shared tuning controls include six presets, custom A4, tempo lock, independent speed and varispeed.
+- Lyrics now supports simultaneous original, romanized and translated text. Translation is opt-in via the lyrics language sheet or Settings > Player UI > Lyrics & Romanization. Google ML Kit downloads language models on Wi-Fi. Live model delivery and translation quality have not been device-tested.
+- Nine selectable layouts include Paper and Nocturne. Restored persisted mini styles, side-by-side and minimal layouts. Updated multilingual line tracking, karaoke cues, reading controls, empty state and style previews.
+- Android debug build passed 333 tests on Java 21. Verified ARM64 core packaging and APK signature. No emulator or hardware playback checks. Passive wired devices may share a jack identity and identical DACs may share a model identity. Windows Rust Clippy warnings from the previous build remain outside this change.
+
 ## v1.0.12-nightly.9: Navigation and segmented controls
 
 - Daxx and Obby share a draw-time selection capsule with interruptible springs. Obby tabs have 44 dp targets. Daxx bar and rail icons respond without a delay.

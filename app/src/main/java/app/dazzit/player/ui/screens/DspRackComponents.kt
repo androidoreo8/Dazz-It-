@@ -354,7 +354,7 @@ fun ToneAndDitherCard(
             }
         }
 
-        // A=432 Hz Concert Pitch Tuning
+        // Concert pitch and playback speed
         Tuning432Card(
             settings = tuning432,
             onUpdate = onUpdateTuning432,
@@ -504,72 +504,7 @@ fun Tuning432Card(
     onUpdate: (Tuning432Settings) -> Unit,
     eqActiveInChain: Boolean? = null,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(16.dp)
-            .testTag("dsp_tuning_432_card"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("A = 432 Hz Tuning", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = if (!settings.enabled) {
-                        "Off (Standard A = 440 Hz)"
-                    } else if (settings.speedChangeEnabled) {
-                        "Active · Analog varispeed (432/440× · -31.77 cents)"
-                    } else {
-                        "Active · Tempo-locked pitch shift (-31.77 cents)"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            app.dazzit.player.ui.hig.HigSwitch(
-                checked = settings.enabled,
-                onCheckedChange = { onUpdate(settings.copy(enabled = it)) },
-                modifier = Modifier.testTag("tuning_432_enable_switch"),
-            )
-        }
-
-        val eqRelation432 = when (eqActiveInChain) {
-            true -> "Does not use EQ bands · Runs alongside active EQ in DSP chain"
-            false -> "Does not use EQ bands · Running standalone (EQ is off)"
-            null -> "Independent of EQ · Works with or without PEQ/GEQ"
-        }
-        Text(
-            text = eqRelation432,
-            style = MaterialTheme.typography.labelSmall,
-            color = if (settings.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text("Speed Change", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    text = "Lower tempo alongside pitch (pure analog varispeed, default Off)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            app.dazzit.player.ui.hig.HigSwitch(
-                checked = settings.speedChangeEnabled,
-                onCheckedChange = { onUpdate(settings.copy(speedChangeEnabled = it)) },
-                modifier = Modifier.testTag("tuning_432_speed_change_switch"),
-            )
-        }
-    }
+    app.dazzit.player.ui.components.SpeedPitchPanel(settings, onUpdate)
 }
 
 @Composable

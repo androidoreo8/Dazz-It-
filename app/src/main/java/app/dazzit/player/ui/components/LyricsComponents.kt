@@ -61,6 +61,12 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.HigSpacing
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -293,8 +299,8 @@ fun BottomLyricsCaptionStrip(
                     if (!motion.enabled) {
                         fadeIn(motion.tweenSpec(0)) togetherWith fadeOut(motion.tweenSpec(0))
                     } else {
-                        (slideInVertically(motion.tweenSpec(240)) { it / 2 } + fadeIn(motion.tweenSpec(220))) togetherWith
-                            (slideOutVertically(motion.tweenSpec(180)) { -it / 2 } + fadeOut(motion.tweenSpec(160)))
+                        (slideInVertically(motion.smoothSpringSpec()) { it / 2 } + fadeIn(motion.tweenSpec(220))) togetherWith
+                            (slideOutVertically(motion.smoothSpringSpec()) { -it / 2 } + fadeOut(motion.tweenSpec(160)))
                     }
                 },
                 label = "bottomCaptionText",
@@ -335,7 +341,7 @@ fun BottomLyricsCaptionStrip(
                         if (!secondaryText.isNullOrBlank()) {
                             Text(
                                 text = secondaryText,
-                                style = MonoSmStyle.copy(
+                                style = MaterialTheme.typography.bodyMedium.copy(
                                     fontSize = scaledSecondarySp,
                                     lineHeight = (scaledSecondarySp.value * 1.28f).sp,
                                 ),
@@ -345,7 +351,8 @@ fun BottomLyricsCaptionStrip(
                                 textAlign = TextAlign.Center,
                             )
                         }
-                    if (isUnsynced && !isLoading && !showPreIntro) {
+                        LyricMeaning(text, compact = true, ink = colorScheme.onSurface)
+                        if (isUnsynced && !isLoading && !showPreIntro) {
                         Text(
                             text = "UNSYNCED · AUTO-SCROLL",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
@@ -490,7 +497,7 @@ fun CanvasLyricsStage(
     var lastEffectivePosMs by remember(track?.id) { androidx.compose.runtime.mutableLongStateOf(effectivePosMs) }
 
     // Detect real user drag interactions so auto-scroll yields gracefully, then retakes control.
-    LaunchedEffect(lyricsListState) {
+    LaunchedEffect(lyricsListState, track?.id) {
         lyricsListState.interactionSource.interactions.collect { interaction ->
             if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
                 autoScrollFollowing = false
@@ -503,20 +510,16 @@ fun CanvasLyricsStage(
         }
     }
 
-    // Resume auto-scroll automatically after 3.2 s of idle reading or on large seek jumps.
-    LaunchedEffect(effectivePosMs, lastManualDragAtMs, autoScrollFollowing) {
-        val jumpMs = abs(effectivePosMs - lastEffectivePosMs)
+    // Playback ticks must not restart the manual reading idle timer.
+    LaunchedEffect(effectivePosMs) {
+        if (abs(effectivePosMs - lastEffectivePosMs) > 2_500L) autoScrollFollowing = true
         lastEffectivePosMs = effectivePosMs
-        if (jumpMs > 2_500L && !autoScrollFollowing) {
+    }
+    val scrolling = lyricsListState.isScrollInProgress
+    LaunchedEffect(lastManualDragAtMs, scrolling, autoScrollFollowing) {
+        if (!autoScrollFollowing && !scrolling) {
+            kotlinx.coroutines.delay(3_200L)
             autoScrollFollowing = true
-            return@LaunchedEffect
-        }
-        if (!autoScrollFollowing) {
-            val remaining = (3_200L - (android.os.SystemClock.elapsedRealtime() - lastManualDragAtMs)).coerceAtLeast(120L)
-            kotlinx.coroutines.delay(remaining)
-            if (!lyricsListState.isScrollInProgress) {
-                autoScrollFollowing = true
-            }
         }
     }
 
@@ -529,29 +532,25 @@ fun CanvasLyricsStage(
         }
     }
 
-    LaunchedEffect(effectiveScrollLineIdx, lyrics, lyricsWindowStyle, lyricsBehavior.lineDisappearPast, autoScrollFollowing) {
-        if (!autoScrollFollowing) return@LaunchedEffect
-        if (effectiveScrollLineIdx >= 0 && lyrics != null && effectiveScrollLineIdx < lyrics.lines.size) {
-            val anchorOffset = when {
-                lyricsBehavior.lineDisappearPast -> 0
-                lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
-                    lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 1
-                lyricsWindowStyle == LyricsWindowStyle.SPOTIFY -> 2
-                else -> 2
-            }
-            val target = (effectiveScrollLineIdx - anchorOffset).coerceAtLeast(0)
-            if (motion.enabled) {
-                lyricsListState.animateScrollToItem(target)
-            } else {
-                lyricsListState.scrollToItem(target)
-            }
+    val viewportHeight = lyricsListState.layoutInfo.viewportSize.height
+    val deepMode = LocalDeepPerformanceMode.current
+    val meanings = LocalLyricTranslation.current
+    val focusedTranslation = lyrics?.lines?.getOrNull(effectiveScrollLineIdx)?.let { meanings.lines[it.text] }
+    LaunchedEffect(effectiveScrollLineIdx, lyrics, lyricsWindowStyle, lyricsBehavior.lineDisappearPast,
+        autoScrollFollowing, viewportHeight, focusedTranslation, fontScale, motion.enabled, deepMode) {
+        if (!autoScrollFollowing || effectiveScrollLineIdx < 0 || viewportHeight == 0) return@LaunchedEffect
+        val anchor = if (lyricsBehavior.lineDisappearPast) 0 else (viewportHeight * 0.28f).toInt()
+        if (motion.enabled && !deepMode) {
+            lyricsListState.animateScrollToItem(effectiveScrollLineIdx, -anchor)
+        } else {
+            lyricsListState.scrollToItem(effectiveScrollLineIdx, -anchor)
         }
     }
 
     // Subtle breathing motion on blurred album art backdrop (only when active & playing)
     val breathScale: Float
     val breathShiftY: Float
-    if (canvasBackdropEnabled && motion.enabled && isPlaying &&
+    if (canvasBackdropEnabled && motion.enabled && !LocalDeepPerformanceMode.current && isPlaying &&
         lyricsWindowStyle != LyricsWindowStyle.SPOTIFY &&
         lyricsWindowStyle != LyricsWindowStyle.YOUTUBE_MUSIC
     ) {
@@ -609,7 +608,7 @@ fun CanvasLyricsStage(
     ) {
         // Style-specific backdrop so every Lyrics Window UI has its own unmistakable visual identity
         LyricsStyleBackdrop(
-            style = lyricsWindowStyle,
+            style = if (isLoading || lyrics?.lines.isNullOrEmpty()) LyricsWindowStyle.YOUTUBE_MUSIC else lyricsWindowStyle,
             track = track,
             canvasBackdropEnabled = canvasBackdropEnabled,
             breathScale = breathScale,
@@ -640,7 +639,9 @@ fun CanvasLyricsStage(
                     ) {
                         Text(
                             text = lyricsWindowStyle.title,
-                            style = MonoSmStyle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            style = app.dazzit.player.ui.hig.HigType.footnote,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
@@ -656,7 +657,9 @@ fun CanvasLyricsStage(
                             }
                             Text(
                                 text = badge,
-                                style = MonoSmStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = app.dazzit.player.ui.hig.HigType.caption1,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
@@ -692,8 +695,8 @@ fun CanvasLyricsStage(
                                 contentDescription = "Loading lyrics",
                             )
                             Text(
-                                text = "Resolving synced lyrics...",
-                                style = MonoSmStyle,
+                                text = "Finding lyrics...",
+                                style = HigType.body,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
@@ -765,6 +768,7 @@ fun CanvasLyricsStage(
                                         effectivePosMs = effectivePosMs,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
+                                        swapRomanizationAsMain = swapRomanizationAsMain,
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
                                         behavior = lyricsBehavior,
@@ -779,6 +783,7 @@ fun CanvasLyricsStage(
                                         effectivePosMs = effectivePosMs,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
+                                        swapRomanizationAsMain = swapRomanizationAsMain,
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
                                         onSeekTo = onSeekTo,
@@ -794,6 +799,7 @@ fun CanvasLyricsStage(
                                         style = lyricsWindowStyle,
                                         behavior = lyricsBehavior,
                                         autoRomanize = autoRomanize,
+                                        swapRomanizationAsMain = swapRomanizationAsMain,
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
                                     )
@@ -1068,6 +1074,14 @@ private fun LyricsStyleBackdrop(
     spotifyDominantBg: Color,
 ) {
     when (style) {
+        LyricsWindowStyle.PAPER -> Box(
+            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFFFF8EB), Color(0xFFEDE0C9)))),
+        )
+        LyricsWindowStyle.NOCTURNE -> Box(
+            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(
+                Color(0xFF080C19), Color(0xFF212044), Color(0xFF100F22), Color(0xFF060812),
+            ))),
+        )
         LyricsWindowStyle.SPOTIFY -> {
             // Signature Spotify matte dominant-color backdrop
             Box(
@@ -1218,7 +1232,7 @@ private fun MultiLineLyricsListViewport(
         windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
         windowStyle == LyricsWindowStyle.SPOTIFY ||
         windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC
-    val effectiveCenter = if (stylePrefersStart) false else centerAligned
+    val effectiveCenter = windowStyle == LyricsWindowStyle.NOCTURNE || (!stylePrefersStart && centerAligned)
     val effectiveAlign = if (effectiveCenter) TextAlign.Center else TextAlign.Start
 
     val verticalSpacing = when (windowStyle) {
@@ -1358,7 +1372,7 @@ private fun StyledLyricRow(
 
     val targetAlpha by animateFloatAsState(
         targetValue = if (isActive) 1.0f else progressiveAlpha,
-        animationSpec = motion.tweenSpec(300),
+        animationSpec = motion.smoothSpringSpec(),
         label = "lyricRowAlpha",
     )
 
@@ -1366,12 +1380,12 @@ private fun StyledLyricRow(
         targetValue = when {
             !hasActiveLock -> 1.0f
             !isActive -> 0.96f
-            windowStyle == LyricsWindowStyle.APPLE_MUSIC -> 1.065f
+            windowStyle == LyricsWindowStyle.APPLE_MUSIC -> 1.035f
             windowStyle == LyricsWindowStyle.SPOTIFY -> 1.035f
             windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> 1.015f
             else -> 1.045f
         },
-        animationSpec = motion.springSpec(0.78f, 260f),
+        animationSpec = motion.springSpec(0.90f, 375f),
         label = "lyricRowScale",
     )
 
@@ -1384,11 +1398,15 @@ private fun StyledLyricRow(
             behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE && isActive -> -2f
             else -> 0f
         },
-        animationSpec = motion.springSpec(0.78f, 260f),
+        animationSpec = motion.springSpec(0.90f, 375f),
         label = "lyricDriftY",
     )
 
+    val paper = windowStyle == LyricsWindowStyle.PAPER
+    val night = windowStyle == LyricsWindowStyle.NOCTURNE
     val activeTextColor = when (windowStyle) {
+        LyricsWindowStyle.PAPER -> Color(0xFF392317)
+        LyricsWindowStyle.NOCTURNE -> Color(0xFFF0E8FF)
         LyricsWindowStyle.SPOTIFY -> Color.White
         LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFFF6F7FB)
         LyricsWindowStyle.APPLE_MUSIC -> MaterialTheme.colorScheme.onSurface
@@ -1396,61 +1414,63 @@ private fun StyledLyricRow(
     }
 
     val inactiveTextColor = when {
+        paper -> Color(0xFF615043)
+        night -> Color(0xFFCEC6F5)
         !hasActiveLock -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
         windowStyle == LyricsWindowStyle.SPOTIFY -> if (isPast) {
-            Color(0xFF0A0D12).copy(alpha = 0.58f)
+            Color.White.copy(alpha = 0.78f)
         } else {
             Color.White.copy(alpha = 0.82f)
         }
         windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> if (isPast) {
-            Color(0xFFA0A5B2).copy(alpha = 0.52f)
+            Color(0xFFC7CDDA)
         } else {
-            Color(0xFFD5D9E2).copy(alpha = 0.72f)
+            Color(0xFFD5D9E2)
         }
         windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
             windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> MaterialTheme.colorScheme.onSurface.copy(
-            alpha = if (isPast) 0.42f else 0.58f,
+            alpha = if (isPast) 0.76f else 0.92f,
         )
         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
     }
 
     val baseColor by animateColorAsState(
         targetValue = if (isActive) activeTextColor else inactiveTextColor,
-        animationSpec = motion.tweenSpec(260),
+        animationSpec = motion.smoothSpringSpec(),
         label = "lyricColor",
     )
 
     val rowBg by animateColorAsState(
         targetValue = when {
-            !isActive -> Color.Transparent
+            !isActive || paper -> Color.Transparent
+            night -> Color(0xFFB6A3FF).copy(alpha = 0.12f)
             windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFF20232C).copy(alpha = 0.88f)
             windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
                 windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> Color.Transparent
             windowStyle == LyricsWindowStyle.SPOTIFY -> Color.Transparent
             else -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.22f)
         },
-        animationSpec = motion.tweenSpec(240),
+        animationSpec = motion.smoothSpringSpec(),
         label = "lyricBg",
     )
 
-    val activeFontSp = when (windowStyle) {
-        LyricsWindowStyle.APPLE_MUSIC -> 31f
-        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 33f
-        LyricsWindowStyle.SPOTIFY -> 26f
-        LyricsWindowStyle.YOUTUBE_MUSIC -> 21f
-        else -> 24f
-    }
-    val inactiveFontSp = when (windowStyle) {
-        LyricsWindowStyle.APPLE_MUSIC -> 23f
-        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 24f
-        LyricsWindowStyle.SPOTIFY -> 21f
-        LyricsWindowStyle.YOUTUBE_MUSIC -> 17f
-        else -> 18f
-    }
-    val baseFontSize = ((if (isActive || !hasActiveLock) activeFontSp else inactiveFontSp) * fontScale).sp
-    val baseLineHeight = ((if (isActive || !hasActiveLock) activeFontSp * 1.28f else inactiveFontSp * 1.34f) * fontScale).sp
+    // Keep line breaks and row heights stable while focus travels between verses.
+    val sizeSp = when (windowStyle) {
+        LyricsWindowStyle.APPLE_MUSIC -> 28f
+        LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 29f
+        LyricsWindowStyle.SPOTIFY -> 25f
+        LyricsWindowStyle.YOUTUBE_MUSIC -> 20f
+        LyricsWindowStyle.PAPER -> 26f
+        LyricsWindowStyle.NOCTURNE -> 25f
+        else -> 23f
+    } * fontScale
+    val baseFontSize = sizeSp.sp
+    val baseLineHeight = (sizeSp * if (paper) 1.42f else 1.27f).sp
+    val family = if (paper) androidx.compose.ui.text.font.FontFamily.Serif else MaterialTheme.typography.titleLarge.fontFamily
 
     val highlightAccent = when (windowStyle) {
+        LyricsWindowStyle.PAPER -> Color(0xFF883A20)
+        LyricsWindowStyle.NOCTURNE -> Color(0xFFE5D1FF)
         LyricsWindowStyle.SPOTIFY -> Color.White
         LyricsWindowStyle.APPLE_MUSIC,
         LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> MaterialTheme.colorScheme.onSurface
@@ -1458,6 +1478,8 @@ private fun StyledLyricRow(
         else -> MaterialTheme.colorScheme.primary
     }
     val unsungTone = when (windowStyle) {
+        LyricsWindowStyle.PAPER -> Color(0xFF907660)
+        LyricsWindowStyle.NOCTURNE -> Color(0xFF9389BB)
         LyricsWindowStyle.SPOTIFY -> Color.White.copy(alpha = 0.45f)
         LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFFD5D9E2).copy(alpha = 0.44f)
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
@@ -1465,9 +1487,8 @@ private fun StyledLyricRow(
 
     val usePerWordLift = animationStyle == LyricsAnimationStyle.PER_WORD_LIFT
     val useGlowRise = animationStyle == LyricsAnimationStyle.GLOW_RISE
-    val primaryLineText = if (swapRomanizationAsMain && !romanizedText.isNullOrBlank()) romanizedText else line.text
-    val secondaryLineText = if (swapRomanizationAsMain && !romanizedText.isNullOrBlank()) line.text else romanizedText
-    val activeShadow = if (useGlowRise && isActive) {
+    val (primaryLineText, secondaryLineText) = lyricPair(line.text, romanizedText, swapRomanizationAsMain)
+    val activeShadow = if ((useGlowRise || night) && isActive && !LocalDeepPerformanceMode.current) {
         Shadow(
             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
             offset = androidx.compose.ui.geometry.Offset.Zero,
@@ -1543,6 +1564,7 @@ private fun StyledLyricRow(
         hasActiveLock &&
         !isActive &&
         distanceFromActive > 0 &&
+        !LocalDeepPerformanceMode.current && motion.enabled &&
         behavior.blurInactiveLines &&
         (windowStyle == LyricsWindowStyle.APPLE_MUSIC || windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE) &&
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -1585,13 +1607,13 @@ private fun StyledLyricRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC && isActive) {
+        if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC || paper) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
                     .height(28.dp)
                     .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primary),
+                    .background(if (isActive) highlightAccent else Color.Transparent),
             )
         }
         Column(
@@ -1608,6 +1630,7 @@ private fun StyledLyricRow(
                     text = styledText,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontSize = baseFontSize,
+                        fontFamily = family,
                         lineHeight = baseLineHeight,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = if (isApple) (-0.3).sp else 0.sp,
@@ -1621,6 +1644,7 @@ private fun StyledLyricRow(
                     text = primaryLineText,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontSize = baseFontSize,
+                        fontFamily = family,
                         lineHeight = baseLineHeight,
                         fontWeight = when {
                             isActive && (isApple || windowStyle == LyricsWindowStyle.SPOTIFY) -> FontWeight.ExtraBold
@@ -1638,8 +1662,10 @@ private fun StyledLyricRow(
             if (!secondaryLineText.isNullOrBlank()) {
                 Text(
                     text = secondaryLineText,
-                    style = MonoSmStyle.copy(fontSize = (12.5f * fontScale).sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = (15f * fontScale).sp, lineHeight = (20f * fontScale).sp),
                     color = when {
+                        paper -> Color(0xFF883A20)
+                        night -> Color(0xFFD7C6FF)
                         windowStyle == LyricsWindowStyle.SPOTIFY -> Color.White.copy(alpha = if (isActive) 0.90f else 0.55f)
                         windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC -> if (isActive) MaterialTheme.colorScheme.primary else Color(0xFFB4B9C6).copy(alpha = 0.65f)
                         isActive -> MaterialTheme.colorScheme.primary
@@ -1649,6 +1675,7 @@ private fun StyledLyricRow(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            LyricMeaning(line.text, fontScale, textAlign, if (paper) Color(0xFF392317) else activeTextColor, attribution = isActive || !hasActiveLock)
         }
     }
 }
@@ -1774,12 +1801,13 @@ private fun JapaneseKaraokeBouncingBallViewport(
             if (!secondaryText.isNullOrBlank()) {
                 Text(
                     text = secondaryText,
-                    style = MonoSmStyle.copy(fontSize = (13f * fontScale).sp),
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = (15f * fontScale).sp, lineHeight = (20f * fontScale).sp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+            LyricMeaning(line.text, fontScale, ink = MaterialTheme.colorScheme.onSurface)
             KaraokeQuickOffsetBar(
                 offsetMs = karaokeOffsetMs,
                 onChange = { next ->
@@ -1798,6 +1826,7 @@ private fun KaraokeStageViewport(
     activeLineIdx: Int,
     effectivePosMs: Long,
     fontScale: Float,
+    swapRomanizationAsMain: Boolean,
     autoRomanize: Boolean,
     romanizedLinesMap: Map<String, String>,
     songLanguageContext: CjkLanguageContext,
@@ -1810,8 +1839,16 @@ private fun KaraokeStageViewport(
     val sungGold = Color(0xFFFFD54F)
     val unsungIce = Color(0xFFE0E7FF).copy(alpha = 0.42f)
 
-    val sweepAnnotated = remember(currentLine, progress, effectivePosMs) {
-        if (currentLine.words.isNotEmpty()) {
+    val romanized = if (autoRomanize) {
+        romanizedLinesMap[currentLine.text]
+            ?: LyricsRomanizer.getCached(currentLine.text, songLanguageContext)?.takeIf { it != currentLine.text }
+    } else {
+        null
+    }
+
+    val (lead, support) = lyricPair(currentLine.text, romanized, swapRomanizationAsMain)
+    val sweepAnnotated = remember(currentLine, lead, progress, effectivePosMs) {
+        if (lead == currentLine.text && currentLine.words.isNotEmpty()) {
             buildAnnotatedString {
                 currentLine.words.forEach { w ->
                     val reached = effectivePosMs >= w.timeMs
@@ -1826,37 +1863,31 @@ private fun KaraokeStageViewport(
                 }
             }
         } else {
-            val split = (currentLine.text.length * progress).toInt().coerceIn(0, currentLine.text.length)
+            val split = (lead.length * progress).toInt().coerceIn(0, lead.length)
             buildAnnotatedString {
                 withStyle(SpanStyle(color = sungGold, fontWeight = FontWeight.ExtraBold)) {
-                    append(currentLine.text.substring(0, split))
+                    append(lead.substring(0, split))
                 }
                 withStyle(SpanStyle(color = unsungIce, fontWeight = FontWeight.Bold)) {
-                    append(currentLine.text.substring(split))
+                    append(lead.substring(split))
                 }
             }
         }
-    }
-
-    val romanized = if (autoRomanize) {
-        romanizedLinesMap[currentLine.text]
-            ?: LyricsRomanizer.getCached(currentLine.text, songLanguageContext)?.takeIf { it != currentLine.text }
-    } else {
-        null
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 24.dp)
+            .verticalScroll(rememberScrollState())
             .testTag("lyrics_karaoke_stage"),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = "NOW SINGING",
-            style = MonoSmStyle,
-            color = sungGold.copy(alpha = 0.82f),
+        androidx.compose.material3.LinearProgressIndicator(
+            progress = { progress.coerceIn(0f, 1f) },
+            modifier = Modifier.width(96.dp).height(3.dp).clip(CircleShape),
+            color = sungGold, trackColor = unsungIce,
         )
         Spacer(Modifier.height(10.dp))
         Text(
@@ -1869,15 +1900,16 @@ private fun KaraokeStageViewport(
             textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
-        if (!romanized.isNullOrBlank()) {
+        if (!support.isNullOrBlank()) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = romanized,
+                text = support,
                 style = MaterialTheme.typography.bodyLarge.copy(fontSize = (15f * fontScale).sp),
                 color = Color(0xFFBFD4FF),
                 textAlign = TextAlign.Center,
             )
         }
+        LyricMeaning(currentLine.text, fontScale)
         if (nextLine != null && nextLine.text.isNotBlank()) {
             Spacer(Modifier.height(26.dp))
             Column(
@@ -1917,6 +1949,7 @@ private fun CinemaLyricsViewport(
     activeLineIdx: Int,
     effectivePosMs: Long,
     fontScale: Float,
+    swapRomanizationAsMain: Boolean,
     autoRomanize: Boolean,
     romanizedLinesMap: Map<String, String>,
     songLanguageContext: CjkLanguageContext,
@@ -1932,6 +1965,7 @@ private fun CinemaLyricsViewport(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp, vertical = 16.dp)
+            .verticalScroll(rememberScrollState())
             .testTag("lyrics_cinema_viewport"),
         verticalArrangement = Arrangement.Bottom,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1953,35 +1987,36 @@ private fun CinemaLyricsViewport(
             } else {
                 null
             }
+            val (lead, support) = lyricPair(line.text, romanized, swapRomanizationAsMain)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(alpha = 0.62f))
-                    .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.76f))
                     .padding(horizontal = 18.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = line.text,
+                    text = lead,
                     style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = (22f * fontScale).sp,
+                        fontSize = (24f * fontScale).sp,
                         lineHeight = (30f * fontScale).sp,
-                        fontWeight = FontWeight.Medium,
+                        fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp,
                     ),
                     color = Color(0xFFFAFAFA),
                     textAlign = TextAlign.Center,
                 )
-                if (!romanized.isNullOrBlank()) {
+                if (!support.isNullOrBlank()) {
                     Text(
-                        text = romanized,
-                        style = MonoSmStyle.copy(fontSize = (13f * fontScale).sp),
+                        text = support,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = (15f * fontScale).sp, lineHeight = (20f * fontScale).sp),
                         color = Color(0xFFFFE082).copy(alpha = 0.90f),
                         textAlign = TextAlign.Center,
                     )
                 }
+                LyricMeaning(line.text, fontScale)
             }
         }
         if (!behavior.singleLineOnly && nextLine != null && nextLine.text.isNotBlank()) {
@@ -2010,6 +2045,7 @@ private fun MinimalSingleLineViewport(
     fontScale: Float,
     style: LyricsWindowStyle,
     behavior: LyricsBehaviorConfig,
+    swapRomanizationAsMain: Boolean,
     autoRomanize: Boolean,
     romanizedLinesMap: Map<String, String>,
     songLanguageContext: CjkLanguageContext,
@@ -2019,7 +2055,9 @@ private fun MinimalSingleLineViewport(
     val nextTime = lyrics.lines.getOrNull(safeIdx + 1)?.timeMs
     val progress = LyricsResolver.lineProgressFraction(currentLine, nextTime, effectivePosMs)
     val motion = LocalDazzitMotion.current
-    val textColor = if (style == LyricsWindowStyle.SPOTIFY || style == LyricsWindowStyle.YOUTUBE_MUSIC) {
+    val textColor = if (style == LyricsWindowStyle.PAPER) {
+        Color(0xFF392317)
+    } else if (style == LyricsWindowStyle.SPOTIFY || style == LyricsWindowStyle.YOUTUBE_MUSIC || style == LyricsWindowStyle.NOCTURNE) {
         Color.White
     } else {
         MaterialTheme.colorScheme.onSurface
@@ -2050,12 +2088,14 @@ private fun MinimalSingleLineViewport(
             } else {
                 null
             }
+            val (lead, support) = lyricPair(line.text, romanized, swapRomanizationAsMain)
             Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = line.text,
+                    text = lead,
                     style = MaterialTheme.typography.headlineSmall.copy(
                         fontSize = (28f * fontScale).sp,
                         lineHeight = (36f * fontScale).sp,
@@ -2064,14 +2104,15 @@ private fun MinimalSingleLineViewport(
                     color = textColor,
                     textAlign = TextAlign.Center,
                 )
-                if (!romanized.isNullOrBlank()) {
+                if (!support.isNullOrBlank()) {
                     Text(
-                        text = romanized,
-                        style = MonoSmStyle.copy(fontSize = (13.5f * fontScale).sp),
+                        text = support,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = (15f * fontScale).sp, lineHeight = (20f * fontScale).sp),
                         color = MaterialTheme.colorScheme.primary,
                         textAlign = TextAlign.Center,
                     )
                 }
+                LyricMeaning(line.text, fontScale, ink = textColor)
                 if (behavior.wordSweepEnabled && line.timeMs != null) {
                     Box(
                         modifier = Modifier
@@ -2097,7 +2138,7 @@ private fun MinimalSingleLineViewport(
 @Composable
 private fun AppleInterludeDots() {
     val motion = LocalDazzitMotion.current
-    val alpha = if (motion.enabled) {
+    val alpha = if (motion.enabled && !LocalDeepPerformanceMode.current) {
         val inf = rememberInfiniteTransition(label = "interludeDots")
         val a by inf.animateFloat(
             initialValue = 0.35f,
@@ -2130,95 +2171,25 @@ private fun LyricsEmptyState(
     onOpenEditTags: (() -> Unit)?,
 ) {
     Column(
-        modifier = Modifier.padding(24.dp),
+        modifier = Modifier.verticalScroll(rememberScrollState()).padding(HigSpacing.x3),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
     ) {
-        Text(
-            text = track?.title ?: "No Track",
-            style = MaterialTheme.typography.titleLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-        Text(
-            text = "No lyrics found",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        Icon(Icons.Outlined.Lyrics, null, tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(HigSpacing.x5))
+        Text("No lyrics found", style = HigType.title2, color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center)
         if (track != null && !track.isReferenceTone) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))
-                        .clickable(onClick = onRefreshLyrics)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .testTag("lyrics_empty_retry"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Retry",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                if (onOpenEditTags != null) {
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))
-                            .clickable(onClick = onOpenEditTags)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("lyrics_empty_edit_tags"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "Edit Tags",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f))
-                        .clickable(onClick = onLoadLrcFile)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .testTag("lyrics_empty_load_lrc"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.UploadFile,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Load .lrc",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
+            Text(listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" \u00b7 "),
+                style = HigType.subheadline, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(HigSpacing.x1))
+            HigButton("Search again", onRefreshLyrics, Modifier.fillMaxWidth().testTag("lyrics_empty_retry"))
+            HigButton("Open LRC file", onLoadLrcFile, Modifier.fillMaxWidth().testTag("lyrics_empty_load_lrc"),
+                style = HigButtonStyle.Tinted)
+            if (onOpenEditTags != null) {
+                HigButton("Edit search details", onOpenEditTags, Modifier.fillMaxWidth().testTag("lyrics_empty_edit_tags"),
+                    style = HigButtonStyle.Plain)
             }
         }
     }
@@ -2390,32 +2361,7 @@ private fun LyricsBottomActionBar(
                     }
                 }
                 if (onToggleAutoRomanize != null) {
-                    Box(
-                        modifier = Modifier
-                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                            .applePressScale(0.92f)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (autoRomanize) MaterialTheme.colorScheme.primary
-                                else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
-                            )
-                            .border(
-                                1.dp,
-                                if (autoRomanize) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-                                RoundedCornerShape(999.dp),
-                            )
-                            .clickable(onClick = onToggleAutoRomanize)
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("lyrics_romanize_toggle"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "Rom",
-                            style = MonoSmStyle,
-                            color = if (autoRomanize) MaterialTheme.colorScheme.onPrimary
-                            else MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                    LyricDisplayButton(autoRomanize, onToggleAutoRomanize)
                 }
             }
 
@@ -2649,6 +2595,7 @@ private fun MelodyKaraokeGuideViewport(
                         )
                     }
                 }
+                if (isCurrent) LyricMeaning(line.text, fontScale)
             }
         }
 

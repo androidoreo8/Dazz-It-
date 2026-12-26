@@ -68,12 +68,12 @@ object SettingsSearchEngine {
         IndexedSetting("bit_perfect", "Bit-Perfect USB Output", "Bypass Android mixer when using a supported USB DAC", SettingsCategory.AUDIO_DAC, listOf("bit-perfect", "bitperfect", "exclusive", "direct usb", "mixer", "resample")),
 
         // DSP & PEQ
-        IndexedSetting("peq", "Parametric EQ (PEQ)", "Precision multi-band parametric equalizer", SettingsCategory.DSP_PEQ, listOf("eq", "peq", "parametric", "equalizer", "filter", "band")),
+        IndexedSetting("peq", "Parametric EQ (PEQ)", "Import PEQ and manage saved profiles", SettingsCategory.DSP_PEQ, listOf("import", "peace", "json", "autoeq", "profiles", "eq", "peq", "parametric", "equalizer", "filter", "band")),
         IndexedSetting("geq", "10-Band Graphic EQ", "Classic slider equalizer", SettingsCategory.DSP_PEQ, listOf("eq", "geq", "graphic", "10-band", "slider", "equalizer")),
         IndexedSetting("easyeq", "EasyEQ & Compressor", "Mood presets, gentle night compressor & headroom limiter", SettingsCategory.DSP_PEQ, listOf("easyeq", "compressor", "night", "limiter", "mood", "agc", "speaker", "calm")),
         IndexedSetting("tone", "Tone Controls", "Quick bass and treble shelves", SettingsCategory.DSP_PEQ, listOf("tone", "bass", "treble", "shelf")),
         IndexedSetting("dither", "TPDF Dither & Noise Shaping", "Clean bit-depth reduction when DSP is active", SettingsCategory.DSP_PEQ, listOf("dither", "tpdf", "noise", "shaping", "16-bit", "24-bit")),
-        IndexedSetting("tuning_432", "432 Hz Tuning", "Pitch shift or varispeed tuning", SettingsCategory.DSP_PEQ, listOf("432", "tuning", "pitch", "varispeed", "hz")),
+        IndexedSetting("tuning_432", "Speed & Pitch", "Concert tuning, tempo lock and varispeed", SettingsCategory.AUDIO_DAC, listOf("528", "432", "speed", "tempo", "tuning", "pitch", "varispeed", "hz")),
         IndexedSetting("tube_amp", "Tube Amp Simulation", "Warm even/odd harmonic saturation", SettingsCategory.DSP_PEQ, listOf("tube", "amp", "warmth", "harmonic", "saturation")),
         IndexedSetting("r2r_dac", "R2R Ladder Filter", "Subtle NOS/ladder voicing", SettingsCategory.DSP_PEQ, listOf("r2r", "nos", "ladder", "dac", "filter")),
 
@@ -82,6 +82,7 @@ object SettingsSearchEngine {
         IndexedSetting("ui_sounds", "UI Sound Effects", "Tactile click & snap feedback", SettingsCategory.LIBRARY_UI, listOf("sound", "sfx", "click", "haptic", "feedback", "ui sound")),
         IndexedSetting("library_view", "Library View & Sorting", "Layout, categories, and folder hierarchy", SettingsCategory.LIBRARY_UI, listOf("library", "folder", "album", "artist", "playlist", "view", "cover flow", "sort")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
+        IndexedSetting("lyrics", "Lyrics & Romanization", "Translation, language, captions and reading styles", SettingsCategory.PLAYER_UI, listOf("lyrics", "translation", "translate", "romanized", "karaoke", "paper", "nocturne")),
         IndexedSetting("smart_lyric_sync", "Smart Lyric Sync & Auto-Lyrics", "Download Whisper/SenseVoice models & last-resort Auto-Lyrics fallback", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "auto lyrics", "autolyrics", "sync", "whisper", "sensevoice", "transcribe", "lrc", "model", "download")),
 
         // STREAMING

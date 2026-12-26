@@ -25,7 +25,6 @@ import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.TubeAmpSettings
-import app.dazzit.player.core.dsp.Tuning432Processor
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.stream.Bpa1IncomingTrack
 import app.dazzit.player.stream.Bpa1Protocol
@@ -343,7 +342,7 @@ class PcmReceiverOutput(
             var framesPlayed = 0L
             val effects = PcmEffects()
             var appliedLevel = 20
-            var lastVarispeedRate: Int? = null
+            var lastVarispeedRate = format.sampleRate
             var ditherStates = PcmDither.buildChannelStates(ch)
             var outByteBuf = ByteArray(0)
             var scratch = FloatArray(0)
@@ -462,13 +461,9 @@ class PcmReceiverOutput(
                     if (managed && appliedLevel != targetLevel) {
                         if (outTrack.setVolume(targetLevel / 20f) == AudioTrack.SUCCESS) appliedLevel = targetLevel
                     }
-                    val desiredVarispeedRate = if (curTuning.enabled && curTuning.speedChangeEnabled) {
-                        Tuning432Processor.varispeedSampleRateHz(format.sampleRate)
-                    } else {
-                        format.sampleRate
-                    }
+                    val desiredVarispeedRate = curTuning.playbackRateHz(format.sampleRate)
                     if (lastVarispeedRate != desiredVarispeedRate) {
-                        runCatching { outTrack.setPlaybackRate(desiredVarispeedRate) }
+                        check(outTrack.setPlaybackRate(desiredVarispeedRate) == AudioTrack.SUCCESS) { "Playback speed unsupported" }
                         lastVarispeedRate = desiredVarispeedRate
                     }
                     if (dspNowActive) {

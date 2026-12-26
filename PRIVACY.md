@@ -1,11 +1,11 @@
 # Privacy Policy — Dazz It!
 
-**Last updated:** December 23, 2026  
+**Last updated:** December 26, 2026<br>
 **Developer:** androidoreo8  
 **Contact:** jjjbal123@gmail.com  
 **Source & Issue Tracker:** https://github.com/androidoreo8/Dazz-It-
 
-Dazz It! is a local-first, audiophile Android music player built with **no ads, no analytics SDKs, no Firebase Analytics, no Crashlytics, no Sentry, and no tracking**.
+Dazz It! is a local-first, audiophile Android music player built with **no ads, no Firebase Analytics, no Crashlytics, and no Sentry**.
 
 ---
 
@@ -46,6 +46,7 @@ Dazz It! **does not** request microphone access (`RECORD_AUDIO`), camera access,
 These features only contact external services when enabled or triggered by you:
 
 - **Discord Social SDK / OAuth2 (optional):** Connects locally to the official Discord app (`com.discord/.socialrpc.DiscordRpcService`) to show Rich Presence. When a track has no HTTP(S) cover URL, Dazz It! sends the track **title and artist** to the public **Apple iTunes Search API** (`itunes.apple.com`) solely to fetch an album cover URL for Discord display.
+- **Lyric translation (optional, off by default).** Google ML Kit detects the language and translates lyrics on the device. Translation models download over Wi-Fi. The SDK may send device and app information, installation identifiers, diagnostics and usage metrics to Google. See [Google ML Kit data disclosure](https://developers.google.com/ml-kit/android-data-disclosure).
 - **Metadata & Lyrics Lookup (optional):** Queries public APIs such as `lrclib.net`, `karalyr.com`, `music.163.com`, `api.lyrics.ovh`, `lyrics.kugou.com`, `c.y.qq.com`, `itunes.apple.com`, `musicbrainz.org`, and `coverartarchive.org` (or a custom lyrics URL you configure).
 - **Trip Playlists (user-triggered):** Sends the Origin/Destination text you type to **OpenStreetMap Nominatim** (`nominatim.openstreetmap.org`) and driving coordinates to **OSRM** (`router.project-osrm.org`) to estimate travel duration. An offline manual-minutes slider is always available.
 - **YouTube Music / Spotify (optional):** Uses your own sign-in inside a WebView solely to access your playlists/liked tracks/streams/Canvas.

@@ -207,7 +207,7 @@ object XmbAudioPipelineTelemetry {
         }
         val pitchAndEffects = buildList {
             if (uiState.settings.tuning432.enabled) {
-                add(if (uiState.settings.tuning432.speedChangeEnabled) "432 Hz Varispeed" else "432 Hz Pitch")
+                add(uiState.settings.tuning432.summaryLabel)
             } else {
                 add("No pitch DSP")
             }
@@ -352,7 +352,7 @@ object XmbAudioPipelineTelemetry {
         val dspDetail = when {
             uiState.settings.graphicEqEnabled && dspActive -> "10-GEQ 32f"
             uiState.eqEnabled && dspActive -> "PEQ 32f"
-            uiState.settings.tuning432.enabled && dspActive -> "432Hz 32f"
+            uiState.settings.tuning432.enabled && dspActive -> "${uiState.settings.tuning432.referenceLabel} 32f"
             uiState.settings.tubeAmp.enabled && dspActive -> "Tube 32f"
             uiState.settings.r2rDac.enabled && dspActive -> "R2R 32f"
             uiState.settings.toneEnabled && dspActive -> "Tone 32f"
@@ -377,7 +377,7 @@ object XmbAudioPipelineTelemetry {
                 append(" · Bass ${String.format(Locale.US, "%+.1f", uiState.settings.bassDb)} / Treble ${String.format(Locale.US, "%+.1f", uiState.settings.trebleDb)}")
             }
             if (uiState.settings.tuning432.enabled) {
-                append(if (uiState.settings.tuning432.speedChangeEnabled) " · 432Hz Varispeed" else " · 432Hz Pitch")
+                append(" \u00b7 ${uiState.settings.tuning432.summaryLabel}")
             }
             if (uiState.settings.tubeAmp.enabled) {
                 append(" · ${uiState.settings.tubeAmp.topology.title}")

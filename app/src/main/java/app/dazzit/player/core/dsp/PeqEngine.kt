@@ -6,9 +6,7 @@ import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.PeqPreset
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.pow
-import kotlin.math.sqrt
 
 /**
  * Parametric EQ: AutoEq / Equalizer APO text import/export, real-time processor,
@@ -21,7 +19,7 @@ object PeqEngine {
     const val MIN_Q: Float = 0.05f
     const val MAX_Q: Float = 40.0f
     const val MAX_UI_GAIN_DB: Float = 30.0f
-    private const val MAX_ABS_GAIN_DB: Float = 40.0f
+    internal const val MAX_ABS_GAIN_DB: Float = 40.0f
     val DEFAULT_Q: Float = 1.41f
 
     private fun err(msg: String): Nothing = throw DazzitException.InvalidPreset(msg)
@@ -38,14 +36,16 @@ object PeqEngine {
             ?: err("bad number after $key: $raw")
     }
 
-    private fun kindFromCode(code: String): FilterKind? = when (code.uppercase(Locale.US)) {
-        "PK", "PEQ" -> FilterKind.PEAKING
-        "LS", "LSC", "LSQ" -> FilterKind.LOW_SHELF
-        "HS", "HSC", "HSQ" -> FilterKind.HIGH_SHELF
-        "LP", "LPQ" -> FilterKind.LOW_PASS
-        "HP", "HPQ" -> FilterKind.HIGH_PASS
-        "BP" -> FilterKind.BAND_PASS
-        "NO" -> FilterKind.NOTCH
+    internal fun kindFromCode(code: String): FilterKind? = when (
+        code.uppercase(Locale.US).replace("_", "").replace("-", "").replace(" ", "")
+    ) {
+        "PK", "PEQ", "PEAK", "PEAKING", "BELL" -> FilterKind.PEAKING
+        "LS", "LSC", "LSQ", "LOWSHELF" -> FilterKind.LOW_SHELF
+        "HS", "HSC", "HSQ", "HIGHSHELF" -> FilterKind.HIGH_SHELF
+        "LP", "LPQ", "LOWPASS" -> FilterKind.LOW_PASS
+        "HP", "HPQ", "HIGHPASS" -> FilterKind.HIGH_PASS
+        "BP", "BANDPASS" -> FilterKind.BAND_PASS
+        "NO", "NOTCH" -> FilterKind.NOTCH
         else -> null
     }
 
@@ -87,6 +87,8 @@ object PeqEngine {
                     "OFF" -> false
                     else -> err("line $lineno: expected ON/OFF, got ${tokens[0]}")
                 }
+                // Unused Equalizer APO slots have no frequency or gain.
+                if (!enabled && tokens[1].equals("None", ignoreCase = true)) return@forEachIndexed
                 val kind = kindFromCode(tokens[1])
                     ?: err("line $lineno: unsupported filter type ${tokens[1]}")
                 val freqHz = numberAfter(tokens, "Fc")
@@ -184,15 +186,20 @@ object PeqEngine {
     fun recommendedPreampDb(preset: PeqPreset, sampleRate: Int): Float {
         val fs = sampleRate.toDouble()
         val filters = designed(preset, fs)
-        val top = min(fs * 0.495, MAX_FREQ_HZ.toDouble()).coerceAtLeast(20.0)
+        val top = fs * 0.5
         var peak = 0.0
-        for (i in 0..480) {
-            val f = 1.0 * (top / 1.0).pow(i.toDouble() / 480.0)
+        fun measure(f: Double) {
             var sum = 0.0
             for (b in filters) {
                 sum += b.responseDb(fs, f)
             }
             if (sum > peak) peak = sum
+        }
+        measure(0.0)
+        for (i in 0..480) measure(top.pow(i.toDouble() / 480.0))
+        // High-Q boosts can lie entirely between two points of the logarithmic sweep.
+        for (band in preset.bands) {
+            if (band.enabled && band.freqHz < top) measure(band.freqHz.toDouble())
         }
         return (-peak).toFloat()
     }

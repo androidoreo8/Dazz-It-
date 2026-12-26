@@ -11,50 +11,73 @@ import kotlin.math.roundToInt
 import kotlin.math.tanh
 
 /**
- * A=432 Hz concert-pitch tuning configuration.
- *
- * - [speedChangeEnabled] = `false` (default): Real-time dual-window pitch shifter (`-31.77 cents`)
- *   preserving original playback tempo.
- * - [speedChangeEnabled] = `true`: Pure analog varispeed (`432 / 440 ≈ 0.981818×`),
- *   lowering both pitch and playback tempo together with zero granular artifacts.
+ * Retain the original two fields and defaults so saved 432 Hz profiles migrate unchanged.
+ * referenceHz is the A4 equivalent, including for the C5 preset.
  */
 @Serializable
 data class Tuning432Settings(
     val enabled: Boolean = false,
     val speedChangeEnabled: Boolean = false,
+    val referenceHz: Double = 432.0,
+    val tempo: Float = 1f,
 ) {
+    fun clamped() = copy(
+        referenceHz = referenceHz.takeIf { it.isFinite() }?.coerceIn(400.0, 480.0) ?: 440.0,
+        tempo = tempo.takeIf { it.isFinite() }?.coerceIn(0.75f, 1.25f) ?: 1f,
+    )
+
+    val pitchRatio: Double get() = if (enabled) referenceHz / 440.0 else 1.0
+    val playbackRatio: Double get() = when {
+        !enabled -> 1.0
+        speedChangeEnabled -> pitchRatio
+        else -> tempo.toDouble()
+    }
+    // The track rate changes both speed and pitch. Compensate only for the residual pitch.
+    val shiftRatio: Double get() = pitchRatio / playbackRatio
+    fun playbackRateHz(rate: Int): Int = (rate * playbackRatio).roundToInt()
+
+    val referenceLabel: String get() = when {
+        !enabled -> "A4 440 Hz"
+        referenceHz == C5_528_AS_A4 -> "C5 528 Hz"
+        else -> "A4 ${referenceHz.toString().removeSuffix(".0")} Hz"
+    }
+    val summaryLabel: String get() = when {
+        !enabled -> "Off \u00b7 A4 440 Hz"
+        speedChangeEnabled -> "$referenceLabel \u00b7 Varispeed"
+        tempo == 1f -> "$referenceLabel \u00b7 Tempo lock"
+        else -> "$referenceLabel \u00b7 ${(tempo * 100).roundToInt()}%"
+    }
+
     companion object {
+        // C5 is three equal-tempered semitones above A4, not exactly A4 = 444 Hz.
+        val C5_528_AS_A4 = 528.0 / 2.0.pow(3.0 / 12.0)
         const val RATIO_432_OVER_440: Double = 432.0 / 440.0
         const val RATIO_432_OVER_440_F: Float = (432.0 / 440.0).toFloat()
         const val CENTS_SHIFT: Double = -31.76665363342977
     }
 }
 
-/**
- * Real-time A=432 Hz processor supporting:
- * 1) Hardware/playback-rate varispeed calculation (`speedChangeEnabled = true`)
- * 2) Allocation-free Hann-windowed dual-read-head pitch shifting (`speedChangeEnabled = false`)
- */
+/** Dual-window pitch shifter, with phase continuity across live ratio changes. */
 class Tuning432Processor(
     private val sampleRate: Int,
     channels: Int,
 ) {
     private val channelCount: Int = channels.coerceAtLeast(1)
-    // 48 ms window gives smooth pitch-down tracking for musical program material
+    // 48 ms window for musical program material
     private val windowSamples: Int = ((sampleRate * 0.048).roundToInt()).coerceIn(512, 8192)
     private val delayBufSize: Int = nextPowerOfTwo(windowSamples * 2)
     private val delayMask: Int = delayBufSize - 1
 
     private val ringBuffers: Array<FloatArray> = Array(channelCount) { FloatArray(delayBufSize) }
     private var writePos: Int = 0
-    // Delay phase in [0, 1) advancing at (1 - 432/440) / windowSamples per frame
     private var phase: Double = 0.0
-    private val phaseIncrement: Double = (1.0 - Tuning432Settings.RATIO_432_OVER_440) / windowSamples.toDouble()
+    private var phaseIncrement = (1.0 - Tuning432Settings.RATIO_432_OVER_440) / windowSamples
 
-    /**
-     * Shifts interleaved float PCM pitch down by 432/440 (-31.77 cents) in-place while
-     * preserving original tempo and sample count. Zero heap allocations.
-     */
+    fun setShiftRatio(ratio: Double) {
+        phaseIncrement = (1.0 - ratio) / windowSamples
+    }
+
+    /** Preserve duration and sample count, including when shifting above concert pitch. */
     fun processPitchShiftInPlace(samples: FloatArray, sampleCount: Int = samples.size) {
         val frames = sampleCount / channelCount
         if (frames <= 0) return
@@ -82,7 +105,7 @@ class Tuning432Processor(
 
             writePos = (wp + 1) and delayMask
             phase += phaseIncrement
-            if (phase >= 1.0) phase -= 1.0
+            if (phase >= 1.0) phase -= 1.0 else if (phase < 0.0) phase += 1.0
             sampleIdx += channelCount
         }
     }

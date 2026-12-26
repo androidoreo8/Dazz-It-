@@ -144,6 +144,8 @@ fun MiniLyricsRenderer(
                 )
             }
         }
+        LyricsWindowStyle.PAPER,
+        LyricsWindowStyle.NOCTURNE,
         LyricsWindowStyle.APPLE_MUSIC,
         LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
         LyricsWindowStyle.CINEMA,

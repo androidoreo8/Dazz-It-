@@ -729,6 +729,8 @@ data class UserSettings(
     val showBottomLyricsCaption: Boolean = true,
     val lyricsCanvasBackdrop: Boolean = true,
     val onlineLyricsEnabled: Boolean = true,
+    val translateLyrics: Boolean = false,
+    val lyricLanguage: String = "en",
     val autoRomanizeLyrics: Boolean = true,
     val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.VINYL_SCROLL,
     val lyricsWindowStyle: LyricsWindowStyle = LyricsWindowStyle.APPLE_MUSIC,
@@ -911,6 +913,8 @@ class SettingsRepository(private val context: Context) {
         val SHOW_BOTTOM_LYRICS_CAPTION = booleanPreferencesKey("show_bottom_lyrics_caption")
         val LYRICS_CANVAS_BACKDROP = booleanPreferencesKey("lyrics_canvas_backdrop")
         val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
+        val TRANSLATE_LYRICS = booleanPreferencesKey("translate_lyrics")
+        val LYRIC_LANGUAGE = stringPreferencesKey("lyric_language")
         val AUTO_ROMANIZE_LYRICS = booleanPreferencesKey("auto_romanize_lyrics")
         val LYRICS_ANIMATION_STYLE = stringPreferencesKey("lyrics_animation_style")
         val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
@@ -1125,6 +1129,8 @@ class SettingsRepository(private val context: Context) {
             showBottomLyricsCaption = prefs[Keys.SHOW_BOTTOM_LYRICS_CAPTION] ?: true,
             lyricsCanvasBackdrop = prefs[Keys.LYRICS_CANVAS_BACKDROP] ?: true,
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
+            translateLyrics = prefs[Keys.TRANSLATE_LYRICS] ?: false,
+            lyricLanguage = prefs[Keys.LYRIC_LANGUAGE] ?: "en",
             autoRomanizeLyrics = prefs[Keys.AUTO_ROMANIZE_LYRICS] ?: true,
             lyricsAnimationStyle = LyricsAnimationStyle.fromStoredName(prefs[Keys.LYRICS_ANIMATION_STYLE]),
             lyricsWindowStyle = LyricsWindowStyle.fromStoredName(prefs[Keys.LYRICS_WINDOW_STYLE]),
@@ -1182,7 +1188,7 @@ class SettingsRepository(private val context: Context) {
                     DitherMode.fromStoredName(prefs[Keys.DITHER_MODE])
                 }
             },
-            tuning432 = decodeOrDefault(prefs[Keys.TUNING_432_JSON]) { Tuning432Settings() },
+            tuning432 = decodeOrDefault(prefs[Keys.TUNING_432_JSON]) { Tuning432Settings() }.clamped(),
             tubeAmp = decodeOrDefault(prefs[Keys.TUBE_AMP_JSON]) { TubeAmpSettings() }.clamped(),
             r2rDac = decodeOrDefault(prefs[Keys.R2R_DAC_JSON]) { app.dazzit.player.core.dsp.R2rDacSettings() }.clamped(),
             appThemeStyle = AppThemeStyle.fromStoredName(prefs[Keys.APP_THEME_STYLE]),
@@ -1622,6 +1628,13 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.ONLINE_LYRICS_ENABLED] = enabled }
     }
 
+    suspend fun setLyricTranslation(enabled: Boolean, language: String) {
+        context.dazzitDataStore.edit {
+            it[Keys.TRANSLATE_LYRICS] = enabled
+            it[Keys.LYRIC_LANGUAGE] = language
+        }
+    }
+
     suspend fun setAutoRomanizeLyrics(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.AUTO_ROMANIZE_LYRICS] = enabled }
     }
@@ -1872,7 +1885,7 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setTuning432(settings: Tuning432Settings) {
         context.dazzitDataStore.edit { prefs ->
-            prefs[Keys.TUNING_432_JSON] = ConfigJson.encodeToString(settings)
+            prefs[Keys.TUNING_432_JSON] = ConfigJson.encodeToString(settings.clamped())
         }
     }
 

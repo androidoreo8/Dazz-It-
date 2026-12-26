@@ -1051,7 +1051,7 @@ fun SettingsScreen(
                             item(key = "grp_lyrics") {
                                 SettingsSubmenuGroupCard(
                                     title = "Lyrics & Romanization",
-                                    valueBadge = "${settings.lyricsWindowStyle.title} · ${if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
+                                    valueBadge = "${settings.lyricsWindowStyle.title} · ${if (settings.translateLyrics) settings.lyricLanguage.uppercase() else if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
                                     icon = Icons.Outlined.Translate,
                                     selected = selectedSubmenuId == "lyrics",
                                     expanded = expandedSubmenuId == "lyrics",
@@ -1192,6 +1192,20 @@ fun SettingsScreen(
                         }
 
                         SettingsCategory.AUDIO_DAC -> {
+                            item(key = "audio_equalizer") {
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.GraphicEq,
+                                    title = "Equalizer",
+                                    value = if (uiState.eqEnabled) uiState.eqPreset.name else "Import PEQ",
+                                    onClick = onOpenEq,
+                                    tag = "audio_open_eq",
+                                )
+                            }
+                            item(key = "audio_speed_pitch") {
+                                AudioToolRow("Speed & Pitch", settings.tuning432.summaryLabel) {
+                                    app.dazzit.player.ui.components.SpeedPitchPanel(settings.tuning432, onSetTuning432)
+                                }
+                            }
                             item(key = "audio_quality_upgrade_card") {
                                 app.dazzit.player.ui.components.QualityUpgradeSettingsCard(
                                     seamlessUpgradeEnabled = settings.seamlessQualityUpgradeEnabled,
@@ -1644,7 +1658,7 @@ fun SettingsScreen(
                                 SettingsSubmenuGroupCard(
                                     title = "DSP Chain Status",
                                     valueBadge = listOfNotNull(
-                                        if (settings.tuning432.enabled) "432Hz" else null,
+                                        if (settings.tuning432.enabled) settings.tuning432.referenceLabel else null,
                                         if (settings.tubeAmp.enabled) "Tube" else null,
                                         if (settings.r2rDac.enabled) "R2R" else null,
                                         if (settings.ditherSettings.enabled) "Dither" else null,
@@ -1660,11 +1674,7 @@ fun SettingsScreen(
                                     FactLine("Tone", if (settings.toneEnabled) "Active" else "Flat")
                                     FactLine(
                                         "Concert Tuning",
-                                        if (settings.tuning432.enabled) {
-                                            if (settings.tuning432.speedChangeEnabled) "432 Hz (Varispeed)" else "432 Hz (Tempo Lock)"
-                                        } else {
-                                            "440 Hz"
-                                        },
+                                        settings.tuning432.summaryLabel,
                                     )
                                     FactLine("Tube Amp Sim", if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off")
                                     FactLine("Dither", ditherSummary)

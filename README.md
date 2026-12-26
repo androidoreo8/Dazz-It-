@@ -10,7 +10,7 @@
 ![Core](https://img.shields.io/badge/core-Rust%20%2B%20UniFFI-orange)
 ![Privacy](https://img.shields.io/badge/ads%20%26%20tracking-none-brightgreen)
 
-No ads. No telemetry. No fake "Bit-Perfect" badges. Just your music, real hardware output reporting, tactile analog decks, rhythm visualizers, and a compact **~26 MB** APK built for phones, tablets, and dedicated DAPs.
+No ads. Optional on-device lyric translation uses Google ML Kit, which may send [diagnostic and usage data](PRIVACY.md). No fake "Bit-Perfect" badges. Just your music, real hardware output reporting, tactile analog decks, rhythm visualizers, and a compact **~26 MB** APK built for phones, tablets, and dedicated DAPs.
 
 ---
 

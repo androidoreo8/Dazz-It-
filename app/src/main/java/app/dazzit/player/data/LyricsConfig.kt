@@ -41,6 +41,8 @@ enum class LyricsWindowStyle(
         badge = "",
         subtitle = "Lower-third film subtitle staging over atmospheric vignette",
     ),
+    PAPER("Paper", "", "Warm ivory, book typography and quiet margins"),
+    NOCTURNE("Nocturne", "", "Midnight gradient with a luminous current verse"),
     MINIMAL_SINGLE_LINE(
         title = "Minimal",
         badge = "",
@@ -48,21 +50,10 @@ enum class LyricsWindowStyle(
     );
 
     companion object {
-        val simplifiedEntries: List<LyricsWindowStyle> = listOf(
-            APPLE_MUSIC,
-            KARAOKE_STAGE,
-            SPOTIFY,
-            YOUTUBE_MUSIC,
-            CINEMA,
-        )
+        val simplifiedEntries: List<LyricsWindowStyle> = entries
 
-        fun fromStoredName(raw: String?): LyricsWindowStyle = when (raw) {
-            KARAOKE_STAGE.name -> KARAOKE_STAGE
-            SPOTIFY.name -> SPOTIFY
-            YOUTUBE_MUSIC.name -> YOUTUBE_MUSIC
-            CINEMA.name, MINIMAL_SINGLE_LINE.name -> CINEMA
-            else -> APPLE_MUSIC
-        }
+        fun fromStoredName(raw: String?): LyricsWindowStyle =
+            entries.firstOrNull { it.name == raw } ?: APPLE_MUSIC
     }
 }
 
@@ -80,7 +71,7 @@ enum class LyricsBehaviorMode(
     PROGRESSIVE_FADE("Progressive Fade", "Smooth distance-based opacity cross-fade from active line");
 
     companion object {
-        fun fromStoredName(raw: String?): LyricsBehaviorMode = LINE_SCROLL
+        fun fromStoredName(raw: String?): LyricsBehaviorMode = entries.firstOrNull { it.name == raw } ?: LINE_SCROLL
     }
 }
 
@@ -158,7 +149,7 @@ enum class MiniLyricsStyle(
     ;
 
     companion object {
-        fun fromStoredName(raw: String?): MiniLyricsStyle = SEAMLESS_BORDERLESS
+        fun fromStoredName(raw: String?): MiniLyricsStyle = entries.firstOrNull { it.name == raw } ?: SEAMLESS_BORDERLESS
     }
 }
 
