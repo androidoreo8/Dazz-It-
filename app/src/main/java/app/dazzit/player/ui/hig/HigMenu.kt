@@ -52,6 +52,7 @@ internal class HigMenuPositionProvider(
     private val marginPx: Int,
     private val gapPx: Int,
     private val onFlipped: (Boolean) -> Unit = {},
+    private val onPivot: (Float) -> Unit = {},
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -69,6 +70,7 @@ internal class HigMenuPositionProvider(
 
         val flipped = !fitsBelow && fitsAbove
         onFlipped(flipped)
+        onPivot(((anchorBounds.center.x - x).toFloat() / popupContentSize.width.coerceAtLeast(1)).coerceIn(0f, 1f))
 
         val rawY = if (flipped) aboveY else belowY
         val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
@@ -96,6 +98,7 @@ fun HigPopoverMenu(
     val density = LocalDensity.current
     val marginPx = with(density) { HigSpacing.x1.roundToPx() }
     val gapPx = with(density) { 6.dp.roundToPx() }
+    var pivot by remember { mutableStateOf(0f) }
     var flipped by remember { mutableStateOf(false) }
 
     val positionProvider = remember(marginPx, gapPx) {
@@ -103,6 +106,7 @@ fun HigPopoverMenu(
             marginPx = marginPx,
             gapPx = gapPx,
             onFlipped = { flipped = it },
+            onPivot = { pivot = it },
         )
     }
 
@@ -117,8 +121,9 @@ fun HigPopoverMenu(
     ) { shown -> if (shown) 1f else 0f }
 
     val shape = remember { ContinuousRoundedShape(HigRadius.menu) }
-    val origin = if (flipped) TransformOrigin(0f, 1f) else TransformOrigin(0f, 0f)
+    val origin = TransformOrigin(pivot, if (flipped) 1f else 0f)
 
+    TrackOverlay { alpha * 0.70f }
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,

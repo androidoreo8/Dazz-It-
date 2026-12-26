@@ -6,15 +6,23 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.AppleEntranceEase
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.higSpringStiffness
@@ -27,9 +35,9 @@ val HigEase: Easing = AppleEntranceEase
 @Composable
 fun <T> higSnappySpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
     val motion = LocalDazzitMotion.current
-    if (!motion.enabled) return snap()
+    if (!motion.enabled || LocalDeepPerformanceMode.current) return snap()
     return spring(
-        dampingRatio = 0.82f,
+        dampingRatio = 0.88f,
         stiffness = higSpringStiffness(responseSeconds = 0.22f, speed = motion.clampedSpeed),
         visibilityThreshold = visibilityThreshold,
     )
@@ -38,7 +46,7 @@ fun <T> higSnappySpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> 
 @Composable
 fun <T> higSmoothSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
     val motion = LocalDazzitMotion.current
-    if (!motion.enabled) return snap()
+    if (!motion.enabled || LocalDeepPerformanceMode.current) return snap()
     return spring(
         dampingRatio = 0.86f,
         stiffness = higSpringStiffness(responseSeconds = 0.34f, speed = motion.clampedSpeed),
@@ -49,7 +57,7 @@ fun <T> higSmoothSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> 
 @Composable
 fun <T> higToggleSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> {
     val motion = LocalDazzitMotion.current
-    if (!motion.enabled) return snap()
+    if (!motion.enabled || LocalDeepPerformanceMode.current) return snap()
     return spring(
         dampingRatio = 0.78f,
         stiffness = higSpringStiffness(responseSeconds = 0.26f, speed = motion.clampedSpeed),
@@ -57,9 +65,42 @@ fun <T> higToggleSpring(visibilityThreshold: T? = null): FiniteAnimationSpec<T> 
     )
 }
 
-/**
- * Apple HIG tactile press feedback scaling down to [pressedScale] (0.97 default) on a damped spring.
- */
+// Scroll containers delay PressInteraction. Observe down without taking ownership of taps or drags.
+internal fun Modifier.observeHigPress(pressed: MutableState<Boolean>, enabled: Boolean): Modifier =
+    if (!enabled) this else pointerInput(pressed) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            pressed.value = true
+            try {
+                waitForUpOrCancellation()
+            } finally {
+                pressed.value = false
+            }
+        }
+    }
+
+@Composable
+internal fun Modifier.higPressFeedback(
+    source: MutableInteractionSource,
+    enabled: Boolean,
+    pressedScale: Float,
+): Modifier {
+    val down = remember { mutableStateOf(false) }
+    val interacting by source.collectIsPressedAsState()
+    val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
+    val feedback by animateFloatAsState(
+        targetValue = if (enabled && (down.value || interacting)) 1f else 0f,
+        animationSpec = higSnappySpring(),
+        label = "higPressFeedback",
+    )
+    return observeHigPress(down, enabled).graphicsLayer {
+        val fraction = feedback.coerceIn(0f, 1f)
+        scaleX = if (animate) 1f - (1f - pressedScale) * fraction else 1f
+        scaleY = scaleX
+        alpha = 1f - (if (animate) 0.08f else 0.16f) * fraction
+    }
+}
+
 fun Modifier.higPressable(
     onClick: () -> Unit,
     enabled: Boolean = true,
@@ -68,17 +109,8 @@ fun Modifier.higPressable(
     interactionSource: MutableInteractionSource? = null,
 ): Modifier = composed {
     val source = interactionSource ?: remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(
-        targetValue = if (pressed && enabled) pressedScale else 1f,
-        animationSpec = higSnappySpring(),
-        label = "higPressableScale",
-    )
     this
-        .graphicsLayer {
-            scaleX = scale
-            scaleY = scale
-        }
+        .higPressFeedback(source, enabled, pressedScale)
         .clickable(
             interactionSource = source,
             indication = null,

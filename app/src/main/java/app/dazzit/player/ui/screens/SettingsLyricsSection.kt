@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.NumericReadout
+import app.dazzit.player.ui.components.rememberSliderDetent
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -167,19 +170,21 @@ internal fun UiSoundVolumeSliderCard(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            Text(
+            NumericReadout(
                 text = "${(volume.coerceIn(0.05f, 1f) * 100f).roundToInt()}%",
                 style = MonoSmStyle,
                 color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("settings_ui_sound_volume_value"),
             )
         }
+        val midpoint = rememberSliderDetent(0.5f, 0.033f)
         Slider(
             value = volume.coerceIn(0.05f, 1f),
             onValueChange = { raw ->
-                val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.05f, 1f)
+                val snapped = ((midpoint.snap(raw) * 20f).roundToInt() / 20f).coerceIn(0.05f, 1f)
                 onVolumeChange(snapped)
             },
+            onValueChangeFinished = midpoint::release,
             enabled = enabled,
             valueRange = 0.05f..1f,
             colors = SliderDefaults.colors(

@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import app.dazzit.player.ui.hig.pageDepth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
@@ -444,36 +445,38 @@ fun DazzWazzItScreen(
                             .fillMaxSize()
                             .testTag("dazz_wazz_it_pager"),
                     ) { page ->
-                        when (page) {
-                            0 -> OverviewStoryCard(
-                                summary = summary,
-                                mergedEnabled = uiState.settings.mergeListeningStats,
-                                onNextSlide = {
-                                    scope.launch {
-                                        if (motion.enabled) pagerState.animateScrollToPage(1)
-                                        else pagerState.scrollToPage(1)
-                                    }
-                                },
-                                onAddFiles = onAddFiles,
-                            )
-                            1 -> TopArtistsStoryCard(summary = summary)
-                            2 -> TopTracksStoryCard(
-                                summary = summary,
-                                queue = uiState.queue,
-                                onSelectTrack = onSelectTrack,
-                            )
-                            3 -> AudioDnaStoryCard(summary = summary)
-                            4 -> DiscoveryLoyaltyStoryCard(summary = summary)
-                            5 -> ListeningRhythmStoryCard(summary = summary)
-                            6 -> TasteEraStoryCard(summary = summary, queue = uiState.queue)
-                            7 -> TopGenresStoryCard(queue = uiState.queue)
-                            8 -> MonthlyArtistSprintStoryCard(summary = summary)
-                            else -> CollectorsCardStorySlide(
-                                summary = summary,
-                                topTrackStat = topTrackStat,
-                                topTrack = correlatedTopTrack,
-                                onShare = onShare,
-                            )
+                        androidx.compose.foundation.layout.Box(Modifier.pageDepth(pagerState, page)) {
+                            when (page) {
+                                0 -> OverviewStoryCard(
+                                    summary = summary,
+                                    mergedEnabled = uiState.settings.mergeListeningStats,
+                                    onNextSlide = {
+                                        scope.launch {
+                                            if (motion.enabled) pagerState.animateScrollToPage(1)
+                                            else pagerState.scrollToPage(1)
+                                        }
+                                    },
+                                    onAddFiles = onAddFiles,
+                                )
+                                1 -> TopArtistsStoryCard(summary = summary)
+                                2 -> TopTracksStoryCard(
+                                    summary = summary,
+                                    queue = uiState.queue,
+                                    onSelectTrack = onSelectTrack,
+                                )
+                                3 -> AudioDnaStoryCard(summary = summary)
+                                4 -> DiscoveryLoyaltyStoryCard(summary = summary)
+                                5 -> ListeningRhythmStoryCard(summary = summary)
+                                6 -> TasteEraStoryCard(summary = summary, queue = uiState.queue)
+                                7 -> TopGenresStoryCard(queue = uiState.queue)
+                                8 -> MonthlyArtistSprintStoryCard(summary = summary)
+                                else -> CollectorsCardStorySlide(
+                                    summary = summary,
+                                    topTrackStat = topTrackStat,
+                                    topTrack = correlatedTopTrack,
+                                    onShare = onShare,
+                                )
+                            }
                         }
                     }
                     JournalTab.TIMELINE -> JournalTimelineView(

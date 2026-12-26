@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import app.dazzit.player.ui.hig.pageDepth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -148,71 +149,73 @@ fun FirstLaunchGesturesTutorialDialog(
                 state = pagerState,
                 modifier = Modifier.fillMaxWidth(),
             ) { page ->
-                val card = cards[page]
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    // Interactive spotlight coach-mark halo
-                    val pulseScale = remember { Animatable(1f) }
-                    LaunchedEffect(pagerState.currentPage, motion.enabled) {
-                        if (motion.enabled) {
-                            pulseScale.snapTo(0.86f)
-                            pulseScale.animateTo(1.12f, springSpec)
-                            pulseScale.animateTo(1f, springSpec)
-                        } else {
-                            pulseScale.snapTo(1f)
-                        }
-                    }
-                    Box(
-                        modifier = Modifier.size(68.dp),
-                        contentAlignment = Alignment.Center,
+                androidx.compose.foundation.layout.Box(Modifier.pageDepth(pagerState, page)) {
+                    val card = cards[page]
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
+                        // Interactive spotlight coach-mark halo
+                        val pulseScale = remember { Animatable(1f) }
+                        LaunchedEffect(pagerState.currentPage, motion.enabled) {
+                            if (motion.enabled) {
+                                pulseScale.snapTo(0.86f)
+                                pulseScale.animateTo(1.12f, springSpec)
+                                pulseScale.animateTo(1f, springSpec)
+                            } else {
+                                pulseScale.snapTo(1f)
+                            }
+                        }
                         Box(
-                            modifier = Modifier
-                                .size(64.dp)
-                                .graphicsLayer {
-                                    scaleX = pulseScale.value
-                                    scaleY = pulseScale.value
-                                }
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
+                            modifier = Modifier.size(68.dp),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = card.icon,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(26.dp),
+                            Box(
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .graphicsLayer {
+                                        scaleX = pulseScale.value
+                                        scaleY = pulseScale.value
+                                    }
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
                             )
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = card.icon,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(26.dp),
+                                )
+                            }
                         }
+                        Text(
+                            text = "${page + 1} / ${cards.size}",
+                            style = HigType.caption2,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Text(
+                            text = card.title,
+                            style = HigType.title3,
+                            color = colors.label,
+                            textAlign = TextAlign.Center,
+                        )
+                        Text(
+                            text = card.body,
+                            style = HigType.subheadline,
+                            color = colors.secondaryLabel,
+                            textAlign = TextAlign.Center,
+                        )
                     }
-                    Text(
-                        text = "${page + 1} / ${cards.size}",
-                        style = HigType.caption2,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = card.title,
-                        style = HigType.title3,
-                        color = colors.label,
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = card.body,
-                        style = HigType.subheadline,
-                        color = colors.secondaryLabel,
-                        textAlign = TextAlign.Center,
-                    )
                 }
             }
 

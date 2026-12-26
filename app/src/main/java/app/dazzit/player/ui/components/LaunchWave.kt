@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -450,9 +452,9 @@ internal fun QuestLoadingIndicator(
 ) {
     val motion = LocalDazzitMotion.current
     val (bowlPath, stemPath) = rememberQuestLogoPaths()
-    val cycleProgress = if (motion.enabled) {
+    val cycleProgress = if (motion.enabled && !LocalDeepPerformanceMode.current) {
         val transition = rememberInfiniteTransition(label = "questLoadingLoop")
-        val progressState = transition.animateFloat(
+        transition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -464,20 +466,22 @@ internal fun QuestLoadingIndicator(
             ),
             label = "questLoadingCycle",
         )
-        progressState.value
     } else {
-        0.65f
+        null
     }
 
     val a11yModifier = if (contentDescription != null) {
-        modifier.semantics { this.contentDescription = contentDescription }
+        modifier.semantics {
+            this.contentDescription = contentDescription
+            progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+        }
     } else {
         modifier
     }
 
     Canvas(modifier = a11yModifier) {
         drawQuestLogoFrame(
-            frame = evaluateQuestLogoLoopMotion(cycleProgress),
+            frame = evaluateQuestLogoLoopMotion(cycleProgress?.value ?: 0.65f),
             bowlPath = bowlPath,
             stemPath = stemPath,
         )

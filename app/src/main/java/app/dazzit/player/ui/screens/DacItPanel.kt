@@ -1,5 +1,9 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.NumericReadout
+import app.dazzit.player.ui.components.rememberSliderDetent
+import app.dazzit.player.ui.components.formatDurationMs
+
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.ui.platform.testTag
@@ -117,9 +121,20 @@ internal fun DacItPanel(
                     Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
                     if (state.durationMs > 0) {
                         var scrub by remember(state.activeTrack?.id) { mutableStateOf<Float?>(null) }
+                        val halfway = rememberSliderDetent(0.5f, minOf(0.01f, 500f / state.durationMs))
+                        val elapsed = scrub?.let { (it * state.durationMs).toLong() } ?: state.positionMs
+                        val seconds = elapsed.coerceIn(0L, state.durationMs) / 1000L
+                        NumericReadout(
+                            text = remember(seconds, state.durationMs) {
+                                "${formatDurationMs(seconds * 1000L)} / ${formatDurationMs(state.durationMs)}"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         Slider(value = scrub ?: (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f),
-                            onValueChange = { scrub = it },
+                            onValueChange = { scrub = halfway.snap(it) },
                             onValueChangeFinished = {
+                                halfway.release()
                                 scrub?.let { seek((it * state.durationMs).toLong()) }
                                 scrub = null
                             })

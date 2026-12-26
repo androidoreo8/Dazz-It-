@@ -21,7 +21,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -49,7 +49,7 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.projectMomentumPx
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
-import kotlinx.coroutines.launch
+import app.dazzit.player.ui.theme.rubberBandPx
 import kotlin.math.roundToInt
 
 /**
@@ -154,9 +154,21 @@ fun HigLargeTitleBar(
     }
 }
 
-/**
- * Authentic iOS 32dp segmented control with sliding spring thumb.
- */
+// Pointer samples update only the graphics layer. One spring owns the release and any retargets.
+private class SegmentDrag {
+    var position by mutableFloatStateOf(Float.NaN)
+    var generation by mutableIntStateOf(0)
+    var velocity = 0f
+    var active = false
+
+    fun release(speed: Float) {
+        velocity = speed
+        active = false
+        generation++
+    }
+}
+
+/** A segmented picker with direct thumb tracking and velocity-aware settling. */
 @Composable
 fun HigSegmentedControl(
     options: List<String>,
@@ -169,19 +181,19 @@ fun HigSegmentedControl(
     val motion = LocalDazzitMotion.current
     val haptic = LocalHapticFeedback.current
     val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val latestIndex by rememberUpdatedState(safeIndex)
     val latestOnSelect by rememberUpdatedState(onSelect)
-    val trackShape = remember { ContinuousRoundedShape(9.dp) }
-    val thumbShape = remember { ContinuousRoundedShape(7.dp) }
+    val trackShape = remember { ContinuousRoundedShape(HigRadius.control) }
+    val thumbShape = remember { ContinuousRoundedShape(HigRadius.control - 2.dp) }
     val thumbColor = if (colors.isDark) Color(0xFF636366) else Color.White
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(HigSpacing.minTouch)
             .clip(trackShape)
             .background(color = colors.fill, shape = trackShape)
             .padding(2.dp),
@@ -189,74 +201,75 @@ fun HigSegmentedControl(
         val segmentWidth = maxWidth / options.size
         val segmentWidthPx = with(density) { segmentWidth.toPx() }.coerceAtLeast(1f)
         val maxOffsetPx = segmentWidthPx * options.lastIndex
-        val thumbOffsetX = remember { Animatable(safeIndex * segmentWidthPx) }
-        var lastScrubIndex by remember { mutableIntStateOf(safeIndex) }
+        val drag = remember(options.size, segmentWidthPx, direction, motion, animate) { SegmentDrag() }
+        val thumb = remember(drag) { Animatable(safeIndex * segmentWidthPx) }
 
-        LaunchedEffect(safeIndex, segmentWidthPx, motion) {
-            lastScrubIndex = safeIndex
-            val targetPx = safeIndex * segmentWidthPx
-            if (motion.enabled) {
-                thumbOffsetX.animateTo(targetPx, motion.smoothSpringSpec())
-            } else {
-                thumbOffsetX.snapTo(targetPx)
+        LaunchedEffect(safeIndex, drag.generation, drag) {
+            if (drag.active) return@LaunchedEffect
+            val target = safeIndex * segmentWidthPx
+            val fromGesture = drag.position.isFinite()
+            if (fromGesture) {
+                thumb.snapTo(drag.position)
+                drag.position = Float.NaN
+            }
+            when {
+                !animate -> thumb.snapTo(target)
+                fromGesture -> thumb.animateTo(target, motion.momentumSpringSpec(), initialVelocity = drag.velocity)
+                else -> thumb.animateTo(target, motion.smoothSpringSpec())
             }
         }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(options.size, segmentWidthPx, motion, direction) {
+                .pointerInput(drag) {
                     val tracker = VelocityTracker()
-                    var dragPx = 0f
+                    var lastIndex = latestIndex
+                    var raw = 0f
                     detectHorizontalDragGestures(
                         onDragStart = {
                             tracker.resetTracking()
-                            dragPx = thumbOffsetX.value
-                            lastScrubIndex = (thumbOffsetX.value / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
-                            scope.launch { thumbOffsetX.stop() }
+                            raw = drag.position.takeIf { it.isFinite() } ?: thumb.value
+                            drag.position = raw
+                            drag.active = true
+                            drag.generation++
+                            lastIndex = (raw / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
                         },
-                        onHorizontalDrag = { change, dragAmount ->
+                        onHorizontalDrag = { change, delta ->
                             change.consume()
                             tracker.addPosition(change.uptimeMillis, change.position)
-                            dragPx += dragAmount * direction
-                            val nextPx = dragPx.coerceIn(0f, maxOffsetPx)
-                            scope.launch { thumbOffsetX.snapTo(nextPx) }
-                            val hoverIdx = (nextPx / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
-                            if (hoverIdx != lastScrubIndex) {
-                                lastScrubIndex = hoverIdx
+                            raw += delta * direction
+                            val bounded = raw.coerceIn(0f, maxOffsetPx)
+                            drag.position = if (animate) {
+                                bounded + rubberBandPx(raw - bounded, segmentWidthPx * 0.15f)
+                            } else bounded
+                            val index = (bounded / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
+                            if (index != lastIndex) {
+                                lastIndex = index
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
                         },
                         onDragEnd = {
-                            val vx = tracker.calculateVelocity().x * direction
-                            val projected = dragPx.coerceIn(0f, maxOffsetPx) + projectMomentumPx(vx, decelerationRate = 0.992f)
-                            val targetIdx = (projected / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
-                            if (targetIdx != latestIndex) {
-                                latestOnSelect(targetIdx)
-                            }
-                            scope.launch {
-                                if (motion.enabled) {
-                                    thumbOffsetX.animateTo(
-                                        targetValue = targetIdx * segmentWidthPx,
-                                        animationSpec = motion.momentumSpringSpec(),
-                                        initialVelocity = vx,
-                                    )
-                                } else {
-                                    thumbOffsetX.snapTo(targetIdx * segmentWidthPx)
-                                }
+                            val speed = tracker.calculateVelocity().x * direction
+                            val projected = raw.coerceIn(0f, maxOffsetPx) +
+                                projectMomentumPx(speed).coerceIn(-segmentWidthPx, segmentWidthPx)
+                            val target = (projected / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
+                            drag.release(speed.coerceIn(-segmentWidthPx * 12f, segmentWidthPx * 12f))
+                            if (target != latestIndex) {
+                                if (target != lastIndex) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnSelect(target)
                             }
                         },
-                        onDragCancel = {
-                            scope.launch {
-                                thumbOffsetX.animateTo(latestIndex * segmentWidthPx, motion.smoothSpringSpec())
-                            }
-                        },
+                        onDragCancel = { drag.release(0f) },
                     )
                 },
         ) {
             Box(
                 modifier = Modifier
-                    .graphicsLayer { translationX = direction * thumbOffsetX.value }
+                    .graphicsLayer {
+                        val x = drag.position.takeIf { it.isFinite() } ?: thumb.value
+                        translationX = direction * x
+                    }
                     .width(segmentWidth)
                     .fillMaxHeight()
                     .shadow(elevation = 1.dp, shape = thumbShape, clip = false)

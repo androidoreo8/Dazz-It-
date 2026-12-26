@@ -27,6 +27,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -91,7 +92,18 @@ import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.data.AppleMusicPlayerConfig
 import app.dazzit.player.data.AttachFrameMetricsTelemetry
 import app.dazzit.player.ui.hig.HigSimpleAlertDialog
+import app.dazzit.player.ui.hig.LayerDepth
+import app.dazzit.player.ui.hig.LocalLayerDepth
+import app.dazzit.player.ui.hig.focusBehind
 import app.dazzit.player.ui.hig.LocalHigHazeState
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higPressable
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.theme.projectMomentumPx
 import app.dazzit.player.ui.theme.rubberBandPx
@@ -827,20 +839,27 @@ class MainActivity : ComponentActivity() {
 
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
+                val layerDepth = remember { LayerDepth() }
                 SharedTransitionLayout {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().focusBehind(12f, 0.018f, layerDepth::amount)) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
                     val dismissProgress = if (isPlayerExpanded) {
                         (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
                     } else {
                         0f
                     }
-                    val backgroundScale by animateFloatAsState(
-                        targetValue = if (isPlayerExpanded) lerp(0.935f, 1.0f, dismissProgress) else 1.0f,
+                    // Capture the release position before the close effect resets the sheet.
+                    // Only the multiplier is frozen. The exit spring keeps its live value.
+                    val releasedDepth = remember(isPlayerExpanded) {
+                        1f - (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
+                    }
+                    val depthScale = if (isPlayerExpanded) 1f - dismissProgress else releasedDepth
+                    val playerDepth by animateFloatAsState(
+                        targetValue = if (isPlayerExpanded) 1f else 0f,
                         animationSpec = motion.smoothSpringSpec(),
-                        label = "playerBackgroundScale",
+                        label = "playerDepth",
                     )
-                    val backgroundCornerDp = if (isPlayerExpanded) lerp(18f, 0f, dismissProgress).dp else 0.dp
+                    val backgroundCornerDp = (18f * playerDepth.coerceIn(0f, 1f) * depthScale).dp
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,
                         animationSpec = motion.tweenSpec(360),
@@ -857,6 +876,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     )
 
+                    val clusterLaunch = remember { app.dazzit.player.ui.components.ClusterLaunch() }
                     val paintDropletState = remember { PaintDropletTransitionState() }
                     paintDropletState.style = uiState.settings.miniplayerTransitionStyle
                     paintDropletState.playerUiStyle = uiState.settings.playerUiStyle
@@ -887,7 +907,8 @@ class MainActivity : ComponentActivity() {
                     ) {
                         val expandingNow = isPlayerExpanded && !wasPlayerExpandedForDroplet
                         wasPlayerExpandedForDroplet = isPlayerExpanded
-                        val shouldRunDroplet = expandingNow &&
+                        if (!isPlayerExpanded) clusterLaunch.clear()
+                        val shouldRunDroplet = expandingNow && clusterLaunch.flight == null &&
                             motion.enabled &&
                             uiState.settings.miniplayerTransitionStyle == MiniplayerTransitionStyle.PAINT_DROPLET
                         if (shouldRunDroplet) {
@@ -978,6 +999,8 @@ class MainActivity : ComponentActivity() {
 
                     val rootHazeState = remember { HazeState() }
                     CompositionLocalProvider(
+                        app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
+                        LocalLayerDepth provides layerDepth,
                         LocalHigHazeState provides rootHazeState,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
@@ -1001,12 +1024,11 @@ class MainActivity : ComponentActivity() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .focusBehind(10f, 0.055f) { playerDepth * depthScale }
                             .graphicsLayer {
-                                scaleX = backgroundScale
-                                scaleY = backgroundScale
                                 alpha = splashContentAlpha
                             }
-                            .clip(RoundedCornerShape(backgroundCornerDp))
+                            .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(backgroundCornerDp))
                             .higBlurSource(rootHazeState),
                     ) {
                     NavHost(
@@ -1186,7 +1208,10 @@ class MainActivity : ComponentActivity() {
                             ) {
                             LibraryScreen(
                                 uiState = uiState,
-                                onOpenNowPlaying = { isPlayerExpanded = true },
+                                onOpenNowPlaying = {
+                                    if (motion.enabled && !uiState.settings.deepPerformanceMode) clusterLaunch.open()
+                                    isPlayerExpanded = true
+                                },
                                 onNavigateTab = ::navigateTopLevel,
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
                                 onAddFolder = ::launchAddFolder,
@@ -1837,7 +1862,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
-                        val sheetShape = RoundedCornerShape(sheetRadiusDp)
+                        val sheetShape = app.dazzit.player.ui.hig.ContinuousRoundedShape(sheetRadiusDp)
                         val canSharePlayerBounds = uiState.isMiniplayerVisible && activeTopTab != null
                         val sharedBoundsModifier = if (canSharePlayerBounds) {
                             with(this@SharedTransitionLayout) {
@@ -1952,9 +1977,8 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(uiState.transientStatus) {
                         val incoming = uiState.transientStatus
                         if (!incoming.isNullOrBlank()) {
-                            lastPillText = incoming
-                        } else {
                             pillExpanded = false
+                            lastPillText = incoming
                         }
                     }
                     val displayPillText = uiState.transientStatus ?: lastPillText
@@ -1979,34 +2003,36 @@ class MainActivity : ComponentActivity() {
                         isIssuePill -> "Settings"
                         else -> null
                     }
+                    val animatePill = motion.enabled && !uiState.settings.deepPerformanceMode
                     AnimatedVisibility(
-                        visible = uiState.transientStatus != null,
-                        enter = if (!motion.enabled) {
+                        visible = !uiState.transientStatus.isNullOrBlank(),
+                        enter = if (!animatePill) {
                             EnterTransition.None
                         } else {
-                            slideInVertically(motion.smoothSpringSpec()) { -it } +
-                                scaleIn(initialScale = 0.92f, animationSpec = motion.microSpringSpec()) +
-                                fadeIn(motion.microSpringSpec())
+                            slideInVertically(motion.smoothSpringSpec()) { -it / 2 } +
+                                scaleIn(initialScale = 0.97f, animationSpec = motion.smoothSpringSpec()) +
+                                fadeIn(motion.smoothSpringSpec())
                         },
-                        exit = if (!motion.enabled) {
+                        exit = if (!animatePill) {
                             ExitTransition.None
                         } else {
-                            slideOutVertically(motion.smoothSpringSpec()) { -it } +
-                                fadeOut(motion.microSpringSpec())
+                            slideOutVertically(motion.smoothSpringSpec()) { -it / 2 } +
+                                scaleOut(targetScale = 0.97f, animationSpec = motion.smoothSpringSpec()) +
+                                fadeOut(motion.smoothSpringSpec())
                         },
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .statusBarsPadding()
                             .padding(top = 12.dp, start = 20.dp, end = 20.dp),
                     ) {
-                        val pillShape = RoundedCornerShape(if (pillExpanded) 20.dp else 999.dp)
+                        val pillShape = RoundedCornerShape(HigSpacing.minTouch / 2)
                         Surface(
                             modifier = Modifier
                                 .widthIn(max = 420.dp)
-                                .animateContentSize(motion.microSpringSpec())
+                                .then(if (animatePill) Modifier.animateContentSize(animationSpec = motion.smoothSpringSpec(), alignment = Alignment.TopCenter) else Modifier)
                                 .clip(pillShape)
                                 .border(
-                                    width = 1.dp,
+                                    width = higHairline(),
                                     color = if (isIssuePill) {
                                         MaterialTheme.colorScheme.error.copy(alpha = 0.72f)
                                     } else {
@@ -2014,7 +2040,11 @@ class MainActivity : ComponentActivity() {
                                     },
                                     shape = pillShape,
                                 )
-                                .clickable { pillExpanded = !pillExpanded }
+                                .semantics {
+                                    liveRegion = LiveRegionMode.Polite
+                                    stateDescription = if (pillExpanded) "Expanded" else "Collapsed"
+                                }
+                                .higPressable(onClick = { pillExpanded = !pillExpanded })
                                 .testTag("top_notification_pill"),
                             shape = pillShape,
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
@@ -2048,7 +2078,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                         Text(
                                             text = displayPillText,
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = HigType.body,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.weight(1f),
                                         )
@@ -2063,7 +2093,6 @@ class MainActivity : ComponentActivity() {
                                             style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
                                             size = app.dazzit.player.ui.hig.HigButtonSize.Small,
                                             onClick = {
-                                                pillExpanded = false
                                                 vm.clearTransientStatus()
                                             },
                                         )
@@ -2074,7 +2103,6 @@ class MainActivity : ComponentActivity() {
                                                 style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                                                 size = app.dazzit.player.ui.hig.HigButtonSize.Small,
                                                 onClick = {
-                                                    pillExpanded = false
                                                     vm.clearTransientStatus()
                                                     navigateTopLevel(PrimaryNavTab.SETTINGS)
                                                 },
@@ -2084,7 +2112,9 @@ class MainActivity : ComponentActivity() {
                                 }
                             } else {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .heightIn(min = HigSpacing.minTouch)
+                                        .padding(horizontal = HigSpacing.x1, vertical = HigSpacing.half),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 ) {
@@ -2109,7 +2139,7 @@ class MainActivity : ComponentActivity() {
                                     Spacer(Modifier.width(4.dp))
                                     Text(
                                         text = displayPillText,
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = HigType.footnote,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
@@ -2133,6 +2163,16 @@ class MainActivity : ComponentActivity() {
                         onToggleLike = { vm.toggleLikeTrack() },
                         onSwitchMode = { dapControls.toggleNavMode() },
                     )
+                    clusterLaunch.flight?.let { source ->
+                        if (isPlayerExpanded && playerArtworkMorphProgress < 0.999f) {
+                            app.dazzit.player.ui.components.ClusterFlight(
+                                source, { paintDropletState.targetBoundsInRoot }, { playerArtworkMorphProgress },
+                                with(this@SharedTransitionLayout) {
+                                    Modifier.fillMaxSize().renderInSharedTransitionScopeOverlay(zIndexInOverlay = 15f)
+                                },
+                            )
+                        }
+                    }
                     PaintDropletFlightOverlay(
                         state = paintDropletState,
                         modifier = with(this@SharedTransitionLayout) {

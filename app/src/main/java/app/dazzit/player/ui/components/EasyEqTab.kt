@@ -401,6 +401,7 @@ private fun EasyEqSliderRow(
     onValueChange: (Float) -> Unit,
 ) {
     val colors = rememberHigColors()
+    val neutral = rememberSliderDetent(0f, 0.025f)
     val pct = (value * 100f).roundToInt()
     val pctLabel = if (range.start < 0f && pct > 0) "+$pct%" else "$pct%"
     Column(
@@ -417,11 +418,12 @@ private fun EasyEqSliderRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(title, style = HigType.subheadline, color = colors.label)
-            Text(pctLabel, style = HigType.caption1.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
+            NumericReadout(pctLabel, style = HigType.caption1.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
         }
         Slider(
             value = value,
-            onValueChange = onValueChange,
+            onValueChange = { onValueChange(neutral.snap(it)) },
+            onValueChangeFinished = neutral::release,
             valueRange = range,
             modifier = Modifier.fillMaxWidth(),
         )

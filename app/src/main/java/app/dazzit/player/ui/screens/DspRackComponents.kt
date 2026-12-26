@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.NumericReadout
+import app.dazzit.player.ui.components.rememberSliderDetent
+
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -38,7 +41,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.dsp.DitherBitDepth
@@ -157,7 +159,7 @@ private fun VerticalFaderColumn(
     val trackBg = MaterialTheme.colorScheme.surfaceContainerHighest
     val currentGain by rememberUpdatedState(gainDb)
     val latestCallback by rememberUpdatedState(onGainChange)
-    var trackHeightPx = 1f
+    val neutral = rememberSliderDetent(0f, 0.45f)
 
     Column(
         modifier = modifier
@@ -169,7 +171,7 @@ private fun VerticalFaderColumn(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
+        NumericReadout(
             text = String.format(Locale.US, "%+.0f", gainDb),
             style = MonoSmStyle,
             color = if (enabled && kotlin.math.abs(gainDb) > 0.1f) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -179,14 +181,17 @@ private fun VerticalFaderColumn(
             modifier = Modifier
                 .width(48.dp)
                 .height(148.dp)
-                .onSizeChanged { trackHeightPx = it.height.toFloat().coerceAtLeast(1f) }
-                .pointerInput(Unit) {
-                    detectVerticalDragGestures { change, dragAmount ->
+                .pointerInput(neutral) {
+                    var raw = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { raw = currentGain },
+                        onDragCancel = neutral::release,
+                        onDragEnd = neutral::release,
+                    ) { change, dragAmount ->
                         change.consume()
-                        val dbPerPx = 24f / trackHeightPx
-                        val next = (currentGain - dragAmount * dbPerPx).coerceIn(-12f, 12f)
-                        val snapped = (next * 2f).roundToInt() / 2f
-                        latestCallback(snapped)
+                        raw = (raw - dragAmount * 24f / size.height.coerceAtLeast(1)).coerceIn(-12f, 12f)
+                        val next = (neutral.snap(raw) * 2f).roundToInt() / 2f
+                        latestCallback(next)
                     }
                 }
                 .clickable { latestCallback(0f) },
@@ -306,15 +311,17 @@ fun ToneAndDitherCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Bass (100 Hz)", style = MaterialTheme.typography.labelLarge)
-                Text(
+                NumericReadout(
                     text = String.format(Locale.US, "%+.1f dB", bassDb),
                     style = MonoMdStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+            val bassNeutral = rememberSliderDetent(0f, 0.45f)
             Slider(
                 value = bassDb.coerceIn(-12f, 12f),
-                onValueChange = { onBassChange(((it * 2f).roundToInt() / 2f)) },
+                onValueChange = { onBassChange((bassNeutral.snap(it) * 2f).roundToInt() / 2f) },
+                onValueChangeFinished = bassNeutral::release,
                 valueRange = -12f..12f,
                 modifier = Modifier.testTag("tone_bass_slider"),
             )
@@ -325,15 +332,17 @@ fun ToneAndDitherCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Treble (10 kHz)", style = MaterialTheme.typography.labelLarge)
-                Text(
+                NumericReadout(
                     text = String.format(Locale.US, "%+.1f dB", trebleDb),
                     style = MonoMdStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+            val trebleNeutral = rememberSliderDetent(0f, 0.45f)
             Slider(
                 value = trebleDb.coerceIn(-12f, 12f),
-                onValueChange = { onTrebleChange(((it * 2f).roundToInt() / 2f)) },
+                onValueChange = { onTrebleChange((trebleNeutral.snap(it) * 2f).roundToInt() / 2f) },
+                onValueChangeFinished = trebleNeutral::release,
                 valueRange = -12f..12f,
                 modifier = Modifier.testTag("tone_treble_slider"),
             )

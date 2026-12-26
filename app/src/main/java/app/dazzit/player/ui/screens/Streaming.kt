@@ -29,11 +29,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import app.dazzit.player.ui.hig.pageDepth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
@@ -529,7 +529,7 @@ internal fun MusicHomeFeedList(
 
     val homeListState = rememberLazyListState()
 
-    LazyColumn(
+    BrowseList(
         state = homeListState,
         modifier = modifier
             .fillMaxSize()
@@ -559,32 +559,34 @@ internal fun MusicHomeFeedList(
                         .fillMaxSize()
                         .testTag("home_recommendation_pager"),
                 ) { pageIdx ->
-                    val slide = recommendationSlides.getOrNull(pageIdx) ?: HomeCardSlide(
-                        id = "fallback",
-                        title = "Dazz Wazzit!",
-                        sourceTag = mode.title,
-                        isDazzWazzIt = true,
-                        localCoverUri = activeOrFirst?.uri,
-                    )
-                    HomeRecommendationCardPage(
-                        slide = slide,
-                        horizontalPadding = horizontalPadding,
-                        pageIndex = pageIdx,
-                        pageCount = recommendationSlides.size,
-                        canvasUrl = if (uiState.settings.canvasOnHomeHero) uiState.activeSpotifyCanvasUrl else null,
-                        canvasOpacity = uiState.settings.spotifyCanvasOpacity,
-                        isPlaying = uiState.isPlaying,
-                        onViewRecap = onRecap,
-                        onShareRecap = onShareRecap,
-                        onPlaySlide = {
-                            val tracks = slide.tracks
-                            if (tracks.isNotEmpty()) {
-                                vm.playTrackList(tracks, 0, false)
-                            } else {
-                                onRecap()
-                            }
-                        },
-                    )
+                    androidx.compose.foundation.layout.Box(Modifier.pageDepth(pagerState, pageIdx)) {
+                        val slide = recommendationSlides.getOrNull(pageIdx) ?: HomeCardSlide(
+                            id = "fallback",
+                            title = "Dazz Wazzit!",
+                            sourceTag = mode.title,
+                            isDazzWazzIt = true,
+                            localCoverUri = activeOrFirst?.uri,
+                        )
+                        HomeRecommendationCardPage(
+                            slide = slide,
+                            horizontalPadding = horizontalPadding,
+                            pageIndex = pageIdx,
+                            pageCount = recommendationSlides.size,
+                            canvasUrl = if (uiState.settings.canvasOnHomeHero) uiState.activeSpotifyCanvasUrl else null,
+                            canvasOpacity = uiState.settings.spotifyCanvasOpacity,
+                            isPlaying = uiState.isPlaying,
+                            onViewRecap = onRecap,
+                            onShareRecap = onShareRecap,
+                            onPlaySlide = {
+                                val tracks = slide.tracks
+                                if (tracks.isNotEmpty()) {
+                                    vm.playTrackList(tracks, 0, false)
+                                } else {
+                                    onRecap()
+                                }
+                            },
+                        )
+                    }
                 }
 
                 // Top Header Bar: App Logo Mode Switcher (Left) + Sign-In / Avatar / Update Pill (Right)
@@ -1128,10 +1130,16 @@ internal fun MusicHomeFeedList(
                         )
                     }
                 }
-                if (feedState.message.isNotEmpty() && vibeFilteredSongs.isEmpty()) {
+                if (!feedState.busy && vibeFilteredSongs.isEmpty()) {
                     Text(
-                        text = feedState.message,
-                        style = MaterialTheme.typography.bodySmall,
+                        text = feedState.message.ifBlank {
+                            when {
+                                feedState.query.isNotBlank() -> "No matching tracks"
+                                mode == HomeFeedMode.LOCAL && uiState.queue.isEmpty() -> "Add music in Library to get started."
+                                else -> "No tracks available"
+                            }
+                        },
+                        style = app.dazzit.player.ui.hig.HigType.subheadline,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }

@@ -1,7 +1,9 @@
 package app.dazzit.player.ui.screens
 
+import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -9,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -48,13 +51,18 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -70,6 +78,8 @@ import app.dazzit.player.data.DoorFlipConfig
 import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCardArtworkLayer
+import app.dazzit.player.ui.components.LocalClusterLaunch
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
@@ -78,9 +88,12 @@ import androidx.compose.runtime.snapshotFlow
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.ui.theme.higSpringStiffness
+import app.dazzit.player.ui.theme.projectMomentumPx
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -504,8 +517,6 @@ fun ClusterHoneycombStage(
     val hexRadiusPx = with(density) { (64f * safeConfig.hexSpacing * (safeConfig.nodeSizeDp / 96f)).dp.toPx() }
     val nodeSizeDp = safeConfig.nodeSizeDp.dp
     val nodeHalfPx = with(density) { (nodeSizeDp / 2).toPx() }
-    val maxDistPx = with(density) { (295f * safeConfig.hexSpacing * (safeConfig.nodeSizeDp / 108f)).dp.toPx() }
-
     fun hexToPixel(q: Int, r: Int): Offset {
         val x = hexRadiusPx * (sqrt(3f) * q + (sqrt(3f) / 2f) * r)
         val y = hexRadiusPx * (1.5f * r)
@@ -520,31 +531,62 @@ fun ClusterHoneycombStage(
         maxR + hexRadiusPx * 0.45f
     }
 
-    fun clampPan(px: Float, py: Float): Offset {
+    fun clampPan(px: Float, py: Float, elastic: Boolean = false): Offset {
         if (boundRadiusPx <= 1f) return Offset.Zero
         val d = hypot(px, py)
         return if (d > boundRadiusPx) {
-            val s = boundRadiusPx / d
+            val stretch = if (elastic) clusterResistance(d - boundRadiusPx, hexRadiusPx) else 0f
+            val s = (boundRadiusPx + stretch) / d
             Offset(px * s, py * s)
         } else {
             Offset(px, py)
         }
     }
 
+    fun nearestNodeIdx(px: Float, py: Float): Int {
+        if (coords.isEmpty()) return 0
+        var bestIdx = 0
+        var bestDist = Float.MAX_VALUE
+        val candidates = index.window(-px / hexRadiusPx, -py / hexRadiusPx, 2f, 2f)
+        val search: Iterable<Int> = if (candidates.isEmpty()) coords.indices else candidates
+        for (i in search) {
+            val (q, r) = coords[i]
+            val pos = hexToPixel(q, r)
+            val d = hypot(pos.x + px, pos.y + py)
+            if (d < bestDist) {
+                bestDist = d
+                bestIdx = i
+            }
+        }
+        return bestIdx
+    }
+
     val motion = LocalDazzitMotion.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val deepPerf = LocalDeepPerformanceMode.current || remember(context) {
+        app.dazzit.player.core.LowEndChipsetProfile.detect(context).disableHeavyBlur
+    }
+    val onClusterLaunch = LocalClusterLaunch.current
     val emitUiTick = LocalUiSoundTick.current
     val panXAnim = remember(visibleCount) { Animatable(0f) }
     val panYAnim = remember(visibleCount) { Animatable(0f) }
+    val cascade = remember(visibleCount) { ClusterCascadeField() }
+    var cascadeTick by remember(visibleCount) { mutableIntStateOf(0) }
+    var focusPulseTrigger by remember(visibleCount) { mutableIntStateOf(0) }
     var isGesturing by remember { mutableStateOf(false) }
     var livePanX by remember(visibleCount) { mutableFloatStateOf(0f) }
     var livePanY by remember(visibleCount) { mutableFloatStateOf(0f) }
+    var settlingTargetIdx by remember(visibleCount) { mutableIntStateOf(-1) }
     var userZoom by remember { mutableFloatStateOf(1.0f) }
     var coastJob by remember { mutableStateOf<Job?>(null) }
+    val blurCache = remember(density) { arrayOfNulls<BlurEffect>(CLUSTER_BLUR_STEPS + 1) }
     val scope = rememberCoroutineScope()
     val latestItems by rememberUpdatedState(items)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val latestDeepPerf by rememberUpdatedState(deepPerf)
     val latestConfig by rememberUpdatedState(safeConfig)
+    val latestOnClusterLaunch by rememberUpdatedState(onClusterLaunch)
 
     LaunchedEffect(visibleCount, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
         val clampedZ = if (safeConfig.zoomEnabled) {
@@ -563,25 +605,45 @@ fun ClusterHoneycombStage(
         }
     }
 
+    // Single idle-sleeping frame driver for all cascading per-cover springs + focus bloom.
+    LaunchedEffect(cascade, motion.enabled, deepPerf, visibleCount) {
+        if (!motion.enabled || deepPerf || visibleCount == 0) {
+            val tx = if (isGesturing) livePanX else panXAnim.value
+            val ty = if (isGesturing) livePanY else panYAnim.value
+            cascade.snapTo(tx, ty)
+            cascadeTick++
+            return@LaunchedEffect
+        }
+        while (true) {
+            snapshotFlow {
+                val tx = if (isGesturing) livePanX else panXAnim.value
+                val ty = if (isGesturing) livePanY else panYAnim.value
+                val pulse = focusPulseTrigger
+                pulse >= 0 && cascade.needsFrame(tx, ty)
+            }.first { it }
+
+            var lastNanos = 0L
+            while (true) {
+                var active = false
+                withFrameNanos { nanos ->
+                    val dt = if (lastNanos == 0L) 0.016f
+                    else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                    lastNanos = nanos
+                    val tx = if (isGesturing) livePanX else panXAnim.value
+                    val ty = if (isGesturing) livePanY else panYAnim.value
+                    active = cascade.step(tx, ty, dt, latestMotion.clampedSpeed)
+                    cascadeTick++
+                }
+                if (!active) break
+            }
+        }
+    }
+
     val centeredNodeIdx by remember(coords, hexRadiusPx) {
         derivedStateOf {
-            if (coords.isEmpty()) return@derivedStateOf 0
             val px = if (isGesturing) livePanX else panXAnim.value
             val py = if (isGesturing) livePanY else panYAnim.value
-            var bestIdx = 0
-            var bestDist = Float.MAX_VALUE
-            val candidates = index.window(-px / hexRadiusPx, -py / hexRadiusPx, 2f, 2f)
-            val search: Iterable<Int> = if (candidates.isEmpty()) coords.indices else candidates
-            for (i in search) {
-                val (q, r) = coords[i]
-                val pos = hexToPixel(q, r)
-                val d = hypot(pos.x + px, pos.y + py)
-                if (d < bestDist) {
-                    bestDist = d
-                    bestIdx = i
-                }
-            }
-            bestIdx
+            nearestNodeIdx(px, py)
         }
     }
 
@@ -590,7 +652,13 @@ fun ClusterHoneycombStage(
             snapshotFlow { centeredNodeIdx }
                 .distinctUntilChanged()
                 .drop(1)
-                .collect { emitUiTick() }
+                .collect {
+                    emitUiTick()
+                    if (latestMotion.enabled && !latestDeepPerf) {
+                        cascade.pulseFocus(0.85f)
+                        focusPulseTrigger++
+                    }
+                }
         }
     }
 
@@ -602,7 +670,7 @@ fun ClusterHoneycombStage(
 
     LaunchedEffect(activeIndex, visibleCount) {
         if (visibleCount > 0 && activeIndex in 0 until visibleCount) {
-            if (!isGesturing && centeredNodeIdx != activeIndex) {
+            if (!isGesturing && settlingTargetIdx != activeIndex && centeredNodeIdx != activeIndex) {
                 coastJob?.cancel()
                 val targetPos = hexToPixel(coords[activeIndex].first, coords[activeIndex].second)
                 if (latestMotion.enabled) {
@@ -627,6 +695,7 @@ fun ClusterHoneycombStage(
                     if (coords.isEmpty()) return@awaitEachGesture
 
                     coastJob?.cancel()
+                    settlingTargetIdx = -1
                     val touchSlop = viewConfiguration.touchSlop
                     var gestureClaimed = false
                     var movedPan = false
@@ -660,8 +729,15 @@ fun ClusterHoneycombStage(
                             isGesturing = true
                             livePanX = panXAnim.value
                             livePanY = panYAnim.value
-                            dragStartPanX = livePanX
-                            dragStartPanY = livePanY
+                            // Undo resistance on re-grab so the first delta doesn't apply it twice.
+                            val distance = hypot(livePanX, livePanY)
+                            val stretch = distance - boundRadiusPx
+                            val grabScale = if (stretch > 0f && latestMotion.enabled) {
+                                val raw = stretch * hexRadiusPx / (0.55f * (hexRadiusPx - stretch).coerceAtLeast(1f))
+                                (boundRadiusPx + raw) / distance
+                            } else 1f
+                            dragStartPanX = livePanX * grabScale
+                            dragStartPanY = livePanY * grabScale
                             startNodeIdx = centeredNodeIdx
                             accumX = 0f
                             accumY = 0f
@@ -673,7 +749,7 @@ fun ClusterHoneycombStage(
                         }
 
                         if (gestureClaimed) {
-                            if (!gestureClaimed || pan == Offset.Zero && abs(zoomChange - 1f) <= 0.001f) {
+                            if (pan == Offset.Zero && abs(zoomChange - 1f) <= 0.001f) {
                                 // Still consume while multi-touch active so parent never intercepts pinch
                                 if (isMultiTouch) {
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
@@ -682,11 +758,17 @@ fun ClusterHoneycombStage(
                             }
 
                             if (latestConfig.zoomEnabled && isMultiTouch && abs(zoomChange - 1f) > 0.002f) {
-                                userZoom = (userZoom * zoomChange).coerceIn(latestConfig.minZoom, latestConfig.maxZoom)
+                                val before = userZoom
+                                userZoom = (before * zoomChange).coerceIn(latestConfig.minZoom, latestConfig.maxZoom)
+                                // Keep the same cover under the midpoint of the two fingers.
+                                val pivot = event.calculateCentroid(useCurrent = false)
+                                val correction = 1f / userZoom - 1f / before
+                                accumX += (pivot.x - size.width * 0.5f) * correction
+                                accumY += (pivot.y - size.height * 0.5f) * correction
                             }
 
                             val mode = latestScrollMode
-                            val sens = latestConfig.swipeSensitivity
+                            val sens = if (isMultiTouch) 1f else latestConfig.swipeSensitivity
                             val gain = if (mode == LibraryScrollMode.EXPONENTIAL && !isMultiTouch) {
                                 val d = hypot(pan.x, pan.y)
                                 1f + (exp(min(d / 28f, 1.75f)) - 1f) * 0.55f
@@ -696,9 +778,12 @@ fun ClusterHoneycombStage(
                             accumY += pan.y * sens * gain / zoomDiv
                             if (hypot(accumX, accumY) > 6f) movedPan = true
 
+                            var fingerSpeed = 0f
                             if (!isMultiTouch && !wasPinching) {
                                 val lead = pressed.first()
                                 velocityTracker.addPosition(lead.uptimeMillis, lead.position)
+                                val v = velocityTracker.calculateVelocity()
+                                fingerSpeed = hypot(v.x, v.y)
                             }
 
                             val candidate = if (mode == LibraryScrollMode.ONE_STEP && !isMultiTouch) {
@@ -707,105 +792,124 @@ fun ClusterHoneycombStage(
                                 val scale = if (mag > limit && mag > 0f) limit / mag else 1f
                                 clampPan(dragStartPanX + accumX * scale, dragStartPanY + accumY * scale)
                             } else {
-                                clampPan(dragStartPanX + accumX, dragStartPanY + accumY)
+                                clampPan(dragStartPanX + accumX, dragStartPanY + accumY, elastic = latestMotion.enabled)
                             }
-                            livePanX = candidate.x
-                            livePanY = candidate.y
+                            if (latestMotion.enabled && !isMultiTouch && !wasPinching && mode != LibraryScrollMode.ONE_STEP) {
+                                val cellIdx = nearestNodeIdx(candidate.x, candidate.y)
+                                val cellPos = hexToPixel(coords[cellIdx].first, coords[cellIdx].second)
+                                val (pullX, pullY) = clusterMagneticPull(
+                                    panX = candidate.x,
+                                    panY = candidate.y,
+                                    cellX = cellPos.x,
+                                    cellY = cellPos.y,
+                                    hexRadiusPx = hexRadiusPx,
+                                    fingerSpeedPxPerSec = fingerSpeed,
+                                    strength = 1f,
+                                )
+                                livePanX = candidate.x + pullX
+                                livePanY = candidate.y + pullY
+                            } else {
+                                livePanX = candidate.x
+                                livePanY = candidate.y
+                            }
                             event.changes.forEach { if (it.positionChanged()) it.consume() }
                         }
                     }
 
-                    if (gestureClaimed) {
-                        val finalX = livePanX
-                        val finalY = livePanY
-                        isGesturing = false
+                    // A tap can interrupt an elastic return before drag slop is reached.
+                    val finalX = if (gestureClaimed) livePanX else panXAnim.value
+                    val finalY = if (gestureClaimed) livePanY else panYAnim.value
+                    val stretched = hypot(finalX, finalY) > boundRadiusPx
+                    if (gestureClaimed || stretched) {
                         val mode = latestScrollMode
-                        val vel = if (wasPinching) Offset.Zero else velocityTracker.calculateVelocity().let { Offset(it.x, it.y) }
+                        val vel = if (!gestureClaimed || wasPinching) Offset.Zero else velocityTracker.calculateVelocity().let { Offset(it.x, it.y) }
                         val zoomDiv = userZoom.coerceAtLeast(0.4f)
                         val sens = latestConfig.swipeSensitivity
                         var vx = (vel.x * sens) / zoomDiv
                         var vy = (vel.y * sens) / zoomDiv
+                        if (mode == LibraryScrollMode.EXPONENTIAL && !wasPinching && hypot(vx, vy) > 95f) {
+                            val spd = hypot(vx, vy)
+                            val boost = 1f + (exp(min(spd / 1350f, 1.35f)) - 1f) * 0.42f
+                            vx *= boost
+                            vy *= boost
+                        }
 
-                        coastJob?.cancel()
-                        coastJob = scope.launch {
-                            panXAnim.snapTo(finalX)
-                            panYAnim.snapTo(finalY)
-                            if (movedPan && !wasPinching && latestMotion.enabled &&
-                                (mode == LibraryScrollMode.EXPONENTIAL || mode == LibraryScrollMode.LINEAR) &&
-                                hypot(vx, vy) > 95f
-                            ) {
-                                if (mode == LibraryScrollMode.EXPONENTIAL) {
-                                    val spd = hypot(vx, vy)
-                                    val boost = 1f + (exp(min(spd / 1350f, 1.35f)) - 1f) * 0.42f
-                                    vx *= boost
-                                    vy *= boost
-                                }
-                                val dampingRate = if (mode == LibraryScrollMode.EXPONENTIAL) 2.75f else 4.05f
-                                var px = panXAnim.value
-                                var py = panYAnim.value
-                                var lastNanos = 0L
-                                while (hypot(vx, vy) > 75f) {
-                                    var keepGoing = true
-                                    withFrameNanos { nanos ->
-                                        val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
-                                        lastNanos = nanos
-                                        val next = clampPan(px + vx * dt, py + vy * dt)
-                                        val movedStep = hypot(next.x - px, next.y - py)
-                                        px = next.x
-                                        py = next.y
-                                        val damp = exp(-dampingRate * dt)
-                                        vx *= damp
-                                        vy *= damp
-                                        if (movedStep < 0.05f && hypot(vx, vy) > 120f) {
-                                            keepGoing = false
-                                        }
+                        val snapIdx = when (mode) {
+                            LibraryScrollMode.EXPONENTIAL,
+                            LibraryScrollMode.LINEAR,
+                            LibraryScrollMode.FIXED,
+                            -> {
+                                if (!stretched && movedPan && !wasPinching && latestMotion.enabled) {
+                                    val decel = when (mode) {
+                                        LibraryScrollMode.EXPONENTIAL -> 0.9972f
+                                        LibraryScrollMode.LINEAR -> 0.9958f
+                                        else -> 0.990f
                                     }
-                                    panXAnim.snapTo(px)
-                                    panYAnim.snapTo(py)
-                                    if (!keepGoing) break
+                                    val projected = clampPan(
+                                        finalX + projectMomentumPx(vx, decel),
+                                        finalY + projectMomentumPx(vy, decel),
+                                    )
+                                    nearestNodeIdx(projected.x, projected.y)
+                                } else {
+                                    nearestNodeIdx(finalX, finalY)
                                 }
                             }
-
-                            val snapIdx = when (mode) {
-                                LibraryScrollMode.EXPONENTIAL,
-                                LibraryScrollMode.LINEAR,
-                                LibraryScrollMode.FIXED,
-                                -> centeredNodeIdx
-                                LibraryScrollMode.ONE_STEP -> {
-                                    if (hypot(accumX, accumY) < 22f || wasPinching) {
-                                        centeredNodeIdx
-                                    } else {
-                                        val (q0, r0) = coords[startNodeIdx]
-                                        val p0 = hexToPixel(q0, r0)
-                                        var bestNeighbor = startNodeIdx
-                                        var bestDot = Float.NEGATIVE_INFINITY
-                                        for (i in coords.indices) {
-                                            val (q, r) = coords[i]
-                                            val hexDist = (abs(q - q0) + abs(q + r - q0 - r0) + abs(r - r0)) / 2
-                                            if (hexDist == 1) {
-                                                val p = hexToPixel(q, r)
-                                                val dot = (p.x - p0.x) * (-accumX) + (p.y - p0.y) * (-accumY)
-                                                if (dot > bestDot) {
-                                                    bestDot = dot
-                                                    bestNeighbor = i
-                                                }
+                            LibraryScrollMode.ONE_STEP -> {
+                                if (hypot(accumX, accumY) < 22f || wasPinching) {
+                                    nearestNodeIdx(finalX, finalY)
+                                } else {
+                                    val (q0, r0) = coords[startNodeIdx]
+                                    val p0 = hexToPixel(q0, r0)
+                                    var bestNeighbor = startNodeIdx
+                                    var bestDot = Float.NEGATIVE_INFINITY
+                                    for (i in coords.indices) {
+                                        val (q, r) = coords[i]
+                                        val hexDist = (abs(q - q0) + abs(q + r - q0 - r0) + abs(r - r0)) / 2
+                                        if (hexDist == 1) {
+                                            val p = hexToPixel(q, r)
+                                            val dot = (p.x - p0.x) * (-accumX) + (p.y - p0.y) * (-accumY)
+                                            if (dot > bestDot) {
+                                                bestDot = dot
+                                                bestNeighbor = i
                                             }
                                         }
-                                        bestNeighbor
                                     }
+                                    bestNeighbor
                                 }
                             }
+                        }
 
-                            val targetPos = hexToPixel(coords[snapIdx].first, coords[snapIdx].second)
+                        val targetPos = hexToPixel(coords[snapIdx].first, coords[snapIdx].second)
+                        settlingTargetIdx = snapIdx
+                        coastJob?.cancel()
+                        coastJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
+                            panXAnim.snapTo(finalX)
+                            panYAnim.snapTo(finalY)
+                            isGesturing = false
                             if (latestItems.isNotEmpty() && snapIdx in latestItems.indices) {
                                 onActiveIndexChange(snapIdx)
                             }
                             if (latestMotion.enabled) {
+                                val flickSpeed = hypot(vx, vy)
+                                val settle = when {
+                                    stretched -> spring<Float>(
+                                        dampingRatio = 0.90f,
+                                        stiffness = higSpringStiffness(0.42f, latestMotion.clampedSpeed),
+                                    )
+                                    flickSpeed > 320f -> spring<Float>(
+                                        dampingRatio = 0.86f,
+                                        stiffness = higSpringStiffness(0.42f, latestMotion.clampedSpeed),
+                                    )
+                                    else -> spring<Float>(
+                                        dampingRatio = 0.84f,
+                                        stiffness = higSpringStiffness(0.30f, latestMotion.clampedSpeed),
+                                    )
+                                }
                                 val jx = launch {
-                                    panXAnim.animateTo(-targetPos.x, latestMotion.smoothSpringSpec())
+                                    panXAnim.animateTo(-targetPos.x, settle, initialVelocity = vx.coerceIn(-2800f, 2800f))
                                 }
                                 val jy = launch {
-                                    panYAnim.animateTo(-targetPos.y, latestMotion.smoothSpringSpec())
+                                    panYAnim.animateTo(-targetPos.y, settle, initialVelocity = vy.coerceIn(-2800f, 2800f))
                                 }
                                 jx.join()
                                 jy.join()
@@ -813,6 +917,7 @@ fun ClusterHoneycombStage(
                                 panXAnim.snapTo(-targetPos.x)
                                 panYAnim.snapTo(-targetPos.y)
                             }
+                            if (settlingTargetIdx == snapIdx) settlingTargetIdx = -1
                         }
                     } else {
                         isGesturing = false
@@ -828,8 +933,23 @@ fun ClusterHoneycombStage(
         val effZoom = activeZoom.coerceAtLeast(0.25f)
         val cullHalfW = (cx / effZoom + nodeHalfPx * 2.4f) * 1.32f
         val cullHalfH = (cy / effZoom + nodeHalfPx * 2.4f) * 1.32f
-        val curPanX = if (isGesturing) livePanX else panXAnim.value
-        val curPanY = if (isGesturing) livePanY else panYAnim.value
+        val useCascade = motion.enabled && !deepPerf
+        val useGpuBlur = Build.VERSION.SDK_INT >= 31 && motion.enabled && !deepPerf
+        val useLegacyFade = Build.VERSION.SDK_INT < 31 && motion.enabled && !deepPerf
+
+        // Derived integer tile-window key: only recomposes ClusterHoneycombStage on cell crossings.
+        val windowKey by remember(index, hexRadiusPx, cullHalfW, cullHalfH) {
+            derivedStateOf {
+                val px = if (isGesturing) livePanX else panXAnim.value
+                val py = if (isGesturing) livePanY else panYAnim.value
+                ClusterWindowKey(
+                    gx = (-px / hexRadiusPx).roundToInt(),
+                    gy = (-py / hexRadiusPx).roundToInt(),
+                    hw = ceil(cullHalfW / hexRadiusPx).toInt() + 1,
+                    hh = ceil(cullHalfH / hexRadiusPx).toInt() + 1,
+                )
+            }
+        }
 
         Box(
             modifier = Modifier
@@ -840,64 +960,136 @@ fun ClusterHoneycombStage(
                 },
         ) {
             val pixels = coverPixels(nodeHalfPx * 2f * activeZoom, safeConfig.artResolution.maxDimPx)
-            val x = (-curPanX / hexRadiusPx).roundToInt()
-            val y = (-curPanY / hexRadiusPx).roundToInt()
-            val halfW = ceil(cullHalfW / hexRadiusPx).toInt() + 1
-            val halfH = ceil(cullHalfH / hexRadiusPx).toInt() + 1
-            val nodes = remember(index, x, y, halfW, halfH) {
-                index.window(x.toFloat(), y.toFloat(), halfW + 3f, halfH + 3f)
+            val nodes = remember(index, windowKey) {
+                index.window(
+                    windowKey.gx.toFloat(),
+                    windowKey.gy.toFloat(),
+                    windowKey.hw + 2.5f,
+                    windowKey.hh + 2.5f,
+                )
             }
-            val ahead = remember(nodes, x, y, halfW, halfH, hexRadiusPx) {
+            val ahead = remember(nodes, windowKey, hexRadiusPx) {
                 nodes.filter { id ->
                     val (q, r) = coords[id]
                     val pos = hexToPixel(q, r)
-                    abs(pos.x / hexRadiusPx - x) >= halfW - 1 || abs(pos.y / hexRadiusPx - y) >= halfH - 1
+                    abs(pos.x / hexRadiusPx - windowKey.gx) >= windowKey.hw - 1 ||
+                        abs(pos.y / hexRadiusPx - windowKey.gy) >= windowKey.hh - 1
                 }
             }
             WarmSpatialCovers(items, ahead, pixels)
+            val maxLagPx = hexRadiusPx * 1.15f
             nodes.forEach { nodeIdx ->
                 val (q, r) = coords[nodeIdx]
                 val basePos = hexToPixel(q, r)
-                if (abs(basePos.x + curPanX) > cullHalfW || abs(basePos.y + curPanY) > cullHalfH) {
-                    return@forEach
-                }
                 key(nodeIdx) {
                     val item = items[nodeIdx]
                     val isCentered = nodeIdx == centeredNodeIdx
+                    val nodeCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
                     Box(
                         modifier = Modifier
                             .offset {
+                                val tick = cascadeTick
                                 val activePanX = if (isGesturing) livePanX else panXAnim.value
                                 val activePanY = if (isGesturing) livePanY else panYAnim.value
-                                val rawDx = basePos.x + activePanX
-                                val rawDy = basePos.y + activePanY
-                                val dist = hypot(rawDx, rawDy)
-                                val norm = (dist / maxDistPx).coerceIn(0f, 1f)
-                                val warp = 1f - 0.14f * safeConfig.fisheyeStrength * norm * norm
-                                val dx = rawDx * warp
-                                val dy = rawDy * warp
+                                val baseDx = basePos.x + activePanX
+                                val baseDy = basePos.y + activePanY
+                                val ringDist = hypot(baseDx, baseDy) / (hexRadiusPx * CLUSTER_SQRT3)
+                                val nodePanX = if (useCascade && tick >= 0) {
+                                    activePanX + cascade.lagOffsetX(ringDist, activePanX, maxLagPx)
+                                } else activePanX
+                                val nodePanY = if (useCascade && tick >= 0) {
+                                    activePanY + cascade.lagOffsetY(ringDist, activePanY, maxLagPx)
+                                } else activePanY
+                                val focusIdx = centeredNodeIdx
+                                val hasFocus = coords.isNotEmpty() && focusIdx in coords.indices && focusIdx != nodeIdx
+                                val focusDx: Float
+                                val focusDy: Float
+                                val focusExtra: Float
+                                if (hasFocus) {
+                                    val fc = coords[focusIdx]
+                                    val fp = hexToPixel(fc.first, fc.second)
+                                    focusDx = fp.x + activePanX
+                                    focusDy = fp.y + activePanY
+                                    val fEdge = clusterEdge(focusDx, focusDy, cx, cy, activeZoom)
+                                    focusExtra = (clusterFisheyeScale(fEdge, safeConfig.fisheyeStrength) - 1f).coerceAtLeast(0f)
+                                } else {
+                                    focusDx = 0f
+                                    focusDy = 0f
+                                    focusExtra = 0f
+                                }
+                                val sample = clusterSampleVisual(
+                                    rawDx = basePos.x + nodePanX,
+                                    rawDy = basePos.y + nodePanY,
+                                    hexRadiusPx = hexRadiusPx,
+                                    halfWidth = cx,
+                                    halfHeight = cy,
+                                    zoom = activeZoom,
+                                    fisheyeStrength = safeConfig.fisheyeStrength,
+                                    hasFocusAnchor = hasFocus,
+                                    focusDx = focusDx,
+                                    focusDy = focusDy,
+                                    focusExtraScale = focusExtra,
+                                )
                                 IntOffset(
-                                    x = (cx + dx - nodeHalfPx).roundToInt(),
-                                    y = (cy + dy - nodeHalfPx).roundToInt(),
+                                    x = (cx + sample.dx - nodeHalfPx).roundToInt(),
+                                    y = (cy + sample.dy - nodeHalfPx).roundToInt(),
                                 )
                             }
                             .size(nodeSizeDp)
                             .zIndex(if (isCentered) 100f else 10f)
+                            .onGloballyPositioned { nodeCoords[0] = it }
                             .graphicsLayer {
+                                val tick = cascadeTick
                                 val activePanX = if (isGesturing) livePanX else panXAnim.value
                                 val activePanY = if (isGesturing) livePanY else panYAnim.value
-                                val rawDx = basePos.x + activePanX
-                                val rawDy = basePos.y + activePanY
-                                val dist = hypot(rawDx, rawDy)
-                                val norm = (dist / maxDistPx).coerceIn(0f, 1f)
+                                val baseDx = basePos.x + activePanX
+                                val baseDy = basePos.y + activePanY
+                                val ringDist = hypot(baseDx, baseDy) / (hexRadiusPx * CLUSTER_SQRT3)
+                                val nodePanX = if (useCascade && tick >= 0) {
+                                    activePanX + cascade.lagOffsetX(ringDist, activePanX, maxLagPx)
+                                } else activePanX
+                                val nodePanY = if (useCascade && tick >= 0) {
+                                    activePanY + cascade.lagOffsetY(ringDist, activePanY, maxLagPx)
+                                } else activePanY
+                                val rawDx = basePos.x + nodePanX
+                                val rawDy = basePos.y + nodePanY
+                                val norm = clusterEdge(rawDx, rawDy, cx, cy, activeZoom)
                                 val fish = safeConfig.fisheyeStrength
-                                val nodeScale = (1.04f + 0.16f * fish - norm.pow(0.85f) * (0.40f + 0.42f * fish))
-                                    .coerceAtLeast(0.36f)
-                                val nodeAlpha = (1f - norm.pow(1.6f) * 0.48f).coerceAtLeast(0.48f)
+                                val edge = clusterSmoothstep(norm)
+                                val catchup = if (useCascade && tick >= 0) {
+                                    cascade.ringCatchupScale(ringDist, activePanX, activePanY, hexRadiusPx)
+                                } else 1f
+                                val bloom = if (isCentered && useCascade && tick >= 0) {
+                                    1f + cascade.focusBloomScale()
+                                } else 1f
+                                val nodeScale = (clusterFisheyeScale(norm, fish) * catchup * bloom)
+                                    .coerceIn(0.32f, 1.30f)
+                                val blurAmt = clusterPeripheralBlur(norm, fish)
+                                val nodeAlpha = if (useLegacyFade) {
+                                    (1f - 0.26f * edge) * (1f - 0.14f * blurAmt)
+                                } else {
+                                    1f - 0.26f * edge
+                                }
+                                shape = CircleShape
                                 scaleX = nodeScale
                                 scaleY = nodeScale
                                 alpha = nodeAlpha
+                                if (useGpuBlur && Build.VERSION.SDK_INT >= 31) {
+                                    val step = (blurAmt * CLUSTER_BLUR_STEPS + 0.5f).toInt().coerceIn(0, CLUSTER_BLUR_STEPS)
+                                    renderEffect = if (step == 0) {
+                                        null
+                                    } else {
+                                        blurCache[step] ?: run {
+                                            val radius = (CLUSTER_MAX_BLUR_DP * step / CLUSTER_BLUR_STEPS).dp.toPx()
+                                            if (radius > 0.1f) {
+                                                BlurEffect(radius, radius, TileMode.Clamp).also { blurCache[step] = it }
+                                            } else null
+                                        }
+                                    }
+                                } else {
+                                    renderEffect = null
+                                }
                                 if (isCentered && safeConfig.showGlow) {
                                     shadowElevation = 14.dp.toPx()
                                 }
@@ -917,9 +1109,14 @@ fun ClusterHoneycombStage(
                                         if (!isCentered) {
                                             onActiveIndexChange(nodeIdx)
                                         }
+                                        val lc = nodeCoords[0]
+                                        if (lc != null && lc.isAttached) {
+                                            latestOnClusterLaunch(lc.boundsInRoot(), item.primaryTrack.uri.toString())
+                                        }
                                         onActivateItem(item)
                                     } else {
                                         coastJob?.cancel()
+                                        settlingTargetIdx = nodeIdx
                                         onActiveIndexChange(nodeIdx)
                                         coastJob = scope.launch {
                                             if (motion.enabled) {
@@ -935,6 +1132,7 @@ fun ClusterHoneycombStage(
                                                 panXAnim.snapTo(-basePos.x)
                                                 panYAnim.snapTo(-basePos.y)
                                             }
+                                            if (settlingTargetIdx == nodeIdx) settlingTargetIdx = -1
                                         }
                                     }
                                 },
@@ -1531,3 +1729,10 @@ private fun DeckRichCard(
         }
     }
 }
+
+
+internal fun clusterEdge(x: Float, y: Float, halfWidth: Float, halfHeight: Float, zoom: Float): Float =
+    (hypot(x / halfWidth.coerceAtLeast(1f), y / halfHeight.coerceAtLeast(1f)) * zoom).coerceIn(0f, 1f)
+
+internal fun clusterResistance(excess: Float, radius: Float): Float =
+    (excess * radius * 0.55f) / (radius + 0.55f * excess)

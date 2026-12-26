@@ -1,5 +1,19 @@
 # Status
 
+## v1.0.13-nightly.3 - Fluid interface overhaul (local build, code 118)
+
+- Added Cluster physics (`ClusterPhysics.kt`), `ClusterLaunch.kt`, progressive swipe blur and layered depth (`HigDepth.kt`), `SliderFeedback.kt`, `BrowsePolish.kt`, and spring/haptic updates across Daxx and Obby controls and navigation.
+- Fixed `ClusterPhysicsTest.cascadeFieldStaysAnchoredAtCenterAndTrailsOutwardThenSettles` where `maxLagPx = 120f` clamped all three spring bands on the first 16 ms step toward `200f`; now checks uncapped ordering with `240f` and verifies clamping at `120f`.
+- Fixed Home `Dazz Wazzit!` clipping in `HomeScreen.kt` by sizing `heroCardHeight` against the actual feed `BoxWithConstraints` slot (`minOf(fullHeight * 0.65f, maxHeight * 0.94f)`), and removed the mismatched dark edge overlay from the Library tab row in `LibraryScreen.kt`.
+- Verified: 344/344 Android unit tests pass, `DazzIt.-v1.0.13-nightly.3-armv8-Android8+.apk` rebuilt and reinstalled on `Medium_Phone_API_37.0` with zero crashes; updated Home and Library screenshots confirm both visual fixes. Verified `LocalDeepPerformanceMode` gates all new `nightly.3` blur, Haze, ambient tint, telemetry, and animation paths.
+- Pending: debug OpenGL `gfxinfo` on emulator showed 61.30% janky frames (p50 57 ms, p90 77 ms) across tab switches; physical DAP/device playback, release-build frame pacing, and Cluster with real library tracks remain unverified.
+
+## v1.0.13-nightly.2 - Cluster and layer motion (local build, code 117)
+
+- Cluster uses viewport-relative edge taper, midpoint-anchored pinch zoom and elastic settling. The honeycomb layout and activation rules remain intact.
+- Daxx and Obby share progressive background focus for player dismissal, sheets, dialogs and popovers. Android 12+ uses GPU blur. Older versions use dimming and scale. Reduced motion and deep performance modes bypass the effect.
+- ARM64 APK built and signature verified. All 336 Android unit tests passed with one Gradle worker. Live device motion and GPU performance remain unverified.
+
 ## v1.0.13-nightly.1 - Lyrics, PEQ profiles and concert tuning (nightly, code 116)
 
 - Settings > Audio > Equalizer now previews APO-compatible TXT and supported JSON filters, preserves quieter preamps, accounts for active tone controls, and saves profiles. Manage, export and link profiles under Saved profiles. Specific links take priority over output-type pins.

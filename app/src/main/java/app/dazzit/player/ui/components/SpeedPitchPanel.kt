@@ -116,9 +116,10 @@ fun SpeedPitchPanel(settings: Tuning432Settings, onChange: (Tuning432Settings) -
                 )
             }
             if (!settings.speedChangeEnabled) {
+                val normalSpeed = rememberSliderDetent(100f, 0.8f)
                 var percent by remember(settings.tempo) { mutableStateOf((settings.tempo * 100).roundToInt()) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Speed $percent%", style = HigType.subheadline, color = colors.label, modifier = Modifier.weight(1f))
+                    NumericReadout("Speed $percent%", style = HigType.subheadline, color = colors.label, modifier = Modifier.weight(1f))
                     HigButton(
                         text = "Reset",
                         style = HigButtonStyle.Plain,
@@ -129,8 +130,11 @@ fun SpeedPitchPanel(settings: Tuning432Settings, onChange: (Tuning432Settings) -
                 }
                 Slider(
                     value = percent.toFloat(),
-                    onValueChange = { percent = it.roundToInt() },
-                    onValueChangeFinished = { onChange(settings.copy(tempo = percent / 100f)) },
+                    onValueChange = { percent = normalSpeed.snap(it).roundToInt() },
+                    onValueChangeFinished = {
+                        normalSpeed.release()
+                        onChange(settings.copy(tempo = percent / 100f))
+                    },
                     valueRange = 75f..125f,
                     modifier = Modifier.semantics { contentDescription = "Playback speed, percent" },
                 )

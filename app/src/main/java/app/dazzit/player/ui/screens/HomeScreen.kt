@@ -135,7 +135,8 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isObby) Color.Black else Color.Transparent),
+                    .background(if (isObby) Color.Black else Color.Transparent)
+                    .browseAmbience(uiState.activeTrack?.uri),
             ) {
                 if (adaptive.useNavigationRail) {
                     StitchPrimaryNavRail(
@@ -151,8 +152,7 @@ fun HomeScreen(
                         .fillMaxSize()
                         .background(Color.Transparent),
                 ) {
-                    // Extend Recommendation Card to 65% of the screen height (strictly preserved).
-                    val heroCardHeight = (maxHeight * 0.65f).coerceAtLeast(260.dp)
+                    val fullHeight = maxHeight
 
                     Column(
                         modifier = Modifier
@@ -168,27 +168,34 @@ fun HomeScreen(
                                 modifier = Modifier.padding(top = 6.dp),
                             )
                         }
-                        MusicHomeFeedList(
-                            uiState = uiState,
-                            feedState = feedState,
-                            halfScreenHeroHeight = heroCardHeight,
-                            horizontalPadding = hPad,
-                            onSelectTrack = onSelectTrack,
-                            onEnqueueTrack = onEnqueueTrack,
-                            onLongPressTrack = openHomeSpotlight,
-                            onRecap = onRecap,
-                            onShareRecap = onShareRecap,
-                            onOpenCookieLogin = onOpenCookieLogin,
-                            onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },
-                            onOpenArtist = extraActions.onOpenArtist,
-                            onOpenRadio = onOpenRadio,
-                            batchSelection = batchSelection,
-                            onDisplayedSongsChanged = { homeFeedTracks = it },
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth()
-                                .nestedScroll(collapseState.nestedScrollConnection),
-                        )
+                                .fillMaxWidth(),
+                        ) {
+                            // Keep the hero card fully legible above the bottom dock in both Daxx and Obby.
+                            val heroCardHeight = minOf(fullHeight * 0.65f, maxHeight * 0.94f).coerceAtLeast(260.dp)
+                            MusicHomeFeedList(
+                                uiState = uiState,
+                                feedState = feedState,
+                                halfScreenHeroHeight = heroCardHeight,
+                                horizontalPadding = hPad,
+                                onSelectTrack = onSelectTrack,
+                                onEnqueueTrack = onEnqueueTrack,
+                                onLongPressTrack = openHomeSpotlight,
+                                onRecap = onRecap,
+                                onShareRecap = onShareRecap,
+                                onOpenCookieLogin = onOpenCookieLogin,
+                                onNavigateLibrary = { onNavigateTab(PrimaryNavTab.LIBRARY) },
+                                onOpenArtist = extraActions.onOpenArtist,
+                                onOpenRadio = onOpenRadio,
+                                batchSelection = batchSelection,
+                                onDisplayedSongsChanged = { homeFeedTracks = it },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .nestedScroll(collapseState.nestedScrollConnection),
+                            )
+                        }
 
                         // Bottom OneUI Thumb Zone: Search Bar lifts cleanly above keyboard while hiding bottom chrome
                         Column(

@@ -19,6 +19,10 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,15 +48,26 @@ fun HigSheet(
     val colors = rememberHigColors()
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
+    val childDepth = remember { LayerDepth() }
+    val exposure = remember(sheetState) { mutableFloatStateOf(0f) }
+    TrackOverlay { exposure.floatValue }
+    val window = LocalView.current
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier,
+        modifier = modifier.focusBehind(7f, 0.014f, childDepth::amount).onGloballyPositioned { coords ->
+            val height = window.rootView.height.toFloat()
+            exposure.floatValue = sheetExposure(height, coords.size.height.toFloat(), coords.positionInWindow().y)
+        },
         sheetState = sheetState,
         shape = shape,
         containerColor = HigMaterial.Regular.tintColor(colors.isDark),
         scrimColor = Color.Black.copy(alpha = 0.34f),
         dragHandle = { HigGrabber() },
-        content = content,
+        content = {
+            androidx.compose.runtime.CompositionLocalProvider(LocalLayerDepth provides childDepth) {
+                content()
+            }
+        },
     )
 }
 
@@ -97,6 +112,7 @@ fun HigAlertDialog(
         }
     }
 
+    TrackOverlay { alpha.value }
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = properties,

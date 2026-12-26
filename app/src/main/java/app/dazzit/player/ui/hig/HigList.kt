@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.hig
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,9 +25,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 
 /**
  * iOS inset-grouped list section with optional uppercase header and footer captions.
@@ -44,14 +48,14 @@ fun HigListSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp),
+            .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding),
     ) {
         if (!header.isNullOrBlank()) {
             Text(
                 text = header.uppercase(),
                 style = HigType.footnote,
                 color = colors.secondaryLabel,
-                modifier = Modifier.padding(start = HigSpacing.x2, bottom = 6.dp),
+                modifier = Modifier.padding(start = HigSpacing.x2, end = HigSpacing.x2, bottom = HigSpacing.x1),
             )
         }
         Column(
@@ -66,7 +70,7 @@ fun HigListSection(
                 text = footer,
                 style = HigType.footnote,
                 color = colors.secondaryLabel,
-                modifier = Modifier.padding(start = HigSpacing.x2, top = 6.dp),
+                modifier = Modifier.padding(start = HigSpacing.x2, end = HigSpacing.x2, top = HigSpacing.x1),
             )
         }
     }
@@ -85,8 +89,12 @@ fun HigListRow(
     onClick: (() -> Unit)? = null,
 ) {
     val colors = rememberHigColors()
-    val iconShape = remember { ContinuousRoundedShape(7.dp) }
-    val dividerStart = if (leadingIcon != null) 16.dp + 29.dp + 12.dp else HigSpacing.x2
+    val compact = LocalDazzitAdaptive.current.isTinyScreen
+    val inset = if (compact) HigSpacing.x1 + HigSpacing.half else HigSpacing.x2
+    val gap = if (compact) HigSpacing.x1 else HigSpacing.x1 + HigSpacing.half
+    val iconSize = if (compact) HigSpacing.x3 + HigSpacing.half else HigSpacing.x4
+    val iconShape = remember { ContinuousRoundedShape(HigRadius.control) }
+    val dividerStart = if (leadingIcon != null) inset + iconSize + gap else inset
 
     val clickModifier = if (onClick != null) {
         Modifier.higPressable(onClick = onClick, role = Role.Button, pressedScale = 0.99f)
@@ -99,15 +107,15 @@ fun HigListRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(clickModifier)
-                .heightIn(min = 48.dp)
-                .padding(horizontal = 18.dp, vertical = 12.dp),
+                .heightIn(min = HigSpacing.x6)
+                .padding(horizontal = inset, vertical = gap),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(gap),
         ) {
             if (leadingIcon != null) {
                 Box(
                     modifier = Modifier
-                        .size(29.dp)
+                        .size(iconSize)
                         .clip(iconShape)
                         .background(color = leadingTint ?: colors.accent, shape = iconShape),
                     contentAlignment = Alignment.Center,
@@ -123,9 +131,9 @@ fun HigListRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = HigType.body,
+                    style = if (compact) HigType.callout else HigType.body,
                     color = colors.label,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (!subtitle.isNullOrBlank()) {
@@ -172,17 +180,24 @@ fun HigToggleRow(
     enabled: Boolean = true,
     showDivider: Boolean = true,
 ) {
+    val source = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
     HigListRow(
         title = title,
         subtitle = subtitle,
         leadingIcon = leadingIcon,
         leadingTint = leadingTint,
         showDivider = showDivider,
-        modifier = modifier.toggleable(
+        modifier = modifier.higPressFeedback(source, enabled, 0.99f).toggleable(
             value = checked,
+            interactionSource = source,
+            indication = null,
             enabled = enabled,
             role = Role.Switch,
-            onValueChange = onCheckedChange,
+            onValueChange = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(it)
+            },
         ),
         trailing = {
             HigSwitch(
@@ -205,16 +220,23 @@ fun HigSelectRow(
     leadingTint: Color? = null,
     showDivider: Boolean = true,
 ) {
+    val source = remember { MutableInteractionSource() }
+    val haptic = LocalHapticFeedback.current
     HigListRow(
         title = title,
         subtitle = subtitle,
         leadingIcon = leadingIcon,
         leadingTint = leadingTint,
         showDivider = showDivider,
-        modifier = modifier.selectable(
+        modifier = modifier.higPressFeedback(source, true, 0.99f).selectable(
             selected = selected,
+            interactionSource = source,
+            indication = null,
             role = Role.RadioButton,
-            onClick = onClick,
+            onClick = {
+                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
         ),
         trailing = {
             HigCheckmark(visible = selected)

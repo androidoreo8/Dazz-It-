@@ -1,7 +1,6 @@
 package app.dazzit.player.ui.hig
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,19 +12,24 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 internal object HigSwitchMetrics {
     const val TrackWidthDp = 51f
@@ -52,7 +56,9 @@ fun HigSwitch(
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
-    val density = LocalDensity.current
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val stretch = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
+    val down = remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
@@ -66,22 +72,15 @@ fun HigSwitch(
         animationSpec = higToggleSpring(),
         label = "higSwitchFraction",
     )
-    val thumbWidth by animateDpAsState(
-        targetValue = if (pressed && enabled && onCheckedChange != null) {
-            HigSwitchMetrics.ThumbPressedWidthDp.dp
-        } else {
-            HigSwitchMetrics.ThumbDiameterDp.dp
-        },
+    val press by animateFloatAsState(
+        targetValue = if (stretch && (down.value || pressed) && enabled && onCheckedChange != null) 1f else 0f,
         animationSpec = higSnappySpring(),
         label = "higSwitchThumbWidth",
     )
 
-    val stretchExtraDp = (thumbWidth.value - HigSwitchMetrics.ThumbDiameterDp) * if (checked) 1f else 0f
-    val thumbOffsetXPx = with(density) { (higSwitchThumbOffsetDp(slideFraction) - stretchExtraDp).dp.toPx() }
-
     val toggleModifier = if (onCheckedChange != null) {
         Modifier
-            .minimumInteractiveComponentSize()
+            .observeHigPress(down, enabled)
             .toggleable(
                 value = checked,
                 enabled = enabled,
@@ -93,6 +92,7 @@ fun HigSwitch(
                     onCheckedChange(next)
                 },
             )
+            .minimumInteractiveComponentSize()
     } else {
         Modifier
     }
@@ -106,13 +106,21 @@ fun HigSwitch(
                 height = HigSwitchMetrics.TrackHeightDp.dp,
             )
             .clip(CircleShape)
-            .background(trackColor, CircleShape),
+            .drawBehind { drawRect(trackColor) },
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
-                .graphicsLayer { translationX = thumbOffsetXPx }
-                .size(width = thumbWidth, height = HigSwitchMetrics.ThumbDiameterDp.dp)
+                .size(HigSwitchMetrics.ThumbDiameterDp.dp)
+                .graphicsLayer {
+                    val progress = slideFraction.coerceIn(0f, 1f)
+                    val inTransit = if (stretch) progress * (1f - progress) else 0f
+                    val extra = (HigSwitchMetrics.ThumbPressedWidthDp - HigSwitchMetrics.ThumbDiameterDp) *
+                        maxOf(press, inTransit).coerceIn(0f, 1f)
+                    // Anchor the outside edge at each end without measuring a new thumb on every frame.
+                    scaleX = 1f + extra / HigSwitchMetrics.ThumbDiameterDp
+                    translationX = direction * (higSwitchThumbOffsetDp(progress) + (0.5f - progress) * extra).dp.toPx()
+                }
                 .shadow(elevation = 1.5.dp, shape = CircleShape, clip = false)
                 .background(Color.White, CircleShape),
         )

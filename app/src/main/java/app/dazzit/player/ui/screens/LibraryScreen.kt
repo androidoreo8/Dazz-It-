@@ -43,7 +43,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.verticalScroll
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigType
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -472,6 +476,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(if (isObbyShell) Color.Black else Color.Transparent)
+                    .browseAmbience(uiState.activeTrack?.uri)
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -849,12 +854,12 @@ fun LibraryScreen(
                                         onExportPlaylist(name, tracks, PlaylistFormat.M3U8)
                                     },
                                 )
-                            } else if (catItems.isEmpty()) {
+                            } else if (catItems.isEmpty() && !uiState.isScanningLibrary) {
                                 EmptyLibraryStage(
                                     hasSearchFilter = searchQuery.isNotBlank(),
                                     onClearFilter = { searchQuery = "" },
                                 )
-                            } else {
+                            } else if (catItems.isNotEmpty()) {
                                 val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
                                 var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
                                     mutableFloatStateOf(safeIdx.toFloat())
@@ -1927,11 +1932,7 @@ private fun LibraryDrillDownOverlay(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "No tracks yet",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                EmptyLibraryStage(title = "No tracks yet")
             }
         } else {
             val drillListState = rememberLazyListState()
@@ -1973,7 +1974,7 @@ private fun LibraryDrillDownOverlay(
                     .fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                LazyColumn(
+                BrowseList(
                     state = drillListState,
                     modifier = Modifier
                         .weight(1f)
@@ -2195,38 +2196,6 @@ private fun LibraryCategoryTabs(
                     }
                 }
             }
-            // Right-edge gradient fade sliver signaling more tabs to swipe
-            val edgeBg = if (app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY) {
-                Color.Black
-            } else {
-                MaterialTheme.colorScheme.surface
-            }
-            if (scrollState.canScrollForward) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .width(34.dp)
-                        .height(40.dp)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                listOf(Color.Transparent, edgeBg),
-                            ),
-                        ),
-                )
-            }
-            if (scrollState.canScrollBackward) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .width(24.dp)
-                        .height(40.dp)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                listOf(edgeBg, Color.Transparent),
-                            ),
-                        ),
-                )
-            }
         }
         Box(
             modifier = Modifier
@@ -2259,45 +2228,39 @@ private fun XmbVerticalGuideArcs(modifier: Modifier = Modifier) {
 
 @Composable
 private fun EmptyLibraryStage(
-    hasSearchFilter: Boolean,
-    onClearFilter: () -> Unit,
+    hasSearchFilter: Boolean = false,
+    title: String = if (hasSearchFilter) "No search results" else "No matching tracks",
+    onClearFilter: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Icon(
-            imageVector = Icons.Outlined.Album,
+            imageVector = if (hasSearchFilter) Icons.Outlined.Search else Icons.Outlined.Album,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(48.dp),
+            modifier = Modifier.size(HigSpacing.x6),
         )
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(HigSpacing.x1))
         Text(
-            text = if (hasSearchFilter) "No search results" else "No matching tracks",
-            style = MaterialTheme.typography.titleMedium,
+            text = title,
+            style = HigType.headline,
+            textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurface,
         )
         if (hasSearchFilter) {
-            Spacer(modifier = Modifier.height(16.dp))
-            Surface(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onClearFilter)
-                    .testTag("empty_library_clear_search_button"),
-                color = MaterialTheme.colorScheme.primary,
-            ) {
-                Text(
-                    text = "Clear Search",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                )
-            }
+            Spacer(modifier = Modifier.height(HigSpacing.x2))
+            HigButton(
+                text = "Clear Search",
+                onClick = onClearFilter,
+                style = HigButtonStyle.Tinted,
+                modifier = Modifier.testTag("empty_library_clear_search_button"),
+            )
         }
     }
 }
