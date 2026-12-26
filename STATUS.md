@@ -1,5 +1,10 @@
 # Status
 
+## v1.0.14-nightly.9 - dazu! clean-room .osb/.osu storyboard support (nightly, code 133)
+
+- Added clean-room osu! storyboard parser & timeline evaluator (`OsuStoryboard.kt`), bounded `.osz` / folder storyboard importer & store (`OsuBeatmapImporter.kt`, `ImportedOsuStore.kt`), and Compose renderer layer (`DazuStoryboardLayer.kt`) honoring Performance Mode.
+- Verified: `OsuStoryboardTest` (6/6), `DazuStoryboardImporterTest` (4/4), and `OsuBeatmapAndLyricsUpgradeTest` (5/5) passed.
+
 ## v1.0.14-nightly.8 - Surface effects and Advanced settings
 
 Moved picker spacing inside its animated panels. Grouped Advanced settings by task. Daxx and Obby navigation now refract the backdrop on eligible Android 13+ devices, with lightweight fallbacks. Device checks pending for appearance, frame pacing and dropdown collapse. See docs/NEXT-PHASE-HANDOFF.md for the merged post-testing roadmap.

@@ -986,11 +986,14 @@ fun PlayerUiStudioScreen(
                                             val name = uri.lastPathSegment.orEmpty().lowercase()
                                             importCtx.contentResolver.openInputStream(uri)?.use { stream ->
                                                 if (name.endsWith(".osz")) {
-                                                    val maps = app.dazzit.player.core.OsuBeatmapImporter.parseOszArchive(stream)
-                                                    maps.forEach { app.dazzit.player.core.ImportedOsuStore.save(importCtx, it) }
-                                                    val first = maps.firstOrNull()
+                                                    val pkg = app.dazzit.player.core.OsuBeatmapImporter.parseOszPackage(stream)
+                                                    app.dazzit.player.core.ImportedOsuStore.savePackage(importCtx, pkg)
+                                                    val first = pkg.maps.firstOrNull()
+                                                    val sbSuffix = if (pkg.storyboardTexts.isNotEmpty()) {
+                                                        " + storyboard (${pkg.assets.size} asset(s))"
+                                                    } else ""
                                                     val msg = if (first != null) {
-                                                        "Saved ${maps.size} map(s) for dazu!: ${first.title} (${first.objects.size} objects)"
+                                                        "Saved ${pkg.maps.size} map(s) for dazu!: ${first.title} (${first.objects.size} objects)$sbSuffix"
                                                     } else "No beatmaps found in archive"
                                                     android.widget.Toast.makeText(importCtx, msg, android.widget.Toast.LENGTH_LONG).show()
                                                 } else {

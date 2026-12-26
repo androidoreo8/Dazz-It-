@@ -402,6 +402,7 @@ fun DazuOsuVisualizerScreen(
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
+    storyboardLayer: (@Composable (playbackTimeMs: Long) -> Unit)? = null,
 ) {
     val cfg: DazuVisualizerConfig = uiState.settings.dazuVisualizerConfig
     val isFullscreen = cfg.fullscreenPlayable
@@ -427,6 +428,7 @@ fun DazuOsuVisualizerScreen(
             cfg = cfg,
             onToggleInteractive = { onToggleInteractiveMode(!cfg.interactiveMode) },
             onUpdateConfig = onUpdateConfig,
+            storyboardLayer = storyboardLayer,
         )
     }
 
@@ -536,6 +538,7 @@ private fun DazuPlayfieldStage(
     cfg: DazuVisualizerConfig,
     onToggleInteractive: () -> Unit,
     onUpdateConfig: ((DazuVisualizerConfig) -> Unit)? = null,
+    storyboardLayer: (@Composable (playbackTimeMs: Long) -> Unit)? = null,
 ) {
     val baseVibe = remember(track?.id, track?.title, track?.artist, track?.album, durationMs) {
         SongVibeEngine.analyzeTrack(
@@ -921,6 +924,10 @@ private fun DazuPlayfieldStage(
             blurEffect = cfg.blurEffect,
             dimAlpha = cfg.backgroundDimAlpha,
         )
+
+        if (storyboardLayer != null && !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current) {
+            storyboardLayer(smoothPosMs + cfg.visualOffsetMs.toLong())
+        }
 
         // Authentic 512 × 384 aspect-fit osu! playfield Canvas
         Canvas(
