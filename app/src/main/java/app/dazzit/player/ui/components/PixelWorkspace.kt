@@ -1,0 +1,74 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.hig.*
+
+@Composable
+internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
+    if (LocalAppUiShell.current != AppUiShell.PIXEL) {
+        content()
+        return
+    }
+    val colors = MaterialTheme.colorScheme
+    val ink = colors.onSurface
+    val accent = colors.primary
+    val edge = ink.copy(alpha = 0.42f)
+    val title = PrimaryNavTab.entries.getOrNull(page.toInt())?.label ?: "Dazz It!"
+    Column(
+        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
+            lerp(colors.surface, accent, 0.32f), colors.surface,
+            lerp(colors.surface, colors.tertiary, 0.24f),
+        ))).statusBarsPadding().padding(4.dp).border(higHairline(), edge)
+    ) {
+        Row(
+            Modifier.fillMaxWidth().background(lerp(colors.surface, accent, 0.20f))
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(8.dp).background(accent))
+            Text("DAZZ  /  " + title.uppercase(), color = ink, style = HigType.caption1,
+                fontFamily = FontFamily.Monospace, maxLines = 1, modifier = Modifier.weight(1f))
+            repeat(3) { Box(Modifier.size(8.dp).border(higHairline(), edge)) }
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(higHairline())
+            .background(colors.surface.copy(alpha = 0.85f))) { content() }
+    }
+}
+
+@Composable
+internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(2.dp)
+    Row(
+        modifier.fillMaxWidth().selectableGroup()
+            .higLiquidGlass(LiquidGlassStyle.NavPill, shape)
+            .border(higHairline(), colors.onSurface.copy(alpha = 0.45f), shape).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        PrimaryNavTab.entries.forEach { tab ->
+            val selected = active == tab
+            Box(Modifier.weight(1f).heightIn(min = 44.dp)
+                .background(if (selected) colors.primary else colors.surface, shape)
+                .border(higHairline(), colors.onSurface.copy(alpha = 0.38f), shape)
+                .selectable(selected, role = Role.Tab) { select(tab) },
+                contentAlignment = Alignment.Center) {
+                Text(tab.label, style = HigType.caption1, fontFamily = FontFamily.Monospace,
+                    color = if (selected) colors.onPrimary else colors.onSurface, maxLines = 1)
+            }
+        }
+    }
+}

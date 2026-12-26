@@ -686,7 +686,7 @@ fun MissingTrackArtwork(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier.background(Color(0xFF1A1B22)),
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -756,9 +756,9 @@ fun StitchTrackArtwork(
             modifier = effectModifier.background(
                 androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(
-                        Color(0xFF1A1B22),
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                        Color(0xFF0D0E12),
+                        MaterialTheme.colorScheme.surfaceContainerLowest,
                     ),
                 ),
             ),
@@ -768,9 +768,9 @@ fun StitchTrackArtwork(
             modifier = effectModifier.background(
                 androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(
-                        Color(0xFF1A1B22),
+                        MaterialTheme.colorScheme.surfaceContainerHigh,
                         MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                        Color(0xFF0D0E12),
+                        MaterialTheme.colorScheme.surfaceContainerLowest,
                     ),
                 ),
             ),
@@ -1057,7 +1057,7 @@ fun StitchMiniplayerCard(
 
     @Composable
     fun MiniplayerCardBody(animatedVisibilityScope: AnimatedVisibilityScope?) {
-        val cardShape = RoundedCornerShape(8.dp)
+        val cardShape = RoundedCornerShape(if (LocalAppUiShell.current == AppUiShell.PIXEL) 2.dp else 8.dp)
         val containerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
             if (!motion.enabled) {
                 tween<Rect>(1)
@@ -1576,6 +1576,10 @@ fun StitchPrimaryNavBar(
     onTogglePlayPause: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    if (LocalAppUiShell.current == AppUiShell.PIXEL && !collapsedMiniplayerVisible) {
+        PixelTaskbar(activeTab, onSelectTab, modifier)
+        return
+    }
     if (LocalAppUiShell.current == AppUiShell.OBBY) {
         ObbyFloatingIconNavBar(
             activeTab = activeTab,

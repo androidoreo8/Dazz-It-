@@ -394,6 +394,7 @@ fun SettingsScreen(
     onSeekTo: (Long) -> Unit = {},
     onPreviewAppUpdate: (Boolean) -> Unit = {},
     onSetDeepPerformanceMode: (Boolean) -> Unit = {},
+    onSetSurfaceFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit = {},
     onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
     onSetSeamlessQualityUpgrade: (Boolean) -> Unit = {},
@@ -463,7 +464,7 @@ fun SettingsScreen(
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isObbyShell) Color.Black else Color.Transparent),
+            .background(if (isObbyShell) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else Color.Transparent),
     ) {
         if (adaptive.useNavigationRail) {
             StitchPrimaryNavRail(
@@ -1690,6 +1691,7 @@ fun SettingsScreen(
                                     liquidGlassEnabled = settings.liquidGlassEnabled,
                                     refreshRateTarget = settings.displayRefreshRateTarget,
                                     onToggleDeepPerformance = onSetDeepPerformanceMode,
+                                    onSelectFinish = onSetSurfaceFinish,
                                     onToggleLiquidGlass = onSetLiquidGlassEnabled,
                                     onSelectRefreshRate = onSetDisplayRefreshRateTarget,
                                 )
@@ -1955,7 +1957,7 @@ fun SettingsScreen(
                                         onToggle = onToggleDarkTheme,
                                     )
 
-                                    // Sony PS3 XMB 14-Color Theme Palette
+                                    // Theme palette
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1970,7 +1972,7 @@ fun SettingsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                         ) {
                                             Text(
-                                                text = "XMB Theme Color",
+                                                text = "Theme Colors",
                                                 style = MaterialTheme.typography.titleSmall,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                             )
@@ -2035,11 +2037,7 @@ fun SettingsScreen(
                                                             Icon(
                                                                 imageVector = Icons.Outlined.Check,
                                                                 contentDescription = "${colorTheme.title} selected",
-                                                                tint = if (colorTheme == XmbColorTheme.SOFT_WHITE || colorTheme == XmbColorTheme.YELLOW_DULL) {
-                                                                    androidx.compose.ui.graphics.Color(0xFF141820)
-                                                                } else {
-                                                                    androidx.compose.ui.graphics.Color.White
-                                                                },
+                                                                tint = app.dazzit.player.ui.theme.contrastingInk(colorTheme.swatchColor),
                                                                 modifier = Modifier.size(12.dp),
                                                             )
                                                         }
@@ -2059,7 +2057,7 @@ fun SettingsScreen(
                                         }
                                     }
 
-                                    // Canonical Sony XMB Gradient Variants
+                                    // Daxx background gradients
                                     Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -2069,7 +2067,7 @@ fun SettingsScreen(
                                         verticalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Text(
-                                            text = "Sony XMB Gradient Variant",
+                                            text = "Daxx Background",
                                             style = MaterialTheme.typography.titleSmall,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
@@ -2289,7 +2287,7 @@ fun SettingsScreen(
                                     if (BuildConfig.DEBUG) {
                                         SettingsNavRow(
                                             icon = Icons.Outlined.AutoAwesome,
-                                            title = "Apple HIG Gallery (Debug)",
+                                            title = "Component Gallery (Debug)",
                                             value = "Preview",
                                             onClick = onOpenHigGallery,
                                             tag = "settings_diagnostics_hig_gallery",

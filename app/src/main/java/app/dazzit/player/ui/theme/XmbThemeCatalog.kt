@@ -5,8 +5,8 @@ import androidx.compose.ui.graphics.lerp
 import java.util.Calendar
 
 /**
- * Canonical Sony PS3 / PSP XrossMediaBar color palette (14 options: Default + eye-safe Soft Pearl
- * White + all 12 classic Sony XMB hues).
+ * Theme palette (14 options: Default + eye-safe Soft Pearl
+ * White + all 12 seasonal hues).
  */
 enum class XmbColorTheme(
     val title: String,
@@ -93,7 +93,7 @@ enum class XmbColorTheme(
     ),
     CYAN_TEAL(
         title = "Cyan / Teal-Blue",
-        subtitle = "Classic PS3 aqua ribbon",
+        subtitle = "Classic aqua ribbon",
         swatchColor = Color(0xFF2BA8BD),
         deepTone = Color(0xFF071920),
         midTone = Color(0xFF165B6C),
@@ -102,7 +102,7 @@ enum class XmbColorTheme(
     ),
     DARK_BLUE(
         title = "Dark Blue",
-        subtitle = "Sony midnight sapphire",
+        subtitle = "Midnight sapphire",
         swatchColor = Color(0xFF204FA8),
         deepTone = Color(0xFF060E1F),
         midTone = Color(0xFF143572),
@@ -154,31 +154,31 @@ enum class XmbColorTheme(
 }
 
 /**
- * Canonical Sony XMB background gradient variants.
+ * Daxx background gradients.
  */
 enum class XmbGradientVariant(
     val title: String,
     val subtitle: String,
 ) {
     PS3_SILK_HORIZON(
-        title = "PS3 Silk Horizon",
+        title = "Silk Horizon",
         subtitle = "Dark upper-left sweep into radiant silk glow",
     ),
     PS3_ORIGINAL_DYNAMIC(
-        title = "PS3 Original Calendar",
-        subtitle = "12-month Sony seasonal palette & time-of-day tone",
+        title = "Seasonal Calendar",
+        subtitle = "Default changes monthly and brightness adapts throughout the day.",
     ),
     CLASSIC_VIGNETTE(
         title = "Classic Vignette",
         subtitle = "Velvet dark border with glowing center core",
     ),
     PS3_PRE3_MIDNIGHT(
-        title = "PS3 Pre-3.00 Deep",
+        title = "Midnight",
         subtitle = "High-contrast obsidian to jewel horizon",
     ),
     PSP_DUAL_TONE(
-        title = "PSP Dual-Tone",
-        subtitle = "Signature PSP Go luminous cross-wash",
+        title = "Dual Tone",
+        subtitle = "Two intersecting bands of light",
     ),
     ;
 
@@ -205,7 +205,7 @@ data class XmbResolvedBackdropPalette(
  */
 object XmbBackdropResolver {
 
-    /** Canonical 12-month Sony PS3 XMB calendar tones (Jan..Dec). */
+    /** Seasonal calendar tones (Jan..Dec). */
     private val ps3MonthlyThemes: List<XmbColorTheme> = listOf(
         XmbColorTheme.GREY_SILVER,   // Jan
         XmbColorTheme.YELLOW_DULL,   // Feb
@@ -228,56 +228,28 @@ object XmbBackdropResolver {
         monthIndex0To11: Int = Calendar.getInstance().get(Calendar.MONTH),
         hourOfDay0To23: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY),
     ): XmbResolvedBackdropPalette {
-        val activeTheme = if (variant == XmbGradientVariant.PS3_ORIGINAL_DYNAMIC) {
+        val seasonal = variant == XmbGradientVariant.PS3_ORIGINAL_DYNAMIC
+        val activeTheme = if (seasonal && colorTheme == XmbColorTheme.DEFAULT) {
             ps3MonthlyThemes[monthIndex0To11.coerceIn(0, 11)]
         } else {
             colorTheme
         }
+        val daylight = if (seasonal) {
+            val distance = kotlin.math.abs(hourOfDay0To23 - 13).coerceAtMost(12) / 12f
+            1f - distance * 0.55f
+        } else 1f
 
-        // Special calibrated low-glare Soft Pearl White so waves stay crisp and eyes never strain
-        if (activeTheme.isSoftLight) {
-            val topLeft = when (variant) {
-                XmbGradientVariant.PS3_PRE3_MIDNIGHT -> Color(0xFF7D8897)
-                XmbGradientVariant.CLASSIC_VIGNETTE -> Color(0xFF939EAB)
-                else -> Color(0xFF9EA8B5)
-            }
-            val mid = Color(0xFFC2CBD6)
-            val bottomRight = Color(0xFFD6DCE4)
-            return XmbResolvedBackdropPalette(
-                cornerTopLeft = topLeft,
-                midSweep = mid,
-                cornerBottomRight = bottomRight,
-                ribbonCore = Color(0xFF425060),
-                ribbonBody = Color(0xFF5D6C7D),
-                ribbonCrest = Color(0xFFF3F6FA),
-                bokehColor = Color(0xFF3E4E60),
-                isSoftWhiteMode = true,
-            )
-        }
-
-        // Time-of-day brightness scalar for PS3 Original Dynamic (brightest midday, deepest at night)
-        val dayFactor = if (variant == XmbGradientVariant.PS3_ORIGINAL_DYNAMIC) {
-            val distFromNoon = kotlin.math.abs(hourOfDay0To23 - 13).coerceAtMost(12) / 12f
-            (1f - distFromNoon * 0.55f).coerceIn(0.45f, 1.0f)
-        } else {
-            1.0f
-        }
-
-        val deep = if (darkTheme) {
-            activeTheme.deepTone
-        } else {
-            lerp(activeTheme.midTone, Color(0xFFE7ECF2), 0.56f)
-        }
-        val mid = if (darkTheme) {
-            lerp(activeTheme.deepTone, activeTheme.midTone, 0.72f * dayFactor + 0.22f)
-        } else {
-            lerp(activeTheme.brightTone, Color(0xFFF0F4F8), 0.45f)
-        }
-        val bright = if (darkTheme) {
-            lerp(activeTheme.midTone, activeTheme.brightTone, 0.75f * dayFactor + 0.20f)
-        } else {
-            lerp(activeTheme.brightTone, Color(0xFFF6F8FA), 0.25f)
-        }
+        // Anchor all three stops to the selected surface polarity, even in Midnight
+        // and Dual Tone. Soft Pearl should stay cool and muted in either mode.
+        val paper = if (activeTheme.isSoftLight) Color(0xFFD6DCE4) else LightSurface
+        val ink = Color(0xFF080B10)
+        val deep = if (darkTheme) lerp(ink, activeTheme.deepTone, 0.32f)
+            else lerp(paper, activeTheme.midTone, 0.12f)
+        val mid = if (darkTheme) lerp(ink, activeTheme.midTone, 0.40f * daylight)
+            else lerp(paper, activeTheme.brightTone, 0.20f * daylight)
+        val bright = if (darkTheme) lerp(ink, activeTheme.brightTone, 0.34f * daylight)
+            else lerp(paper, activeTheme.brightTone, 0.34f * daylight)
+        val ribbon = if (darkTheme) activeTheme.brightTone else activeTheme.midTone
 
         return when (variant) {
             XmbGradientVariant.PS3_SILK_HORIZON,
@@ -286,44 +258,44 @@ object XmbBackdropResolver {
                 cornerTopLeft = if (darkTheme) Color(0xFF070A0F) else deep,
                 midSweep = mid,
                 cornerBottomRight = bright,
-                ribbonCore = activeTheme.brightTone,
-                ribbonBody = activeTheme.accentTone,
+                ribbonCore = if (activeTheme.isSoftLight) activeTheme.accentTone else ribbon,
+                ribbonBody = ribbon,
                 ribbonCrest = Color(0xFFF4F9FF),
                 bokehColor = Color(0xFFF0F7FF),
-                isSoftWhiteMode = false,
+                isSoftWhiteMode = activeTheme.isSoftLight,
             )
 
             XmbGradientVariant.CLASSIC_VIGNETTE -> XmbResolvedBackdropPalette(
                 cornerTopLeft = if (darkTheme) Color(0xFF05070A) else deep,
                 midSweep = bright,
                 cornerBottomRight = if (darkTheme) Color(0xFF090D12) else deep,
-                ribbonCore = activeTheme.brightTone,
-                ribbonBody = activeTheme.accentTone,
+                ribbonCore = if (activeTheme.isSoftLight) activeTheme.accentTone else ribbon,
+                ribbonBody = ribbon,
                 ribbonCrest = Color(0xFFEFF6FF),
                 bokehColor = activeTheme.accentTone,
-                isSoftWhiteMode = false,
+                isSoftWhiteMode = activeTheme.isSoftLight,
             )
 
             XmbGradientVariant.PS3_PRE3_MIDNIGHT -> XmbResolvedBackdropPalette(
                 cornerTopLeft = if (darkTheme) Color(0xFF030508) else deep,
-                midSweep = lerp(Color(0xFF05080D), activeTheme.midTone, 0.55f),
-                cornerBottomRight = lerp(activeTheme.midTone, activeTheme.brightTone, 0.65f),
-                ribbonCore = activeTheme.brightTone,
-                ribbonBody = activeTheme.accentTone,
+                midSweep = lerp(deep, mid, 0.55f),
+                cornerBottomRight = lerp(mid, bright, 0.65f),
+                ribbonCore = if (activeTheme.isSoftLight) activeTheme.accentTone else ribbon,
+                ribbonBody = ribbon,
                 ribbonCrest = Color(0xFFFFFFFF),
                 bokehColor = activeTheme.accentTone,
-                isSoftWhiteMode = false,
+                isSoftWhiteMode = activeTheme.isSoftLight,
             )
 
             XmbGradientVariant.PSP_DUAL_TONE -> XmbResolvedBackdropPalette(
                 cornerTopLeft = mid,
                 midSweep = lerp(mid, bright, 0.55f),
-                cornerBottomRight = lerp(activeTheme.brightTone, activeTheme.accentTone, 0.35f),
+                cornerBottomRight = lerp(bright, if (darkTheme) ink else paper, 0.48f),
                 ribbonCore = activeTheme.accentTone,
-                ribbonBody = Color(0xFFE8F4FF),
+                ribbonBody = ribbon,
                 ribbonCrest = Color(0xFFFFFFFF),
                 bokehColor = Color(0xFFFFFFFF),
-                isSoftWhiteMode = false,
+                isSoftWhiteMode = activeTheme.isSoftLight,
             )
         }
     }

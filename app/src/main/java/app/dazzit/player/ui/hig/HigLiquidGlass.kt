@@ -1,5 +1,14 @@
 package app.dazzit.player.ui.hig
 
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableFloatStateOf
+import app.dazzit.player.data.SurfaceFinish
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
@@ -126,6 +135,7 @@ object LiquidGlassAgsl {
 }
 
 /** Controls whether Liquid Glass blur, sheen, and Fresnel rim are active across both app shells. */
+val LocalSurfaceFinish = staticCompositionLocalOf { SurfaceFinish.LIQUID }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
 /**
@@ -153,12 +163,37 @@ fun Modifier.higLiquidGlass(
         LowEndChipsetProfile.detect(ctx).disableHeavyBlur
     }
     val glassEnabled = LocalLiquidGlassEnabled.current
-    val skipBlur = deepPerf || weakChip || !glassEnabled
+    val finish = LocalSurfaceFinish.current
+    val palette = MaterialTheme.colorScheme
+    val accent = palette.primary
+    val base = palette.surface
+    val optical = finish in setOf(SurfaceFinish.LIQUID, SurfaceFinish.ACRYLIC, SurfaceFinish.FROST, SurfaceFinish.PRISM)
+    val skipBlur = deepPerf || weakChip || !glassEnabled || !optical
     val boost = glintBoost.coerceIn(0f, 1f)
-
-    val base = if (colors.isDark) Color(0xFF17181E) else Color(0xFFF6F7FA)
     val tintAlpha = if (colors.isDark) style.darkTintAlpha else style.lightTintAlpha
-    val resolvedTint = tintOverride ?: base.copy(alpha = tintAlpha)
+    val radius = when (finish) {
+        SurfaceFinish.FROST -> 32.dp
+        SurfaceFinish.ACRYLIC -> 18.dp
+        SurfaceFinish.PRISM -> 10.dp
+        else -> style.blurRadius
+    }
+    val tint = when (finish) {
+        SurfaceFinish.TONAL -> palette.surfaceContainerHigh
+        SurfaceFinish.MATTE -> palette.surfaceContainer
+        SurfaceFinish.BRUSHED -> lerp(base, palette.onSurface, 0.09f)
+        SurfaceFinish.Y2K -> lerp(base, accent, 0.20f)
+        SurfaceFinish.ACRYLIC -> lerp(base, accent, 0.12f).copy(alpha = 0.78f)
+        SurfaceFinish.FROST -> base.copy(alpha = 0.84f)
+        else -> lerp(base, accent, 0.06f).copy(alpha = tintAlpha)
+    }
+    val resolvedTint = when {
+        !glassEnabled -> base
+        skipBlur || activeHaze == null -> tint.copy(alpha = 1f)
+        else -> tintOverride ?: tint
+    }
+    val glint = remember { mutableFloatStateOf(-1f) }
+    val interactive = !skipBlur && LocalDazzitMotion.current.enabled &&
+        (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
 
     val rimBrush = remember(colors.isDark, style, boost) {
         val topAlpha = (style.specularTopAlpha + boost * 0.16f).coerceIn(0f, 0.65f)
@@ -175,11 +210,11 @@ fun Modifier.higLiquidGlass(
 
     val sheenAlpha = (style.innerSheenAlpha + boost * 0.08f).coerceIn(0f, 0.32f)
     val baseLayer = if (activeHaze != null && !skipBlur) {
-        val hazeStyle = remember(base, resolvedTint, style.blurRadius) {
+        val hazeStyle = remember(base, resolvedTint, radius) {
             HazeStyle(
                 backgroundColor = base,
                 tint = HazeTint(resolvedTint),
-                blurRadius = style.blurRadius,
+                blurRadius = radius,
             )
         }
         this
@@ -191,34 +226,71 @@ fun Modifier.higLiquidGlass(
             .background(color = resolvedTint, shape = shape)
     }
 
-    val sheenLayer = if (skipBlur) {
-        baseLayer
-    } else {
-        baseLayer.drawWithCache {
-            val topGlow = Brush.verticalGradient(
-                0f to Color.White.copy(alpha = sheenAlpha),
-                0.48f to Color.White.copy(alpha = sheenAlpha * 0.18f),
-                1f to Color.Transparent,
-            )
-            val cornerGlow = Brush.radialGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = sheenAlpha * 0.72f),
-                    Color.Transparent,
-                ),
-                center = Offset(size.width * 0.18f, size.height * 0.08f),
-                radius = size.maxDimension * 0.55f,
-            )
-            onDrawBehind {
-                drawRect(topGlow)
-                drawRect(cornerGlow)
+    val flatRim = palette.onSurface.copy(alpha = 0.12f)
+    if (!glassEnabled || deepPerf || weakChip || finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE) {
+        return@composed baseLayer.border(hairline, flatRim, shape)
+    }
+    // Observe the initial pass without consuming taps or scrubs intended for the controls.
+    val tracking = if (!interactive) Modifier else Modifier.pointerInput(finish) {
+        awaitEachGesture {
+            val down = awaitFirstDown(false, androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+            try {
+                glint.floatValue = down.position.x
+                while (true) {
+                    val event = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    val finger = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
+                    glint.floatValue = finger.position.x
+                }
+            } finally {
+                glint.floatValue = -1f
             }
         }
     }
-
-    if (glassEnabled) {
-        sheenLayer.border(width = hairline.coerceAtLeast(0.75.dp), brush = rimBrush, shape = shape)
-    } else {
-        val flatRim = if (colors.isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
-        sheenLayer.border(width = hairline, color = flatRim, shape = shape)
-    }
+    baseLayer.then(tracking).drawWithCache {
+        val white = Color.White
+        val wash = when (finish) {
+            SurfaceFinish.Y2K -> Brush.verticalGradient(
+                0f to white.copy(0.30f), 0.48f to white.copy(0.10f),
+                0.50f to Color.Black.copy(0.16f), 1f to accent.copy(0.19f),
+            )
+            SurfaceFinish.PRISM -> Brush.linearGradient(listOf(
+                accent.copy(0.24f), Color.Transparent, palette.tertiary.copy(0.23f),
+            ))
+            SurfaceFinish.BRUSHED -> Brush.horizontalGradient(listOf(
+                Color.Transparent, white.copy(0.14f), Color.Transparent, white.copy(0.07f),
+            ))
+            else -> Brush.verticalGradient(
+                0f to white.copy(sheenAlpha), 0.38f to Color.Transparent,
+                0.86f to Color.Transparent, 1f to accent.copy(0.10f),
+            )
+        }
+        val lens = Brush.radialGradient(
+            listOf(white.copy(0.23f), Color.Transparent),
+            center = Offset.Zero, radius = size.height.coerceAtLeast(1f) * 1.7f,
+        )
+        val grain = when (finish) {
+            SurfaceFinish.ACRYLIC -> {
+                val random = kotlin.random.Random(27)
+                List((size.width * size.height / 90f).toInt().coerceIn(0, 2400)) {
+                    Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
+                }
+            }
+            else -> emptyList()
+        }
+        onDrawBehind {
+            drawRect(wash)
+            if (grain.isNotEmpty()) drawPoints(grain, androidx.compose.ui.graphics.PointMode.Points, white.copy(0.11f), 1f)
+            if (finish == SurfaceFinish.BRUSHED) {
+                for (y in 0 until size.height.toInt() step 3) {
+                    drawLine(white.copy(0.07f), Offset(0f, y.toFloat()), Offset(size.width, y.toFloat()))
+                }
+            }
+            if (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM) {
+                val x = if (interactive && glint.floatValue >= 0f) glint.floatValue else size.width * 0.18f
+                translate(left = x) {
+                    drawRect(lens, topLeft = Offset(-x, 0f), size = size)
+                }
+            }
+        }
+    }.border(hairline.coerceAtLeast(0.75.dp), rimBrush, shape)
 }

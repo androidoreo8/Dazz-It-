@@ -72,6 +72,20 @@ class PlaybackQueueTest {
         assertTrue(flow.value.upNextQueue.isEmpty())
     }
 
+    @Test fun mixPreviewReservesShuffleButRespectsEditsAndExplicitQueue() {
+        val preview = TransitionPreview()
+        val memory = SmartSessionMemory()
+        for (mode in listOf(PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE)) {
+            val state = initial.copy(playbackMode = mode)
+            val pick = preview.peek(state, a.id, memory)
+            assertTrue(pick == b || pick == c)
+            repeat(5) { assertEquals(pick, preview.peek(state, a.id, memory)) }
+            val other = if (pick == b) c else b
+            assertEquals(other, preview.peek(state.copy(upNextQueue = listOf(other)), a.id, memory))
+            assertEquals(other, preview.peek(state.copy(queue = listOf(a, other)), a.id, memory))
+        }
+    }
+
     @Test fun sequentialStopsAndManualNextWraps() {
         val end = initial.copy(activeTrack = c)
         assertNull(nextTrack(end))

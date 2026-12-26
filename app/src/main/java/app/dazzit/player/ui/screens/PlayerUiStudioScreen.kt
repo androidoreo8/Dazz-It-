@@ -644,7 +644,7 @@ fun PlayerUiStudioScreen(
                                 )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.Tune,
-                                    title = "Walkman Piano Keys",
+                                    title = "Cassette Piano Keys",
                                     checked = cfg.showWalkmanKeys,
                                     tag = "cassette_walkman_keys_toggle",
                                     onToggle = { onUpdateCassettePlayerConfig(cfg.copy(showWalkmanKeys = it)) },

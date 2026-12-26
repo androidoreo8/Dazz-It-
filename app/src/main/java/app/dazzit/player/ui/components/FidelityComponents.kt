@@ -268,21 +268,7 @@ fun XmbPspGoWallpaper(
             val h = size.height
             if (w <= 0f || h <= 0f) return@Canvas
 
-            // 1) Dynamic Sony XMB gradient background when a custom theme is chosen, otherwise
-            // seamless midnight sapphire (#04153b) -> deep cobalt (#0a2e73) radial atmosphere.
-            val useDefaultRoyalBlue = xmbColorTheme == app.dazzit.player.ui.theme.XmbColorTheme.DEFAULT && darkTheme
-            if (useDefaultRoyalBlue) {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            XmbRibbonMath.DEEP_COBALT,
-                            XmbRibbonMath.MIDNIGHT_SAPPHIRE,
-                        ),
-                        center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.48f),
-                        radius = kotlin.math.max(w, h) * 0.85f,
-                    ),
-                )
-            } else when (xmbGradientVariant) {
+            when (xmbGradientVariant) {
                 app.dazzit.player.ui.theme.XmbGradientVariant.CLASSIC_VIGNETTE -> {
                     drawRect(
                         brush = Brush.radialGradient(
@@ -338,7 +324,7 @@ fun XmbPspGoWallpaper(
                 topPath = topPath,
                 bottomPath = bottomPath,
                 ribbonPath = ribbonPath,
-                tint = if (palette.isSoftWhiteMode) Color.White else palette.ribbonCrest,
+                tint = palette.ribbonBody,
             )
         }
     }

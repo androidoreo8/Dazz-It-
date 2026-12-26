@@ -1,5 +1,9 @@
 # Rules for AI coding sessions
 
+## Delegation preferences
+
+Use Antigravity Gemini Helium with High reasoning and DeepSeek Free with Max reasoning for delegated work. Do not use paid DeepSeek or spawn agents of the coordinator's own model. If a preferred model is unavailable, report it without silently switching models.
+
 Read `BRIEF.md` and `STATUS.md` first. Then:
 
 1. Work in thin vertical slices. The repo must build and `scripts/check.sh` must pass at every commit.

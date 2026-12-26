@@ -49,11 +49,8 @@ class AudioOutputController(private val context: Context) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return emptyList()
         val rawDevices = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
             ?: return emptyList()
-        val communicationId = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { am.communicationDevice?.id }.getOrNull()
-        } else {
-            null
-        }
+        val activeId = DapDirectOutput.routedDevice()?.id ?: preferredDeviceId
+        val wiredCount = rawDevices.count { isWiredPort(it.type) }
         val mapped = rawDevices.mapNotNull { info ->
             val kind = classifyDeviceType(info.type) ?: return@mapNotNull null
             val displayName = info.productName?.toString()?.trim()?.takeIf { it.isNotEmpty() }
@@ -62,20 +59,24 @@ class AudioOutputController(private val context: Context) {
             val rates = info.sampleRates?.toList()?.filter { it > 0 }?.sorted().orEmpty()
             AudioOutputEndpoint(
                 id = info.id,
-                name = displayName,
+                name = if (kind == OutputEndpointKind.WIRED && wiredCount > 1) {
+                    val label = when (info.type) {
+                        AudioDeviceInfo.TYPE_LINE_ANALOG -> "Analog"
+                        AudioDeviceInfo.TYPE_LINE_DIGITAL -> "Digital"
+                        AudioDeviceInfo.TYPE_AUX_LINE -> "Aux"
+                        AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Headset"
+                        else -> "Headphones"
+                    }
+                    "$label #${info.id} - $displayName"
+                } else displayName,
                 kind = kind,
                 sampleRatesHz = rates,
-                isActive = when {
-                    preferredDeviceId != null -> info.id == preferredDeviceId
-                    communicationId != null -> info.id == communicationId
-                    else -> false
-                },
+                isActive = info.id == activeId,
                 isUsbDac = isUsb,
             )
         }
         if (mapped.isEmpty()) return emptyList()
-        val hasExplicitActive = mapped.any { it.isActive }
-        val sorted = mapped.sortedWith(
+        return mapped.sortedWith(
             compareBy<AudioOutputEndpoint> {
                 when (it.kind) {
                     OutputEndpointKind.USB_DAC -> 0
@@ -87,11 +88,6 @@ class AudioOutputController(private val context: Context) {
                 }
             }.thenBy { it.name.lowercase() },
         )
-        return if (hasExplicitActive) {
-            sorted
-        } else {
-            sorted.mapIndexed { idx, ep -> ep.copy(isActive = idx == 0) }
-        }
     }
 
     fun selectOutputEndpoint(deviceId: Int): Boolean {
@@ -99,6 +95,9 @@ class AudioOutputController(private val context: Context) {
         val device = runCatching {
             am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id == deviceId }
         }.getOrNull() ?: return false
+        if (isWiredPort(device.type) || device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+            return DapDirectOutput.selectPort(context, device)
+        }
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             runCatching { am.setCommunicationDevice(device) }.getOrDefault(false)
         } else {

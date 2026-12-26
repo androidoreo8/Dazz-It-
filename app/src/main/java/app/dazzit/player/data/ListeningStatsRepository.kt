@@ -40,6 +40,7 @@ const val MAX_PLAY_LOG_ENTRIES = 500
 enum class JournalRange(val label: String, val days: Int?) {
     DAYS_7("7D", 7),
     DAYS_30("30D", 30),
+    YEAR("Year", null),
     ALL("All", null),
 }
 
@@ -319,6 +320,19 @@ fun buildDailyTrendBars(
     val days = when (range) {
         JournalRange.DAYS_7 -> 7
         JournalRange.DAYS_30 -> 30
+        JournalRange.YEAR -> {
+            val months = (1..today.monthValue).map { today.withDayOfMonth(1).withMonth(it) }
+            return months.map { first ->
+                val last = minOf(first.lengthOfMonth(), if (first.month == today.month) today.dayOfMonth else 31)
+                val dates = (1..last).map { first.withDayOfMonth(it).toString() }
+                TrendBar(
+                    label = first.format(DateTimeFormatter.ofPattern("MMM")),
+                    dateIso = first.toString(),
+                    listenMs = dates.sumOf { data.dailyMs[it] ?: 0L },
+                    plays = dates.sumOf { data.dailyPlays[it] ?: 0 },
+                )
+            }
+        }
         JournalRange.ALL -> 14
     }
     val fmt = DateTimeFormatter.ofPattern(if (days <= 7) "EEE" else "M/d")
@@ -352,27 +366,28 @@ fun computeRangeSummary(
     range: JournalRange,
     todayIso: String = LocalDate.now().toString(),
 ): DazzWazzItSummary {
-    if (range == JournalRange.ALL || data.playLog.isEmpty()) {
+    if (range == JournalRange.ALL) {
         return computeDazzWazzItSummary(data, todayIso)
     }
     val today = parseIsoDate(todayIso) ?: LocalDate.now()
-    val cutoff = today.minusDays(((range.days ?: 30) - 1).toLong())
+    val cutoff = if (range == JournalRange.YEAR) today.withDayOfYear(1)
+        else today.minusDays((requireNotNull(range.days) - 1).toLong())
     val filteredLog = data.playLog.filter { entry ->
         val d = parseIsoDate(entry.dateIso)
         d != null && !d.isBefore(cutoff) && !d.isAfter(today)
     }
-    val filteredDates = data.activeDates.filter { iso ->
+    val dates = data.activeDates + data.dailyMs.filterValues { it > 0L }.keys +
+        data.dailyPlays.filterValues { it > 0 }.keys + filteredLog.map { it.dateIso }
+    val filteredDates = dates.filter { iso ->
         val d = parseIsoDate(iso)
         d != null && !d.isBefore(cutoff) && !d.isAfter(today)
     }.toSet()
     val hourly = IntArray(24)
     val trackMap = linkedMapOf<String, TrackStatEntry>()
-    var totalMs = 0L
     var losslessMs = 0L
     for (entry in filteredLog) {
         val h = entry.hourOfDay.coerceIn(0, 23)
         hourly[h]++
-        totalMs += entry.durationMs
         if (entry.isLossless) losslessMs += entry.durationMs
         val prev = trackMap[entry.id]
         trackMap[entry.id] = TrackStatEntry(
@@ -388,16 +403,19 @@ fun computeRangeSummary(
             listenMs = (prev?.listenMs ?: 0L) + entry.durationMs,
         )
     }
-    // Include daily bucket totals if playLog durations missed older segments
-    val dailyBucketMs = filteredDates.sumOf { data.dailyMs[it] ?: 0L }
-    val effectiveTotalMs = maxOf(totalMs, dailyBucketMs)
+    // Some imports and older sessions retain only daily counters. Merge per date so
+    // covered days count once, and never substitute lifetime rankings for a range.
+    val byDay = filteredLog.groupBy { it.dateIso }
+    val effectiveTotalMs = filteredDates.sumOf { day ->
+        maxOf(data.dailyMs[day] ?: 0L, byDay[day].orEmpty().sumOf { it.durationMs })
+    }
+    val plays = filteredDates.sumOf { day ->
+        maxOf(data.dailyPlays[day] ?: 0, byDay[day].orEmpty().size)
+    }
     val synthetic = ListeningStatsData(
         totalListeningMs = effectiveTotalMs,
-        totalPlays = filteredLog.size,
-        losslessListeningMs = if (effectiveTotalMs == totalMs) losslessMs else {
-            val ratio = if (totalMs > 0L) losslessMs.toDouble() / totalMs else 0.0
-            (effectiveTotalMs * ratio).toLong()
-        },
+        totalPlays = plays,
+        losslessListeningMs = losslessMs,
         tracks = trackMap,
         hourlyPlays = hourly.toList(),
         activeDates = filteredDates,
@@ -405,12 +423,7 @@ fun computeRangeSummary(
         dailyPlays = data.dailyPlays,
         playLog = filteredLog,
     )
-    return computeDazzWazzItSummary(synthetic, todayIso).copy(
-        currentStreakDays = computeCurrentStreak(data.activeDates, todayIso),
-        longestStreakDays = computeLongestStreak(data.activeDates),
-        todayListeningMs = data.dailyMs[todayIso] ?: 0L,
-        todayPlays = data.dailyPlays[todayIso] ?: 0,
-    )
+    return computeDazzWazzItSummary(synthetic, todayIso)
 }
 
 fun computeDazzWazzItSummary(

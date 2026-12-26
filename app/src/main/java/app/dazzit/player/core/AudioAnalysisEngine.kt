@@ -512,7 +512,7 @@ object AudioAnalysisEngine {
         var parsedSr: Int? = null
         var bitsPerSample: Int? = null
         val container = when {
-            isDsf -> "DSF (Sony DSD Stream)"
+            isDsf -> "DSF (DSD Stream)"
             isDff -> "DSDIFF (.dff)"
             else -> track.codec.name
         }

@@ -621,6 +621,7 @@ internal fun MusicHomeFeedList(
                                 }
                                 .combinedClickable(
                                     onClick = { modeMenuExpanded = true },
+                                    onLongClickLabel = "Play Iz Dazz It?",
                                     onLongClick = { showIzDazzItSplash = true },
                                 )
                                 .testTag("home_mode_dropdown_trigger"),
@@ -1286,7 +1287,11 @@ internal fun MusicHomeFeedList(
                         customPlaylists = uiState.customPlaylists,
                         onlineFallbackTracks = displayedSongs,
                         onPlayLibraryTrack = onSelectTrack,
-                        onStopLibraryPlayback = { vm.pauseIfPlaying() },
+                        onStopLibraryPlayback = vm::stopQuizPlayback,
+                        isLibraryTrackPlaying = { id ->
+                            val playback = vm.uiState.value
+                            playback.isPlaying && playback.activeTrack?.id == id
+                        },
                         onClose = { showIzDazzItGame = false },
                         innerTubeSession = vm.musicLogin.session,
                     )

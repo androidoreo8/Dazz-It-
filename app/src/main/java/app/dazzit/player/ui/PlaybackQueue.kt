@@ -41,6 +41,31 @@ internal fun nextTrack(
     return track?.let { NextTrack(it, Origin.LIBRARY) }
 }
 
+/** Keep a random choice stable between analysis, preload and handoff without consuming the queue. */
+internal class TransitionPreview {
+    private var from: String? = null
+    private var mode: PlaybackMode? = null
+    private var reserved: String? = null
+
+    @Synchronized
+    fun peek(state: DazzitUiState, current: String, memory: SmartSessionMemory): LibraryTrack? {
+        return nextTrack(state, current) { temperature ->
+            if (from == current && mode == state.playbackMode) {
+                state.queue.firstOrNull { it.id == reserved }?.let { return@nextTrack it }
+            }
+            val pick = if (temperature == null) {
+                SmartAudioEngine.pickNextSmartShuffle(queue = state.queue, currentTrack = state.activeTrack, memory = memory)
+            } else {
+                SmartAudioEngine.pickNextSmartShuffle(queue = state.queue, currentTrack = state.activeTrack, memory = memory, temperature = temperature)
+            }
+            from = current
+            mode = state.playbackMode
+            reserved = pick?.id
+            pick
+        }?.track
+    }
+}
+
 internal class PlaybackQueue(private val state: MutableStateFlow<DazzitUiState>) {
     fun enqueue(track: LibraryTrack, first: Boolean) {
         state.update { st ->

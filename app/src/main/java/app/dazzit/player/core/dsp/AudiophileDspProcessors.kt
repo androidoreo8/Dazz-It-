@@ -57,74 +57,461 @@ data class Tuning432Settings(
     }
 }
 
-/** Dual-window pitch shifter, with phase continuity across live ratio changes. */
+/**
+ * Causal waveform-similarity (WSOLA-style) pitch shifter with phase-coherent multi-channel
+ * alignment, 4-point Hermite cubic interpolation, transient-aware splice deferral, and
+ * coherence-adaptive crossfading. Zero allocations per frame/buffer.
+ */
 class Tuning432Processor(
     private val sampleRate: Int,
     channels: Int,
 ) {
+    private val safeRate: Int = sampleRate.coerceAtLeast(8_000)
     private val channelCount: Int = channels.coerceAtLeast(1)
-    // 48 ms window for musical program material
-    private val windowSamples: Int = ((sampleRate * 0.048).roundToInt()).coerceIn(512, 8192)
-    private val delayBufSize: Int = nextPowerOfTwo(windowSamples * 2)
-    private val delayMask: Int = delayBufSize - 1
 
+    // Delay-line geometry scaled in milliseconds for consistent behavior across sample rates.
+    private val xfadeLen: Int = msToSamples(12.0).coerceIn(128, 4_096)
+    private val transientXfadeLen: Int = msToSamples(4.0).coerceIn(64, 1_024).coerceAtMost(xfadeLen)
+    private val searchHalf: Int = msToSamples(15.0).coerceIn(160, 4_096)
+    private val coarseCorrLen: Int = msToSamples(6.0).coerceIn(96, 1_536).coerceAtMost(xfadeLen)
+    private val fineCorrLen: Int = xfadeLen
+    private val jumpSpan: Int = msToSamples(28.0).coerceIn(256, 8_192).coerceAtLeast(searchHalf + msToSamples(8.0))
+    private val deferMargin: Int = msToSamples(16.0).coerceIn(64, 3_072)
+    // Scale coarse stride proportionally above 48 kHz so Hz coverage and CPU stay steady.
+    private val coarseStride: Int = (safeRate / 48_000).coerceAtLeast(1)
+    private val refineRadius: Int = (coarseStride * 2).coerceAtLeast(2)
+
+    // Floor guarantees fineCorrLen future samples + pitch-up fade headroom (up to ratio 2.0).
+    private val minSafeDelay: Int = fineCorrLen + 8
+    private val dLow: Int = minSafeDelay + searchHalf
+    private val dHigh: Int = dLow + jumpSpan
+    private val dMid: Double = (dLow + dHigh) * 0.5
+    private val dMaxCandidate: Int = dHigh + searchHalf
+    private val delayBufSize: Int = nextPowerOfTwo(dMaxCandidate + deferMargin + 64)
+    private val delayMask: Int = delayBufSize - 1
+    private val maxSafeDelay: Double = (delayBufSize - 4).toDouble()
+    private val pitchUpDeferSlack: Int = deferMargin.coerceAtMost(dLow - minSafeDelay)
+
+    // Exponential smoothing for live ratio changes (~4 ms time constant).
+    private val ratioSmoothAlpha: Double = 1.0 - exp(-1.0 / (safeRate * 0.004).coerceAtLeast(1.0))
+
+    // Pre-allocated state buffers (never allocated during processing).
     private val ringBuffers: Array<FloatArray> = Array(channelCount) { FloatArray(delayBufSize) }
+    private val outTemplate: FloatArray = FloatArray(fineCorrLen * channelCount)
+
     private var writePos: Int = 0
-    private var phase: Double = 0.0
-    private var phaseIncrement = (1.0 - Tuning432Settings.RATIO_432_OVER_440) / windowSamples
+    private var activeDelay: Double = dMid
+    private var outgoingDelay: Double = dMid
+    private var crossfadePos: Int = 0
+    private var crossfadeRemaining: Int = 0
+    private var crossfadeTotal: Int = xfadeLen
+    private var crossfadeCorr: Float = 1f
+    private var outgoingIsDry: Boolean = false
+
+    private var targetRatio: Double = Tuning432Settings.RATIO_432_OVER_440
+    private var currentRatio: Double = Tuning432Settings.RATIO_432_OVER_440
+    private var engaged: Boolean = false
+    private var hasProcessedFrames: Boolean = false
 
     fun setShiftRatio(ratio: Double) {
-        phaseIncrement = (1.0 - ratio) / windowSamples
+        val clean = if (ratio.isFinite() && ratio > 0.0) ratio.coerceIn(MIN_RATIO, MAX_RATIO) else 1.0
+        targetRatio = clean
+        if (!hasProcessedFrames) {
+            currentRatio = clean
+        }
     }
 
     /** Preserve duration and sample count, including when shifting above concert pitch. */
     fun processPitchShiftInPlace(samples: FloatArray, sampleCount: Int = samples.size) {
-        val frames = sampleCount / channelCount
+        val frames = sampleCount.coerceAtMost(samples.size) / channelCount
         if (frames <= 0) return
+
+        val mask = delayMask
+        val chCount = channelCount
+        val rTarget = targetRatio
+        var rCur = currentRatio
+        var wp = writePos
+        var dActive = activeDelay
+        var dOut = outgoingDelay
+        var xfPos = crossfadePos
+        var xfRem = crossfadeRemaining
+        var xfTotal = crossfadeTotal
+        var xfCorr = crossfadeCorr
+        var outDry = outgoingIsDry
+        var isEngaged = engaged
+        var processedAny = hasProcessedFrames
 
         var sampleIdx = 0
         for (f in 0 until frames) {
-            val p1 = phase
-            val p2 = if (p1 + 0.5 >= 1.0) p1 - 0.5 else p1 + 0.5
-
-            // Smooth raised-cosine (Hann) crossfade weights: w1 + w2 == 1.0 everywhere
-            val w1 = (0.5 * (1.0 - cos(2.0 * PI * p1))).toFloat()
-            val w2 = (0.5 * (1.0 - cos(2.0 * PI * p2))).toFloat()
-
-            val d1 = p1 * windowSamples
-            val d2 = p2 * windowSamples
-
-            val wp = writePos
-            for (ch in 0 until channelCount) {
-                val buf = ringBuffers[ch]
-                buf[wp] = samples[sampleIdx + ch]
-                val s1 = readLinear(buf, wp, d1)
-                val s2 = readLinear(buf, wp, d2)
-                samples[sampleIdx + ch] = PeqProcessor.softLimitSample(s1 * w1 + s2 * w2)
+            // Write current input frame into every channel's ring buffer.
+            var ch = 0
+            while (ch < chCount) {
+                ringBuffers[ch][wp] = samples[sampleIdx + ch]
+                ch++
             }
 
-            writePos = (wp + 1) and delayMask
-            phase += phaseIncrement
-            if (phase >= 1.0) phase -= 1.0 else if (phase < 0.0) phase += 1.0
-            sampleIdx += channelCount
+            if (!isEngaged) {
+                if (isNeutralRatio(rTarget)) {
+                    // Exact neutral bypass: keep input untouched while keeping history warm.
+                    wp = (wp + 1) and mask
+                    processedAny = true
+                    sampleIdx += chCount
+                    continue
+                }
+                isEngaged = true
+                rCur = rTarget
+                dActive = dMid
+                if (processedAny) {
+                    // Engaging live from neutral bypass: equal-power fade from dry tap.
+                    outDry = true
+                    xfTotal = xfadeLen
+                    xfPos = 0
+                    xfRem = xfTotal
+                    xfCorr = 0f
+                } else {
+                    outDry = false
+                    xfRem = 0
+                }
+            } else {
+                val diff = rTarget - rCur
+                if (abs(diff) <= 1e-7) {
+                    rCur = rTarget
+                } else {
+                    rCur += diff * ratioSmoothAlpha
+                }
+            }
+
+            // Trigger waveform-aligned splice only when idle (single-tap between splices).
+            if (xfRem == 0) {
+                if (rCur < 1.0 && dActive >= dHigh) {
+                    val transient = isTransientUpcoming(wp, dActive)
+                    val atDeadline = dActive >= dHigh + deferMargin || dActive >= maxSafeDelay - 2.0
+                    if (!transient || atDeadline) {
+                        val fade = if (transient) transientXfadeLen else xfadeLen
+                        val res = findBestSpliceDelay(wp, dActive, dLow.toDouble())
+                        dOut = dActive
+                        dActive = res
+                        outDry = false
+                        xfTotal = fade
+                        xfPos = 0
+                        xfRem = fade
+                        xfCorr = lastSpliceCorr
+                    }
+                } else if (rCur > 1.0 && dActive <= dLow) {
+                    val transient = isTransientUpcoming(wp, dActive)
+                    val atDeadline = dActive <= dLow - pitchUpDeferSlack || dActive <= minSafeDelay + 2.0
+                    if (!transient || atDeadline) {
+                        val fade = if (transient) transientXfadeLen else xfadeLen
+                        val res = findBestSpliceDelay(wp, dActive, dHigh.toDouble())
+                        dOut = dActive
+                        dActive = res
+                        outDry = false
+                        xfTotal = fade
+                        xfPos = 0
+                        xfRem = fade
+                        xfCorr = lastSpliceCorr
+                    }
+                } else if (dActive > maxSafeDelay - 2.0) {
+                    val res = findBestSpliceDelay(wp, dActive, dLow.toDouble())
+                    dOut = dActive
+                    dActive = res
+                    outDry = false
+                    xfTotal = transientXfadeLen
+                    xfPos = 0
+                    xfRem = transientXfadeLen
+                    xfCorr = lastSpliceCorr
+                } else if (dActive < minSafeDelay.toDouble()) {
+                    val res = findBestSpliceDelay(wp, dActive, dHigh.toDouble())
+                    dOut = dActive
+                    dActive = res
+                    outDry = false
+                    xfTotal = transientXfadeLen
+                    xfPos = 0
+                    xfRem = transientXfadeLen
+                    xfCorr = lastSpliceCorr
+                }
+            }
+
+            // Read interpolated output sample(s); all channels share exact delay & fade gains.
+            if (xfRem == 0) {
+                val readDelay = dActive.coerceIn(2.0, maxSafeDelay)
+                ch = 0
+                while (ch < chCount) {
+                    val s = readHermite(ringBuffers[ch], wp, readDelay, mask)
+                    samples[sampleIdx + ch] = PeqProcessor.softLimitSample(s)
+                    ch++
+                }
+            } else {
+                val t = (xfPos + 1).toDouble() / (xfTotal + 1).toDouble()
+                val w2 = (0.5 * (1.0 - cos(PI * t))).toFloat()
+                val w1 = 1f - w2
+                val denom = kotlin.math.sqrt(w1 * w1 + w2 * w2 + 2f * xfCorr * w1 * w2).coerceAtLeast(1e-6f)
+                val g1 = w1 / denom
+                val g2 = w2 / denom
+                val readInDelay = dActive.coerceIn(2.0, maxSafeDelay)
+                val readOutDelay = dOut.coerceIn(2.0, maxSafeDelay)
+
+                ch = 0
+                while (ch < chCount) {
+                    val buf = ringBuffers[ch]
+                    val s1 = if (outDry) samples[sampleIdx + ch] else readHermite(buf, wp, readOutDelay, mask)
+                    val s2 = readHermite(buf, wp, readInDelay, mask)
+                    samples[sampleIdx + ch] = PeqProcessor.softLimitSample(s1 * g1 + s2 * g2)
+                    ch++
+                }
+
+                xfPos++
+                xfRem--
+                if (xfRem == 0) outDry = false
+            }
+
+            val dd = 1.0 - rCur
+            dActive += dd
+            if (xfRem > 0) dOut += dd
+            wp = (wp + 1) and mask
+            processedAny = true
+            sampleIdx += chCount
         }
+
+        writePos = wp
+        activeDelay = dActive
+        outgoingDelay = dOut
+        crossfadePos = xfPos
+        crossfadeRemaining = xfRem
+        crossfadeTotal = xfTotal
+        crossfadeCorr = xfCorr
+        outgoingIsDry = outDry
+        currentRatio = rCur
+        engaged = isEngaged
+        hasProcessedFrames = processedAny
     }
 
-    private fun readLinear(buf: FloatArray, wp: Int, delaySamples: Double): Float {
+    private var lastSpliceCorr: Float = 1f
+
+    /**
+     * Joint multi-channel normalized waveform similarity search (Dice-style energy-normalized
+     * cross-correlation: 2*dot / (eOut + eCand)). Handles in-phase, anti-phase (L=-R), and
+     * uncorrelated stereo without cancellation, followed by parabolic sub-sample refinement.
+     */
+    private fun findBestSpliceDelay(wp: Int, outDelay: Double, baseTargetDelay: Double): Double {
+        val chCount = channelCount
+        val mask = delayMask
+        val outInt = outDelay.toInt().coerceIn(minSafeDelay, delayBufSize - 4)
+        val outFrac = outDelay - outDelay.toInt()
+        val baseInt = baseTargetDelay.toInt().coerceIn(dLow, dHigh)
+        val fineLen = fineCorrLen
+        val coarseLen = coarseCorrLen
+        val cStride = coarseStride
+        val half = searchHalf
+        val tmpl = outTemplate
+
+        // Fill outgoing continuation template once (sequential layout for cache locality).
+        var tIdx = 0
+        var coarseEOut = 0.0
+        var fineEOut = 0.0
+        var k = 0
+        while (k < fineLen) {
+            val idx = (wp - outInt + k) and mask
+            val inCoarse = k < coarseLen && (k % cStride == 0)
+            var ch = 0
+            while (ch < chCount) {
+                val v = ringBuffers[ch][idx]
+                tmpl[tIdx++] = v
+                val sq = (v * v).toDouble()
+                fineEOut += sq
+                if (inCoarse) coarseEOut += sq
+                ch++
+            }
+            k++
+        }
+
+        if (fineEOut < 1e-10) {
+            // Silence: jump cleanly back to nominal target without wasting work.
+            lastSpliceCorr = 1f
+            return (baseInt + outFrac).coerceIn(minSafeDelay.toDouble(), maxSafeDelay)
+        }
+
+        // Coarse scan over [-searchHalf, +searchHalf] with centering tie-break.
+        val invHalfSq = 1.0 / (half.toDouble() * half.toDouble())
+        var bestCoarseDelta = 0
+        var bestCoarseScore = Double.NEGATIVE_INFINITY
+
+        var delta = -half
+        while (delta <= half) {
+            val candInt = baseInt + delta
+            if (candInt >= minSafeDelay && candInt <= delayBufSize - 4) {
+                var dot = 0.0
+                var eCand = 0.0
+                var kk = 0
+                while (kk < coarseLen) {
+                    val cIdx = (wp - candInt + kk) and mask
+                    val baseT = kk * chCount
+                    var ch = 0
+                    while (ch < chCount) {
+                        val o = tmpl[baseT + ch]
+                        val c = ringBuffers[ch][cIdx]
+                        dot += (o * c).toDouble()
+                        eCand += (c * c).toDouble()
+                        ch++
+                    }
+                    kk += cStride
+                }
+                val denom = coarseEOut + eCand
+                val raw = if (denom > 1e-12) (2.0 * dot) / denom else 0.0
+                val score = raw - 0.002 * (delta * delta * invHalfSq)
+                if (score > bestCoarseScore) {
+                    bestCoarseScore = score
+                    bestCoarseDelta = delta
+                }
+            }
+            delta += cStride
+        }
+
+        // Fine full-resolution refinement around the best coarse offset.
+        val fineStart = (bestCoarseDelta - refineRadius).coerceAtLeast(-half)
+        val fineEnd = (bestCoarseDelta + refineRadius).coerceAtMost(half)
+        var bestDelta = bestCoarseDelta
+        var bestScore = Double.NEGATIVE_INFINITY
+        var bestRaw = 0.0
+
+        delta = fineStart
+        while (delta <= fineEnd) {
+            val candInt = baseInt + delta
+            val raw = evalFineScore(wp, candInt, fineLen, fineEOut)
+            val score = raw - 0.002 * (delta * delta * invHalfSq)
+            if (score > bestScore) {
+                bestScore = score
+                bestRaw = raw
+                bestDelta = delta
+            }
+            delta++
+        }
+
+        // Parabolic sub-sample peak refinement for accurate HF alignment.
+        var subOffset = 0.0
+        if (bestDelta > fineStart && bestDelta < fineEnd) {
+            val sL = evalFineScore(wp, baseInt + bestDelta - 1, fineLen, fineEOut)
+            val sC = bestRaw
+            val sR = evalFineScore(wp, baseInt + bestDelta + 1, fineLen, fineEOut)
+            val pDenom = sL - 2.0 * sC + sR
+            if (abs(pDenom) > 1e-12 && sC >= sL && sC >= sR) {
+                subOffset = (0.5 * (sL - sR) / pDenom).coerceIn(-0.5, 0.5)
+            }
+        }
+
+        lastSpliceCorr = bestRaw.toFloat().coerceIn(0f, 1f)
+        return (baseInt + bestDelta + subOffset + outFrac)
+            .coerceIn(minSafeDelay.toDouble(), maxSafeDelay)
+    }
+
+    private fun evalFineScore(wp: Int, candInt: Int, fineLen: Int, fineEOut: Double): Double {
+        if (candInt < minSafeDelay || candInt > delayBufSize - 4) return -2.0
+        val chCount = channelCount
+        val mask = delayMask
+        val tmpl = outTemplate
+        var dot = 0.0
+        var eCand = 0.0
+        var tIdx = 0
+        var k = 0
+        while (k < fineLen) {
+            val cIdx = (wp - candInt + k) and mask
+            var ch = 0
+            while (ch < chCount) {
+                val o = tmpl[tIdx++]
+                val c = ringBuffers[ch][cIdx]
+                dot += (o * c).toDouble()
+                eCand += (c * c).toDouble()
+                ch++
+            }
+            k++
+        }
+        val denom = fineEOut + eCand
+        return if (denom > 1e-12) (2.0 * dot) / denom else 0.0
+    }
+
+    /**
+     * Lightweight energy-jump transient detector on the outgoing window right ahead of [outDelay].
+     * Defers splices across sharp percussive attacks so transients remain crisp without doubling.
+     */
+    private fun isTransientUpcoming(wp: Int, outDelay: Double): Boolean {
+        val chCount = channelCount
+        val mask = delayMask
+        val outInt = outDelay.toInt().coerceIn(minSafeDelay, delayBufSize - 4)
+        val win = xfadeLen.coerceAtLeast(32)
+        val stride = coarseStride
+
+        var prevEnergy = 0.0
+        var nextEnergy = 0.0
+        var nextPeak = 0f
+        var count = 0
+
+        var k = 0
+        while (k < win) {
+            val prevIdx = (wp - outInt - win + k) and mask
+            val nextIdx = (wp - outInt + k) and mask
+            var ch = 0
+            while (ch < chCount) {
+                val buf = ringBuffers[ch]
+                val p = buf[prevIdx]
+                val n = buf[nextIdx]
+                prevEnergy += (p * p).toDouble()
+                nextEnergy += (n * n).toDouble()
+                val an = abs(n)
+                if (an > nextPeak) nextPeak = an
+                ch++
+            }
+            count += chCount
+            k += stride
+        }
+        if (count == 0 || nextPeak < 0.05f) return false
+        val prevMean = prevEnergy / count
+        val nextMean = nextEnergy / count
+        val nextPeakSq = (nextPeak * nextPeak).toDouble()
+        return nextMean > prevMean * 4.0 + 1e-5 || nextPeakSq > prevMean * 12.0 + 0.0025
+    }
+
+    /**
+     * 4-point Catmull-Rom / Hermite cubic interpolation along increasing delay (backward in time).
+     * C1 continuous across sample boundaries with low aliasing and flat passband response.
+     */
+    private fun readHermite(buf: FloatArray, wp: Int, delaySamples: Double, mask: Int): Float {
         val intDelay = delaySamples.toInt()
-        val frac = (delaySamples - intDelay).toFloat()
-        val idx0 = (wp - intDelay) and delayMask
-        val idx1 = (idx0 - 1) and delayMask
-        return buf[idx0] * (1f - frac) + buf[idx1] * frac
+        val t = (delaySamples - intDelay).toFloat()
+        val i0 = (wp - intDelay) and mask
+        val ym1 = buf[(i0 + 1) and mask]
+        val y0 = buf[i0]
+        val y1 = buf[(i0 - 1) and mask]
+        val y2 = buf[(i0 - 2) and mask]
+        val c1 = 0.5f * (y1 - ym1)
+        val c2 = ym1 - 2.5f * y0 + 2.0f * y1 - 0.5f * y2
+        val c3 = 0.5f * (y2 - ym1) + 1.5f * (y0 - y1)
+        return ((c3 * t + c2) * t + c1) * t + y0
     }
 
     fun reset() {
-        ringBuffers.forEach { it.fill(0f) }
+        for (buf in ringBuffers) buf.fill(0f)
+        outTemplate.fill(0f)
         writePos = 0
-        phase = 0.0
+        activeDelay = dMid
+        outgoingDelay = dMid
+        crossfadePos = 0
+        crossfadeRemaining = 0
+        crossfadeTotal = xfadeLen
+        crossfadeCorr = 1f
+        outgoingIsDry = false
+        currentRatio = targetRatio
+        engaged = false
+        hasProcessedFrames = false
+        lastSpliceCorr = 1f
     }
 
     companion object {
+        private const val MIN_RATIO: Double = 0.5
+        private const val MAX_RATIO: Double = 2.0
+        private const val NEUTRAL_EPSILON: Double = 1e-9
+
+        private fun isNeutralRatio(ratio: Double): Boolean = abs(ratio - 1.0) <= NEUTRAL_EPSILON
+
         fun varispeedSampleRateHz(nominalSampleRateHz: Int): Int {
             val safeRate = nominalSampleRateHz.coerceAtLeast(8_000)
             return (safeRate * Tuning432Settings.RATIO_432_OVER_440).roundToInt().coerceAtLeast(4_000)
@@ -136,6 +523,8 @@ class Tuning432Processor(
             return n
         }
     }
+
+    private fun msToSamples(ms: Double): Int = (safeRate * ms * 0.001).roundToInt()
 }
 
 /**

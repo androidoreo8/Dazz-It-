@@ -89,7 +89,7 @@ fun DazzUSoundProfileScreen(
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
     val isObby = LocalAppUiShell.current == AppUiShell.OBBY
-    val baseBg = if (isObby) Color.Black else MaterialTheme.colorScheme.surface
+    val baseBg = if (isObby) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else MaterialTheme.colorScheme.surface
 
     var savedGraphs by remember {
         mutableStateOf(SoundProfilePreferenceEngine.decodeSavedGraphs(prefs.getString(TARGET_GRAPH_KEY, null)))

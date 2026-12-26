@@ -122,12 +122,22 @@ fun AudioPathStatusAndControlsCard(
                         AudioUiEnhancementPrefs.update(ctx) {
                             it.copy(headphoneJackOverride = HeadphoneJackOverride.entries[idx])
                         }
+                        app.dazzit.player.hardware.DapDirectOutput.refreshRoute(
+                            ctx, ctx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager, reset = true,
+                        )
                     }
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("settings_headphone_jack_override"),
             )
+            if (jackOverrideApplies && prefs.headphoneJackOverride == HeadphoneJackOverride.JACK) {
+                Text(
+                    text = "Choose a specific jack in Output if your player lists multiple ports.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryLabel,
+                )
+            }
         }
 
         HigToggleRow(

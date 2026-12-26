@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -9,7 +10,7 @@ import androidx.compose.ui.Modifier
 
 /**
  * Modular top-level App UI Shell registry.
- * Keeps Sony XrossMediaBar as the active flagship shell while providing a clean, decoupled
+ * Keeps Daxx as the active flagship shell while providing a clean, decoupled
  * shell-routing boundary ready for an alternative full-app UI to be plugged in alongside XMB.
  */
 enum class AppUiShell(
@@ -27,6 +28,7 @@ enum class AppUiShell(
         subtitle = "Minimal obsidian frosted-glass shell with icon-only capsule navigation",
         isAvailable = true,
     ),
+    PIXEL("Pixel", "Stacked desktop windows and a retro control strip", true),
     ALTERNATIVE_PREVIEW(
         title = "Alternative Shell (Ready)",
         subtitle = "Modular slot prepared for upcoming alternate full-app UI",
@@ -58,9 +60,13 @@ fun AppUiShellHost(
 ) {
     val resolvedShell = if (activeShell.isAvailable) activeShell else AppUiShell.XROSS_MEDIA_BAR
     CompositionLocalProvider(LocalAppUiShell provides resolvedShell) {
-        Box(modifier = modifier.fillMaxSize()) {
+        val backdrop = if (resolvedShell == AppUiShell.OBBY) {
+            Modifier.background(app.dazzit.player.ui.hig.rememberHigColors().groupedBackground)
+        } else Modifier
+        Box(modifier = modifier.fillMaxSize().then(backdrop)) {
             when (resolvedShell) {
                 AppUiShell.XROSS_MEDIA_BAR,
+                AppUiShell.PIXEL,
                 AppUiShell.OBBY,
                 -> xmbContent()
                 AppUiShell.ALTERNATIVE_PREVIEW -> (alternativeContent ?: xmbContent)()

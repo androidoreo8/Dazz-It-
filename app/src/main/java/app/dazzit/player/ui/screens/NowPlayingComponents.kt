@@ -80,6 +80,7 @@ import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SpeakerGroup
+import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Usb
 import androidx.compose.material.icons.outlined.VolumeUp
@@ -210,6 +211,7 @@ fun PlayerDockAction.toXmbDockAction(
     PlayerDockAction.DAC_IT -> XmbDockAction(id, "Dac It", Icons.Outlined.WifiTethering)
     PlayerDockAction.TRIP_PLAYLIST -> XmbDockAction(id, "Rive", Icons.AutoMirrored.Outlined.PlaylistAdd)
     PlayerDockAction.AB_COMPARE -> XmbDockAction(id, "A/B", Icons.Outlined.GraphicEq)
+    PlayerDockAction.SPEED_PITCH -> XmbDockAction(id, "Speed", Icons.Outlined.Speed)
     PlayerDockAction.SETTINGS -> XmbDockAction(id, "Settings", Icons.Outlined.Settings)
 }
 
@@ -2546,7 +2548,8 @@ fun PlayerMoreActionsSheet(
     onDismiss: () -> Unit,
 ) {
     val complementary = remember(activeDockIds) {
-        PlayerDockAction.complementaryMoreActions(activeDockIds).filterNot { it == PlayerDockAction.EQUALIZER }
+        PlayerDockAction.complementaryMoreActions(activeDockIds)
+            .filterNot { it == PlayerDockAction.EQUALIZER || it == PlayerDockAction.SPEED_PITCH }
     }
 
     Column(

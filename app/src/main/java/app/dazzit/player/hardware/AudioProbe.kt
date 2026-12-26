@@ -49,11 +49,8 @@ class AudioProbe(private val am: AudioManager) {
 
     fun activeOutputDeviceInfo(): ActiveOutputDeviceInfo {
         val devices = outputDevices()
-        val preferred = devices.firstOrNull { isUsb(it) }
-            ?: devices.firstOrNull {
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
-            }
+        val preferred = DapDirectOutput.routedDevice() ?: devices.firstOrNull { isUsb(it) }
+            ?: devices.singleOrNull { isWiredPort(it.type) }
             ?: devices.firstOrNull {
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
@@ -311,7 +308,8 @@ class AudioProbe(private val am: AudioManager) {
         AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> OutputDeviceType.USB_DAC
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> OutputDeviceType.BLUETOOTH
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> OutputDeviceType.SPEAKER
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> OutputDeviceType.HEADSET
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET,
+        AudioDeviceInfo.TYPE_LINE_ANALOG, AudioDeviceInfo.TYPE_AUX_LINE -> OutputDeviceType.HEADSET
         else -> OutputDeviceType.OTHER
     }
 }

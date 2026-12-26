@@ -102,6 +102,7 @@ fun PerformanceAndFpsSettingsCard(
     onToggleDeepPerformance: (Boolean) -> Unit,
     onSelectRefreshRate: (DisplayRefreshRateTarget) -> Unit,
     liquidGlassEnabled: Boolean = true,
+    onSelectFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit = {},
     onToggleLiquidGlass: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -123,12 +124,13 @@ fun PerformanceAndFpsSettingsCard(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
             )
             AppleToggleRow(
-                title = "Liquid Glass",
-                subtitle = "Frosted glass blur, curved sheen, and specular rim on floating bars in both shells.",
+                title = "Surface effects",
+                subtitle = "Turn off for solid controls.",
                 checked = liquidGlassEnabled,
                 onCheckedChange = onToggleLiquidGlass,
                 testTag = "liquid_glass_toggle",
             )
+            if (liquidGlassEnabled) FinishPicker(onSelectFinish)
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),

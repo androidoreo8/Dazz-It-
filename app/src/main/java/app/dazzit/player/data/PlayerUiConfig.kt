@@ -613,6 +613,7 @@ enum class PlayerDockAction(
     DAC_IT("dac_it", "Dac It"),
     TRIP_PLAYLIST("trip_playlist", "Rive"),
     AB_COMPARE("ab_compare", "A/B"),
+    SPEED_PITCH("speed_pitch", "Speed & Pitch"),
     SETTINGS("settings", "Settings"),
     ;
 
@@ -624,6 +625,7 @@ enum class PlayerDockAction(
             OUTPUT.id,
             LYRICS.id,
             EQUALIZER.id,
+            SPEED_PITCH.id,
             QUEUE.id,
             LIKE.id,
             ADD_TO_PLAYLIST.id,

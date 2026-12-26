@@ -9,6 +9,8 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -307,6 +309,43 @@ val DazzitShapes = Shapes(
 val LocalUiSoundTick = androidx.compose.runtime.compositionLocalOf<() -> Unit> { {} }
 val LocalPlayerUiSfx = androidx.compose.runtime.compositionLocalOf<(PlayerUiSfx) -> Unit> { {} }
 
+internal fun contrastingInk(background: Color): Color =
+    if (background.luminance() > 0.179f) Color.Black else Color.White
+
+/** Keep each choice recognizable while preserving text contrast on grouped controls. */
+internal fun appColorScheme(darkTheme: Boolean, theme: XmbColorTheme): ColorScheme {
+    val base = if (darkTheme) DazzitDarkColors else DazzitLightColors
+    val seed = when {
+        theme == XmbColorTheme.DEFAULT -> base.primary
+        theme.isSoftLight && darkTheme -> theme.brightTone
+        theme.isSoftLight -> theme.accentTone
+        darkTheme -> theme.accentTone
+        else -> theme.midTone
+    }
+    val surface = base.surfaceContainerHigh.luminance()
+    val target = if (darkTheme) Color.White else Color.Black
+    val accent = (0..20).firstNotNullOf { step ->
+        val candidate = lerp(seed, target, step / 20f)
+        val tone = candidate.luminance()
+        candidate.takeIf { (maxOf(surface, tone) + 0.05f) / (minOf(surface, tone) + 0.05f) >= 4.5f }
+    }
+    val container = lerp(base.surfaceContainer, accent, if (darkTheme) 0.24f else 0.16f)
+    val secondary = lerp(accent, base.onSurface, 0.42f)
+    val secondaryContainer = lerp(base.surfaceContainer, accent, 0.09f)
+    return base.copy(
+        primary = accent,
+        onPrimary = contrastingInk(accent),
+        primaryContainer = container,
+        onPrimaryContainer = contrastingInk(container),
+        secondary = secondary,
+        onSecondary = contrastingInk(secondary),
+        secondaryContainer = secondaryContainer,
+        onSecondaryContainer = contrastingInk(secondaryContainer),
+        surfaceTint = accent,
+        inversePrimary = if (darkTheme) theme.midTone else theme.accentTone,
+    )
+}
+
 @Composable
 fun DazzitTheme(
     darkTheme: Boolean = true,
@@ -316,21 +355,8 @@ fun DazzitTheme(
     onPlayerUiSfx: (PlayerUiSfx) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val baseScheme = if (darkTheme) DazzitDarkColors else DazzitLightColors
-    val themedScheme = if (xmbColorTheme == XmbColorTheme.DEFAULT) {
-        baseScheme
-    } else if (darkTheme) {
-        baseScheme.copy(
-            primary = xmbColorTheme.accentTone,
-            primaryContainer = xmbColorTheme.midTone,
-            onPrimaryContainer = Color(0xFFF2F6FA),
-        )
-    } else {
-        baseScheme.copy(
-            primary = if (xmbColorTheme.isSoftLight) Color(0xFF3E556B) else xmbColorTheme.midTone,
-            primaryContainer = xmbColorTheme.brightTone,
-            onPrimaryContainer = if (xmbColorTheme.isSoftLight) Color(0xFF1A232C) else Color(0xFFFFFFFF),
-        )
+    val themedScheme = androidx.compose.runtime.remember(darkTheme, xmbColorTheme) {
+        appColorScheme(darkTheme, xmbColorTheme)
     }
     CompositionLocalProvider(
         LocalDazzitMotion provides motionConfig,

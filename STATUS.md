@@ -1,5 +1,28 @@
 # Status
 
+## v1.0.13-nightly.7 - Recap, Speed & Pitch, Iz Dazz It?, Pixel shell & Surfans fixes (nightly, code 122)
+
+### Personal recap and playback controls
+
+- Dazz Wazz It now has six chapters, a 24-hour listening dial, format and persona reveals, and a standalone finale poster. Added calendar year and monthly trend buckets. Limited periods merge daily counters and session history without showing lifetime rankings. Top-song preview uses exact local IDs and playback snapshots.
+- Speed & Pitch is a default swipebar button after Equalizer. Saved custom layouts remain unchanged. Six pitch processor tests passed using synthetic inputs.
+- Integrated debug APK built. All 383 Android unit tests and 153 Rust tests passed. Windows Clippy failures below remain. Device visuals, playback restoration and listening quality need hardware verification.
+
+## Unreleased - Iz Dazz It?
+
+- Added deterministic daily song selection, streak scoring, round history and multilingual title matching. The game launch skips the animated splash in Performance Mode.
+- Integrated daily replay and best score, clue timeline, guess history and spoiler-free share. After lifecycle, contrast and compact layout fixes the debug APK built and all 371 Android tests passed. Device checks remain pending. Windows Clippy still reports the six existing unused-code errors listed below.
+- Online quiz timers now wait for the selected track to report playback. Quiz exit cancels pending streams. Equal-width clue labels and a portable Latin script regex address compact screens and older Android compatibility. The debug build and unit suite passed again. Verify buffering and playback on hardware.
+- Planned follow-ups are in [the upgrade backlog](docs/AGY-UPGRADE-PLAN.md). No backlog changes have been started.
+
+## Unreleased - Surfans playback and shell updates
+
+- Wired output picker now targets Android media port IDs and updates live local playback. Separate physical sockets require distinct ports exposed by firmware.
+- Mixxit selects the existing transition path for supported lossless tracks and reserves shuffle candidates. Added pre-roll, stereo silence trim, decoder format updates and buffered handoff through the existing PCM writer. Requires two available decoders for overlap. Enable before starting a track. The phase pill follows active playback and overlap only.
+- Added Pixel desktop chrome, stationary tab fades and a folding surface picker. Liquid Glass, Acrylic, Frosted, Prism, Material 3, Matte, Brushed metal and Y2K share theme colors. Surface effects off uses solid controls. Updated Obby contrast, system bars, theme defaults, volume and labels.
+- Verification: debug APK built, 354 Android unit tests and 153 Rust tests passed. Windows scripts/check.sh stops at existing Clippy errors in local.rs, api.rs, dsd.rs and library.rs. Physical Surfans routing, silence, overlap, screen contrast and animation checks remain outstanding.
+
+
 ## v1.0.13-nightly.6 - Multi-PO DAP routing & Mixxit! fixes (nightly, code 121)
 
 - **Multi-PO DAP routing (`DapDirectOutput.kt`):** On DAPs exposing multiple wired/line outputs (e.g. 3.5 mm SE + 4.4 mm / 2.5 mm balanced), `findPreferredInternalDapDevice` no longer pins `AudioTrack` to `firstOrNull()` (which locked output to 3.5 mm). It now returns `null` when `wiredOutputs.size > 1` so the DAP HAL routes to whichever physical phone out is active.

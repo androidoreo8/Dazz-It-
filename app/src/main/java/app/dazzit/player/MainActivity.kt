@@ -78,7 +78,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -588,8 +587,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(uiState.settings.hideStatusBar) {
+            LaunchedEffect(uiState.settings.hideStatusBar, uiState.settings.darkTheme) {
                 val controller = WindowCompat.getInsetsController(window, window.decorView)
+                controller.isAppearanceLightStatusBars = !uiState.settings.darkTheme
+                controller.isAppearanceLightNavigationBars = !uiState.settings.darkTheme
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    window.isStatusBarContrastEnforced = false
+                }
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 if (uiState.settings.hideStatusBar) {
@@ -615,6 +619,7 @@ class MainActivity : ComponentActivity() {
                         ),
                     app.dazzit.player.ui.screens.LocalAudioTools provides vm,
                     app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
+                    app.dazzit.player.ui.hig.LocalSurfaceFinish provides uiState.settings.surfaceFinish,
                     app.dazzit.player.ui.hig.LocalLiquidGlassEnabled provides uiState.settings.liquidGlassEnabled,
                     app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
                     app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
@@ -828,13 +833,6 @@ class MainActivity : ComponentActivity() {
                     applyPreferredRefreshRate(this@MainActivity, uiState.settings.displayRefreshRateTarget)
                 }
 
-                fun tabOrder(destination: NavDestination?): Int = when {
-                    destination?.hasRoute<HomeRoute>() == true -> 0
-                    destination?.hasRoute<LibraryRoute>() == true -> 1
-                    destination?.hasRoute<SettingsRoute>() == true -> 2
-                    else -> -1
-                }
-
                 val widditState by vm.widditController.state.collectAsStateWithLifecycle()
                 
 
@@ -867,15 +865,17 @@ class MainActivity : ComponentActivity() {
                         label = "splashRevealAlpha",
                     )
 
-                    XmbPspGoWallpaper(
-                        pageIndex = xmbPageIndex,
-                        darkTheme = uiState.settings.darkTheme,
-                        isPlaying = uiState.isPlaying,
-                        waveState = waveState,
-                        xmbColorTheme = uiState.settings.xmbColorTheme,
-                        xmbGradientVariant = uiState.settings.xmbGradientVariant,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (uiState.settings.appUiShell == app.dazzit.player.ui.components.AppUiShell.XROSS_MEDIA_BAR) {
+                        XmbPspGoWallpaper(
+                            pageIndex = xmbPageIndex,
+                            darkTheme = uiState.settings.darkTheme,
+                            isPlaying = uiState.isPlaying,
+                            waveState = waveState,
+                            xmbColorTheme = uiState.settings.xmbColorTheme,
+                            xmbGradientVariant = uiState.settings.xmbGradientVariant,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     val clusterLaunch = remember { app.dazzit.player.ui.components.ClusterLaunch() }
                     val paintDropletState = remember { PaintDropletTransitionState() }
@@ -1032,101 +1032,14 @@ class MainActivity : ComponentActivity() {
                             .clip(app.dazzit.player.ui.hig.ContinuousRoundedShape(backgroundCornerDp))
                             .higBlurSource(rootHazeState),
                     ) {
+                    app.dazzit.player.ui.components.PixelWorkspace(xmbPageIndex) {
                     NavHost(
                         navController = navController,
                         startDestination = initialStartRoute,
-                        enterTransition = {
-                            val from = tabOrder(initialState.destination)
-                            val to = tabOrder(targetState.destination)
-                            if (from >= 0 && to >= 0) {
-                                if (motion.enabled) {
-                                    val dir = if (to >= from) 1 else -1
-                                    val speed = motion.clampedSpeed
-                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
-                                        dampingRatio = 0.90f,
-                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
-                                        dampingRatio = 0.92f,
-                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    fadeIn(motion.springSpec(0.96f, 620f)) +
-                                        androidx.compose.animation.slideInHorizontally(slideSpring) { (it * 0.06f * dir).roundToInt() } +
-                                        androidx.compose.animation.scaleIn(scaleSpring, initialScale = 0.985f)
-                                } else androidx.compose.animation.EnterTransition.None
-                            } else {
-                                motion.tabEnter(1)
-                            }
-                        },
-                        exitTransition = {
-                            val from = tabOrder(initialState.destination)
-                            val to = tabOrder(targetState.destination)
-                            if (from >= 0 && to >= 0) {
-                                if (motion.enabled) {
-                                    val dir = if (to >= from) -1 else 1
-                                    val speed = motion.clampedSpeed
-                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
-                                        dampingRatio = 0.90f,
-                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
-                                        dampingRatio = 0.92f,
-                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    fadeOut(motion.springSpec(0.96f, 700f)) +
-                                        androidx.compose.animation.slideOutHorizontally(slideSpring) { (it * 0.05f * dir).roundToInt() } +
-                                        androidx.compose.animation.scaleOut(scaleSpring, targetScale = 0.99f)
-                                } else androidx.compose.animation.ExitTransition.None
-                            } else {
-                                motion.tabExit(-1)
-                            }
-                        },
-                        popEnterTransition = {
-                            val from = tabOrder(initialState.destination)
-                            val to = tabOrder(targetState.destination)
-                            if (from >= 0 && to >= 0) {
-                                if (motion.enabled) {
-                                    val dir = if (to >= from) 1 else -1
-                                    val speed = motion.clampedSpeed
-                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
-                                        dampingRatio = 0.90f,
-                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
-                                        dampingRatio = 0.92f,
-                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    fadeIn(motion.springSpec(0.96f, 620f)) +
-                                        androidx.compose.animation.slideInHorizontally(slideSpring) { (it * 0.06f * dir).roundToInt() } +
-                                        androidx.compose.animation.scaleIn(scaleSpring, initialScale = 0.985f)
-                                } else androidx.compose.animation.EnterTransition.None
-                            } else {
-                                motion.tabEnter(-1)
-                            }
-                        },
-                        popExitTransition = {
-                            val from = tabOrder(initialState.destination)
-                            val to = tabOrder(targetState.destination)
-                            if (from >= 0 && to >= 0) {
-                                if (motion.enabled) {
-                                    val dir = if (to >= from) -1 else 1
-                                    val speed = motion.clampedSpeed
-                                    val slideSpring = androidx.compose.animation.core.spring<androidx.compose.ui.unit.IntOffset>(
-                                        dampingRatio = 0.90f,
-                                        stiffness = (520f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    val scaleSpring = androidx.compose.animation.core.spring<Float>(
-                                        dampingRatio = 0.92f,
-                                        stiffness = (500f * speed * speed).coerceIn(260f, 2200f),
-                                    )
-                                    fadeOut(motion.springSpec(0.96f, 700f)) +
-                                        androidx.compose.animation.slideOutHorizontally(slideSpring) { (it * 0.05f * dir).roundToInt() } +
-                                        androidx.compose.animation.scaleOut(scaleSpring, targetScale = 0.99f)
-                                } else androidx.compose.animation.ExitTransition.None
-                            } else {
-                                motion.tabExit(1)
-                            }
-                        },
+                        enterTransition = { fadeIn(motion.microSpringSpec()) },
+                        exitTransition = { fadeOut(motion.microSpringSpec()) },
+                        popEnterTransition = { fadeIn(motion.microSpringSpec()) },
+                        popExitTransition = { fadeOut(motion.microSpringSpec()) },
                     ) {
                         composable<HomeRoute> {
                             CompositionLocalProvider(
@@ -1165,6 +1078,7 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.pushEnter(fromRight = false) },
                             popExitTransition = { motion.pushExit(toLeft = false) },
                         ) {
+                            val recapAudioState by vm.recapStoryAudioState.collectAsStateWithLifecycle()
                             DazzWazzItScreen(
                                 uiState = uiState,
                                 onBack = { navController.popBackStack() },
@@ -1174,6 +1088,10 @@ class MainActivity : ComponentActivity() {
                                     isPlayerExpanded = true
                                 },
                                 onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                isPlayerOverlayOpen = isPlayerExpanded || isNowPlayingRoute,
+                                recapAudioState = recapAudioState,
+                                onSyncRecapAudio = vm::syncRecapStoryAudio,
+                                onExitRecapAudio = vm::exitRecapStoryAudio,
                             )
                         }
 
@@ -1427,6 +1345,7 @@ class MainActivity : ComponentActivity() {
                                 onSeekTo = vm::seekTo,
                                 onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
                                 onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
+                                onSetSurfaceFinish = vm::setSurfaceFinish,
                                 onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
                                 onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
                                 onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
@@ -1844,6 +1763,7 @@ class MainActivity : ComponentActivity() {
                     }
                     }
 
+                    }
                     // Full-screen Now Playing shared-element overlay with finger-tracked drag-to-dismiss
                     val playerContainerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
                         if (!motion.enabled) {

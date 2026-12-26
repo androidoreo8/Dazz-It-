@@ -231,7 +231,7 @@ fun ArtistDetailScreen(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (isObbyShell) Color.Black else MaterialTheme.colorScheme.surface)
+                .background(if (isObbyShell) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else MaterialTheme.colorScheme.surface)
                 .testTag("artist_detail_screen"),
         ) {
             LazyColumn(

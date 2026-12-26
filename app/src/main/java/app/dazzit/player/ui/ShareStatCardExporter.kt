@@ -26,6 +26,50 @@ import java.io.FileOutputStream
  */
 object ShareStatCardExporter {
 
+    /** Fixed canvas independent of the device viewport, font scale and scroll position. */
+    fun renderStoryPoster(summary: DazzWazzItSummary, period: String, accent: Int): Bitmap {
+        val image = Bitmap.createBitmap(1080, 1350, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(image)
+        val ink = Color.rgb(15, 13, 24)
+        val bright = androidx.core.graphics.ColorUtils.blendARGB(accent, Color.WHITE, 0.48f)
+        canvas.drawColor(ink)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.style = Paint.Style.STROKE
+        for (ring in 0..28) {
+            paint.strokeWidth = if (ring % 5 == 0) 7f else 2f
+            paint.color = androidx.core.graphics.ColorUtils.blendARGB(ink, bright, 0.12f + ring * 0.012f)
+            canvas.drawCircle(1010f, 120f, 110f + ring * 16f, paint)
+        }
+        paint.style = Paint.Style.FILL
+        paint.color = bright
+        canvas.drawCircle(1010f, 120f, 90f, paint)
+        paint.color = ink
+        canvas.drawCircle(1010f, 120f, 15f, paint)
+        val text = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG)
+        fun line(value: String, baseline: Float, size: Float, color: Int = Color.WHITE) {
+            text.color = color
+            text.typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            text.textSize = size
+            val clean = value.replace(10.toChar(), ' ').replace(13.toChar(), ' ')
+            val width = text.measureText(clean)
+            if (width > 920f) text.textSize = maxOf(size * 0.68f, size * 920f / width)
+            val fit = android.text.TextUtils.ellipsize(clean, text, 920f, android.text.TextUtils.TruncateAt.END)
+            canvas.drawText(fit.toString(), 80f, baseline, text)
+        }
+        line("DAZZ WAZZ IT!    /    " + period.uppercase(), 106f, 34f, bright)
+        line("%,d".format(summary.totalMinutes), 382f, 246f)
+        line("minutes of music", 460f, 64f, bright)
+        line(summary.listenerPersona, 620f, 90f)
+        line("01    /    TOP ARTIST", 750f, 32f, bright)
+        line(summary.topArtists.firstOrNull()?.artist ?: "Unrecorded", 850f, 86f)
+        line("02    /    TOP TRACK", 967f, 32f, bright)
+        line(summary.topTracks.firstOrNull()?.title ?: "Unrecorded", 1067f, 86f)
+        paint.color = bright
+        canvas.drawRect(80f, 1160f, 1000f, 1164f, paint)
+        line("${summary.totalPlays} plays    /    ${summary.uniqueArtistsCount} artists    /    ${summary.activeDaysCount} active days", 1250f, 40f)
+        return image
+    }
+
     fun sharePageBitmap(context: Context, bitmap: Bitmap, label: String = "recap") {
         val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
         val safeLabel = label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "recap" }

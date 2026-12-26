@@ -399,9 +399,9 @@ class LocalAudioEngine(
         val extractor: MediaExtractor,
         val codec: MediaCodec,
         val durationMs: Long,
-        val sampleRate: Int,
-        val channels: Int,
-        val pcmEncoding: Int,
+        @Volatile var sampleRate: Int,
+        @Volatile var channels: Int,
+        @Volatile var pcmEncoding: Int,
     ) {
         fun releaseQuietly() {
             runCatching {
@@ -524,6 +524,7 @@ class LocalAudioEngine(
             var activeExtractor: MediaExtractor? = null
             var activeCodec: MediaCodec? = null
             var preloaded: PreloadedSource? = null
+            var stopDeckOnExit: (() -> Unit)? = null
             var track: AudioTrack? = null
             var resolvedUsbSink: UsbDirectStreamSink? = usbDirectSink
             try {
@@ -533,12 +534,17 @@ class LocalAudioEngine(
                 val effFadeInMs = if (resolvedUsbSink?.isNativeTransportActive == true) 0L else fadeInMs
                 // P1b Tier C unified Rust Symphonia decoding path for local lossless FLAC/WAV/ALAC.
                 // Tier B direct USB, streams, remote PCM, and CUE sub-ranges stay on their specialized paths.
-                if (resolvedUsbSink == null &&
+                val singleDeckEligible = resolvedUsbSink == null &&
                     streamSource == null &&
                     remotePcm == null &&
                     endPositionMs <= 0L &&
                     (sourceCodec == LocalCodec.FLAC || sourceCodec == LocalCodec.WAV || sourceCodec == LocalCodec.ALAC)
-                ) {
+                // Single-track playback returns before the transition loop. Prefer the existing
+                // two-deck path for Mixxit, retaining Rust playback if the platform lacks a codec.
+                val mixSource = if (singleDeckEligible && automixBridge?.isEnabled() == true) {
+                    openDecoderForUri(uri)
+                } else null
+                if (singleDeckEligible && mixSource == null) {
                     if (tryPlayViaRustDecoder(
                             uri = uri,
                             sourceCodec = sourceCodec,
@@ -552,7 +558,7 @@ class LocalAudioEngine(
                         return@Thread
                     }
                 }
-                val opened = openDecoderForUri(uri, streamSource)
+                val opened = mixSource ?: openDecoderForUri(uri, streamSource)
                 if (opened == null) {
                     onError("No audio stream found in selected file.")
                     return@Thread
@@ -663,16 +669,8 @@ class LocalAudioEngine(
                             it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
                                 it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
                         }
-                    if (usbOut != null) {
-                        created.preferredDevice = usbOut
-                    } else {
-                        DapDirectOutput.configureAudioTrack(
-                            context = context,
-                            audioManager = audioManager,
-                            track = created,
-                            hasUsbPreferred = false,
-                        )
-                    }
+                    if (usbOut != null) created.preferredDevice = usbOut
+                    DapDirectOutput.configureAudioTrack(context, audioManager, created, usbOut != null)
                     created.play()
                     track = created
                     lastAppliedVarispeedRate = sr
@@ -742,9 +740,15 @@ class LocalAudioEngine(
                 var mixDeck2InputEos = false
                 var mixDeck2OutputEos = false
                 var mixDeck2FramesPlayed = 0L
+                var mixDeck2SkippedLeadingFrames = 0L
                 var mixDeck2Buf = FloatArray(0)
                 var mixDeck2ReadPos = 0
                 var mixDeck2WriteLen = 0
+                var pendingDeck2Local = FloatArray(0)
+                var pendingDeck2ReadPos = 0
+                var pendingDeck2WriteLen = 0
+                var pendingDeck2Ring: app.dazzit.player.core.AutomixRingBuffer? = null
+                var pendingDeck2FramesPos = 0L
                 val mixInfo = MediaCodec.BufferInfo()
                 val mixFilter1 = app.dazzit.player.core.AutomixDeckFilter()
                 val mixFilter2 = app.dazzit.player.core.AutomixDeckFilter()
@@ -768,13 +772,62 @@ class LocalAudioEngine(
                 var playedFrames = 0L
                 var seekHeadBaseFrames = 0L
 
-                fun stopMixProducer() {
+                fun stopMixProducer(): Boolean {
                     mixProducerStop.set(true)
-                    mixProducerThread?.let { t ->
-                        t.interrupt()
-                        runCatching { t.join(250L) }
+                    val t = mixProducerThread ?: return true
+                    t.interrupt()
+                    runCatching { t.join(250L) }
+                    if (t.isAlive) runCatching { t.join(250L) }
+                    val stopped = !t.isAlive
+                    if (stopped) mixProducerThread = null
+                    return stopped
+                }
+
+                stopDeckOnExit = { stopMixProducer() }
+
+                fun clearPendingDeck2() {
+                    pendingDeck2Local = FloatArray(0)
+                    pendingDeck2ReadPos = 0
+                    pendingDeck2WriteLen = 0
+                    pendingDeck2Ring?.clear()
+                    pendingDeck2Ring = null
+                    pendingDeck2FramesPos = 0L
+                }
+
+                fun hasPendingDeck2(): Boolean =
+                    (pendingDeck2WriteLen - pendingDeck2ReadPos) > 0 || (pendingDeck2Ring?.available() ?: 0) > 0
+
+                fun takePendingDeck2Chunk(ch: Int): FloatArray? {
+                    val ring = pendingDeck2Ring
+                    val localAvail = (pendingDeck2WriteLen - pendingDeck2ReadPos).coerceAtLeast(0)
+                    val ringAvail = ring?.available() ?: 0
+                    val aligned = (minOf(localAvail + ringAvail, 4096 * ch) / ch) * ch
+                    if (aligned <= 0) {
+                        clearPendingDeck2()
+                        return null
                     }
-                    mixProducerThread = null
+                    val out = FloatArray(aligned)
+                    val fromLocal = minOf(localAvail, aligned)
+                    if (fromLocal > 0) {
+                        System.arraycopy(pendingDeck2Local, pendingDeck2ReadPos, out, 0, fromLocal)
+                        pendingDeck2ReadPos += fromLocal
+                    }
+                    val needFromRing = aligned - fromLocal
+                    if (needFromRing > 0 && ring != null) {
+                        val n = ring.read(out, fromLocal, needFromRing)
+                        if (n < needFromRing) {
+                            val safe = ((fromLocal + n) / ch) * ch
+                            clearPendingDeck2()
+                            return if (safe > 0) out.copyOf(safe) else null
+                        }
+                    }
+                    if (pendingDeck2ReadPos >= pendingDeck2WriteLen) {
+                        pendingDeck2Local = FloatArray(0)
+                        pendingDeck2ReadPos = 0
+                        pendingDeck2WriteLen = 0
+                    }
+                    if (ring != null && ring.available() <= 0) pendingDeck2Ring = null
+                    return out
                 }
 
                 fun resetAutomixState() {
@@ -784,6 +837,7 @@ class LocalAudioEngine(
                     mixDeck2InputEos = false
                     mixDeck2OutputEos = false
                     mixDeck2FramesPlayed = 0L
+                    mixDeck2SkippedLeadingFrames = 0L
                     mixDeck2ReadPos = 0
                     mixDeck2WriteLen = 0
                     mixRingBuf?.clear()
@@ -856,6 +910,9 @@ class LocalAudioEngine(
                                     val ch = if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else ready.channels
                                     val enc = if (fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) fmt.getInteger(MediaFormat.KEY_PCM_ENCODING) else ready.pcmEncoding
                                     if (sr != ready.sampleRate || ch != ready.channels || enc != ready.pcmEncoding) {
+                                        ready.sampleRate = sr
+                                        ready.channels = ch
+                                        ready.pcmEncoding = enc
                                         mixResampler = app.dazzit.player.core.AutomixResampler(
                                             srcSr = sr,
                                             dstSr = sampleRate,
@@ -870,18 +927,14 @@ class LocalAudioEngine(
                                 if (ob != null && info.size > 0) {
                                     ob.position(info.offset)
                                     ob.limit(info.offset + info.size)
+                                    ob.order(ByteOrder.LITTLE_ENDIAN)
                                     val decoded2 = toFloatSamples(ob, info.size, ready.pcmEncoding)
                                     var off = 0
                                     if (!passedLeadingSilence) {
-                                        while (off < decoded2.size && skippedLeadingSamples < maxSkipSamples) {
-                                            if (kotlin.math.abs(decoded2[off]) >= 0.008f) {
-                                                passedLeadingSilence = true
-                                                break
-                                            }
-                                            off++
-                                            skippedLeadingSamples++
-                                        }
-                                        if (skippedLeadingSamples >= maxSkipSamples) passedLeadingSilence = true
+                                        off = leadingQuietSamples(decoded2, ready.channels, maxSkipSamples - skippedLeadingSamples)
+                                        skippedLeadingSamples += off
+                                        mixDeck2SkippedLeadingFrames += (off / ready.channels.coerceAtLeast(1))
+                                        passedLeadingSilence = off < decoded2.size || skippedLeadingSamples >= maxSkipSamples
                                     }
                                     while (off < decoded2.size && !mixProducerStop.get() && !stopRequested.get()) {
                                         val wrote = ring.write(decoded2, off, decoded2.size - off)
@@ -944,48 +997,143 @@ class LocalAudioEngine(
                     return out
                 }
 
+                fun writeProcessedFloats(
+                    floatSamples: FloatArray,
+                    effectsActive: Boolean,
+                    currentTuning: Tuning432Settings,
+                ) {
+                    val fadeInFrames = ((effFadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
+                    val fadeInEnv = if (effFadeInMs > 0L && playedFrames < fadeInFrames) {
+                        (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
+                    } else {
+                        1f
+                    }
+                    val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                    val gainActive = currentSmoothedGain < 0.999f || targetGain < 0.999f
+                    if (gainActive) {
+                        for (i in floatSamples.indices) {
+                            currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
+                            floatSamples[i] *= currentSmoothedGain
+                        }
+                    }
+
+                    LiveAudioTelemetryBus.pushInterleavedFloat(
+                        samples = floatSamples,
+                        sampleCount = floatSamples.size,
+                        sampleRateHz = sampleRate,
+                        channels = channels,
+                    )
+
+                    val currentDither = ditherSettingsRef.get()
+                    val dspOrGainActive = effectsActive || gainActive || replayGainEnabledRef.get()
+                    val outEnc = resolveDitherOutputEncoding(
+                        sr = sampleRate,
+                        ch = channels,
+                        decodedEnc = pcmEncoding,
+                        dspOrGainActive = dspOrGainActive,
+                    )
+                    val outTrack = ensureAudioTrack(
+                        sampleRate,
+                        channels,
+                        outEnc,
+                        bitPerfectMode = false,
+                    )
+                    val desiredVarispeedRate = currentTuning.playbackRateHz(sampleRate)
+                    if (lastAppliedVarispeedRate != desiredVarispeedRate) {
+                        check(outTrack.setPlaybackRate(desiredVarispeedRate) == AudioTrack.SUCCESS) { "Playback speed unsupported" }
+                        lastAppliedVarispeedRate = desiredVarispeedRate
+                    }
+                    playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
+                    when (outEnc) {
+                        AndroidFormat.ENCODING_PCM_16BIT -> {
+                            val needed = floatSamples.size * 2
+                            if (ditherByteBuf.size < needed) ditherByteBuf = ByteArray(needed)
+                            val writtenBytes = PcmDither.floatToPcm16LeWithTpdf(
+                                samples = floatSamples,
+                                sampleCount = floatSamples.size,
+                                channels = channels,
+                                channelStates = ditherStates,
+                                outBytes = ditherByteBuf,
+                                shape = currentDither.shape,
+                            )
+                            outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
+                        }
+                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
+                            val needed = floatSamples.size * 3
+                            if (ditherByteBuf.size < needed) ditherByteBuf = ByteArray(needed)
+                            val writtenBytes = PcmDither.floatToPcm24PackedLeWithTpdf(
+                                samples = floatSamples,
+                                sampleCount = floatSamples.size,
+                                channels = channels,
+                                channelStates = ditherStates,
+                                outBytes = ditherByteBuf,
+                                shape = currentDither.shape,
+                            )
+                            outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
+                        }
+                        else -> {
+                            outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
+                        }
+                    }
+                }
+
                 while (!stopRequested.get()) {
-                    if (sawOutputEos) {
+                    if (sawOutputEos && !hasPendingDeck2()) {
                         val ready = preloaded
                         // Queue edits and gain changes during preload invalidate the old candidate.
                         if (ready != null && (gaplessEnabledRef.get() || automixBridge?.isEnabled() == true) &&
                             gaplessBridge?.peekNextCandidate(activeTrackId) == ready.candidate) {
                             val wasMixing = mixDeck2Started
+                            val producerWasStarted = mixProducerThread != null
                             val handedBpm = activeMixConfig?.song2Bpm
                             val handedKey = automixBridge?.getKeyPairLabels(activeTrackId, ready.candidate.trackId)?.second
-                            stopMixProducer()
-
-                            // Drain unread Deck 2 PCM buffered during overlap straight to AudioTrack (eliminates handover gap!)
-                            if (wasMixing && ready.sampleRate == sampleRate && ready.channels == channels) {
-                                val outTrack = track
-                                if (outTrack != null) {
-                                    val unreadLocal = (mixDeck2WriteLen - mixDeck2ReadPos).coerceAtLeast(0)
-                                    if (unreadLocal > 0) {
-                                        val tail = mixDeck2Buf.copyOfRange(mixDeck2ReadPos, mixDeck2WriteLen)
-                                        val gain = volumeRef.get() * duckGainTargetRef.get()
-                                        if (gain < 0.999f) for (i in tail.indices) tail[i] *= gain
-                                        runCatching { outTrack.write(tail, 0, tail.size, AudioTrack.WRITE_BLOCKING) }
-                                        mixDeck2FramesPlayed += (unreadLocal / ready.channels.coerceAtLeast(1))
-                                    }
-                                    val ringTail = mixRingBuf
-                                    if (ringTail != null && ringTail.available() > 0) {
-                                        val chunk = FloatArray(minOf(ringTail.available(), 32_768))
-                                        val gain = volumeRef.get() * duckGainTargetRef.get()
-                                        while (ringTail.available() > 0 && !stopRequested.get()) {
-                                            val n = ringTail.read(chunk, 0, chunk.size)
-                                            if (n <= 0) break
-                                            if (gain < 0.999f) for (i in 0 until n) chunk[i] *= gain
-                                            runCatching { outTrack.write(chunk, 0, n, AudioTrack.WRITE_BLOCKING) }
-                                            mixDeck2FramesPlayed += (n / ready.channels.coerceAtLeast(1))
-                                        }
-                                    }
-                                }
+                            if (!stopMixProducer()) {
+                                // Producer thread did not exit in time; do not race its codec/extractor.
+                                resetAutomixState()
+                                break
                             }
 
+                            val newCueStart = ready.candidate.cueStartMs.coerceAtLeast(0L)
+                            val skippedFrames = if (wasMixing) mixDeck2SkippedLeadingFrames else 0L
                             val carriedFrames = if (wasMixing) mixDeck2FramesPlayed else 0L
                             val carriedPosMs = if (carriedFrames > 0L && ready.sampleRate > 0) {
-                                (carriedFrames * 1000L) / ready.sampleRate
+                                ((carriedFrames + skippedFrames) * 1000L) / ready.sampleRate
                             } else 0L
+                            val nextInputEos: Boolean
+                            val nextOutputEos: Boolean
+                            if (wasMixing) {
+                                // Hand unread Deck 2 float PCM through the normal output path so
+                                // PCM16/24 dither and rate/channel changes never drop or mis-write tail audio.
+                                pendingDeck2Local = if (mixDeck2WriteLen > mixDeck2ReadPos) {
+                                    mixDeck2Buf.copyOfRange(mixDeck2ReadPos, mixDeck2WriteLen)
+                                } else FloatArray(0)
+                                pendingDeck2ReadPos = 0
+                                pendingDeck2WriteLen = pendingDeck2Local.size
+                                pendingDeck2Ring = mixRingBuf
+                                mixRingBuf = null
+                                pendingDeck2FramesPos = carriedFrames + skippedFrames
+                                nextInputEos = mixDeck2InputEos
+                                nextOutputEos = mixDeck2OutputEos
+                            } else {
+                                clearPendingDeck2()
+                                if (producerWasStarted) {
+                                    // Pre-roll advanced Deck 2 before EOS arrived without mixing;
+                                    // discard buffered audio and rewind safely to cue start.
+                                    val rewound = runCatching {
+                                        ready.extractor.seekTo(newCueStart * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                                        ready.codec.flush()
+                                    }.isSuccess
+                                    if (!rewound) {
+                                        ready.releaseQuietly()
+                                        preloaded = null
+                                        resetAutomixState()
+                                        break
+                                    }
+                                }
+                                nextInputEos = false
+                                nextOutputEos = false
+                            }
+
                             preloaded = null
                             runCatching {
                                 activeCodec?.stop()
@@ -998,14 +1146,15 @@ class LocalAudioEngine(
                             activeUri = ready.candidate.uri
                             setReplayGain(ready.candidate.replayGainDb != null, ready.candidate.replayGainDb ?: 0f)
                             activeSourceFormat = ready.candidate.format
-                            activeCueStart = ready.candidate.cueStartMs.coerceAtLeast(0L)
+                            activeCueStart = newCueStart
                             activeCueEnd = if (ready.candidate.cueEndMs > activeCueStart) ready.candidate.cueEndMs else 0L
                             durationMs = ready.durationMs
                             sampleRate = ready.sampleRate
                             channels = ready.channels
                             pcmEncoding = ready.pcmEncoding
-                            sawInputEos = mixDeck2InputEos && wasMixing
-                            sawOutputEos = mixDeck2OutputEos && wasMixing
+                            ditherStates = PcmDither.buildChannelStates(channels)
+                            sawInputEos = nextInputEos
+                            sawOutputEos = nextOutputEos
                             preloadAttempted = false
                             seekHeadBaseFrames = track?.let { it.playbackHeadPosition.toLong() and 0xFFFFFFFFL } ?: 0L
                             playedFrames = carriedFrames
@@ -1042,6 +1191,7 @@ class LocalAudioEngine(
                         // CRITICAL: Stop Deck 2 producer thread BEFORE releasing preloaded codec,
                         // otherwise scrubbing breaks MixxIt! permanently for the rest of the track.
                         resetAutomixState()
+                        clearPendingDeck2()
                         preloaded?.releaseQuietly()
                         preloaded = null
                         preloadAttempted = false
@@ -1052,6 +1202,37 @@ class LocalAudioEngine(
                         playedFrames = 0L
                         sawInputEos = false
                         sawOutputEos = false
+                    }
+
+                    if (hasPendingDeck2()) {
+                        val ch = channels.coerceAtLeast(1)
+                        val chunk = takePendingDeck2Chunk(ch) ?: continue
+                        val currentTuning = tuning432Ref.get()
+                        val effectsActive = effects.update(
+                            sampleRate,
+                            channels,
+                            eqPresetRef.get(),
+                            tubeAmpRef.get(),
+                            r2rDacRef.get(),
+                            currentTuning,
+                        )
+                        effects.process(chunk, replayGainProcessor)
+                        writeProcessedFloats(chunk, effectsActive, currentTuning)
+                        val rawPosMs = (pendingDeck2FramesPos * 1000L) / sampleRate.coerceAtLeast(1)
+                        pendingDeck2FramesPos += (chunk.size / ch)
+                        val latencyMs = track?.let { outTrack ->
+                            val headFrames = outTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL
+                            val consumedSinceBase = (headFrames - seekHeadBaseFrames).coerceAtLeast(0L)
+                            val queuedFrames = (playedFrames - consumedSinceBase).coerceAtLeast(0L)
+                            val rate = outTrack.sampleRate.coerceAtLeast(1).toLong()
+                            ((queuedFrames * 1000L) / rate).coerceIn(0L, 1_500L)
+                        } ?: 0L
+                        val relPosMs = (rawPosMs - latencyMs).coerceAtLeast(0L)
+                        if (relPosMs - lastPosReport >= 160L || relPosMs < lastPosReport) {
+                            lastPosReport = relPosMs
+                            onPosition(relPosMs, durationMs)
+                        }
+                        continue
                     }
 
                     if (!sawInputEos) {
@@ -1097,6 +1278,7 @@ class LocalAudioEngine(
                                 outBuf.order(ByteOrder.LITTLE_ENDIAN)
 
                                 val canBypassDspForUsb = resolvedUsbSink != null &&
+                                    automixBridge?.isEnabled() != true &&
                                     resolvedUsbSink.isNativeTransportActive &&
                                     resolvedUsbSink.clockLockedRateHz == sampleRate &&
                                     pcmEncoding != AndroidFormat.ENCODING_PCM_FLOAT &&
@@ -1169,27 +1351,22 @@ class LocalAudioEngine(
 
                                     // Dixxit! live dual-deck Automix (bass swap + swept filter + equal-power blend)
                                     val mixPosMs = ((bufferInfo.presentationTimeUs / 1000L) - activeCueStart).coerceAtLeast(0L)
-                                    val mixReady = preloaded
                                     val activeAutomix = automixBridge
+                                    if (mixProducerThread != null && activeAutomix?.isEnabled() != true) {
+                                        resetAutomixState()
+                                        preloaded?.releaseQuietly()
+                                        preloaded = null
+                                        preloadAttempted = false
+                                    }
+                                    val mixReady = preloaded
                                     // Trailing silence skip must work even when a second decoder can't open (e.g. single-codec DAPs).
                                     if (activeAutomix != null && activeAutomix.isEnabled() && mixReady == null &&
                                         durationMs > 4_000L &&
                                         mixPosMs >= (durationMs - 20_000L).coerceAtLeast(2_000L) &&
                                         app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(context)
                                     ) {
-                                        var sumSq = 0.0
-                                        var step = 0
-                                        val stride = maxOf(1, channels * 4)
-                                        var idx = 0
-                                        while (idx < floatSamples.size) {
-                                            val s = floatSamples[idx]
-                                            sumSq += (s * s).toDouble()
-                                            step++
-                                            idx += stride
-                                        }
-                                        val rms = kotlin.math.sqrt(sumSq / step.coerceAtLeast(1)).toFloat()
                                         val chunkMs = (floatSamples.size.toFloat() / (channels.coerceAtLeast(1) * sampleRate.coerceAtLeast(1))) * 1000f
-                                        if (rms < 0.022f) mixQuietAccumMs += chunkMs else mixQuietAccumMs = (mixQuietAccumMs - chunkMs * 0.5f).coerceAtLeast(0f)
+                                        if (isQuietTail(floatSamples)) mixQuietAccumMs += chunkMs else mixQuietAccumMs = 0f
                                         if (mixQuietAccumMs >= 650f) {
                                             mixHandedOver = true
                                             mixQuietAccumMs = 0f
@@ -1207,28 +1384,29 @@ class LocalAudioEngine(
                                             mixPosMs >= (durationMs - 28_000L).coerceAtLeast(2_000L) &&
                                             app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(context)
                                         ) {
-                                            var sumSq = 0.0
-                                            var step = 0
-                                            val stride = maxOf(1, channels * 4)
-                                            var idx = 0
-                                            while (idx < floatSamples.size) {
-                                                val s = floatSamples[idx]
-                                                sumSq += (s * s).toDouble()
-                                                step++
-                                                idx += stride
-                                            }
-                                            val rms = kotlin.math.sqrt(sumSq / step.coerceAtLeast(1)).toFloat()
                                             val chunkMs = (floatSamples.size.toFloat() / (channels.coerceAtLeast(1) * sampleRate.coerceAtLeast(1))) * 1000f
-                                            if (rms < 0.022f) {
+                                            if (isQuietTail(floatSamples)) {
                                                 mixQuietAccumMs += chunkMs
                                             } else {
-                                                mixQuietAccumMs = (mixQuietAccumMs - chunkMs * 0.5f).coerceAtLeast(0f)
+                                                mixQuietAccumMs = 0f
                                             }
                                             if (mixQuietAccumMs >= 380f) {
-                                                val earlyEnd = minOf(durationMs, mixPosMs + 5_500L).coerceAtLeast(mixPosMs + 1_200L)
-                                                cfg = cfg.copy(mixStartMs = mixPosMs, mixEndMs = earlyEnd).sanitized()
+                                                val earlyEnd = minOf(durationMs, mixPosMs + 650L)
+                                                cfg = cfg.copy(mixStartMs = mixPosMs, mixEndMs = earlyEnd, song2EntryOffsetMs = 0L).sanitized()
                                                 activeMixConfig = cfg
                                                 mixQuietAccumMs = 0f
+                                            }
+                                        }
+                                        // Give a slow decoder time to reach audible PCM before the first fade.
+                                        if (cfg != null && mixPosMs >= cfg.mixStartMs - 1_500L && mixProducerThread == null) {
+                                            if (gaplessBridge?.peekNextCandidate(activeTrackId) == mixReady.candidate) {
+                                                ensureMixProducerStarted(mixReady)
+                                            } else {
+                                                mixReady.releaseQuietly()
+                                                preloaded = null
+                                                preloadAttempted = false
+                                                activeMixConfig = null
+                                                cfg = null
                                             }
                                         }
                                         if (cfg != null && mixPosMs < cfg.mixStartMs &&
@@ -1253,7 +1431,7 @@ class LocalAudioEngine(
                                         }
                                         if (cfg != null && mixPosMs >= cfg.mixStartMs) {
                                             val sample = cfg.evaluateAtSong1Ms(mixPosMs)
-                                            if (sample.inMix) {
+                                            if (sample.inMix && (mixRingBuf?.available() ?: 0) + mixDeck2WriteLen - mixDeck2ReadPos > 0) {
                                                 val p = sample.progress
                                                 // Live underrun circuit-breaker: shed heavy FX if AudioTrack underruns mid-mix
                                                 val currentUnderruns = track?.underrunCount ?: 0
@@ -1321,7 +1499,7 @@ class LocalAudioEngine(
                                                         gain2 = sample.song2Gain * loudGain2,
                                                     )
                                                 }
-                                                if (mixPosMs - lastAutomixReport >= 120L || mixPosMs < lastAutomixReport) {
+                                                if (mixDeck2Started && (mixPosMs - lastAutomixReport >= 120L || mixPosMs < lastAutomixReport)) {
                                                     lastAutomixReport = mixPosMs
                                                     val (k1Label, k2Label) = activeAutomix.getKeyPairLabels(activeTrackId, mixReady.candidate.trackId)
                                                     activeAutomix.onStatus(
@@ -1345,79 +1523,7 @@ class LocalAudioEngine(
                                         }
                                     }
 
-                                    val fadeInFrames = ((effFadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
-                                    val fadeInEnv = if (effFadeInMs > 0L && playedFrames < fadeInFrames) {
-                                        (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
-                                    } else {
-                                        1f
-                                    }
-                                    val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
-                                    val gainActive = currentSmoothedGain < 0.999f || targetGain < 0.999f
-                                    if (gainActive) {
-                                        for (i in floatSamples.indices) {
-                                            currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
-                                            floatSamples[i] *= currentSmoothedGain
-                                        }
-                                    }
-
-                                    LiveAudioTelemetryBus.pushInterleavedFloat(
-                                        samples = floatSamples,
-                                        sampleCount = floatSamples.size,
-                                        sampleRateHz = sampleRate,
-                                        channels = channels,
-                                    )
-
-                                    val currentDither = ditherSettingsRef.get()
-                                    val dspOrGainActive = effectsActive || gainActive || replayGainEnabledRef.get()
-                                    val outEnc = resolveDitherOutputEncoding(
-                                        sr = sampleRate,
-                                        ch = channels,
-                                        decodedEnc = pcmEncoding,
-                                        dspOrGainActive = dspOrGainActive,
-                                    )
-                                    val outTrack = ensureAudioTrack(
-                                        sampleRate,
-                                        channels,
-                                        outEnc,
-                                        bitPerfectMode = false,
-                                    )
-                                    val desiredVarispeedRate = currentTuning.playbackRateHz(sampleRate)
-                                    if (lastAppliedVarispeedRate != desiredVarispeedRate) {
-                                        check(outTrack.setPlaybackRate(desiredVarispeedRate) == AudioTrack.SUCCESS) { "Playback speed unsupported" }
-                                        lastAppliedVarispeedRate = desiredVarispeedRate
-                                    }
-                                    playedFrames += (floatSamples.size / channels.coerceAtLeast(1))
-                                    when (outEnc) {
-                                        AndroidFormat.ENCODING_PCM_16BIT -> {
-                                            val needed = floatSamples.size * 2
-                                            if (ditherByteBuf.size < needed) ditherByteBuf = ByteArray(needed)
-                                            val writtenBytes = PcmDither.floatToPcm16LeWithTpdf(
-                                                samples = floatSamples,
-                                                sampleCount = floatSamples.size,
-                                                channels = channels,
-                                                channelStates = ditherStates,
-                                                outBytes = ditherByteBuf,
-                                                shape = currentDither.shape,
-                                            )
-                                            outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
-                                        }
-                                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
-                                            val needed = floatSamples.size * 3
-                                            if (ditherByteBuf.size < needed) ditherByteBuf = ByteArray(needed)
-                                            val writtenBytes = PcmDither.floatToPcm24PackedLeWithTpdf(
-                                                samples = floatSamples,
-                                                sampleCount = floatSamples.size,
-                                                channels = channels,
-                                                channelStates = ditherStates,
-                                                outBytes = ditherByteBuf,
-                                                shape = currentDither.shape,
-                                            )
-                                            outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
-                                        }
-                                        else -> {
-                                            outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
-                                        }
-                                    }
+                                    writeProcessedFloats(floatSamples, effectsActive, currentTuning)
                                 }
                             }
                             mc.releaseOutputBuffer(outIdx, false)
@@ -1506,6 +1612,10 @@ class LocalAudioEngine(
                     onError(e.message ?: "Playback error")
                 }
             } finally {
+                stopDeckOnExit?.invoke()
+                if (automixBridge != null) {
+                    automixBridge.onStatus(app.dazzit.player.core.AutomixStatus(enabled = automixBridge.isEnabled()))
+                }
                 streamSource?.close()
                 isPlayingFlag.set(false)
                 resolvedUsbSink?.closeQuietly()
@@ -1574,6 +1684,7 @@ class LocalAudioEngine(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
+            DapDirectOutput.configureAudioTrack(context, audioManager, outTrack, hasUsbPreferred = false)
             // Tier C managed mixer: NEVER report bit-perfect.
             onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
             if (startPositionMs > 0L) {
@@ -1767,6 +1878,7 @@ class LocalAudioEngine(
                 if (usbOut != null) {
                     created.preferredDevice = usbOut
                 }
+                DapDirectOutput.configureAudioTrack(context, audioManager, created, usbOut != null)
                 created.play()
                 return created
             }

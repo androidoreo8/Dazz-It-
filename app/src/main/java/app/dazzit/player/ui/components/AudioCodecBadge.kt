@@ -160,7 +160,7 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
             kind = AudioCodecBadgeKind.ALAC,
             primaryLabel = "ALAC",
             secondaryLabel = cdSpec,
-            contentDescription = "Apple Lossless ALAC audio",
+            contentDescription = "ALAC lossless audio",
         )
         LocalCodec.WAV -> AudioCodecBadgeSpec(
             kind = AudioCodecBadgeKind.WAV,

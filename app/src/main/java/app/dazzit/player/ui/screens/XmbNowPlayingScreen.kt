@@ -191,6 +191,7 @@ fun XmbNowPlayingScreen(
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showAbCompareSheet by remember { mutableStateOf(false) }
+    var showSpeedPitchSheet by remember { mutableStateOf(false) }
     var showSmartDjSheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
@@ -214,13 +215,14 @@ fun XmbNowPlayingScreen(
         settings.controlsFadeSeconds,
         showInfoSheet,
         showPipelineSheet,
+        showSpeedPitchSheet,
         showSmartDjSheet,
         showQueueSheet,
         showPlaylistSheet,
         uiState.isPlaying,
     ) {
         controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
+        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
             delay(settings.controlsFadeSeconds * 1000L)
             controlsVisible = false
         }
@@ -231,13 +233,14 @@ fun XmbNowPlayingScreen(
         settings.textFadeSeconds,
         showInfoSheet,
         showPipelineSheet,
+        showSpeedPitchSheet,
         showSmartDjSheet,
         showQueueSheet,
         showPlaylistSheet,
         uiState.isPlaying,
     ) {
         textVisible = true
-        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
+        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
             delay(settings.textFadeSeconds * 1000L)
             textVisible = false
         }
@@ -281,6 +284,7 @@ fun XmbNowPlayingScreen(
         when (actionId) {
             "info" -> showInfoSheet = true
             "ab_compare" -> showAbCompareSheet = true
+            "speed_pitch" -> showSpeedPitchSheet = true
             "pipeline" -> showPipelineSheet = true
             "output" -> extraActions.onOpenOutputHub()
             "lyrics" -> onToggleLyrics()
@@ -535,7 +539,7 @@ fun XmbNowPlayingScreen(
                                     .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                             )
 
-                            app.dazzit.player.ui.components.AutomixPhasePill(
+                            if (uiState.isPlaying) app.dazzit.player.ui.components.AutomixPhasePill(
                                 status = uiState.automixStatus,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -1181,6 +1185,11 @@ fun XmbNowPlayingScreen(
         visible = showAbCompareSheet,
         uiState = uiState,
         onDismiss = { showAbCompareSheet = false },
+    )
+    app.dazzit.player.ui.components.SpeedPitchSheetHost(
+        visible = showSpeedPitchSheet,
+        uiState = uiState,
+        onDismiss = { showSpeedPitchSheet = false },
     )
     if (showPipelineSheet) {
         XmbAudioPipelineSheet(

@@ -820,6 +820,7 @@ data class UserSettings(
     val previousThemeSnapshotJson: String? = null,
     val widditDisplayName: String = "",
     val deepPerformanceMode: Boolean = false,
+    val surfaceFinish: SurfaceFinish = SurfaceFinish.LIQUID,
     val liquidGlassEnabled: Boolean = true,
     val seamlessQualityUpgradeEnabled: Boolean = false,
     val directSourceStreamEnabled: Boolean = false,
@@ -1011,6 +1012,7 @@ class SettingsRepository(private val context: Context) {
         val PREVIOUS_THEME_SNAPSHOT_JSON = stringPreferencesKey("previous_theme_snapshot_json")
         val WIDDIT_DISPLAY_NAME = stringPreferencesKey("widdit_display_name")
         val DEEP_PERFORMANCE_MODE = booleanPreferencesKey("deep_performance_mode")
+        val FINISH = stringPreferencesKey("surface_finish")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
         val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
@@ -1261,6 +1263,7 @@ class SettingsRepository(private val context: Context) {
             previousThemeSnapshotJson = prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON]?.takeIf { it.isNotBlank() },
             widditDisplayName = prefs[Keys.WIDDIT_DISPLAY_NAME]?.trim()?.take(32).orEmpty(),
             deepPerformanceMode = prefs[Keys.DEEP_PERFORMANCE_MODE] ?: false,
+            surfaceFinish = SurfaceFinish.fromName(prefs[Keys.FINISH]),
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
             seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
             directSourceStreamEnabled = prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] ?: false,
@@ -2129,6 +2132,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setDeepPerformanceMode(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.DEEP_PERFORMANCE_MODE] = enabled }
+    }
+
+    suspend fun setSurfaceFinish(finish: SurfaceFinish) {
+        context.dazzitDataStore.edit { it[Keys.FINISH] = finish.name }
     }
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {

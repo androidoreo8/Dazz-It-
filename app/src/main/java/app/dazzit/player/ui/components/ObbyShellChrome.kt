@@ -37,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -253,6 +254,7 @@ fun FirstLaunchShellPickerDialog(
             "Obby",
             "Minimal obsidian glass, icon-only capsule nav, pairs with Dazzle.",
         ),
+        Triple(AppUiShell.PIXEL, AppUiShell.PIXEL.title, AppUiShell.PIXEL.subtitle),
     )
     val selected = remember { androidx.compose.runtime.mutableStateOf(currentShell) }
 
@@ -273,6 +275,7 @@ fun FirstLaunchShellPickerDialog(
                 }
                 .higLiquidGlass(style = LiquidGlassStyle.Overlay, shape = shape)
                 .padding(20.dp)
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .testTag("first_launch_shell_picker"),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -313,7 +316,7 @@ fun FirstLaunchShellPickerDialog(
             }
 
             HigButton(
-                text = "Continue with ${if (selected.value == AppUiShell.OBBY) "Obby" else "Daxx"}",
+                text = "Continue with ${selected.value.title}",
                 onClick = { onConfirm(selected.value) },
                 style = HigButtonStyle.Filled,
                 size = HigButtonSize.Large,
@@ -355,10 +358,10 @@ fun ObbyFloatingMiniplayer(
     val pillShape = remember(isClassicBar) { ContinuousRoundedShape(if (isClassicBar) 8.dp else 20.dp) }
     val artShape = remember { ContinuousRoundedShape(12.dp) }
     val barBgOverride: Color? = when (mpCfg.theme) {
-        app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL -> Color(0xFF000000)
-        app.dazzit.player.core.PlayerBarTheme.OBBY_DAZZLE -> Color(0xFF14131E).copy(alpha = 0.94f)
+        app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL -> colors.groupedBackground
+        app.dazzit.player.core.PlayerBarTheme.OBBY_DAZZLE -> MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.94f)
         app.dazzit.player.core.PlayerBarTheme.ARTWORK_TINT -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f)
-        app.dazzit.player.core.PlayerBarTheme.FROSTED_GLASS -> Color(0xFF1C1C22).copy(alpha = 0.72f)
+        app.dazzit.player.core.PlayerBarTheme.FROSTED_GLASS -> colors.secondaryGroupedBackground.copy(alpha = 0.72f)
         app.dazzit.player.core.PlayerBarTheme.MATCH_SHELL -> null
     }
     val barHeight = if (isArtFocus) 68.dp else 60.dp
@@ -528,7 +531,7 @@ fun ObbyFloatingMiniplayer(
                     progress = bufferedFraction,
                     height = 2.5.dp,
                     trackColor = Color.Transparent,
-                    fillColor = Color.White.copy(alpha = 0.28f),
+                    fillColor = colors.label.copy(alpha = 0.28f),
                     modifier = Modifier.align(Alignment.BottomStart),
                 )
             }

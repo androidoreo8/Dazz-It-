@@ -202,6 +202,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private var nextMechanicalGateToken: Long = 1L
     private var isPlayerScreenExpanded: Boolean = false
     private var restoredCheckpointPendingStartMs: Long? = null
+    private data class RecapPreviewSession(
+        val token: Long,
+        val previewTrack: LibraryTrack,
+        var snapshot: RecapPlaybackSnapshot,
+        var finished: Boolean = false,
+    )
+    private val _recapStoryAudioState = MutableStateFlow<RecapStoryAudioState>(RecapStoryAudioState.Idle)
+    val recapStoryAudioState: StateFlow<RecapStoryAudioState> = _recapStoryAudioState.asStateFlow()
+    private var recapPreviewSession: RecapPreviewSession? = null
+    private var recapPreviewToken: Long = 0L
     private val checkpoints = PlaybackCheckpoints(settingsRepo::savePlaybackCheckpointSync)
     private var dismissedDiagnosticsState: DismissedDiagnosticsState =
         MetadataAndArtResolver.loadDismissedState(application)
@@ -360,6 +370,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val audioDeviceCallback = object : AudioDeviceCallback() {
         override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
             checkDacConnection()
+            app.dazzit.player.hardware.DapDirectOutput.refreshRoute(getApplication(), audioManager)
             refreshActiveOutputDevice(autoApplyEq = true)
             val rules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
             val st = _uiState.value
@@ -374,8 +385,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         it.type == AudioDeviceInfo.TYPE_USB_HEADSET
                 }
                 val hasWired = addedDevices.any {
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    it.isSink && app.dazzit.player.hardware.isWiredPort(it.type)
                 }
                 if ((rules.resumeOnBtConnect && hasBt) ||
                     (rules.resumeOnDacConnect && hasDac) ||
@@ -388,6 +398,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
             checkDacConnection()
+            app.dazzit.player.hardware.DapDirectOutput.refreshRoute(getApplication(), audioManager)
             refreshActiveOutputDevice(autoApplyEq = true)
             val rules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
             if (_uiState.value.isPlaying) {
@@ -401,8 +412,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         it.type == AudioDeviceInfo.TYPE_USB_HEADSET
                 }
                 val lostWired = removedDevices.any {
-                    it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES
+                    it.isSink && app.dazzit.player.hardware.isWiredPort(it.type)
                 }
                 if ((rules.pauseOnBtDisconnect && lostBt) ||
                     (rules.pauseOnDacDisconnect && lostDac) ||
@@ -418,6 +428,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         override fun onPlayFromSession() {
             mainHandler.post {
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PLAY)
+                if (restoreFromRecapForExplicitPlay()) return@post
                 val st = _uiState.value
                 if (st.isMechanicalGatePending) {
                     commitMechanicalPlayback(st.mechanicalGateToken)
@@ -430,6 +441,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         override fun onPauseFromSession() {
             mainHandler.post {
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PAUSE)
+                if (recapPreviewSession != null) {
+                    pauseRecapPreview(explicit = true)
+                    return@post
+                }
                 val st = _uiState.value
                 if (st.isPlaying || st.isMechanicalGatePending) {
                     togglePlayPause(bypassMechanicalGate = true)
@@ -460,6 +475,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 if (state.settings.usbPolicy.release == UsbRelease.FOCUS) {
                     localEngine.focusLost = true
                     if (state.isPlaying && state.activeTrack?.codec?.isDsd() == true) togglePlayPause()
+                }
+                if (autoRules.pauseOnOtherMediaStart && recapPreviewSession != null) {
+                    pauseRecapPreview(explicit = true)
+                    setTransientStatus("Paused · Other media active")
+                    return@post
                 }
                 if (autoRules.pauseOnOtherMediaStart && state.isPlaying) {
                     togglePlayPause()
@@ -1124,6 +1144,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         pcmReceiverOutput.stop()
         receiverServer.stop()
         localEngine.releaseIdleUsb()
+        abandonRecapPreview()
         songReader?.close()
         songReader = null
         localEngine.stop()
@@ -1138,13 +1159,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private val playbackQueue by lazy { PlaybackQueue(_uiState) }
     private val dixxitStore by lazy { app.dazzit.player.data.DixxitMixStore.fromContext(getApplication()) }
+    private val transitionPreview = TransitionPreview()
     private var automixBpmJob: Job? = null
 
     private fun scheduleAutomixBpmAnalysis(currentTrack: LibraryTrack?) {
         if (!app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) return
         val st = _uiState.value
         val cur = currentTrack ?: st.activeTrack ?: return
-        val next = nextTrack(st, cur.id)?.track
+        val next = transitionPreview.peek(st, cur.id, smartMemory)
         automixBpmJob?.cancel()
         automixBpmJob = viewModelScope.launch(Dispatchers.IO) {
             val ctx = getApplication<Application>()
@@ -1278,7 +1300,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
             val st = _uiState.value
             if (st.stopAfterTrackId != null && st.stopAfterTrackId == currentTrackId) return null
-            val next = nextTrack(st, currentTrackId)?.track ?: return null
+            val next = transitionPreview.peek(st, currentTrackId, smartMemory) ?: return null
             val uri = next.uri ?: return null
             if (next.isReferenceTone || next.videoId != null || next.id.startsWith("byos:")) return null
             return GaplessTrackCandidate(
@@ -1369,7 +1391,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (active && !visible && !awaitingPermission) askedOnOpen = false
         visible = active
         localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
-        if (!active) persistPlaybackCheckpoint(force = true)
+        if (!active) {
+            pauseRecapPreview(explicit = false)
+            persistPlaybackCheckpoint(force = true)
+        }
         if (active) maybePromptForUsb()
     }
 
@@ -1553,6 +1578,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     fun commitMechanicalPlayback(token: Long? = null) {
         if (outgoing.get() != null) return
+        if (restoreFromRecapForExplicitPlay()) return
         val st = _uiState.value
         if (!st.isMechanicalGatePending) return
         if (token != null && token != st.mechanicalGateToken) return
@@ -1627,6 +1653,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
         if (route != null && !route.playerRoute && routeToDac(track)) return
+        abandonRecapPreview()
         stopDacIt()
         pcmReceiverOutput.stop()
         if (_uiState.value.receiverSnapshot.connectedPeerName != null) {
@@ -2196,8 +2223,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         }
                     }
                 },
-                gaplessBridge = if ((currentSettings.gaplessPlaybackEnabled || app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) &&
-                    !currentSettings.playerUiStyle.isMechanicalGateStyle &&
+                // The playback loop checks live gapless and Mixxit settings at preload time.
+                gaplessBridge = if (!currentSettings.playerUiStyle.isMechanicalGateStyle &&
                     track.uri != null && !track.id.startsWith("byos:")
                 ) gaplessBridge else null,
                 automixBridge = if (!currentSettings.playerUiStyle.isMechanicalGateStyle &&
@@ -3050,9 +3077,351 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    fun stopQuizPlayback() {
+        // A pending stream can start after the quiz has closed, before isPlaying becomes true.
+        streamJob?.cancel()
+        cancelMechanicalGate()
+        pauseIfPlaying()
+    }
+
+    fun syncRecapStoryAudio(topStatId: String?, muted: Boolean, paused: Boolean) {
+        val st = _uiState.value
+        val existing = recapPreviewSession
+        val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || st.receiverSnapshot.listening
+        val activeStream = streamJob?.isActive == true || songReader != null
+        val nativeDsdActive = st.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW &&
+            st.activeTrack?.codec?.isDsd() == true
+        val usbDirectPlaying = st.settings.tierBUsbExclusiveEnabled &&
+            st.usbLockedRateHz != null &&
+            st.isPlaying
+
+        val blocker = checkRecapPreviewBlocker(
+            remoteRouteActive = remoteRouteActive,
+            activeStream = activeStream,
+            activeTrack = st.activeTrack,
+            nativeDsdActive = nativeDsdActive,
+            usbDirectPlaying = usbDirectPlaying,
+        )
+        if (blocker != null) {
+            if (existing != null) {
+                if (remoteRouteActive || activeStream) {
+                    abandonRecapPreview()
+                } else {
+                    exitRecapStoryAudio(allowResume = false)
+                }
+            }
+            _recapStoryAudioState.value = RecapStoryAudioState.Unavailable(blocker)
+            return
+        }
+
+        val candidate = when (val resolved = resolveExactLocalTopTrack(topStatId, st.queue, { it.uri?.scheme })) {
+            is RecapTrackResolution.Ready -> resolved.track
+            RecapTrackResolution.Missing -> {
+                if (existing != null) exitRecapStoryAudio(allowResume = !paused && !muted)
+                _recapStoryAudioState.value = RecapStoryAudioState.Unavailable("Local file unavailable")
+                return
+            }
+            RecapTrackResolution.NotLocal -> {
+                if (existing != null) exitRecapStoryAudio(allowResume = !paused && !muted)
+                _recapStoryAudioState.value = RecapStoryAudioState.Unavailable("Local preview unavailable")
+                return
+            }
+        }
+
+        if (existing == null && st.activeTrack?.id == candidate.id && st.isPlaying) {
+            _recapStoryAudioState.value = RecapStoryAudioState.Unavailable("Already playing")
+            return
+        }
+
+        if (existing == null && (muted || paused)) {
+            _recapStoryAudioState.value = if (muted) {
+                RecapStoryAudioState.Muted(candidate.id, candidate.title)
+            } else {
+                RecapStoryAudioState.Paused(candidate.id, candidate.title)
+            }
+            return
+        }
+
+        if (existing != null && existing.previewTrack.id == candidate.id) {
+            when {
+                muted -> {
+                    localEngine.pause()
+                    _recapStoryAudioState.value = RecapStoryAudioState.Muted(candidate.id, candidate.title)
+                }
+                paused -> {
+                    localEngine.pause()
+                    _recapStoryAudioState.value = RecapStoryAudioState.Paused(candidate.id, candidate.title)
+                }
+                existing.finished -> {
+                    val token = ++recapPreviewToken
+                    recapPreviewSession = existing.copy(token = token, finished = false)
+                    startRecapPreviewEngine(token, candidate)
+                    _recapStoryAudioState.value = RecapStoryAudioState.Playing(candidate.id, candidate.title)
+                }
+                else -> {
+                    localEngine.resume()
+                    _recapStoryAudioState.value = RecapStoryAudioState.Playing(candidate.id, candidate.title)
+                }
+            }
+            return
+        }
+
+        val snapshot = existing?.snapshot ?: RecapPlaybackSnapshot(
+            track = st.activeTrack,
+            positionMs = st.positionMs,
+            durationMs = st.durationMs,
+            wasPlaying = st.isPlaying,
+            pendingRestorePosMs = restoredCheckpointPendingStartMs,
+        )
+        if (existing == null && st.isPlaying) {
+            cancelMechanicalGate()
+            listening.flush()
+            localEngine.pause()
+            smartDjVoice.stopSpeaking()
+            localEngine.setDuckGain(1.0f)
+            val pausedState = PlaybackState.Paused(st.positionMs)
+            corePlayer.updatePlaybackState(pausedState)
+            _uiState.update { it.copy(isPlaying = false, playbackState = pausedState) }
+            st.activeTrack?.let { prev ->
+                discordClient.onPlaybackChanged(prev, playing = false, posMs = st.positionMs, durMs = st.durationMs)
+            }
+            syncMediaSession(force = true)
+            persistPlaybackCheckpoint(force = true)
+        }
+        val token = ++recapPreviewToken
+        recapPreviewSession = RecapPreviewSession(
+            token = token,
+            previewTrack = candidate,
+            snapshot = snapshot,
+        )
+        startRecapPreviewEngine(token, candidate)
+        _recapStoryAudioState.value = RecapStoryAudioState.Playing(candidate.id, candidate.title)
+    }
+
+    fun exitRecapStoryAudio(allowResume: Boolean) {
+        val session = recapPreviewSession ?: run {
+            _recapStoryAudioState.value = RecapStoryAudioState.Idle
+            return
+        }
+        recapPreviewSession = null
+        recapPreviewToken++
+        val st = _uiState.value
+        val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || st.receiverSnapshot.listening
+        val activeStream = streamJob?.isActive == true || songReader != null
+        if (!remoteRouteActive && !activeStream) {
+            localEngine.stop()
+        }
+        _recapStoryAudioState.value = RecapStoryAudioState.Idle
+        if (shouldRestoreRecapSnapshot(
+                snapshot = session.snapshot,
+                superseded = false,
+                remoteRouteActive = remoteRouteActive,
+                activeStream = activeStream,
+                currentActiveTrackId = st.activeTrack?.id,
+            )
+        ) {
+            val resume = shouldResumeRestoredPlayback(
+                snapshot = session.snapshot,
+                allowResume = allowResume && visible && !isPlayerScreenExpanded,
+            )
+            restoreTrackFromRecap(session.snapshot, autoPlay = resume)
+        }
+    }
+
+    private fun abandonRecapPreview() {
+        recapPreviewSession = null
+        recapPreviewToken++
+        if (_recapStoryAudioState.value != RecapStoryAudioState.Idle) {
+            _recapStoryAudioState.value = RecapStoryAudioState.Idle
+        }
+    }
+
+    private fun pauseRecapPreview(explicit: Boolean) {
+        val session = recapPreviewSession ?: return
+        localEngine.pause()
+        if (explicit) {
+            session.snapshot = session.snapshot.copy(explicitlyPaused = true)
+        }
+        _recapStoryAudioState.value = RecapStoryAudioState.Paused(
+            session.previewTrack.id,
+            session.previewTrack.title,
+        )
+    }
+
+    private fun restoreFromRecapForExplicitPlay(): Boolean {
+        val session = recapPreviewSession ?: return false
+        recapPreviewSession = null
+        recapPreviewToken++
+        _recapStoryAudioState.value = RecapStoryAudioState.Idle
+        val track = session.snapshot.track ?: run {
+            localEngine.stop()
+            return false
+        }
+        restoreTrackFromRecap(session.snapshot, autoPlay = true)
+        return true
+    }
+
+    private fun startRecapPreviewEngine(token: Long, track: LibraryTrack) {
+        val uri = track.uri ?: return
+        val settings = _uiState.value.settings
+        localEngine.setDuckGain(1.0f)
+        localEngine.playUri(
+            uri = uri,
+            trackId = track.id,
+            sourceCodec = track.codec,
+            sourceFormat = track.format,
+            dsdOutputMode = if (track.codec.isDsd()) DsdOutputMode.PCM_DECIMATE else settings.dsdOutputMode,
+            directDsd = false,
+            approvedDac = null,
+            allowDop = false,
+            fadeInMs = 350L,
+            startPositionMs = track.cueStartMs,
+            endPositionMs = track.cueEndMs,
+            onPosition = { _, _ -> },
+            onCompleted = {
+                mainHandler.post {
+                    if (recapPreviewToken != token) return@post
+                    recapPreviewSession?.finished = true
+                    _recapStoryAudioState.value = RecapStoryAudioState.Finished(track.id, track.title)
+                }
+            },
+            onError = {
+                mainHandler.post {
+                    if (recapPreviewToken != token) return@post
+                    recapPreviewSession?.finished = true
+                    _recapStoryAudioState.value = RecapStoryAudioState.Unavailable("Preview unavailable")
+                }
+            },
+        )
+    }
+
+    private fun restoreTrackFromRecap(snapshot: RecapPlaybackSnapshot, autoPlay: Boolean) {
+        val track = snapshot.track ?: return
+        val dur = snapshot.durationMs.coerceAtLeast(track.durationMs)
+        val safePos = snapshot.positionMs.coerceIn(0L, dur.coerceAtLeast(snapshot.positionMs).coerceAtLeast(0L))
+        if (dacItRx.get() != null || outgoing.get() != null || _uiState.value.receiverSnapshot.listening) return
+        if (!autoPlay || track.uri == null) {
+            restoredCheckpointPendingStartMs = snapshot.pendingRestorePosMs ?: safePos
+            listening.begin(track, safePos)
+            val pausedState = PlaybackState.Paused(safePos)
+            corePlayer.updatePlaybackState(pausedState)
+            _uiState.update {
+                it.copy(
+                    activeTrack = track,
+                    positionMs = safePos,
+                    durationMs = dur,
+                    isPlaying = false,
+                    playbackState = pausedState,
+                )
+            }
+            discordClient.onPlaybackChanged(track, playing = false, posMs = safePos, durMs = dur)
+            syncMediaSession(force = true)
+            return
+        }
+
+        restoredCheckpointPendingStartMs = null
+        val source = track.videoId?.let { TrackSource.YouTubeMusic(it) }
+            ?: TrackSource.LocalFile(path = track.uri.toString(), codec = track.codec)
+        corePlayer.loadSource(source, track.format)
+        val current = _uiState.value
+        playbackDsp.apply(current, current.settings, track)
+        val targetFmt = hardwareTargetFormatFor(track, current.settings)
+        val decimating = track.codec.isDsd() && current.settings.dsdOutputMode == DsdOutputMode.PCM_DECIMATE
+        corePlayer.setDsdDecimating(decimating)
+        val observedFacts = audioProbe.observeActiveOutputFacts(targetFmt)
+        corePlayer.reportOutputFacts(observedFacts)
+        listening.begin(track, safePos)
+        val playingState = PlaybackState.Playing(safePos, dur)
+        corePlayer.updatePlaybackState(playingState)
+        _uiState.update {
+            it.copy(
+                activeTrack = track,
+                positionMs = safePos,
+                durationMs = dur,
+                isPlaying = true,
+                playbackState = playingState,
+                outputFacts = observedFacts,
+                outputStatus = corePlayer.currentStatus(),
+            )
+        }
+        discordClient.onPlaybackChanged(track, playing = true, posMs = safePos, durMs = dur)
+        syncMediaSession(force = true)
+        localEngine.setDuckGain(1.0f)
+        localEngine.playUri(
+            uri = track.uri,
+            trackId = track.id,
+            sourceCodec = track.codec,
+            sourceFormat = track.format,
+            dsdOutputMode = current.settings.dsdOutputMode,
+            directDsd = false,
+            approvedDac = null,
+            allowDop = current.allowDopFallback,
+            fadeInMs = 250L,
+            gaplessBridge = if (!current.settings.playerUiStyle.isMechanicalGateStyle &&
+                !track.id.startsWith("byos:")
+            ) gaplessBridge else null,
+            automixBridge = if (!current.settings.playerUiStyle.isMechanicalGateStyle &&
+                !track.id.startsWith("byos:")
+            ) automixBridge else null,
+            startPositionMs = track.cueStartMs,
+            endPositionMs = track.cueEndMs,
+            onStreamStats = { bufMs, underruns ->
+                mainHandler.post { corePlayer.reportStreamStats(bufMs, underruns) }
+            },
+            onPosition = { pos, reportedDur ->
+                val currentActive = _uiState.value.activeTrack ?: track
+                listening.advance(currentActive.id, pos)
+                val effectiveDur = if (reportedDur > 0) reportedDur else currentActive.durationMs
+                val liveSt = _uiState.value
+                if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
+                    scrobbleManager.onPositionProgress(currentActive, pos, effectiveDur)
+                    val posState = PlaybackState.Playing(pos, effectiveDur)
+                    corePlayer.updatePlaybackState(posState)
+                    _uiState.update {
+                        it.copy(
+                            positionMs = pos,
+                            durationMs = effectiveDur,
+                            playbackState = posState,
+                        )
+                    }
+                    syncMediaSession(force = false)
+                    persistPlaybackCheckpoint(force = false)
+                } else if (effectiveDur > 0L && liveSt.durationMs != effectiveDur) {
+                    _uiState.update { it.copy(durationMs = effectiveDur) }
+                }
+            },
+            onCompleted = {
+                mainHandler.post {
+                    if (outgoing.get() != null) return@post
+                    if (streamJob?.isActive == true) {
+                        corePlayer.updatePlaybackState(PlaybackState.Stopped)
+                        _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
+                        syncMediaSession(force = true)
+                    } else onTrackFinished()
+                }
+            },
+            onError = { msg ->
+                mainHandler.post {
+                    appendProbeLog("Playback error: $msg")
+                    corePlayer.updatePlaybackState(PlaybackState.Stopped)
+                    _uiState.update {
+                        it.copy(
+                            isPlaying = false,
+                            playbackState = PlaybackState.Stopped,
+                            transientStatus = msg,
+                        )
+                    }
+                    syncMediaSession(force = true)
+                }
+            },
+        )
+        if (safePos > 0L) localEngine.seekTo(safePos)
+    }
+
     fun togglePlayPause(bypassMechanicalGate: Boolean = false) {
         if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
         if (outgoing.get() != null) return toggleSenderPause()
+        if (!_uiState.value.isPlaying && restoreFromRecapForExplicitPlay()) return
         streamJob?.cancel()
         val state = _uiState.value
         val track = state.activeTrack
@@ -3322,6 +3691,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         listening.flush()
         val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
+        if (recapPreviewSession != null) {
+            val snapshot = recapPreviewSession?.snapshot
+            abandonRecapPreview()
+            localEngine.stop()
+            if (snapshot?.track != null) {
+                restoreTrackFromRecap(snapshot.copy(positionMs = clamped, explicitlyPaused = true), autoPlay = false)
+                persistPlaybackCheckpoint(force = true)
+                return
+            }
+        }
         listening.seek(clamped)
         if (restoredCheckpointPendingStartMs != null) {
             restoredCheckpointPendingStartMs = clamped
@@ -3356,6 +3735,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             receiverServer.disconnectPeer("Stopped by user")
         }
         localEngine.setDuckGain(1.0f)
+        abandonRecapPreview()
         songReader?.close()
         songReader = null
         localEngine.stop()
@@ -4541,6 +4921,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
     val smartLyricSyncManager by lazy {
         app.dazzit.player.core.SmartLyricSyncManager(getApplication())
+    }
+
+    fun setSurfaceFinish(finish: app.dazzit.player.data.SurfaceFinish) {
+        viewModelScope.launch { settingsRepo.setSurfaceFinish(finish) }
     }
 
     fun setLiquidGlassEnabled(enabled: Boolean) {
@@ -5826,6 +6210,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (dacItRx.get() != null || outgoing.get() != null) return false
         val ok = receiverServer.start(controlPort, audioPort)
         if (ok) {
+            abandonRecapPreview()
             val snap = receiverServer.snapshot.value
             _uiState.update {
                 it.copy(
@@ -5887,6 +6272,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             _uiState.update { it.copy(transientStatus = "No USB AOA accessory attached") }
             return
         }
+        abandonRecapPreview()
         val app = getApplication<Application>()
         val manager = app.getSystemService(UsbManager::class.java)
         if (manager == null) {

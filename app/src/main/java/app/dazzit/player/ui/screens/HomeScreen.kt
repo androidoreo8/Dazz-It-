@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -135,7 +136,7 @@ fun HomeScreen(
             Row(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isObby) Color.Black else Color.Transparent)
+                    .background(if (isObby) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else Color.Transparent)
                     .browseAmbience(uiState.activeTrack?.uri),
             ) {
                 if (adaptive.useNavigationRail) {
@@ -165,7 +166,7 @@ fun HomeScreen(
                             app.dazzit.player.ui.hig.HigLargeTitleBar(
                                 title = "Home",
                                 collapseFraction = collapseFraction,
-                                modifier = Modifier.padding(top = 6.dp),
+                                modifier = Modifier.statusBarsPadding().padding(top = 6.dp),
                             )
                         }
                         BoxWithConstraints(

@@ -475,7 +475,7 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(if (isObbyShell) Color.Black else Color.Transparent)
+                    .background(if (isObbyShell) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else Color.Transparent)
                     .browseAmbience(uiState.activeTrack?.uri)
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center),

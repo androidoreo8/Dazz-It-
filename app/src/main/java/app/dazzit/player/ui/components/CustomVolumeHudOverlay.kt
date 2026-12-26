@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,7 +34,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -50,7 +50,7 @@ import kotlin.math.roundToInt
 
 /**
  * Emitted whenever a hardware volume button or explicit volume gesture requests
- * the in-app Apple-style volume capsule.
+ * the in-app volume capsule.
  */
 data class CustomVolumeHudEvent(
     val volume01: Float,
@@ -77,13 +77,15 @@ object CustomVolumeHudBus {
 
 /**
  * Apple Control Center-inspired full-bleed vertical volume capsule.
- * The white fill spans the entire pill width and fills 100% of the capsule at max volume.
+ * The accent fill spans the entire pill width and fills 100% of the capsule at max volume.
  * Zero blur/shadow passes so it stays silky smooth even on weak DAP chipsets.
  */
 @Composable
 fun CustomVolumeHudOverlay(
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.colorScheme
+    val animate = app.dazzit.player.ui.theme.LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val ctx = LocalContext.current
     val event by CustomVolumeHudBus.events.collectAsState()
     var visible by remember { mutableStateOf(false) }
@@ -109,16 +111,16 @@ fun CustomVolumeHudOverlay(
 
     val animatedVol by animateFloatAsState(
         targetValue = liveVol.coerceIn(0f, 1f),
-        animationSpec = spring(dampingRatio = 0.88f, stiffness = if (isDragging) 1400f else 540f),
-        label = "appleVolFill",
+        animationSpec = if (animate) spring(dampingRatio = 0.88f, stiffness = if (isDragging) 1400f else 540f) else androidx.compose.animation.core.snap(),
+        label = "volumeFill",
     )
     val pct = (liveVol * 100f).roundToInt().coerceIn(0, 100)
     val shape = RoundedCornerShape(22.dp)
 
     AnimatedVisibility(
         visible = visible,
-        enter = slideInHorizontally { it } + fadeIn(spring(stiffness = 500f)),
-        exit = slideOutHorizontally { it } + fadeOut(spring(stiffness = 520f)),
+        enter = if (animate) slideInHorizontally { it } + fadeIn(spring(stiffness = 500f)) else androidx.compose.animation.EnterTransition.None,
+        exit = if (animate) slideOutHorizontally { it } + fadeOut(spring(stiffness = 520f)) else androidx.compose.animation.ExitTransition.None,
         modifier = modifier,
     ) {
         Box(
@@ -126,13 +128,13 @@ fun CustomVolumeHudOverlay(
                 .width(56.dp)
                 .height(176.dp)
                 .clip(shape)
-                .background(Color(0xFF0A0A0D).copy(alpha = 0.82f))
+                .background(colors.surfaceContainerHigh.copy(alpha = 0.95f))
                 .border(
                     width = 0.75.dp,
                     brush = Brush.verticalGradient(
                         listOf(
-                            Color.White.copy(alpha = 0.24f),
-                            Color.White.copy(alpha = 0.06f),
+                            colors.onSurface.copy(alpha = 0.24f),
+                            colors.onSurface.copy(alpha = 0.06f),
                         )
                     ),
                     shape = shape,
@@ -158,12 +160,12 @@ fun CustomVolumeHudOverlay(
                 .testTag("custom_volume_hud_overlay"),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            // Full-bleed edge-to-edge white fill — occupies 100% of the capsule at max volume
+            // Full-bleed edge-to-edge accent fill — occupies 100% of the capsule at max volume
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .fillMaxHeight(animatedVol)
-                    .background(Color.White.copy(alpha = 0.96f)),
+                    .background(colors.primary),
             )
 
             // Crisp percentage anchored near bottom with automatic contrast flip
@@ -175,11 +177,14 @@ fun CustomVolumeHudOverlay(
             ) {
                 Text(
                     text = "$pct",
+                    modifier = Modifier
+                        .background(if (animatedVol >= 0.14f) colors.primary else colors.surfaceContainerHigh, shape)
+                        .padding(horizontal = 4.dp),
                     style = MonoSmStyle.copy(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     ),
-                    color = if (animatedVol >= 0.22f) Color(0xFF0A0A0D) else Color.White.copy(alpha = 0.92f),
+                    color = if (animatedVol >= 0.14f) colors.onPrimary else colors.onSurface,
                 )
             }
         }

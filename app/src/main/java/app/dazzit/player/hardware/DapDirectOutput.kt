@@ -6,6 +6,9 @@ import android.media.AudioFormat as AndroidFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
+import app.dazzit.player.core.AudioUiEnhancementPrefs
+import app.dazzit.player.core.HeadphoneJackOverride
+import java.lang.ref.WeakReference
 
 data class DapDirectConfig(
     val enabled: Boolean = false,
@@ -87,29 +90,45 @@ object DapDirectOutput {
             .apply()
     }
 
+    // Android port IDs only describe the current connection. Never persist them across boots.
+    private var selectedPort: Int? = null
+    private var currentTrack: WeakReference<AudioTrack>? = null
+
+    @Synchronized
+    fun routedDevice(): AudioDeviceInfo? = runCatching { currentTrack?.get()?.routedDevice }.getOrNull()
+
+    @Synchronized
     fun findPreferredInternalDapDevice(audioManager: AudioManager, context: Context? = null): AudioDeviceInfo? {
         val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val override = context?.let { app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(it).headphoneJackOverride }
-            ?: app.dazzit.player.core.HeadphoneJackOverride.AUTO
-        val wiredOutputs = outputs.filter {
-            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
-                it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                it.type == AudioDeviceInfo.TYPE_LINE_ANALOG ||
-                it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL
+        val mode = context?.let { AudioUiEnhancementPrefs.ensureLoaded(it).headphoneJackOverride }
+            ?: HeadphoneJackOverride.AUTO
+        val wired = outputs.filter { isWiredPort(it.type) }
+        val id = preferredPortId(
+            mode, wired.map { it.id }, selectedPort,
+            outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }?.id,
+            context?.let { loadConfig(it).enabled } == true,
+        )
+        return outputs.firstOrNull { it.id == id }
+    }
+
+    @Synchronized
+    fun selectPort(context: Context, port: AudioDeviceInfo): Boolean {
+        val mode = if (isWiredPort(port.type)) HeadphoneJackOverride.JACK else HeadphoneJackOverride.SPEAKER
+        val track = currentTrack?.get()?.takeIf { it.state == AudioTrack.STATE_INITIALIZED }
+        if (track != null && !runCatching { track.setPreferredDevice(port) }.getOrDefault(false)) return false
+        selectedPort = port.id.takeIf { mode == HeadphoneJackOverride.JACK }
+        AudioUiEnhancementPrefs.update(context) { it.copy(headphoneJackOverride = mode) }
+        return true
+    }
+
+    @Synchronized
+    fun refreshRoute(context: Context, manager: AudioManager, reset: Boolean = false) {
+        if (reset || manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.id == selectedPort }) {
+            selectedPort = null
         }
-        return when (override) {
-            app.dazzit.player.core.HeadphoneJackOverride.SPEAKER ->
-                outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-            // On DAPs with multiple phone outs (e.g. 3.5 mm SE + 4.4 mm / 2.5 mm balanced),
-            // pinning to firstOrNull() locks AudioTrack to 3.5 mm and breaks balanced POs.
-            app.dazzit.player.core.HeadphoneJackOverride.JACK,
-            app.dazzit.player.core.HeadphoneJackOverride.AUTO ->
-                if (wiredOutputs.size > 1) null
-                else outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES }
-                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET }
-                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_DIGITAL }
-                    ?: outputs.firstOrNull { it.type == AudioDeviceInfo.TYPE_LINE_ANALOG }
-        }
+        val track = currentTrack?.get() ?: return
+        val target = findPreferredInternalDapDevice(manager, context)
+        runCatching { track.setPreferredDevice(target) }
     }
 
     /**
@@ -156,19 +175,23 @@ object DapDirectOutput {
     /**
      * Configures an [AudioTrack] for internal DAP direct output when no USB DAC is preferred.
      */
+    @Synchronized
     fun configureAudioTrack(
         context: Context,
         audioManager: AudioManager,
         track: AudioTrack,
         hasUsbPreferred: Boolean,
     ): Boolean {
+        currentTrack = if (hasUsbPreferred) null else WeakReference(track)
         if (hasUsbPreferred) return false
-        val cfg = loadConfig(context)
-        if (!cfg.enabled) return false
-        val internalDev = findPreferredInternalDapDevice(audioManager, context) ?: return false
-        val routed = runCatching { track.setPreferredDevice(internalDev) }.getOrDefault(false)
-        applyVendorDirectHint(audioManager, cfg)
-        return routed
+        val target = findPreferredInternalDapDevice(audioManager, context)
+        val accepted = target != null && runCatching { track.setPreferredDevice(target) }.getOrDefault(false)
+        val config = loadConfig(context)
+        if (config.enabled && (target?.let { isWiredPort(it.type) }
+                ?: audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isWiredPort(it.type) })) {
+            applyVendorDirectHint(audioManager, config)
+        }
+        return accepted
     }
 
     /**
@@ -183,11 +206,13 @@ object DapDirectOutput {
 
     fun buildReport(context: Context, audioManager: AudioManager): DapDirectReport {
         val cfg = loadConfig(context)
-        val internalDev = findPreferredInternalDapDevice(audioManager, context)
+        val internalDev = routedDevice() ?: findPreferredInternalDapDevice(audioManager, context)
         val devName = internalDev?.let { dev ->
             val label = dev.productName?.toString()?.trim().orEmpty().ifBlank { "Wired Output" }
             "$label (type ${dev.type})"
-        } ?: "None detected"
+        } ?: if (audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { isWiredPort(it.type) }) {
+            "System-selected output"
+        } else "None detected"
         val api34 = Build.VERSION.SDK_INT >= 34
         val esVol = readEs9018HardwareVolume()
         val esGain = readEs9018Gain()
@@ -201,7 +226,7 @@ object DapDirectOutput {
                 if (besLoudness) append(" · Note: BesLoudness ON")
             }
             if (fiio.dsdNativeSupported) {
-                append(" · FiiO DSD${fiio.maxDsdRate} Native (fmt ${fiio.dsdAudioTrackFormat})")
+                append(" · DSD${fiio.maxDsdRate} Native (fmt ${fiio.dsdAudioTrackFormat})")
             }
             append(" · ")
             append(if (api34) "Android 14+ Bit-Perfect Mixer API available" else "Android ${Build.VERSION.RELEASE} (no mixer bit-perfect API)")
@@ -217,4 +242,19 @@ object DapDirectOutput {
             summary = summary,
         )
     }
+}
+
+internal fun isWiredPort(type: Int): Boolean =
+    AudioOutputController.classifyDeviceType(type) == OutputEndpointKind.WIRED
+
+internal fun preferredPortId(
+    mode: HeadphoneJackOverride,
+    wired: List<Int>,
+    selected: Int?,
+    speaker: Int?,
+    direct: Boolean,
+): Int? = when (mode) {
+    HeadphoneJackOverride.AUTO -> if (direct) wired.singleOrNull() else null
+    HeadphoneJackOverride.JACK -> selected?.takeIf { it in wired } ?: wired.singleOrNull()
+    HeadphoneJackOverride.SPEAKER -> speaker
 }

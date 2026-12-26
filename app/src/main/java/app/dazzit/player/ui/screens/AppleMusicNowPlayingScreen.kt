@@ -249,7 +249,7 @@ fun AppleMusicNowPlayingScreen(
             .testTag("apple_music_player_screen"),
     ) {
         // Solid tonal backing gradient + living Cider/Diffuse backdrop behind controls
-        app.dazzit.player.ui.components.AutomixPhasePill(
+        if (uiState.isPlaying) app.dazzit.player.ui.components.AutomixPhasePill(
             status = uiState.automixStatus,
             modifier = Modifier
                 .align(Alignment.TopCenter)

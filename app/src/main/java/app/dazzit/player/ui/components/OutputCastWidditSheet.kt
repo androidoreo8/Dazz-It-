@@ -296,13 +296,15 @@ fun OutputCastWidditSheet(
                         outputStatus = outputStatus,
                         endpoints = endpoints,
                         onSelectEndpoint = { ep ->
-                            selectedEndpointId = ep.id
                             val ok = controller.selectOutputEndpoint(ep.id)
-                            onSelectedOutputDevice(ep)
+                            if (ok) {
+                                selectedEndpointId = ep.id
+                                onSelectedOutputDevice(ep)
+                            }
                             feedbackBanner = if (ok) {
-                                "Routed audio output to ${ep.name}"
+                                "Requested ${ep.name}"
                             } else {
-                                "Selected ${ep.name} — use System Output Switcher if Android locks media route"
+                                "Try the system output switcher."
                             }
                             refreshNonce++
                         },

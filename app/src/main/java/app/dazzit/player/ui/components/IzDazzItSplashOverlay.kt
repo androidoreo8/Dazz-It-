@@ -104,7 +104,7 @@ fun IzDazzItSplashOverlay(
 
     LaunchedEffect(Unit) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (!motion.enabled) {
+        if (!motion.enabled || deepPerf) {
             onRevealGame()
             onFinished()
             return@LaunchedEffect

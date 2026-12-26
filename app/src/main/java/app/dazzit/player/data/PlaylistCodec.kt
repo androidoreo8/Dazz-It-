@@ -16,7 +16,7 @@ enum class PlaylistFormat(
     M3U8("m3u8", "M3U8 (UTF-8)", "application/vnd.apple.mpegurl"),
     PLS("pls", "PLS (Shoutcast)", "audio/x-scpls"),
     XSPF("xspf", "XSPF (XML Shareable)", "application/xspf+xml"),
-    WPL("wpl", "WPL (Windows Media)", "application/vnd.ms-wpl"),
+    WPL("wpl", "WPL playlist", "application/vnd.ms-wpl"),
     ASX("asx", "ASX (Advanced Stream)", "video/x-ms-asf"),
     JSPF("jspf", "JSPF (JSON Playlist)", "application/json"),
     CUE("cue", "CUE Sheet", "application/x-cue"),
