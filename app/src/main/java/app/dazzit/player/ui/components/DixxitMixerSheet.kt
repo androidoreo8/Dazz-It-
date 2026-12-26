@@ -175,7 +175,7 @@ fun DixxitMixerSheet(
                     }
                     Column {
                         Text(
-                            text = "Mixxit!",
+                            text = "MixxIt!",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                         )
@@ -190,13 +190,13 @@ fun DixxitMixerSheet(
                     onClick = onDismiss,
                     modifier = Modifier.testTag("dixxit_close_button"),
                 ) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Close Mixxit!")
+                    Icon(Icons.Outlined.Close, contentDescription = "Close MixxIt!")
                 }
             }
 
-            // Mixxit! live controls
+            // MixxIt! live controls
             app.dazzit.player.ui.hig.HigToggleRow(
-                title = "Live Mixxit!",
+                title = "Live MixxIt!",
                 subtitle = "Blend queued tracks with bass swap, vocal ducking, and filter sweep.",
                 checked = autoEnabled,
                 onCheckedChange = { enabled ->

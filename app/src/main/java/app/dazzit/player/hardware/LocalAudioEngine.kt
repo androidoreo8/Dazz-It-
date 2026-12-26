@@ -932,8 +932,39 @@ class LocalAudioEngine(
                         // Queue edits and gain changes during preload invalidate the old candidate.
                         if (ready != null && (gaplessEnabledRef.get() || automixBridge?.isEnabled() == true) &&
                             gaplessBridge?.peekNextCandidate(activeTrackId) == ready.candidate) {
+                            val wasMixing = mixDeck2Started
+                            val handedBpm = activeMixConfig?.song2Bpm
+                            val handedKey = automixBridge?.getKeyPairLabels(activeTrackId, ready.candidate.trackId)?.second
                             stopMixProducer()
-                            val carriedFrames = if (mixDeck2Started) mixDeck2FramesPlayed else 0L
+
+                            // Drain unread Deck 2 PCM buffered during overlap straight to AudioTrack (eliminates handover gap!)
+                            if (wasMixing && ready.sampleRate == sampleRate && ready.channels == channels) {
+                                val outTrack = track
+                                if (outTrack != null) {
+                                    val unreadLocal = (mixDeck2WriteLen - mixDeck2ReadPos).coerceAtLeast(0)
+                                    if (unreadLocal > 0) {
+                                        val tail = mixDeck2Buf.copyOfRange(mixDeck2ReadPos, mixDeck2WriteLen)
+                                        val gain = volumeRef.get() * duckGainTargetRef.get()
+                                        if (gain < 0.999f) for (i in tail.indices) tail[i] *= gain
+                                        runCatching { outTrack.write(tail, 0, tail.size, AudioTrack.WRITE_BLOCKING) }
+                                        mixDeck2FramesPlayed += (unreadLocal / ready.channels.coerceAtLeast(1))
+                                    }
+                                    val ringTail = mixRingBuf
+                                    if (ringTail != null && ringTail.available() > 0) {
+                                        val chunk = FloatArray(minOf(ringTail.available(), 32_768))
+                                        val gain = volumeRef.get() * duckGainTargetRef.get()
+                                        while (ringTail.available() > 0 && !stopRequested.get()) {
+                                            val n = ringTail.read(chunk, 0, chunk.size)
+                                            if (n <= 0) break
+                                            if (gain < 0.999f) for (i in 0 until n) chunk[i] *= gain
+                                            runCatching { outTrack.write(chunk, 0, n, AudioTrack.WRITE_BLOCKING) }
+                                            mixDeck2FramesPlayed += (n / ready.channels.coerceAtLeast(1))
+                                        }
+                                    }
+                                }
+                            }
+
+                            val carriedFrames = if (wasMixing) mixDeck2FramesPlayed else 0L
                             val carriedPosMs = if (carriedFrames > 0L && ready.sampleRate > 0) {
                                 (carriedFrames * 1000L) / ready.sampleRate
                             } else 0L
@@ -955,13 +986,23 @@ class LocalAudioEngine(
                             sampleRate = ready.sampleRate
                             channels = ready.channels
                             pcmEncoding = ready.pcmEncoding
-                            sawInputEos = mixDeck2InputEos && mixDeck2Started
-                            sawOutputEos = mixDeck2OutputEos && mixDeck2Started
+                            sawInputEos = mixDeck2InputEos && wasMixing
+                            sawOutputEos = mixDeck2OutputEos && wasMixing
                             preloadAttempted = false
                             seekHeadBaseFrames = track?.let { it.playbackHeadPosition.toLong() and 0xFFFFFFFFL } ?: 0L
                             playedFrames = carriedFrames
                             lastPosReport = -1L
                             resetAutomixState()
+                            if (wasMixing && automixBridge != null) {
+                                automixBridge.onStatus(
+                                    app.dazzit.player.core.AutomixStatus(
+                                        enabled = automixBridge.isEnabled(),
+                                        handedOver = true,
+                                        bpmFrom = handedBpm,
+                                        keyFrom = handedKey,
+                                    )
+                                )
+                            }
                             gaplessBridge?.onGaplessTransitioned(activeTrackId, durationMs)
                             onPosition(carriedPosMs, durationMs)
                         } else {
@@ -980,6 +1021,9 @@ class LocalAudioEngine(
 
                     val seekTo = seekRequestMs.getAndSet(null)
                     if (seekTo != null) {
+                        // CRITICAL: Stop Deck 2 producer thread BEFORE releasing preloaded codec,
+                        // otherwise scrubbing breaks MixxIt! permanently for the rest of the track.
+                        resetAutomixState()
                         preloaded?.releaseQuietly()
                         preloaded = null
                         preloadAttempted = false
@@ -1222,19 +1266,9 @@ class LocalAudioEngine(
                                                 }
                                                 if (sample.song2Active) {
                                                     mixDeck2Started = true
-                                                    val rawDeck2 = readMixDeck2Samples(mixReady, floatSamples.size)
-                                                    val deck2 = if (!mixShedHeavyFx && kotlin.math.abs(sample.song2TempoRatio - 1f) > 0.015f) {
-                                                        val stretcher = if (mixWsola != null && mixWsolaSr == sampleRate && mixWsolaCh == channels) {
-                                                            mixWsola!!
-                                                        } else {
-                                                            app.dazzit.player.core.AutomixWsolaStretcher(sampleRate, channels).also {
-                                                                mixWsola = it; mixWsolaSr = sampleRate; mixWsolaCh = channels
-                                                            }
-                                                        }
-                                                        stretcher.stretch(rawDeck2, rawDeck2.size, floatSamples.size, sample.song2TempoRatio)
-                                                    } else {
-                                                        rawDeck2
-                                                    }
+                                                    // Keep Deck 2 clean through AutomixResampler only (stateless per-buffer
+                                                    // Hann WSOLA caused periodic clicking / electric-fan flutter).
+                                                    val deck2 = readMixDeck2Samples(mixReady, floatSamples.size)
                                                     val loudGain2 = activeAutomix.getDeck2LoudnessGain(activeTrackId, mixReady.candidate.trackId)
                                                     mixFilter2.process(deck2, deck2.size, channels, sampleRate, sample.song2Mutes, lp2Hz, lpQ)
                                                     app.dazzit.player.core.mixAutomixBuffers(

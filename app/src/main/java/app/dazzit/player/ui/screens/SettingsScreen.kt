@@ -1138,7 +1138,7 @@ fun SettingsScreen(
                                     )
                                     SettingsNavRow(
                                         icon = Icons.Outlined.GraphicEq,
-                                        title = "Mixxit!",
+                                        title = "MixxIt!",
                                         value = "Auto & Custom",
                                         onClick = { showDixxitSheet = true },
                                         tag = "settings_open_dixxit_button",

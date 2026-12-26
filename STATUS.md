@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.12-nightly.8: Fix `MixxIt!` Scrubbing, Electric-Fan Clicks, Handover Gap & Transient ReChord-Style Pill
+
+- **Fixed scrub/seek killing `MixxIt!` (`LocalAudioEngine.kt`):** Called `resetAutomixState()` inside `if (seekTo != null)` *before* releasing `preloaded`, stopping `dazzit-automix-deck2` cleanly so scrubbing into the outro no longer destroys Deck 2's codec under a live background thread.
+- **Fixed clicking / "electric fan" flutter (`LocalAudioEngine.kt`):** Removed the stateless per-buffer Hann `AutomixWsolaStretcher` call that reset its overlap window every audio buffer (causing periodic ~22–44 Hz amplitude dips/clicks). Transitions now blend cleanly through `AutomixResampler` + smooth biquad filters + equal-power gains.
+- **Fixed audible playback gap on handoff (`LocalAudioEngine.kt`):** Drains every unread pre-decoded Deck 2 sample from `mixDeck2Buf` and `mixRingBuf` directly to `AudioTrack` right at handover instead of discarding ~450 ms of buffered audio.
+- **Transient ReChord-style **`MixxIt!`** pill (`AutomixPhasePill.kt`, `AutomixEngine.kt`):** Renamed UI branding strictly to **`MixxIt!`** (case-sensitive). Pill is no longer persistent — appears only when analysing the next track, briefly on armed preview, inside the final `12 s` countdown / active transition phases, and briefly as **`Handed off`** (~2.6 s) before auto-hiding.
+
 ## v1.0.12-nightly.7: Fix `Mixxit!` Live Toggle Sync, Tier-A Bypass & Always-Visible Armed Pill
 
 - **Fixed silent toggle bug (`DazzitViewModel.kt`):** Collected `DixxitMixStore.autoEnabledFlow` so toggling **Live Mixxit!** ON immediately updates `uiState.automixStatus.enabled`, runs BPM/Key/loudness profiling right away (instead of waiting until the next track), and populates the pill with `BPM → BPM · Key → Key`.

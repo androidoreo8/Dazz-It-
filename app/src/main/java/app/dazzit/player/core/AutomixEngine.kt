@@ -108,6 +108,7 @@ data class AutomixStatus(
     val enabled: Boolean = false,
     val inMix: Boolean = false,
     val ready: Boolean = false,
+    val handedOver: Boolean = false,
     val startsInSec: Int? = null,
     val phaseLabel: String = "",
     val bpmFrom: Float? = null,
