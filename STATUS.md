@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.14-nightly.3 - Edge Deck portrait vinyl scale & tonearm geometry (nightly, code 127)
+
+- Matched Edge Deck portrait vinyl disc framing to full-bleed top-to-bottom left-cropped proportions (~35% left crop, right rim ~76% width, spindle and label kept visible across phones and tablets).
+- Kept Edge Deck's own bottom-right gimbal tonearm design and rescaled its pivot/reach to track grooves cleanly (`0%–100%`) and park off-disc.
+- Verified: `:app:compileDebugKotlin` and `VinylEdgeWidditR2rSquigTest` (8/8) passed.
+
 ## v1.0.14-nightly.2 - Whole-app review fixes, MainActivity split & Earmagination wiring (nightly, code 126)
 
 - Split Home, Library, and Settings out of `MainActivity.onCreate` to clear the 64 KB JVM bytecode limit.

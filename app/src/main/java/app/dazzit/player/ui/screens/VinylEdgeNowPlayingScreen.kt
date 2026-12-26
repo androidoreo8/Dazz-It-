@@ -182,9 +182,11 @@ internal data class EdgeTonearmGeometry(
 
 /**
  * Pure geometry solver for the Vinyl Edge Deck:
- * - Vinyl vertical diameter = 80% of full screen height starting from y = 0.
- * - Vinyl peak rightmost edge = 80% of full screen width.
- * - Effective tonearm length guarantees both outer lead-in and inner run-out grooves are reachable.
+ * - Portrait: oversized left-cropped disc filling from y = 0 down to ~84% of height (capped so the
+ *   left crop stays ~35% on taller phones) with the right rim at 76% of screen width.
+ * - Landscape: cropped disc anchored on the left to leave room on the right for split controls.
+ * - Tonearm: Edge Deck's bottom-right gimbal mount scaled mathematically relative to the disc
+ *   center and radius so the stylus tracks outer -> inner grooves cleanly from 0% to 100%.
  */
 internal fun computeEdgeTonearmGeometry(
     widthPx: Float,
@@ -193,20 +195,33 @@ internal fun computeEdgeTonearmGeometry(
     val wPx = widthPx.coerceAtLeast(1f)
     val hPx = heightPx.coerceAtLeast(1f)
     val isLandscape = wPx > hPx * 1.1f
-    val topInsetPx = if (isLandscape) hPx * 0.05f else hPx * 0.06f
-    val discRadiusPx = (if (isLandscape) hPx * 0.44f else hPx * 0.42f).coerceAtLeast(1f)
+    val discRadiusPx = (
+        if (isLandscape) {
+            hPx * 0.44f
+        } else {
+            min(hPx * 0.42f, wPx * 0.585f)
+        }
+        ).coerceAtLeast(1f)
     val discCenter = Offset(
         // In landscape, anchor the cropped vinyl firmly to the LEFT edge leaving room on the right for title/lyrics/controls.
-        x = if (isLandscape) discRadiusPx * 0.42f else wPx * 0.82f - discRadiusPx,
-        y = topInsetPx + discRadiusPx,
+        x = if (isLandscape) discRadiusPx * 0.42f else wPx * 0.76f - discRadiusPx,
+        y = if (isLandscape) hPx * 0.05f + discRadiusPx else discRadiusPx,
     )
     val labelRadiusPx = discRadiusPx * 0.42f
     val rOuterGroove = discRadiusPx * 0.94f
     val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
     // Bottom-right gimbal mount sweeping up-left across outer -> inner grooves
     val pivot = Offset(
-        x = if (isLandscape) (discCenter.x + discRadiusPx * 1.24f).coerceAtMost(wPx * 0.56f) else wPx * 0.88f,
-        y = if (isLandscape) hPx * 0.78f else hPx * 0.80f,
+        x = if (isLandscape) {
+            (discCenter.x + discRadiusPx * 1.24f).coerceAtMost(wPx * 0.56f)
+        } else {
+            (discCenter.x + discRadiusPx * 1.18f).coerceAtMost(wPx * 0.89f)
+        },
+        y = if (isLandscape) {
+            hPx * 0.78f
+        } else {
+            (discCenter.y + discRadiusPx * 0.68f).coerceAtMost(hPx * 0.72f)
+        },
     )
     val d = hypot(discCenter.x - pivot.x, discCenter.y - pivot.y)
     // Ensure arm reaches both rInnerGroove and rOuterGroove cleanly on any aspect ratio
@@ -299,6 +314,7 @@ fun VinylEdgeNowPlayingScreen(
     onCancelMechanicalPlayback: () -> Unit = {},
 ) {
     val motion = LocalDazzitMotion.current
+    val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val scope = rememberCoroutineScope()
@@ -537,8 +553,9 @@ fun VinylEdgeNowPlayingScreen(
         onSheetDragDelta = onSheetDragDelta,
         onSheetDragEnd = onSheetDragEnd,
         onSheetDragCancel = onSheetDragCancel,
-        // Use AnalogNowPlayingShell's split landscape UI matching Full Platter (left stage + right controls)
-        unclippedFullScreenStage = false,
+        // Portrait uses full-bleed unclipped stage so the oversized vinyl starts at y = 0;
+        // landscape keeps AnalogNowPlayingShell's split layout (left stage + right controls).
+        unclippedFullScreenStage = !adaptive.useSplitLandscapeLayout,
         stageVisual = { _, _, _ ->
             BoxWithConstraints(
                 modifier = Modifier
@@ -569,7 +586,11 @@ fun VinylEdgeNowPlayingScreen(
                 val seekBarRightX = (wPx * 0.96f).coerceAtLeast(discRadiusPx)
                 val seekBarLeftX = (seekBarRightX - discRadiusPx).coerceAtLeast(0f)
                 val seekBarTopY = (pivot.y - armLengthPx * 0.35f).coerceAtLeast(0f)
-                val seekBarBottomY = (hPx * 0.96f).coerceAtLeast(seekBarTopY + 48f)
+                val seekBarBottomY = if (adaptive.useSplitLandscapeLayout) {
+                    (hPx * 0.96f).coerceAtLeast(seekBarTopY + 48f)
+                } else {
+                    (pivot.y + discRadiusPx * 0.12f).coerceIn(seekBarTopY + 48f, hPx * 0.96f)
+                }
 
                 val slideOffsetPx = swapSlideRatio.value * wPx * 0.7f
                 val activeCenter = Offset(discCenter.x + slideOffsetPx, discCenter.y)

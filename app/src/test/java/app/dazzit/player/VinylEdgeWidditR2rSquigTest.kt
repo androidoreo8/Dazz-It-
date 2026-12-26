@@ -34,9 +34,12 @@ import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.screens.EDGE_ARM_INNER_DEG
 import app.dazzit.player.ui.screens.EDGE_ARM_OUTER_DEG
 import app.dazzit.player.ui.screens.EDGE_ARM_PARKED_DEG
+import app.dazzit.player.ui.screens.computeEdgeTonearmGeometry
 import app.dazzit.player.ui.screens.edgeSeekProgressFromTouchX
+import app.dazzit.player.ui.screens.edgeStylusTipOffset
 import app.dazzit.player.ui.screens.edgeTonearmTargetAngleDeg
 import app.dazzit.player.ui.screens.isPointInEdgeInvisibleSeekBar
+import app.dazzit.player.ui.screens.solveEdgeTonearmAngleDeg
 import app.dazzit.player.ui.theme.XmbBackdropResolver
 import app.dazzit.player.ui.theme.XmbColorTheme
 import app.dazzit.player.ui.theme.XmbGradientVariant
@@ -192,6 +195,46 @@ class VinylEdgeWidditR2rSquigTest {
 
         assertTrue(isPointInEdgeInvisibleSeekBar(Offset(200f, 310f), 60f, 360f, 260f, 360f))
         assertFalse(isPointInEdgeInvisibleSeekBar(Offset(200f, 120f), 60f, 360f, 260f, 360f))
+    }
+
+    @Test
+    fun vinylEdgePortraitAndLandscapeGeometryKeepStylusOnGrooves() {
+        val ref = computeEdgeTonearmGeometry(widthPx = 1428f, heightPx = 2000f)
+        assertEquals(0f, ref.discCenter.y - ref.discRadiusPx, 1f)
+        assertEquals(0.835f, (ref.discCenter.y + ref.discRadiusPx) / 2000f, 0.01f)
+        assertEquals(0.76f, (ref.discCenter.x + ref.discRadiusPx) / 1428f, 0.005f)
+        val refLeftCrop = -(ref.discCenter.x - ref.discRadiusPx) / (ref.discRadiusPx * 2f)
+        assertEquals(0.35f, refLeftCrop, 0.02f)
+
+        val viewports = listOf(
+            1428f to 2000f, // reference portrait
+            1600f to 2560f, // Legion Y700 portrait
+            1080f to 2400f, // tall phone portrait
+            480f to 640f,   // compact DAP portrait
+            489f to 390f,   // split-landscape stage on 844x390
+            844f to 390f,   // wide landscape
+        )
+        for ((w, h) in viewports) {
+            val g = computeEdgeTonearmGeometry(widthPx = w, heightPx = h)
+            val isLand = w > h * 1.1f
+            if (!isLand) {
+                assertEquals("Top edge on ${w}x$h", 0f, g.discCenter.y - g.discRadiusPx, 1f)
+                assertEquals("Right rim on ${w}x$h", 0.76f, (g.discCenter.x + g.discRadiusPx) / w, 0.005f)
+                assertTrue("Spindle stays on-screen on ${w}x$h", g.discCenter.x > 0f)
+                assertTrue("Pivot stays right of vinyl rim on ${w}x$h", g.pivot.x > g.discCenter.x + g.discRadiusPx)
+            }
+            for (progress in listOf(0f, 0.25f, 0.5f, 0.75f, 1f)) {
+                val targetR = g.rOuterGroove + progress * (g.rInnerGroove - g.rOuterGroove)
+                val solvedDeg = solveEdgeTonearmAngleDeg(g.pivot, g.discCenter, g.effectiveArmLenPx, targetR)
+                assertNotNull("Groove angle solvable at p=$progress on ${w}x$h", solvedDeg)
+                val tip = edgeStylusTipOffset(g.pivot, g.effectiveArmLenPx, solvedDeg!!)
+                val actualR = kotlin.math.hypot(tip.x - g.discCenter.x, tip.y - g.discCenter.y)
+                assertEquals("Stylus lands on groove at p=$progress on ${w}x$h", targetR, actualR, 1.5f)
+            }
+            val parkedTip = edgeStylusTipOffset(g.pivot, g.effectiveArmLenPx, g.parkedAngleDeg)
+            val parkedDist = kotlin.math.hypot(parkedTip.x - g.discCenter.x, parkedTip.y - g.discCenter.y)
+            assertTrue("Parked stylus clears disc rim on ${w}x$h", parkedDist > g.discRadiusPx)
+        }
     }
 
     // 4. Full Sony PS3 XMB 14-color palette & 5 canonical gradients
