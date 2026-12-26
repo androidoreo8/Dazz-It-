@@ -3,7 +3,6 @@ package app.dazzit.player.ui.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +66,7 @@ import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.hig.higMaterial
+import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.rememberHigColors
@@ -131,24 +131,6 @@ fun ObbyFloatingIconNavBar(
         }.coerceAtLeast(0)
     }
 
-    // Dual-edge spring morph: leading edge darts ahead while trailing edge catches up
-    val startEdge = remember { Animatable(selectedIndex.toFloat()) }
-    val endEdge = remember { Animatable((selectedIndex + 1).toFloat()) }
-    LaunchedEffect(selectedIndex, motion.enabled) {
-        val targetStart = selectedIndex.toFloat()
-        val targetEnd = (selectedIndex + 1).toFloat()
-        if (!motion.enabled) {
-            startEdge.snapTo(targetStart)
-            endEdge.snapTo(targetEnd)
-        } else {
-            val movingRight = targetStart > startEdge.value
-            val leadSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 560f)
-            val trailSpec = spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
-            launch { startEdge.animateTo(targetStart, if (movingRight) trailSpec else leadSpec) }
-            launch { endEdge.animateTo(targetEnd, if (movingRight) leadSpec else trailSpec) }
-        }
-    }
-
     val itemWidthDp = 56.dp
     val itemSpacingDp = 10.dp
     val stepDp = itemWidthDp + itemSpacingDp
@@ -170,21 +152,15 @@ fun ObbyFloatingIconNavBar(
                 .padding(horizontal = 10.dp, vertical = 8.dp)
                 .testTag("obby_floating_nav_bar"),
         ) {
-            // Liquid morphing highlight pill sliding behind active icon
-            val leftPxFactor = startEdge.value
-            val rightPxFactor = endEdge.value
-            val widthSpan = (rightPxFactor - leftPxFactor).coerceAtLeast(0.85f)
-            Box(
-                modifier = Modifier
-                    .height(40.dp)
-                    .width(itemWidthDp + (stepDp * (widthSpan - 1f)).coerceAtLeast(0.dp))
-                    .graphicsLayer {
-                        translationX = leftPxFactor * stepDp.toPx()
-                    }
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
-            )
             Row(
+                modifier = Modifier.navSelection(
+                    index = selectedIndex,
+                    step = stepDp,
+                    width = itemWidthDp,
+                    height = HigSpacing.x5,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    inset = 0.dp,
+                ),
                 horizontalArrangement = Arrangement.spacedBy(itemSpacingDp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -197,12 +173,12 @@ fun ObbyFloatingIconNavBar(
                     )
                     val iconScale by animateFloatAsState(
                         targetValue = if (isSelected) 1.08f else 1f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+                        animationSpec = motion.springSpec(0.90f, 520f),
                         label = "obbyNavScale_$label",
                     )
                     Box(
                         modifier = Modifier
-                            .size(width = itemWidthDp, height = 40.dp)
+                            .size(width = itemWidthDp, height = HigSpacing.minTouch)
                             .clip(CircleShape)
                             .semantics {
                                 contentDescription = label
@@ -214,7 +190,7 @@ fun ObbyFloatingIconNavBar(
                                     action()
                                 },
                                 role = Role.Tab,
-                                pressedScale = 0.92f,
+                                pressedScale = 0.97f,
                             )
                             .testTag("obby_nav_${label.lowercase()}"),
                         contentAlignment = Alignment.Center,

@@ -2,7 +2,6 @@ package app.dazzit.player.ui.hig
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,6 +34,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -170,6 +171,8 @@ fun HigSegmentedControl(
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val safeIndex = selectedIndex.coerceIn(0, options.lastIndex)
+    val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val latestIndex by rememberUpdatedState(safeIndex)
     val latestOnSelect by rememberUpdatedState(onSelect)
     val trackShape = remember { ContinuousRoundedShape(9.dp) }
     val thumbShape = remember { ContinuousRoundedShape(7.dp) }
@@ -189,7 +192,7 @@ fun HigSegmentedControl(
         val thumbOffsetX = remember { Animatable(safeIndex * segmentWidthPx) }
         var lastScrubIndex by remember { mutableIntStateOf(safeIndex) }
 
-        LaunchedEffect(safeIndex, segmentWidthPx) {
+        LaunchedEffect(safeIndex, segmentWidthPx, motion) {
             lastScrubIndex = safeIndex
             val targetPx = safeIndex * segmentWidthPx
             if (motion.enabled) {
@@ -202,18 +205,21 @@ fun HigSegmentedControl(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(options.size, segmentWidthPx) {
+                .pointerInput(options.size, segmentWidthPx, motion, direction) {
                     val tracker = VelocityTracker()
+                    var dragPx = 0f
                     detectHorizontalDragGestures(
                         onDragStart = {
                             tracker.resetTracking()
+                            dragPx = thumbOffsetX.value
                             lastScrubIndex = (thumbOffsetX.value / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
                             scope.launch { thumbOffsetX.stop() }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
                             tracker.addPosition(change.uptimeMillis, change.position)
-                            val nextPx = (thumbOffsetX.value + dragAmount).coerceIn(0f, maxOffsetPx)
+                            dragPx += dragAmount * direction
+                            val nextPx = dragPx.coerceIn(0f, maxOffsetPx)
                             scope.launch { thumbOffsetX.snapTo(nextPx) }
                             val hoverIdx = (nextPx / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
                             if (hoverIdx != lastScrubIndex) {
@@ -222,10 +228,10 @@ fun HigSegmentedControl(
                             }
                         },
                         onDragEnd = {
-                            val vx = tracker.calculateVelocity().x
-                            val projected = thumbOffsetX.value + projectMomentumPx(vx, decelerationRate = 0.992f)
+                            val vx = tracker.calculateVelocity().x * direction
+                            val projected = dragPx.coerceIn(0f, maxOffsetPx) + projectMomentumPx(vx, decelerationRate = 0.992f)
                             val targetIdx = (projected / segmentWidthPx).roundToInt().coerceIn(0, options.lastIndex)
-                            if (targetIdx != safeIndex) {
+                            if (targetIdx != latestIndex) {
                                 latestOnSelect(targetIdx)
                             }
                             scope.launch {
@@ -242,7 +248,7 @@ fun HigSegmentedControl(
                         },
                         onDragCancel = {
                             scope.launch {
-                                thumbOffsetX.animateTo(safeIndex * segmentWidthPx, motion.smoothSpringSpec())
+                                thumbOffsetX.animateTo(latestIndex * segmentWidthPx, motion.smoothSpringSpec())
                             }
                         },
                     )
@@ -250,7 +256,7 @@ fun HigSegmentedControl(
         ) {
             Box(
                 modifier = Modifier
-                    .graphicsLayer { translationX = thumbOffsetX.value }
+                    .graphicsLayer { translationX = direction * thumbOffsetX.value }
                     .width(segmentWidth)
                     .fillMaxHeight()
                     .shadow(elevation = 1.dp, shape = thumbShape, clip = false)
@@ -270,7 +276,7 @@ fun HigSegmentedControl(
                             .fillMaxHeight()
                             .clip(thumbShape)
                             .semantics { selected = isSelected }
-                            .clickable(
+                            .higPressable(
                                 role = Role.Tab,
                                 onClick = {
                                     if (!isSelected) {

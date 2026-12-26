@@ -72,7 +72,7 @@ object ArtworkLoader {
 
     internal fun resolveSongCacheCoverFile(cacheDir: File, uriPath: String?): File? {
         if (uriPath.isNullOrBlank()) return null
-        val songsPrefix = File(cacheDir, "songs").path + "/"
+        val songsPrefix = File(cacheDir, "songs").path + File.separator
         if (!uriPath.startsWith(songsPrefix)) return null
         val audioFile = File(uriPath)
         if (audioFile.name != "audio") return null

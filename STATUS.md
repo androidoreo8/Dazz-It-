@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.12-nightly.9: Navigation and segmented controls
+
+- Daxx and Obby share a draw-time selection capsule with interruptible springs. Obby tabs have 44 dp targets. Daxx bar and rail icons respond without a delay.
+- Segmented controls track drag deltas independently of frame updates, mirror RTL gestures and cancel to the latest selection.
+- Debug APK built. Inspected Daxx Settings and Obby Library on the API 37 phone emulator. Compact hardware and tablet layouts were not verified.
+- All 153 Rust tests passed. Clippy stopped scripts/check.sh on unused Rust code. Fixed the artwork cache prefix on Windows using File.separator. All 317 Android tests passed with Java 21 and one Gradle worker. Rebuilt the debug APK.
+
 ## v1.0.12-nightly.8: Fix `MixxIt!` Scrubbing, Electric-Fan Clicks, Handover Gap & Transient ReChord-Style Pill
 
 - **Fixed scrub/seek killing `MixxIt!` (`LocalAudioEngine.kt`):** Called `resetAutomixState()` inside `if (seekTo != null)` *before* releasing `preloaded`, stopping `dazzit-automix-deck2` cleanly so scrubbing into the outro no longer destroys Deck 2's codec under a live background thread.

@@ -9,7 +9,6 @@ import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -21,7 +20,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -131,7 +129,6 @@ import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.abs
@@ -1648,45 +1645,15 @@ fun StitchPrimaryNavBar(
             val collapsingOtherTabWidth = lerp(tabFullWidth, 0.dp, effectiveCollapse)
             val inlineMiniWidth = (totalWidth - leftAnchorTabWidth - (collapsingOtherTabWidth * (tabCount - 1))).coerceAtLeast(0.dp)
 
-            // Dual-edge liquid morphing selection capsule (matches ObbyFloatingIconNavBar physics)
-            val selectedTabIndex = activeTab.ordinal
-            val pillStartEdge = remember { Animatable(selectedTabIndex.toFloat()) }
-            val pillEndEdge = remember { Animatable((selectedTabIndex + 1).toFloat()) }
-            LaunchedEffect(selectedTabIndex, motion.enabled) {
-                val targetStart = selectedTabIndex.toFloat()
-                val targetEnd = (selectedTabIndex + 1).toFloat()
-                if (!motion.enabled) {
-                    pillStartEdge.snapTo(targetStart)
-                    pillEndEdge.snapTo(targetEnd)
-                } else {
-                    val movingRight = targetStart > pillStartEdge.value
-                    val leadSpec = spring<Float>(dampingRatio = 0.78f, stiffness = 560f)
-                    val trailSpec = spring<Float>(dampingRatio = 0.86f, stiffness = 340f)
-                    launch { pillStartEdge.animateTo(targetStart, if (movingRight) trailSpec else leadSpec) }
-                    launch { pillEndEdge.animateTo(targetEnd, if (movingRight) leadSpec else trailSpec) }
-                }
-            }
             val indicatorAlpha = (1f - effectiveCollapse * 2.5f).coerceIn(0f, 1f)
-            if (indicatorAlpha > 0.01f) {
-                val pillInsetH = 8.dp
-                val pillHeight = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp)
-                val span = (pillEndEdge.value - pillStartEdge.value).coerceAtLeast(0.85f)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .height(pillHeight)
-                        .width((tabFullWidth * span - pillInsetH * 2).coerceAtLeast(24.dp))
-                        .graphicsLayer {
-                            alpha = indicatorAlpha
-                            translationX = pillStartEdge.value * tabFullWidth.toPx() + pillInsetH.toPx()
-                        }
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)),
-                )
-            }
-
             Row(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().navSelection(
+                    index = activeTab.ordinal,
+                    step = tabFullWidth,
+                    width = (tabFullWidth - 16.dp).coerceAtLeast(24.dp),
+                    height = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f * indicatorAlpha),
+                ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PrimaryNavTab.entries.forEach { tab ->
@@ -1700,32 +1667,11 @@ fun StitchPrimaryNavBar(
                         collapsingOtherTabWidth
                     }
                     if (slotWidth > 1.dp) {
-                        val morphProgress = remember(tab) { Animatable(0f) }
-                        val wantPlayerMorph = selected && !disablePlayerTrigger
-                        LaunchedEffect(wantPlayerMorph, motion.enabled) {
-                            if (wantPlayerMorph) {
-                                if (motion.enabled) {
-                                    if (morphProgress.value < 0.05f) {
-                                        delay(motion.duration(110).toLong())
-                                    }
-                                    morphProgress.animateTo(
-                                        targetValue = 1f,
-                                        animationSpec = motion.tweenSpec(520),
-                                    )
-                                } else {
-                                    morphProgress.snapTo(1f)
-                                }
-                            } else {
-                                if (motion.enabled) {
-                                    morphProgress.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec = motion.tweenSpec(260),
-                                    )
-                                } else {
-                                    morphProgress.snapTo(0f)
-                                }
-                            }
-                        }
+                        val morphProgress = animateFloatAsState(
+                            targetValue = if (selected && !disablePlayerTrigger) 1f else 0f,
+                            animationSpec = motion.springSpec(0.96f, 420f),
+                            label = "navMorph_${tab.name}",
+                        )
                         val targetTint = when {
                             disablePlayerTrigger && isCollapsedAnchor -> MaterialTheme.colorScheme.onSurface
                             selected -> MaterialTheme.colorScheme.primary
@@ -1733,12 +1679,12 @@ fun StitchPrimaryNavBar(
                         }
                         val tint by animateColorAsState(
                             targetValue = targetTint,
-                            animationSpec = motion.tweenSpec(220),
+                            animationSpec = motion.springSpec(0.90f, 520f),
                             label = "navTint_${tab.name}",
                         )
                         val iconScale by animateFloatAsState(
                             targetValue = if (selected && !disablePlayerTrigger) 1.06f else 1f,
-                            animationSpec = motion.springSpec(0.86f, 360f),
+                            animationSpec = motion.springSpec(0.90f, 520f),
                             label = "navScale_${tab.name}",
                         )
                         val tabAlpha = if (!collapsedMiniplayerVisible || isCollapsedAnchor) {
@@ -1764,7 +1710,7 @@ fun StitchPrimaryNavBar(
                                         scaleY = s
                                     }
                                 }
-                                .then(if (clickableEnabled) Modifier.applePressScale(0.93f) else Modifier)
+                                .then(if (clickableEnabled) Modifier.applePressScale(0.97f) else Modifier)
                                 .clickable(
                                     enabled = clickableEnabled,
                                     interactionSource = interactionSource,
@@ -2177,44 +2123,24 @@ fun StitchPrimaryNavRail(
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = tab == activeTab
-            val morphProgress = remember(tab) { Animatable(0f) }
-            LaunchedEffect(selected, motion.enabled) {
-                if (selected) {
-                    if (motion.enabled) {
-                        if (morphProgress.value < 0.05f) {
-                            delay(motion.duration(110).toLong())
-                        }
-                        morphProgress.animateTo(
-                            targetValue = 1f,
-                            animationSpec = motion.tweenSpec(520),
-                        )
-                    } else {
-                        morphProgress.snapTo(1f)
-                    }
-                } else {
-                    if (motion.enabled) {
-                        morphProgress.animateTo(
-                            targetValue = 0f,
-                            animationSpec = motion.tweenSpec(260),
-                        )
-                    } else {
-                        morphProgress.snapTo(0f)
-                    }
-                }
-            }
+            val morphProgress = animateFloatAsState(
+                targetValue = if (selected) 1f else 0f,
+                animationSpec = motion.springSpec(0.96f, 420f),
+                label = "navMorph_${tab.name}",
+            )
             val tint by animateColorAsState(
                 targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                animationSpec = motion.tweenSpec(220),
+                animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railTint_${tab.name}",
             )
             val bgColor by animateColorAsState(
                 targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
-                animationSpec = motion.tweenSpec(220),
+                animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railBg_${tab.name}",
             )
             val iconScale by animateFloatAsState(
                 targetValue = if (selected) 1.08f else 1f,
-                animationSpec = motion.springSpec(0.86f, 360f),
+                animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railScale_${tab.name}",
             )
             val interactionSource = remember { MutableInteractionSource() }
@@ -2224,10 +2150,10 @@ fun StitchPrimaryNavRail(
                     .defaultMinSize(minHeight = 56.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(bgColor)
-                    .applePressScale(0.94f)
+                    .applePressScale(0.97f)
                     .clickable(
                         interactionSource = interactionSource,
-                        indication = LocalIndication.current,
+                        indication = null,
                         role = Role.Tab,
                         onClick = { if (selected) onOpenNowPlaying() else onSelectTab(tab) },
                     )
