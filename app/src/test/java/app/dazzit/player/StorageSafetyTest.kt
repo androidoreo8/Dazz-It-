@@ -1,0 +1,210 @@
+package app.dazzit.player
+
+import android.app.Application
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.media.AudioManager
+import android.net.Uri
+import androidx.test.core.app.ApplicationProvider
+import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.LibraryFolderEntry
+import app.dazzit.player.data.LibraryIndexRepository
+import app.dazzit.player.data.LibraryIndexState
+import app.dazzit.player.data.LibraryScanDepth
+import app.dazzit.player.data.PersistedLibraryTrack
+import app.dazzit.player.data.PlaylistRepository
+import app.dazzit.player.hardware.LibraryScanner
+import app.dazzit.player.hardware.LocalAudioEngine
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowContentResolver
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class StorageSafetyTest {
+
+    private fun sampleTrack(id: String) = PersistedLibraryTrack(
+        id = id,
+        uriString = "content://media/external_primary/audio/media/1",
+        title = "Test Track",
+        artist = "Test Artist",
+        album = "Test Album",
+        codecName = "FLAC",
+        sampleRate = 44_100,
+        bitDepth = 16,
+        channels = 2,
+        durationMs = 180_000L,
+        bitrateKbps = 900,
+        sourceTag = "mediastore:external_primary",
+    )
+
+    @Test
+    fun libraryIndexRecoversNonEmptyBackupAndEmptySaveDoesNotClobberIt() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val filesDir = context.filesDir
+        listOf(
+            "library_index.json",
+            "library_index.json.bak",
+            "library_index.json.tmp",
+        ).forEach { File(filesDir, it).delete() }
+
+        val repo = LibraryIndexRepository(context)
+        val withTrack = LibraryIndexState(
+            folderEntries = listOf(LibraryFolderEntry("content://folder", "Music")),
+            tracks = listOf(sampleTrack("track-1")),
+        )
+        repo.save(withTrack)
+        repo.save(LibraryIndexState())
+        repo.save(LibraryIndexState())
+
+        val backup = File(filesDir, "library_index.json.bak")
+        assertTrue(backup.exists())
+        assertTrue(backup.readText().contains("track-1"))
+        assertEquals(listOf("track-1"), repo.load().tracks.map { it.id })
+    }
+
+    @Test
+    fun playlistRepositoryRecoversCorruptPrimaryFromBackup() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val filesDir = context.filesDir
+        listOf(
+            "custom_playlists.json",
+            "custom_playlists.json.bak",
+            "custom_playlists.json.tmp",
+        ).forEach { File(filesDir, it).delete() }
+
+        val repo = PlaylistRepository(context)
+        val first = listOf(CustomPlaylist(id = "p1", name = "Road Trip", trackIds = listOf("t1")))
+        val second = listOf(CustomPlaylist(id = "p2", name = "Workout", trackIds = listOf("t2")))
+        repo.save(first)
+        repo.save(second)
+
+        val backup = File(filesDir, "custom_playlists.json.bak")
+        assertTrue(backup.exists())
+        File(filesDir, "custom_playlists.json").writeText("{corrupt")
+
+        assertEquals(listOf("p1"), repo.load().map { it.id })
+        assertEquals(listOf("p1"), repo.load().map { it.id })
+
+        // Saving an empty playlist list must not overwrite the non-empty backup.
+        repo.save(emptyList())
+        assertTrue(backup.readText().contains("Road Trip"))
+        File(filesDir, "custom_playlists.json").writeText("not-json")
+        assertEquals(listOf("p1"), repo.load().map { it.id })
+        assertFalse(File(filesDir, "custom_playlists.json.tmp").exists())
+    }
+
+    @Test
+    fun mediaStoreQueryFailurePreservesExistingScannedTrack() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        shadowOf(app).grantPermissions(LibraryScanner.requiredAudioReadPermission())
+        ShadowContentResolver.registerProviderInternal("media", queryFailingProvider("media"))
+
+        val existing = sampleTrack("content://media/external_primary/audio/media/1").copy(
+            id = "content://media/external_primary/audio/media/1",
+            uriString = "content://media/external_primary/audio/media/1",
+            sourceTag = "mediastore:media",
+        )
+        val outcome = LibraryScanner.scanSources(
+            context = app,
+            localEngine = LocalAudioEngine(app, app.getSystemService(Context.AUDIO_SERVICE) as AudioManager),
+            folders = emptyList(),
+            includeAllStorage = true,
+            existingTracks = listOf(existing),
+            depth = LibraryScanDepth.FULL,
+        )
+
+        assertEquals(listOf(existing.id), outcome.tracks.map { it.id })
+        assertEquals(0, outcome.removedCount)
+    }
+
+    @Test
+    fun safFolderQueryFailurePreservesExistingFolderTracks() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val authority = "com.android.externalstorage.documents"
+        ShadowContentResolver.registerProviderInternal(authority, queryFailingProvider(authority))
+        val treeUri = "content://$authority/tree/ABCD-1234%3AMusic"
+        val existing = sampleTrack("saf-track").copy(
+            id = "saf-track",
+            uriString = "content://$authority/tree/ABCD-1234%3AMusic/document/ABCD-1234%3AMusic%2Ftrack.flac",
+            sourceTag = "folder:$treeUri",
+        )
+        val outcome = LibraryScanner.scanSources(
+            context = app,
+            localEngine = LocalAudioEngine(app, app.getSystemService(Context.AUDIO_SERVICE) as AudioManager),
+            folders = listOf(LibraryFolderEntry(treeUri, "Music")),
+            includeAllStorage = false,
+            existingTracks = listOf(existing),
+            depth = LibraryScanDepth.FULL,
+        )
+
+        assertEquals(listOf(existing.id), outcome.tracks.map { it.id })
+        assertEquals(0, outcome.removedCount)
+    }
+
+    @Test
+    fun manualTracksSurviveOfflineProviderButPruneMissingFile() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val offline = sampleTrack("manual-offline").copy(
+            id = "manual-offline",
+            uriString = "content://com.example.offline/audio/track.flac",
+            sourceTag = "manual",
+        )
+        val missing = sampleTrack("manual-missing").copy(
+            id = "manual-missing",
+            uriString = File(app.filesDir, "missing-track.flac").toURI().toString(),
+            sourceTag = "manual",
+        )
+        val outcome = LibraryScanner.scanSources(
+            context = app,
+            localEngine = LocalAudioEngine(app, app.getSystemService(Context.AUDIO_SERVICE) as AudioManager),
+            folders = emptyList(),
+            includeAllStorage = false,
+            existingTracks = listOf(offline, missing),
+            depth = LibraryScanDepth.FULL,
+        )
+
+        assertEquals(listOf(offline.id), outcome.tracks.map { it.id })
+        assertEquals(1, outcome.removedCount)
+    }
+
+    private fun queryFailingProvider(authority: String): ContentProvider {
+        val info = ProviderInfo().apply {
+            this.authority = authority
+            packageName = ApplicationProvider.getApplicationContext<Context>().packageName
+            name = "FailingProvider"
+        }
+        return object : ContentProvider() {
+            override fun onCreate(): Boolean = true
+
+            override fun query(
+                uri: Uri,
+                projection: Array<out String>?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+                sortOrder: String?,
+            ): Cursor? = null
+
+            override fun getType(uri: Uri): String? = null
+            override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+            override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
+            override fun update(
+                uri: Uri,
+                values: ContentValues?,
+                selection: String?,
+                selectionArgs: Array<out String>?,
+            ): Int = 0
+        }.also { it.attachInfo(ApplicationProvider.getApplicationContext(), info) }
+    }
+}

@@ -71,6 +71,7 @@ import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCardArtworkLayer
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
 import app.dazzit.player.ui.components.computeScrubTargetIndex
@@ -822,6 +823,7 @@ private fun PovCylinderLibraryStage(
     val baseRadiusDp = if (isVertical) 280f else 330f
     val radiusPx = with(density) { (baseRadiusDp * (0.72f + config.curvature * 0.28f)).dp.toPx() }
     val motion = LocalDazzitMotion.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val emitUiTick = LocalUiSoundTick.current
     val scope = rememberCoroutineScope()
     val latestItems by rememberUpdatedState(items)
@@ -865,7 +867,14 @@ private fun PovCylinderLibraryStage(
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(motion.enabled, deepPerf) {
+        if (!motion.enabled || deepPerf) {
+            shakeEnergy = 0f
+            shakeX = 0f
+            shakeY = 0f
+            shakeRoll = 0f
+            return@LaunchedEffect
+        }
         var lastNanos = 0L
         var prevSlot = slotAnim.value
         while (true) {

@@ -1,8 +1,12 @@
+#[cfg(any(test, unix))]
 use crate::api::TrackTags;
-use lofty::{config::ParseOptions, prelude::*, probe::Probe};
+use lofty::prelude::*;
+#[cfg(any(test, unix))]
 use std::io::{Read, Seek};
 
+#[cfg(any(test, unix))]
 pub(crate) fn read(input: impl Read + Seek) -> Option<TrackTags> {
+    use lofty::{config::ParseOptions, probe::Probe};
     let file = Probe::new(input)
         .options(ParseOptions::new().read_cover_art(false))
         .guess_file_type()

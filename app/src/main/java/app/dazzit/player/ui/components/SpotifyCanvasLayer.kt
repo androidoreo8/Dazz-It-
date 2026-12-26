@@ -68,11 +68,12 @@ fun SpotifyCanvasBackdrop(
         label = "spotifyCanvasFade",
     )
 
-    LaunchedEffect(mediaPlayer, isPrepared, isPlaying, motion.enabled) {
+    val deepPerf = LocalDeepPerformanceMode.current
+    LaunchedEffect(mediaPlayer, isPrepared, isPlaying, motion.enabled, deepPerf) {
         val mp = mediaPlayer ?: return@LaunchedEffect
         if (!isPrepared) return@LaunchedEffect
         runCatching {
-            if (isPlaying && motion.enabled) {
+            if (isPlaying && motion.enabled && !deepPerf) {
                 if (!mp.isPlaying) mp.start()
             } else {
                 if (mp.isPlaying) mp.pause()

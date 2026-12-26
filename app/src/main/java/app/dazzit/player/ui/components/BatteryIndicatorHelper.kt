@@ -26,19 +26,26 @@ data class BatteryAndPinState(
 )
 
 /**
- * Exact user-requested color tiers for the subtle bottom-nav battery indicator:
- * - > 80%: White
- * - 21%..80% (above 20% and up to 80%): Green
- * - 11%..20% (20% and below, above 10%): Yellow
- * - <= 10%: Red
+ * Color tiers for the subtle bottom-nav battery indicator.
+ * Dark mode keeps the original palette (>80% white, 21..80% green, 11..20% yellow, <=10% red);
+ * bright mode uses darkened high-contrast equivalents against light surfaces.
  */
-fun resolveBatteryTierColor(percent: Int): Color {
+fun resolveBatteryTierColor(percent: Int, isDark: Boolean = true): Color {
     val clamped = percent.coerceIn(0, 100)
-    return when {
-        clamped > 80 -> Color.White
-        clamped > 20 -> Color(0xFF4CAF50)
-        clamped > 10 -> Color(0xFFFFC107)
-        else -> Color(0xFFEF5350)
+    return if (isDark) {
+        when {
+            clamped > 80 -> Color.White
+            clamped > 20 -> Color(0xFF4CAF50)
+            clamped > 10 -> Color(0xFFFFC107)
+            else -> Color(0xFFEF5350)
+        }
+    } else {
+        when {
+            clamped > 80 -> Color(0xFF1C1C1E)
+            clamped > 20 -> Color(0xFF1B5E20)
+            clamped > 10 -> Color(0xFF8C5A00)
+            else -> Color(0xFFB71C1C)
+        }
     }
 }
 

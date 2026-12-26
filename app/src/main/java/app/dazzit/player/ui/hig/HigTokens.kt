@@ -102,7 +102,7 @@ fun rememberHigColors(): HigColors {
             HigColors(
                 isDark = false,
                 label = Color(0xFF000000),
-                secondaryLabel = Color(0x993C3C43),
+                secondaryLabel = Color(0xCC3C3C43),
                 tertiaryLabel = Color(0x4D3C3C43),
                 separator = Color(0x4A3C3C43),
                 groupedBackground = Color(0xFFF2F2F7),

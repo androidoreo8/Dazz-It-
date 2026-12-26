@@ -2,11 +2,14 @@ package app.dazzit.player.data
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.FileOutputStream
 
 @Serializable
 data class CustomPlaylist(
@@ -26,28 +29,65 @@ class PlaylistRepository(private val context: Context) {
     private val playlistsFile: File
         get() = File(context.filesDir, "custom_playlists.json")
 
-    suspend fun load(): List<CustomPlaylist> = withContext(Dispatchers.IO) {
-        val file = playlistsFile
-        if (!file.exists()) return@withContext emptyList()
-        return@withContext try {
+    private val backupFile: File
+        get() = File(context.filesDir, "custom_playlists.json.bak")
+
+    private fun readFromFile(file: File): List<CustomPlaylist>? {
+        if (!file.exists() || file.length() == 0L) return null
+        return runCatching {
             json.decodeFromString<List<CustomPlaylist>>(file.readText()).map { playlist ->
                 playlist.copy(trackIds = playlist.trackIds.filterNot { it == LEGACY_TONE_ID })
             }
-        } catch (_: Exception) {
+        }.getOrNull()
+    }
+
+    suspend fun load(): List<CustomPlaylist> = withContext(Dispatchers.IO) {
+        sharedPlaylistMutex.withLock {
+            val primary = readFromFile(playlistsFile)
+            if (primary != null) return@withLock primary
+            val backup = readFromFile(backupFile)
+            if (backup != null) {
+                runCatching { backupFile.copyTo(playlistsFile, overwrite = true) }
+                return@withLock backup
+            }
             emptyList()
         }
     }
 
     suspend fun save(playlists: List<CustomPlaylist>) = withContext(Dispatchers.IO) {
-        try {
-            val encoded = json.encodeToString(playlists)
+        sharedPlaylistMutex.withLock {
             val tmp = File(context.filesDir, "custom_playlists.json.tmp")
-            tmp.writeText(encoded)
-            if (!tmp.renameTo(playlistsFile)) {
-                playlistsFile.writeText(encoded)
-                tmp.delete()
+            try {
+                val encoded = json.encodeToString(playlists).toByteArray(Charsets.UTF_8)
+                FileOutputStream(tmp).use { out ->
+                    out.write(encoded)
+                    out.flush()
+                    out.fd.sync()
+                }
+                // Preserve only a valid previous file as .bak, and never overwrite a non-empty
+                // backup with an empty playlist index.
+                val previous = readFromFile(playlistsFile)
+                val backup = readFromFile(backupFile)
+                val previousHasPlaylists = previous != null && previous.isNotEmpty()
+                val backupHasPlaylists = backup != null && backup.isNotEmpty()
+                if (previousHasPlaylists && (playlists.isNotEmpty() || !backupHasPlaylists)) {
+                    runCatching { playlistsFile.copyTo(backupFile, overwrite = true) }
+                }
+                if (!tmp.renameTo(playlistsFile)) {
+                    FileOutputStream(playlistsFile).use { out ->
+                        out.write(encoded)
+                        out.flush()
+                        out.fd.sync()
+                    }
+                    tmp.delete()
+                }
+            } catch (_: Exception) {
+                runCatching { tmp.delete() }
             }
-        } catch (_: Exception) {
         }
+    }
+
+    companion object {
+        private val sharedPlaylistMutex = Mutex()
     }
 }

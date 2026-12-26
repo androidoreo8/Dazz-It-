@@ -67,6 +67,7 @@ import app.dazzit.player.ui.components.AudioCodecLogoBadge
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionCheckBadge
 import app.dazzit.player.ui.components.BatchSelectionFloatingBar
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
@@ -115,6 +116,7 @@ fun ArtistDetailScreen(
 ) {
     val vm = playerModel()
     val adaptive = LocalDazzitAdaptive.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val hPad = adaptive.horizontalPadding
     val extraActions = LocalPlayerExtraActions.current
 
@@ -267,7 +269,7 @@ fun ArtistDetailScreen(
                                 .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
                         ) {
                             val coverUrl = heroTrack?.coverUrl.orEmpty()
-                            if (coverUrl.isNotBlank()) {
+                            if (coverUrl.isNotBlank() && !deepPerf) {
                                 AsyncImage(
                                     model = upgradeYouTubeArtworkUrl(coverUrl),
                                     contentDescription = null,

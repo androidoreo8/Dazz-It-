@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.ui.hig.*
 
 @Composable
@@ -26,12 +28,22 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
     val ink = colors.onSurface
     val accent = colors.primary
     val edge = ink.copy(alpha = 0.42f)
+    val deepPerf = LocalDeepPerformanceMode.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val finish = LocalSurfaceFinish.current
+    val solidSurface = deepPerf || !glassEnabled || finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE
     val title = PrimaryNavTab.entries.getOrNull(page.toInt())?.label ?: "Dazz It!"
-    Column(
-        Modifier.fillMaxSize().background(Brush.linearGradient(listOf(
+    val frameBg = if (solidSurface) {
+        Modifier.background(colors.surface)
+    } else {
+        Modifier.background(Brush.linearGradient(listOf(
             lerp(colors.surface, accent, 0.32f), colors.surface,
             lerp(colors.surface, colors.tertiary, 0.24f),
-        ))).statusBarsPadding().padding(4.dp).border(higHairline(), edge)
+        )))
+    }
+    Column(
+        Modifier.fillMaxSize().then(frameBg)
+            .statusBarsPadding().navigationBarsPadding().padding(4.dp).border(higHairline(), edge)
     ) {
         Row(
             Modifier.fillMaxWidth().background(lerp(colors.surface, accent, 0.20f))
@@ -41,11 +53,12 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
         ) {
             Box(Modifier.size(8.dp).background(accent))
             Text("DAZZ  /  " + title.uppercase(), color = ink, style = HigType.caption1,
-                fontFamily = FontFamily.Monospace, maxLines = 1, modifier = Modifier.weight(1f))
+                fontFamily = FontFamily.Monospace, maxLines = 1,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             repeat(3) { Box(Modifier.size(8.dp).border(higHairline(), edge)) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(higHairline())
-            .background(colors.surface.copy(alpha = 0.85f))) { content() }
+            .background(if (solidSurface) colors.surface else colors.surface.copy(alpha = 0.85f))) { content() }
     }
 }
 
@@ -61,13 +74,15 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = active == tab
-            Box(Modifier.weight(1f).heightIn(min = 44.dp)
+            Box(Modifier.weight(1f).defaultMinSize(minHeight = 44.dp)
                 .background(if (selected) colors.primary else colors.surface, shape)
                 .border(higHairline(), colors.onSurface.copy(alpha = 0.38f), shape)
-                .selectable(selected, role = Role.Tab) { select(tab) },
+                .selectable(selected, role = Role.Tab) { select(tab) }
+                .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center) {
                 Text(tab.label, style = HigType.caption1, fontFamily = FontFamily.Monospace,
-                    color = if (selected) colors.onPrimary else colors.onSurface, maxLines = 1)
+                    color = if (selected) colors.onPrimary else colors.onSurface,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

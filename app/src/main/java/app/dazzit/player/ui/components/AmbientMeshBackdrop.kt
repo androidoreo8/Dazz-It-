@@ -84,7 +84,7 @@ fun AmbientAlbumMeshBackdrop(
     )
 
     val isCider = backdropStyle == PlayerBackdropStyle.CIDER
-    val animate = motion.enabled
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
     val tempoScale = remember(bpm) {
         if (bpm != null && bpm.isFinite() && bpm > 0f) {
             (bpm / 118f).coerceIn(0.65f, 1.55f)

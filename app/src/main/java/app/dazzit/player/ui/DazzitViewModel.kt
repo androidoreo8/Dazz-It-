@@ -2525,57 +2525,63 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 _uiState.update {
                     it.copy(isScanningLibrary = true, scanProgressLabel = "Inspecting library files...")
                 }
-                val refreshed = kotlinx.coroutines.withContext(Dispatchers.IO) {
-                    val inspectSemaphore = Semaphore(permits = 6)
-                    coroutineScope {
-                        existingTracks.mapNotNull { rec ->
-                            if (rec.isReferenceTone) return@mapNotNull null
-                            val uri = rec.uriString?.let { Uri.parse(it) } ?: return@mapNotNull null
-                            rec to uri
-                        }.map { (rec, uri) ->
-                            async {
-                                val info = inspectSemaphore.withPermit {
-                                    localEngine.inspectUri(uri)
+                try {
+                    val refreshed = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        val inspectSemaphore = Semaphore(permits = 6)
+                        coroutineScope {
+                            existingTracks.mapNotNull { rec ->
+                                if (rec.isReferenceTone) return@mapNotNull null
+                                val uri = rec.uriString?.let { Uri.parse(it) } ?: return@mapNotNull null
+                                rec to uri
+                            }.map { (rec, uri) ->
+                                async {
+                                    val info = inspectSemaphore.withPermit {
+                                        localEngine.inspectUri(uri)
+                                    }
+                                    PersistedLibraryTrack.fromLibraryTrack(
+                                        track = LibraryTrack(
+                                            id = rec.id,
+                                            title = info.title,
+                                            artist = info.artist,
+                                            album = info.album,
+                                            albumArtist = info.albumArtist,
+                                            codec = info.codec,
+                                            format = info.format,
+                                            durationMs = info.durationMs,
+                                            bitrateKbps = info.bitrateKbps,
+                                            uri = uri,
+                                            addedAtMs = rec.addedAtMs,
+                                            cueStartMs = rec.cueStartMs,
+                                            cueEndMs = rec.cueEndMs,
+                                        ),
+                                        sourceTag = rec.sourceTag,
+                                        lastModifiedMs = rec.lastModifiedMs,
+                                    )
                                 }
-                                PersistedLibraryTrack.fromLibraryTrack(
-                                    track = LibraryTrack(
-                                        id = rec.id,
-                                        title = info.title,
-                                        artist = info.artist,
-                                        album = info.album,
-                                        albumArtist = info.albumArtist,
-                                        codec = info.codec,
-                                        format = info.format,
-                                        durationMs = info.durationMs,
-                                        bitrateKbps = info.bitrateKbps,
-                                        uri = uri,
-                                        addedAtMs = rec.addedAtMs,
-                                        cueStartMs = rec.cueStartMs,
-                                        cueEndMs = rec.cueEndMs,
-                                    ),
-                                    sourceTag = rec.sourceTag,
-                                    lastModifiedMs = rec.lastModifiedMs,
-                                )
-                            }
-                        }.awaitAll()
+                            }.awaitAll()
+                        }
+                    }
+                    val finalRecords = refreshed
+                    val now = System.currentTimeMillis()
+                    indexState = indexState.copy(lastScanEpochMs = now, tracks = finalRecords)
+                    libraryIndexRepo.save(indexState)
+                    val uiTracks = finalRecords.map { it.toLibraryTrack() }
+                    _uiState.update {
+                        it.copy(
+                            queue = uiTracks,
+                            homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
+                            isScanningLibrary = false,
+                            scanProgressLabel = null,
+                            lastScanEpochMs = now,
+                            transientStatus = "Full Rescan complete · ${uiTracks.count { t -> !t.isReferenceTone }} tracks",
+                        )
+                    }
+                    triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
+                } finally {
+                    _uiState.update {
+                        it.copy(isScanningLibrary = false, scanProgressLabel = null)
                     }
                 }
-                val finalRecords = refreshed
-                val now = System.currentTimeMillis()
-                indexState = indexState.copy(lastScanEpochMs = now, tracks = finalRecords)
-                libraryIndexRepo.save(indexState)
-                val uiTracks = finalRecords.map { it.toLibraryTrack() }
-                _uiState.update {
-                    it.copy(
-                        queue = uiTracks,
-                        homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
-                        isScanningLibrary = false,
-                        scanProgressLabel = null,
-                        lastScanEpochMs = now,
-                        transientStatus = "Full Rescan complete · ${uiTracks.count { t -> !t.isReferenceTone }} tracks",
-                    )
-                }
-                triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
             }
         }
     }
@@ -2596,66 +2602,72 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         scanProgressLabel = if (silent) null else "Scanning $reasonLabel...",
                     )
                 }
-                val scanStartNs = System.nanoTime()
-                val currentPersisted = buildPersistedFromCurrentQueue()
-                val outcome = LibraryScanner.scanSources(
-                    context = getApplication(),
-                    localEngine = localEngine,
-                    folders = foldersOverride,
-                    includeAllStorage = includeStorageOverride,
-                    existingTracks = currentPersisted,
-                    depth = depth,
-                    onProgress = { prog ->
-                        if (!silent) {
-                            _uiState.update { st -> st.copy(scanProgressLabel = prog.stageLabel) }
-                        }
-                    },
-                )
-                PerformanceTelemetry.recordOperation(
-                    feature = "Library Scan (${depth.title})",
-                    durationMs = (System.nanoTime() - scanStartNs) / 1_000_000f,
-                )
-                val finalRecords = outcome.tracks
-                val now = System.currentTimeMillis()
-                indexState = indexState.copy(
-                    folderEntries = foldersOverride,
-                    includeAllStorage = includeStorageOverride,
-                    lastScanEpochMs = now,
-                    tracks = finalRecords,
-                )
-                libraryIndexRepo.save(indexState)
-
-                val uiTracks = finalRecords.map { it.toLibraryTrack() }
-                val byId = uiTracks.associateBy { it.id }
-                val realCount = uiTracks.count { !it.isReferenceTone }
-                val summaryMsg = when {
-                    silent -> null
-                    outcome.addedCount > 0 -> "$reasonLabel · +${outcome.addedCount} ($realCount tracks)"
-                    else -> "$reasonLabel · $realCount tracks"
-                }
-                _uiState.update { state ->
-                    val active = state.activeTrack
-                    val refreshSelection = active != null && !state.isPlaying &&
-                        state.playbackState is PlaybackState.Stopped && currentPersisted.any { it.id == active.id }
-                    val selected = if (refreshSelection) byId[active?.id] else active
-                    state.copy(
-                        activeTrack = selected,
-                        durationMs = if (refreshSelection) selected?.durationMs ?: 0L else state.durationMs,
-                        queue = uiTracks,
-                        homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
-                        libraryFolders = foldersOverride,
-                        includeAllStorageInIndex = includeStorageOverride,
-                        isScanningLibrary = false,
-                        scanProgressLabel = null,
-                        lastScanEpochMs = now,
-                        transientStatus = summaryMsg ?: state.transientStatus,
+                try {
+                    val scanStartNs = System.nanoTime()
+                    val currentPersisted = buildPersistedFromCurrentQueue()
+                    val outcome = LibraryScanner.scanSources(
+                        context = getApplication(),
+                        localEngine = localEngine,
+                        folders = foldersOverride,
+                        includeAllStorage = includeStorageOverride,
+                        existingTracks = currentPersisted,
+                        depth = depth,
+                        onProgress = { prog ->
+                            if (!silent) {
+                                _uiState.update { st -> st.copy(scanProgressLabel = prog.stageLabel) }
+                            }
+                        },
                     )
+                    PerformanceTelemetry.recordOperation(
+                        feature = "Library Scan (${depth.title})",
+                        durationMs = (System.nanoTime() - scanStartNs) / 1_000_000f,
+                    )
+                    val finalRecords = outcome.tracks
+                    val now = System.currentTimeMillis()
+                    indexState = indexState.copy(
+                        folderEntries = foldersOverride,
+                        includeAllStorage = includeStorageOverride,
+                        lastScanEpochMs = now,
+                        tracks = finalRecords,
+                    )
+                    libraryIndexRepo.save(indexState)
+
+                    val uiTracks = finalRecords.map { it.toLibraryTrack() }
+                    val byId = uiTracks.associateBy { it.id }
+                    val realCount = uiTracks.count { !it.isReferenceTone }
+                    val summaryMsg = when {
+                        silent -> null
+                        outcome.addedCount > 0 -> "$reasonLabel · +${outcome.addedCount} ($realCount tracks)"
+                        else -> "$reasonLabel · $realCount tracks"
+                    }
+                    _uiState.update { state ->
+                        val active = state.activeTrack
+                        val refreshSelection = active != null && !state.isPlaying &&
+                            state.playbackState is PlaybackState.Stopped && currentPersisted.any { it.id == active.id }
+                        val selected = if (refreshSelection) byId[active?.id] else active
+                        state.copy(
+                            activeTrack = selected,
+                            durationMs = if (refreshSelection) selected?.durationMs ?: 0L else state.durationMs,
+                            queue = uiTracks,
+                            homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
+                            libraryFolders = foldersOverride,
+                            includeAllStorageInIndex = includeStorageOverride,
+                            isScanningLibrary = false,
+                            scanProgressLabel = null,
+                            lastScanEpochMs = now,
+                            transientStatus = summaryMsg ?: state.transientStatus,
+                        )
+                    }
+                    if (_uiState.value.activeTrack == null && uiTracks.firstOrNull { !it.isReferenceTone } != null) {
+                        val firstReal = uiTracks.first { !it.isReferenceTone }
+                        _uiState.update { it.copy(activeTrack = firstReal, durationMs = firstReal.durationMs) }
+                    }
+                    triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
+                } finally {
+                    _uiState.update {
+                        it.copy(isScanningLibrary = false, scanProgressLabel = null)
+                    }
                 }
-                if (_uiState.value.activeTrack == null && uiTracks.firstOrNull { !it.isReferenceTone } != null) {
-                    val firstReal = uiTracks.first { !it.isReferenceTone }
-                    _uiState.update { it.copy(activeTrack = firstReal, durationMs = firstReal.durationMs) }
-                }
-                triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
             }
         }
     }

@@ -1215,6 +1215,7 @@ fun DoorFlipLibraryStage(
     val outlineColor = MaterialTheme.colorScheme.outline
 
     val motion = LocalDazzitMotion.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val emitUiTick = LocalUiSoundTick.current
     val latestItems by rememberUpdatedState(items)
     val latestOnIdx by rememberUpdatedState(onActiveIndexChange)
@@ -1260,7 +1261,16 @@ fun DoorFlipLibraryStage(
     }
 
     // Running-down-hallway camera shake + heavy door threshold bash/slam impact simulation (dt-independent)
-    LaunchedEffect(Unit) {
+    LaunchedEffect(motion.enabled, deepPerf) {
+        if (!motion.enabled || deepPerf) {
+            shakeEnergy = 0f
+            impactEnergy = 0f
+            strideFov = 1f
+            camShakeX = 0f
+            camShakeY = 0f
+            camShakeRoll = 0f
+            return@LaunchedEffect
+        }
         var lastNanos = 0L
         var prevPos = if (isDragging) liveDoorPos else doorPos.value
         while (true) {

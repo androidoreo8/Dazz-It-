@@ -1073,6 +1073,7 @@ private fun LyricsStyleBackdrop(
     breathShiftY: Float,
     spotifyDominantBg: Color,
 ) {
+    val allowBackdropBlur = canvasBackdropEnabled && !LocalDeepPerformanceMode.current
     when (style) {
         LyricsWindowStyle.PAPER -> Box(
             Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFFFF8EB), Color(0xFFEDE0C9)))),
@@ -1113,7 +1114,7 @@ private fun LyricsStyleBackdrop(
         }
 
         LyricsWindowStyle.KARAOKE_STAGE -> {
-            if (canvasBackdropEnabled) {
+            if (allowBackdropBlur) {
                 StitchTrackArtwork(
                     uri = track?.uri,
                     contentDescription = null,
@@ -1142,7 +1143,7 @@ private fun LyricsStyleBackdrop(
         }
 
         LyricsWindowStyle.CINEMA -> {
-            if (canvasBackdropEnabled) {
+            if (allowBackdropBlur) {
                 StitchTrackArtwork(
                     uri = track?.uri,
                     contentDescription = null,
@@ -1173,7 +1174,7 @@ private fun LyricsStyleBackdrop(
         LyricsWindowStyle.APPLE_MUSIC,
         LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
         LyricsWindowStyle.MINIMAL_SINGLE_LINE -> {
-            if (canvasBackdropEnabled) {
+            if (allowBackdropBlur) {
                 StitchTrackArtwork(
                     uri = track?.uri,
                     contentDescription = null,

@@ -57,6 +57,26 @@ object LibraryScanner {
 
     private const val EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents"
 
+    private data class MediaStoreScanResult(
+        val candidates: List<DiscoveredAudioCandidate>,
+        val queriedSourceTags: Set<String>,
+        val failedSourceTags: Set<String>,
+        val queriedVolumes: Set<String>,
+        val mediaStoreUnavailable: Boolean,
+    )
+
+    private data class SafScanResult(
+        val sourceTag: String,
+        val candidates: List<DiscoveredAudioCandidate>,
+        val failed: Boolean,
+    )
+
+    private enum class UriAccess {
+        READABLE,
+        MISSING,
+        STORAGE_OFFLINE,
+    }
+
     private val AUDIO_EXTENSIONS = setOf(
         "flac", "wav", "wave", "aif", "aiff", "alac", "m4a", "aac",
         "mp3", "ogg", "oga", "opus", "wv", "dsf", "dff", "wma", "mka",
@@ -138,6 +158,10 @@ object LibraryScanner {
         val discovered = LinkedHashMap<String, DiscoveredAudioCandidate>()
         val discoveredCues = mutableListOf<Pair<Uri, String>>() // (cueUri, parentDirKey)
         val hasStoragePerm = hasAllStorageAudioPermission(context)
+        val failedSourceTags = mutableSetOf<String>()
+        val queriedMediaStoreSourceTags = mutableSetOf<String>()
+        val queriedMediaStoreVolumes = mutableSetOf<String>()
+        var mediaStoreUnavailable = true
         var sourcesScanned = 0
 
         onProgress(LibraryScanProgress(0, 0, "Scanning sources..."))
@@ -162,10 +186,20 @@ object LibraryScanner {
             val mediaStoreDeferred = if (hasStoragePerm && (includeAllStorage || dedupedPaths.isNotEmpty())) {
                 sourcesScanned += if (includeAllStorage) 1 else dedupedPaths.size
                 async(Dispatchers.IO) {
-                    queryMediaStoreVolumes(
-                        context = context,
-                        pathPrefixes = if (includeAllStorage) emptyList() else dedupedPaths,
-                    )
+                    try {
+                        queryMediaStoreVolumes(
+                            context = context,
+                            pathPrefixes = if (includeAllStorage) emptyList() else dedupedPaths,
+                        )
+                    } catch (_: Exception) {
+                        MediaStoreScanResult(
+                            candidates = emptyList(),
+                            queriedSourceTags = emptySet(),
+                            failedSourceTags = emptySet(),
+                            queriedVolumes = emptySet(),
+                            mediaStoreUnavailable = true,
+                        )
+                    }
                 }
             } else {
                 null
@@ -186,32 +220,45 @@ object LibraryScanner {
             }
 
             val safDeferreds = fallbackSafFolders.map { (folder, treeUri) ->
+                val sourceTag = "folder:${folder.uriString}"
                 sourcesScanned++
                 async(Dispatchers.IO) {
-                    traverseSafFolder(
-                        context = context,
-                        treeUri = treeUri,
-                        sourceTag = "folder:${folder.uriString}",
-                        cueCollector = discoveredCues,
-                    )
+                    try {
+                        traverseSafFolder(
+                            context = context,
+                            treeUri = treeUri,
+                            sourceTag = sourceTag,
+                            cueCollector = discoveredCues,
+                        )
+                    } catch (_: Exception) {
+                        SafScanResult(sourceTag = sourceTag, candidates = emptyList(), failed = true)
+                    }
                 }
             }
 
-            mediaStoreDeferred?.await()?.forEach { cand ->
-                discovered.putIfAbsent(cand.uri.toString(), cand)
+            mediaStoreDeferred?.await()?.let { result ->
+                failedSourceTags += result.failedSourceTags
+                queriedMediaStoreSourceTags += result.queriedSourceTags
+                queriedMediaStoreVolumes += result.queriedVolumes
+                mediaStoreUnavailable = result.mediaStoreUnavailable
+                result.candidates.forEach { cand ->
+                    discovered.putIfAbsent(cand.uri.toString(), cand)
+                }
             }
             cueDeferred?.await()?.let { localCues ->
                 discoveredCues.addAll(localCues)
             }
-            safDeferreds.awaitAll().forEach { batch ->
-                batch.forEach { cand ->
+            safDeferreds.awaitAll().forEach { result ->
+                if (result.failed) failedSourceTags.add(result.sourceTag)
+                result.candidates.forEach { cand ->
                     discovered.putIfAbsent(cand.uri.toString(), cand)
                 }
             }
         }
 
-        // Preserve manually picked files (and reference tones) while pruning missing files
-        val preservedManual = mutableListOf<PersistedLibraryTrack>()
+        // Preserve manually picked files (and reference tones) while pruning missing files.
+        // Sources that fail to query or are unreachable keep their existing tracks instead of being dropped.
+        val preservedTracks = mutableListOf<PersistedLibraryTrack>()
         var removedCount = 0
         val refTones = existingTracks.filter { it.isReferenceTone }
         val verifyManual = depth != LibraryScanDepth.QUICK
@@ -220,18 +267,30 @@ object LibraryScanner {
             if (old.isReferenceTone) return@forEach
             val isManual = old.sourceTag == "manual"
             if (isManual) {
-                val stillAccessible = !old.uriString.isNullOrBlank() && if (verifyManual) {
-                    isUriReadable(context, old.uriString)
-                } else {
-                    true
+                val stillAccessible = when {
+                    old.uriString.isNullOrBlank() -> false
+                    !verifyManual -> true
+                    checkUriAccess(context, old.uriString) != UriAccess.MISSING -> true
+                    else -> false
                 }
                 if (stillAccessible) {
-                    preservedManual.add(old)
+                    preservedTracks.add(old)
                 } else {
                     removedCount++
                 }
             } else if (!discovered.containsKey(old.id)) {
-                removedCount++
+                val sourceUnavailable = isSourceUnavailable(
+                    track = old,
+                    failedSourceTags = failedSourceTags,
+                    queriedMediaStoreSourceTags = queriedMediaStoreSourceTags,
+                    queriedMediaStoreVolumes = queriedMediaStoreVolumes,
+                    mediaStoreUnavailable = mediaStoreUnavailable,
+                )
+                if (sourceUnavailable) {
+                    preservedTracks.add(old)
+                } else {
+                    removedCount++
+                }
             }
         }
 
@@ -343,9 +402,9 @@ object LibraryScanner {
         val finalTracks = cueExpandedTracks.toMutableList()
 
         val seenIds = finalTracks.map { it.id }.toHashSet()
-        preservedManual.forEach { manual ->
-            if (seenIds.add(manual.id)) {
-                finalTracks.add(manual)
+        preservedTracks.forEach { preserved ->
+            if (seenIds.add(preserved.id)) {
+                finalTracks.add(preserved)
             }
         }
         refTones.forEach { ref ->
@@ -479,13 +538,14 @@ object LibraryScanner {
         treeUri: Uri,
         sourceTag: String,
         cueCollector: MutableList<Pair<Uri, String>>? = null,
-    ): List<DiscoveredAudioCandidate> {
+    ): SafScanResult {
         val results = mutableListOf<DiscoveredAudioCandidate>()
         val rootDocId = try {
             DocumentsContract.getTreeDocumentId(treeUri)
         } catch (_: Exception) {
-            return results
+            return SafScanResult(sourceTag = sourceTag, candidates = emptyList(), failed = true)
         }
+        var failed = false
         val stack = ArrayDeque<String>()
         val visited = HashSet<String>()
         stack.addLast(rootDocId)
@@ -501,71 +561,88 @@ object LibraryScanner {
         while (stack.isNotEmpty()) {
             val parentId = stack.removeLast()
             if (!visited.add(parentId)) continue
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
             try {
-                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
-                    val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-                    val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-                    val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
-                    val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
-                    val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+                val cursor = context.contentResolver.query(childrenUri, projection, null, null, null)
+                if (cursor == null) {
+                    failed = true
+                } else {
+                    cursor.use { cursor ->
+                        val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                        val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                        val mimeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                        val modCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                        val sizeCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
 
-                    while (cursor.moveToNext()) {
-                        val docId = if (idCol >= 0) cursor.getString(idCol) else null
-                        if (docId.isNullOrBlank()) continue
-                        val name = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
-                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
-                        val lastMod = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) else 0L
-                        val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
+                        while (cursor.moveToNext()) {
+                            val docId = if (idCol >= 0) cursor.getString(idCol) else null
+                            if (docId.isNullOrBlank()) continue
+                            val name = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
+                            val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                            val lastMod = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) else 0L
+                            val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
 
-                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
-                            stack.addLast(docId)
-                        } else if (name.endsWith(".cue", ignoreCase = true)) {
-                            val cueUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                            cueCollector?.add(cueUri to parentId)
-                        } else if (isAudioFile(mime, name)) {
-                            val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
-                            results.add(
-                                DiscoveredAudioCandidate(
-                                    uri = docUri,
-                                    displayName = name,
-                                    mimeType = mime,
-                                    titleHint = null,
-                                    artistHint = null,
-                                    albumHint = null,
-                                    durationMsHint = 0L,
-                                    sizeBytes = size,
-                                    lastModifiedMs = lastMod,
-                                    sourceTag = sourceTag,
-                                ),
-                            )
+                            if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                                stack.addLast(docId)
+                            } else if (name.endsWith(".cue", ignoreCase = true)) {
+                                val cueUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                                cueCollector?.add(cueUri to parentId)
+                            } else if (isAudioFile(mime, name)) {
+                                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                                results.add(
+                                    DiscoveredAudioCandidate(
+                                        uri = docUri,
+                                        displayName = name,
+                                        mimeType = mime,
+                                        titleHint = null,
+                                        artistHint = null,
+                                        albumHint = null,
+                                        durationMsHint = 0L,
+                                        sizeBytes = size,
+                                        lastModifiedMs = lastMod,
+                                        sourceTag = sourceTag,
+                                    ),
+                                )
+                            }
                         }
                     }
                 }
             } catch (_: Exception) {
+                failed = true
             }
         }
-        return results
+        return SafScanResult(sourceTag = sourceTag, candidates = results, failed = failed)
     }
 
     private fun queryMediaStoreVolumes(
         context: Context,
         pathPrefixes: List<String>,
-    ): List<DiscoveredAudioCandidate> {
+    ): MediaStoreScanResult {
         val results = mutableListOf<DiscoveredAudioCandidate>()
-        val collectionUris = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val queriedSourceTags = mutableSetOf<String>()
+        val failedSourceTags = mutableSetOf<String>()
+        val queriedVolumes = mutableSetOf<String>()
+        var mediaStoreUnavailable = false
+        val collections: List<Pair<String, Uri>> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val volNames = try {
                 MediaStore.getExternalVolumeNames(context)
             } catch (_: Exception) {
-                emptySet()
+                return MediaStoreScanResult(
+                    candidates = emptyList(),
+                    queriedSourceTags = emptySet(),
+                    failedSourceTags = emptySet(),
+                    queriedVolumes = emptySet(),
+                    mediaStoreUnavailable = true,
+                )
             }
             if (volNames.isEmpty()) {
-                listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+                mediaStoreUnavailable = true
+                listOf("external" to MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
             } else {
-                volNames.map { MediaStore.Audio.Media.getContentUri(it) }
+                volNames.map { it to MediaStore.Audio.Media.getContentUri(it) }
             }
         } else {
-            listOf(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+            listOf("external" to MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
         }
 
         val projectionList = mutableListOf(
@@ -599,68 +676,209 @@ object LibraryScanner {
             selectionArgs = null
         }
 
-        collectionUris.forEach { collectionUri ->
+        collections.forEach { (volumeName, collectionUri) ->
+            val sourceTag = "mediastore:${collectionUri.lastPathSegment ?: "external"}"
+            queriedSourceTags.add(sourceTag)
+            queriedVolumes.add(canonicalVolumeName(volumeName))
             try {
-                context.contentResolver.query(
+                val cursor = context.contentResolver.query(
                     collectionUri,
                     projection,
                     selection,
                     selectionArgs,
                     null,
-                )?.use { cursor ->
-                    val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
-                    val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
-                    val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
-                    val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
-                    val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
-                    } else -1
-                    val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
-                    val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
-                    val nameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
-                    val modCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
-                    val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
+                )
+                if (cursor == null) {
+                    failedSourceTags.add(sourceTag)
+                } else {
+                    cursor.use { cursor ->
+                        val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
+                        val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
+                        val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                        val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
+                        val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
+                        } else -1
+                        val durCol = cursor.getColumnIndex(MediaStore.Audio.Media.DURATION)
+                        val mimeCol = cursor.getColumnIndex(MediaStore.Audio.Media.MIME_TYPE)
+                        val nameCol = cursor.getColumnIndex(MediaStore.Audio.Media.DISPLAY_NAME)
+                        val modCol = cursor.getColumnIndex(MediaStore.Audio.Media.DATE_MODIFIED)
+                        val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
 
-                    while (cursor.moveToNext()) {
-                        val id = if (idCol >= 0) cursor.getLong(idCol) else -1L
-                        if (id < 0L) continue
-                        val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
-                        val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
-                        val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
-                        if (size == 0L && displayName.isBlank()) continue
-                        if (!isAudioFile(mime, displayName)) continue
+                        while (cursor.moveToNext()) {
+                            val id = if (idCol >= 0) cursor.getLong(idCol) else -1L
+                            if (id < 0L) continue
+                            val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
+                            val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
+                            val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else 0L
+                            if (size == 0L && displayName.isBlank()) continue
+                            if (!isAudioFile(mime, displayName)) continue
 
-                        val itemUri = ContentUris.withAppendedId(collectionUri, id)
-                        results.add(
-                            DiscoveredAudioCandidate(
-                                uri = itemUri,
-                                displayName = displayName,
-                                mimeType = mime,
-                                titleHint = if (titleCol >= 0) cursor.getString(titleCol) else null,
-                                artistHint = if (artistCol >= 0) cursor.getString(artistCol) else null,
-                                albumHint = if (albumCol >= 0) cursor.getString(albumCol) else null,
-                                albumArtistHint = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null,
-                                durationMsHint = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else 0L,
-                                sizeBytes = size,
-                                lastModifiedMs = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) * 1000L else 0L,
-                                sourceTag = "mediastore:${collectionUri.lastPathSegment ?: "external"}",
-                            ),
-                        )
+                            val itemUri = ContentUris.withAppendedId(collectionUri, id)
+                            results.add(
+                                DiscoveredAudioCandidate(
+                                    uri = itemUri,
+                                    displayName = displayName,
+                                    mimeType = mime,
+                                    titleHint = if (titleCol >= 0) cursor.getString(titleCol) else null,
+                                    artistHint = if (artistCol >= 0) cursor.getString(artistCol) else null,
+                                    albumHint = if (albumCol >= 0) cursor.getString(albumCol) else null,
+                                    albumArtistHint = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null,
+                                    durationMsHint = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else 0L,
+                                    sizeBytes = size,
+                                    lastModifiedMs = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) * 1000L else 0L,
+                                    sourceTag = sourceTag,
+                                ),
+                            )
+                        }
                     }
                 }
             } catch (_: Exception) {
+                failedSourceTags.add(sourceTag)
             }
         }
-        return results
+        return MediaStoreScanResult(
+            candidates = results,
+            queriedSourceTags = queriedSourceTags,
+            failedSourceTags = failedSourceTags,
+            queriedVolumes = queriedVolumes,
+            mediaStoreUnavailable = mediaStoreUnavailable,
+        )
     }
 
-    private fun isUriReadable(context: Context, uriString: String?): Boolean {
-        if (uriString.isNullOrBlank()) return false
-        return try {
-            val uri = Uri.parse(uriString)
-            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
-        } catch (_: Exception) {
-            false
+    private fun isSourceUnavailable(
+        track: PersistedLibraryTrack,
+        failedSourceTags: Set<String>,
+        queriedMediaStoreSourceTags: Set<String>,
+        queriedMediaStoreVolumes: Set<String>,
+        mediaStoreUnavailable: Boolean,
+    ): Boolean {
+        if (track.sourceTag in failedSourceTags) return true
+        if (!track.sourceTag.startsWith("mediastore:")) return false
+        if (mediaStoreUnavailable) return true
+        val trackVolume = mediaStoreVolumeFromUri(track.uriString)
+        if (trackVolume != null) {
+            return canonicalVolumeName(trackVolume) !in queriedMediaStoreVolumes
         }
+        return track.sourceTag !in queriedMediaStoreSourceTags
+    }
+
+    private fun mediaStoreVolumeFromUri(uriString: String?): String? {
+        if (uriString.isNullOrBlank()) return null
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+        if (!uri.authority.equals("media", ignoreCase = true)) return null
+        return uri.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+    }
+
+    private fun canonicalVolumeName(volume: String): String {
+        return when (volume.lowercase()) {
+            "primary", "external", "external_primary", "emulated", "home" -> "primary"
+            else -> volume.lowercase()
+        }
+    }
+
+    private fun checkUriAccess(context: Context, uriString: String): UriAccess {
+        val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return UriAccess.MISSING
+        try {
+            val readable = context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+            if (readable) return UriAccess.READABLE
+        } catch (_: SecurityException) {
+            return UriAccess.STORAGE_OFFLINE
+        } catch (_: Exception) {
+            return if (isUriOnUnavailableStorage(uri)) UriAccess.STORAGE_OFFLINE else UriAccess.MISSING
+        }
+        return if (isUriOnUnavailableStorage(uri)) UriAccess.STORAGE_OFFLINE else UriAccess.MISSING
+    }
+
+    private fun isUriOnUnavailableStorage(uri: Uri): Boolean {
+        return when (uri.scheme?.lowercase()) {
+            "file" -> isStoragePathUnavailable(uri.path)
+            "content" -> isContentUriOnUnavailableStorage(uri)
+            else -> false
+        }
+    }
+
+    private fun isContentUriOnUnavailableStorage(uri: Uri): Boolean {
+        val authority = uri.authority.orEmpty()
+        return when (authority) {
+            EXTERNAL_STORAGE_AUTHORITY -> {
+                val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull()
+                    ?: runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+                    ?: return false
+                val volume = docId.substringBefore(':', "").takeIf { it.isNotBlank() } ?: return false
+                isVolumeUnavailable(volume)
+            }
+            "media" -> {
+                val volume = uri.pathSegments.firstOrNull() ?: return false
+                isVolumeUnavailable(volume)
+            }
+            "com.android.providers.media.documents" -> {
+                val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return true
+                val volume = docId.substringBefore(':', "").takeIf { it.isNotBlank() } ?: return true
+                when (volume.lowercase()) {
+                    "audio", "video", "image" -> !isPrimaryExternalStorageMounted()
+                    else -> isVolumeUnavailable(volume)
+                }
+            }
+            "com.android.providers.downloads.documents" -> {
+                val docId = runCatching { DocumentsContract.getDocumentId(uri) }.getOrNull() ?: return true
+                if (docId.startsWith("raw:")) isStoragePathUnavailable(docId.removePrefix("raw:")) else true
+            }
+            else -> true
+        }
+    }
+
+    private fun isVolumeUnavailable(volume: String): Boolean {
+        return when (volume.lowercase()) {
+            "primary", "external", "external_primary", "emulated", "home" -> !isPrimaryExternalStorageMounted()
+            "internal" -> false
+            else -> {
+                if (!volume.matches(Regex("[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}"))) {
+                    return true
+                }
+                !isRemovableVolumeMounted(File("/storage/$volume"))
+            }
+        }
+    }
+
+    private fun isPrimaryExternalStorageMounted(): Boolean {
+        val state = runCatching { Environment.getExternalStorageState() }.getOrNull()
+        return state == Environment.MEDIA_MOUNTED || state == Environment.MEDIA_MOUNTED_READ_ONLY
+    }
+
+    private fun isRemovableVolumeMounted(root: File): Boolean {
+        if (!root.exists()) return false
+        val state = runCatching { Environment.getExternalStorageState(root) }.getOrNull()
+        return when (state) {
+            null, Environment.MEDIA_UNKNOWN,
+            Environment.MEDIA_MOUNTED, Environment.MEDIA_MOUNTED_READ_ONLY -> true
+            else -> false
+        }
+    }
+
+    private fun isStoragePathUnavailable(path: String?): Boolean {
+        if (path.isNullOrBlank()) return false
+        val normalized = path.replace('\\', '/')
+        val primaryRoot = runCatching { Environment.getExternalStorageDirectory()?.absolutePath }
+            .getOrNull()?.trimEnd('/').orEmpty()
+        if (primaryRoot.isNotEmpty() &&
+            (normalized == primaryRoot || normalized.startsWith("$primaryRoot/"))
+        ) {
+            return !isPrimaryExternalStorageMounted()
+        }
+        if (normalized == "/sdcard" || normalized.startsWith("/sdcard/") ||
+            normalized == "/storage/emulated" || normalized.startsWith("/storage/emulated/")
+        ) {
+            return !isPrimaryExternalStorageMounted()
+        }
+        val sdMatch = Regex("^/storage/([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4})(/|$)").find(normalized)
+        if (sdMatch != null) {
+            return !isRemovableVolumeMounted(File("/storage/${sdMatch.groupValues[1]}"))
+        }
+        val mntMatch = Regex("^/mnt/media_rw/([^/]+)(/|$)").find(normalized)
+        if (mntMatch != null) {
+            return !File("/mnt/media_rw/${mntMatch.groupValues[1]}").exists()
+        }
+        return false
     }
 }

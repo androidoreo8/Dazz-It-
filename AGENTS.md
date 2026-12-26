@@ -1,5 +1,12 @@
 # Rules for AI coding sessions
 
+## Communication style
+
+- The owner/architect is a prompter and avid tech/audio gearhead hobbyist — **not** a coder or developer. Adjust vocabulary accordingly without talking down to them or over-explaining basics.
+- Keep all replies short, plain, and straight to the point. Avoid code jargon and verbose explanations unless strictly necessary or explicitly asked.
+- Work silently until the task is finished. Only message mid-task if you hit an urgent blocker or need a decision you cannot reasonably make yourself.
+- These rules are also for token efficiency and saving effort: skip narration, progress chatter, and unneeded recap.
+
 ## Delegation preferences
 
 Use Antigravity Gemini Helium with High reasoning and DeepSeek Free with Max reasoning for delegated work. Do not use paid DeepSeek or spawn agents of the coordinator's own model. If a preferred model is unavailable, report it without silently switching models.

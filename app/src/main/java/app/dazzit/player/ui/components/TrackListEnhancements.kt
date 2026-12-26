@@ -54,7 +54,7 @@ fun AnimatedPlayingThumbnailOverlay(
     barColor: Color = Color.White,
     scrimAlpha: Float = 0.46f,
 ) {
-    val phase = if (isPlaying) {
+    val phase = if (isPlaying && !LocalDeepPerformanceMode.current) {
         val transition = rememberInfiniteTransition(label = "playing_thumb_eq")
         val value by transition.animateFloat(
             initialValue = 0f,

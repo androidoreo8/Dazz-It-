@@ -88,6 +88,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import app.dazzit.player.ui.hig.LiquidGlassStyle
 import app.dazzit.player.ui.hig.higLiquidGlass
 import androidx.compose.ui.graphics.Path
@@ -1576,7 +1577,7 @@ fun StitchPrimaryNavBar(
     onTogglePlayPause: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    if (LocalAppUiShell.current == AppUiShell.PIXEL && !collapsedMiniplayerVisible) {
+    if (LocalAppUiShell.current == AppUiShell.PIXEL) {
         PixelTaskbar(activeTab, onSelectTab, modifier)
         return
     }
@@ -1596,8 +1597,9 @@ fun StitchPrimaryNavBar(
     val batteryState = rememberBatteryAndPinState()
     val statusBarHiddenByInsets = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) == 0
     val showBatteryBar = batteryBarEnabled && (hideStatusBar || batteryState.isScreenPinned || statusBarHiddenByInsets)
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val batteryColor by animateColorAsState(
-        targetValue = resolveBatteryTierColor(batteryState.percent),
+        targetValue = resolveBatteryTierColor(batteryState.percent, isDark = isDarkSurface),
         animationSpec = motion.tweenSpec(300),
         label = "navBatteryTierColor",
     )
@@ -1640,7 +1642,7 @@ fun StitchPrimaryNavBar(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(adaptive.navBarMinHeight),
+                .defaultMinSize(minHeight = adaptive.navBarMinHeight),
         ) {
             val totalWidth = maxWidth
             val tabCount = PrimaryNavTab.entries.size
@@ -1652,7 +1654,11 @@ fun StitchPrimaryNavBar(
 
             val indicatorAlpha = (1f - effectiveCollapse * 2.5f).coerceIn(0f, 1f)
             Row(
-                modifier = Modifier.fillMaxSize().navSelection(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = adaptive.navBarMinHeight)
+                    .height(IntrinsicSize.Min)
+                    .navSelection(
                     index = activeTab.ordinal,
                     step = tabFullWidth,
                     width = (tabFullWidth - 16.dp).coerceAtLeast(24.dp),
@@ -1816,7 +1822,7 @@ fun StitchPrimaryNavBar(
                     .height(2.dp)
                     .padding(horizontal = 14.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(if (isDarkSurface) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.14f)),
             ) {
                 Box(
                     modifier = Modifier
@@ -1825,10 +1831,17 @@ fun StitchPrimaryNavBar(
                         .clip(CircleShape)
                         .background(
                             androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                listOf(
-                                    batteryColor.copy(alpha = 0.55f),
-                                    batteryColor.copy(alpha = 0.85f),
-                                ),
+                                if (isDarkSurface) {
+                                    listOf(
+                                        batteryColor.copy(alpha = 0.55f),
+                                        batteryColor.copy(alpha = 0.85f),
+                                    )
+                                } else {
+                                    listOf(
+                                        batteryColor.copy(alpha = 0.90f),
+                                        batteryColor,
+                                    )
+                                },
                             ),
                         )
                         .testTag("nav_battery_strip"),
@@ -1969,8 +1982,9 @@ private fun StitchCompactNavMiniplayer(
             }
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 6.dp),
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 42.dp)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -2185,6 +2199,7 @@ fun StitchPrimaryNavRail(
                     style = MonoSmStyle,
                     color = tint,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }

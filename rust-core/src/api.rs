@@ -631,6 +631,8 @@ impl UsbPcmStream {
                 return h.push_pcm_i32(&interleaved_msb_i32) as u32;
             }
         }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let _ = interleaved_msb_i32;
         0
     }
 

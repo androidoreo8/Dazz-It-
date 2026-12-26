@@ -1,9 +1,8 @@
 //! Isolated direct USB test. No mixer, effects, gain or sample-rate converter.
 use crate::api::{LocalCheck, PlayerError};
-use std::{fs::File, sync::atomic::Ordering, time::Duration};
-use symphonia::core::{
-    audio::SampleBuffer, codecs::*, errors::Error, io::MediaSourceStream, probe::Hint,
-};
+#[cfg(any(test, target_os = "linux", target_os = "android"))]
+use std::fs::File;
+use symphonia::core::{audio::SampleBuffer, codecs::Decoder, errors::Error};
 fn error(e: impl std::fmt::Display) -> PlayerError {
     PlayerError::Decode { msg: e.to_string() }
 }
@@ -18,7 +17,9 @@ struct Track {
     expected: Option<u64>,
 }
 impl Track {
+    #[cfg(any(test, target_os = "linux", target_os = "android"))]
     fn open(file: File) -> Result<Self, PlayerError> {
+        use symphonia::core::{codecs::*, io::MediaSourceStream, probe::Hint};
         let input = MediaSourceStream::new(Box::new(file), Default::default());
         let reader = symphonia::default::get_probe()
             .format(
@@ -104,6 +105,7 @@ impl Track {
 }
 
 // Independently form the expected wire bytes, rejecting precision loss.
+#[cfg(any(test, target_os = "linux", target_os = "android"))]
 fn reference(samples: &[i32], slot: usize, crc: &mut crc32fast::Hasher) -> Result<(), PlayerError> {
     if !(2..=4).contains(&slot) {
         return Err(error("Unsupported USB slot"));
@@ -145,6 +147,7 @@ pub fn play(
     raw: Vec<u8>,
 ) -> Result<String, PlayerError> {
     use crate::usb::{descriptors, format, usbfs};
+    use std::{sync::atomic::Ordering, time::Duration};
     let mut track = Track::open(duplicate_input(input_fd)?)?;
     let info = descriptors::parse(&raw)?;
     let alt = format::select_pcm_alt(&info, track.bits, track.channels)

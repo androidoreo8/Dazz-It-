@@ -140,12 +140,20 @@ class LibraryIndexRepository(private val context: Context) {
 
     suspend fun load(): LibraryIndexState = withContext(Dispatchers.IO) {
         sharedIndexMutex.withLock {
-            // Try primary first, then automatic fallback to .bak so a mid-exit write never wipes scanned files.
+            // Prefer a non-empty tracked index, then automatic fallback to .bak so a mid-exit
+            // write or an empty-tracks index never wipes scanned files.
             val primary = readFromFile(indexFile)
-            if (primary != null && (primary.tracks.isNotEmpty() || primary.folderEntries.isNotEmpty())) {
+            if (primary != null && primary.tracks.isNotEmpty()) {
                 return@withLock primary
             }
             val backup = readFromFile(backupFile)
+            if (backup != null && backup.tracks.isNotEmpty()) {
+                runCatching { backupFile.copyTo(indexFile, overwrite = true) }
+                return@withLock backup
+            }
+            if (primary != null && (primary.tracks.isNotEmpty() || primary.folderEntries.isNotEmpty())) {
+                return@withLock primary
+            }
             if (backup != null && (backup.tracks.isNotEmpty() || backup.folderEntries.isNotEmpty())) {
                 runCatching { backupFile.copyTo(indexFile, overwrite = true) }
                 return@withLock backup
@@ -164,8 +172,10 @@ class LibraryIndexRepository(private val context: Context) {
                     out.flush()
                     out.fd.sync()
                 }
-                // Preserve previous valid file as .bak before swapping.
-                if (indexFile.exists() && indexFile.length() > 0L) {
+                // Preserve a valid non-empty previous index as .bak before swapping.
+                // Never overwrite a non-empty backup with an empty-tracks index.
+                val previous = readFromFile(indexFile)
+                if (previous != null && previous.tracks.isNotEmpty()) {
                     runCatching { indexFile.copyTo(backupFile, overwrite = true) }
                 }
                 if (!tmp.renameTo(indexFile)) {
@@ -177,6 +187,7 @@ class LibraryIndexRepository(private val context: Context) {
                     tmp.delete()
                 }
             } catch (_: Exception) {
+                runCatching { File(context.filesDir, "library_index.json.tmp").delete() }
             }
         }
     }

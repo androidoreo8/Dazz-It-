@@ -78,6 +78,7 @@ import app.dazzit.player.data.Wall3DOrientation
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCardArtworkLayer
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -194,6 +195,7 @@ fun Wall3DLibraryStage(
 
     val adaptive = LocalDazzitAdaptive.current
     val motion = LocalDazzitMotion.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val density = LocalDensity.current
     val emitUiTick = LocalUiSoundTick.current
 
@@ -348,7 +350,36 @@ fun Wall3DLibraryStage(
             }
         }
 
-        LaunchedEffect(maxPanX, maxPanY) {
+        LaunchedEffect(oneStepTargetX, oneStepTargetY, maxPanX, maxPanY, motion.enabled, deepPerf) {
+            if (!motion.enabled || deepPerf) {
+                if (!isGesturing) {
+                    val tX = oneStepTargetX
+                    val tY = oneStepTargetY
+                    if (tX != null && tY != null) {
+                        panX = tX.coerceIn(-maxPanX, maxPanX)
+                        panY = tY.coerceIn(-maxPanY, maxPanY)
+                        oneStepTargetX = null
+                        oneStepTargetY = null
+                    }
+                    vx = 0f
+                    vy = 0f
+                }
+            }
+        }
+
+        LaunchedEffect(maxPanX, maxPanY, motion.enabled, deepPerf) {
+            if (!motion.enabled || deepPerf) {
+                zoomOutAmount = 0f
+                motionZoom = 1.0f
+                rotY = 0f
+                rotX = 0f
+                shakeEnergy = 0f
+                camShakeX = 0f
+                camShakeY = 0f
+                camShakeRoll = 0f
+                camShakePitch = 0f
+                return@LaunchedEffect
+            }
             var lastNanos = 0L
             var prevRotY = rotY
             var prevRotX = rotX
@@ -875,16 +906,16 @@ fun Wall3DLibraryStage(
                 val targetRightY = -with(density) { 4.dp.toPx() }
 
                 val pluckArcPx = sin(lift * PI.toFloat()) * with(density) { 18.dp.toPx() }
-                val hoverBobYPx = sin(simTimeSec * 2.1f) * with(density) { 4.5.dp.toPx() } * lift
-                val hoverDriftXPx = cos(simTimeSec * 1.4f) * with(density) { 2.5.dp.toPx() } * lift
+                val hoverBobYPx = if (!deepPerf) sin(simTimeSec * 2.1f) * with(density) { 4.5.dp.toPx() } * lift else 0f
+                val hoverDriftXPx = if (!deepPerf) cos(simTimeSec * 1.4f) * with(density) { 2.5.dp.toPx() } * lift else 0f
                 val curX = startX + (targetRightX - startX) * lift + hoverDriftXPx
                 val curY = startY + (targetRightY - startY) * lift - pluckArcPx + hoverBobYPx
 
                 val curScale = effectiveZoom + (targetHoverScale - effectiveZoom) * lift +
                     sin(lift * PI.toFloat()) * 0.10f
-                val hoverPitch = cos(simTimeSec * 1.9f) * 2.4f * lift + sin(lift * PI.toFloat()) * 7.5f
-                val hoverYaw = sin(simTimeSec * 1.25f) * 3.0f * lift
-                val hoverRoll = sin(simTimeSec * 1.6f) * 1.8f * lift - sin(lift * PI.toFloat()) * 3.2f
+                val hoverPitch = (if (!deepPerf) cos(simTimeSec * 1.9f) * 2.4f * lift else 0f) + sin(lift * PI.toFloat()) * 7.5f
+                val hoverYaw = if (!deepPerf) sin(simTimeSec * 1.25f) * 3.0f * lift else 0f
+                val hoverRoll = (if (!deepPerf) sin(simTimeSec * 1.6f) * 1.8f * lift else 0f) - sin(lift * PI.toFloat()) * 3.2f
 
                 // Detached ambient hover shadow cast onto the wall plane beneath the picked-up tile
                 Box(

@@ -69,6 +69,7 @@ import app.dazzit.player.ui.components.AudioCodecLogoBadge
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionCheckBadge
 import app.dazzit.player.ui.components.BatchSelectionFloatingBar
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
@@ -111,6 +112,7 @@ fun AlbumDetailScreen(
 ) {
     val vm = playerModel()
     val adaptive = LocalDazzitAdaptive.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val hPad = adaptive.horizontalPadding
     val extraActions = LocalPlayerExtraActions.current
 
@@ -245,7 +247,7 @@ fun AlbumDetailScreen(
                                 .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)),
                         ) {
                             val coverUrl = lead?.coverUrl.orEmpty()
-                            if (coverUrl.isNotBlank()) {
+                            if (coverUrl.isNotBlank() && !deepPerf) {
                                 AsyncImage(
                                     model = upgradeYouTubeArtworkUrl(coverUrl),
                                     contentDescription = null,

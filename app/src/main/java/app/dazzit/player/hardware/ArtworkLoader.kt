@@ -116,22 +116,17 @@ object ArtworkLoader {
         }
 
         val autoOnlineFile = MetadataAndArtResolver.artworkAutoCacheFile(context, uri)
-        val rawBytes = extractEmbeddedBytes(context, uri)
-            ?: extractFlacPictureBytes(context, uri)
-            ?: findSiblingFolderArtBytes(context, uri)
+        val decoded = decodeFirstValid(context, uri, maxDimPx)
             ?: return@withContext fileArtwork(autoOnlineFile, maxDimPx)
-        if (rawBytes.isEmpty()) {
-            return@withContext null
-        }
-
-        val decoded = fitThumbnail(decodeDownsampled(rawBytes, maxDimPx) ?: return@withContext null, maxDimPx)
         val accent = sampleBitmapAccent(decoded)
 
         runCatching {
             val temp = File.createTempFile("cover-", ".tmp", diskFile.parentFile)
             try {
                 val saved = FileOutputStream(temp).use { decoded.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-                if (saved && temp.renameTo(diskFile)) trimSpatialCache(diskFile.parentFile)
+                if (saved && (temp.renameTo(diskFile) || (diskFile.delete() && temp.renameTo(diskFile)))) {
+                    trimSpatialCache(diskFile.parentFile)
+                }
             } finally {
                 if (temp.exists()) temp.delete()
             }
@@ -146,12 +141,26 @@ object ArtworkLoader {
         thumbnails.evictAll()
         val dir = File(context.cacheDir, "artwork_cache")
         if (!dir.exists()) return
-        val prefix = uriHashPrefix(uri)
+        val prefix = "${uriHashPrefix(uri)}_"
         dir.listFiles()?.forEach { file ->
             if (file.name.startsWith(prefix)) {
                 runCatching { file.delete() }
             }
         }
+    }
+
+    private fun decodeFirstValid(context: Context, uri: Uri, maxDimPx: Int): Bitmap? {
+        val candidates = sequence {
+            yield(extractEmbeddedBytes(context, uri))
+            yield(extractFlacPictureBytes(context, uri))
+            yield(findSiblingFolderArtBytes(context, uri))
+        }
+        for (bytes in candidates) {
+            if (bytes == null || bytes.isEmpty()) continue
+            val decoded = decodeDownsampled(bytes, maxDimPx)
+            if (decoded != null) return fitThumbnail(decoded, maxDimPx)
+        }
+        return null
     }
 
     private fun extractEmbeddedBytes(context: Context, uri: Uri): ByteArray? {
@@ -262,24 +271,32 @@ object ArtworkLoader {
         return true
     }
 
-    private fun findSiblingFolderArtBytes(context: Context, audioUri: Uri): ByteArray? {
-        if (audioUri.scheme.equals("file", ignoreCase = true)) {
-            val parent = audioUri.path?.let { File(it).parentFile } ?: return null
-            for (name in FOLDER_ART_NAMES) {
+    private fun readSiblingFileArtBytes(parent: File?): ByteArray? {
+        if (parent == null) return null
+        for (name in FOLDER_ART_NAMES) {
+            val bytes = runCatching {
                 val candidate = File(parent, name)
                 if (candidate.exists() && candidate.isFile && candidate.length() in 1..MAX_SOURCE_BYTES) {
-                    val bytes = runCatching { candidate.readBytes() }.getOrNull()
-                    if (bytes != null && bytes.isNotEmpty()) return bytes
+                    candidate.readBytes().takeIf { it.isNotEmpty() }
+                } else {
+                    null
                 }
-            }
-            return null
+            }.getOrNull()
+            if (bytes != null) return bytes
+        }
+        return null
+    }
+
+    private fun findSiblingFolderArtBytes(context: Context, audioUri: Uri): ByteArray? {
+        if (audioUri.scheme.equals("file", ignoreCase = true)) {
+            return readSiblingFileArtBytes(audioUri.path?.let { File(it).parentFile })
         }
 
         if (DocumentsContract.isDocumentUri(context, audioUri)) {
             val docId = runCatching { DocumentsContract.getDocumentId(audioUri) }.getOrNull() ?: return null
-            val slashIdx = docId.lastIndexOf('/')
-            if (slashIdx <= 0) return null
-            val folderPrefix = docId.substring(0, slashIdx + 1)
+            val sepIdx = maxOf(docId.lastIndexOf('/'), docId.lastIndexOf(':'))
+            if (sepIdx <= 0) return null
+            val folderPrefix = docId.substring(0, sepIdx + 1)
             for (name in FOLDER_ART_NAMES) {
                 val siblingUri = runCatching {
                     DocumentsContract.buildDocumentUriUsingTree(audioUri, folderPrefix + name)
@@ -299,22 +316,19 @@ object ArtworkLoader {
             val pair = runCatching {
                 context.contentResolver.query(audioUri, projection, null, null, null)?.use { c ->
                     if (!c.moveToFirst()) null
-                    else c.getLong(0) to c.getString(1)
+                    else {
+                        val albumIdIdx = c.getColumnIndex(android.provider.MediaStore.Audio.Media.ALBUM_ID)
+                        val dataIdx = c.getColumnIndex(android.provider.MediaStore.Audio.Media.DATA)
+                        val albumId = if (albumIdIdx >= 0 && !c.isNull(albumIdIdx)) c.getLong(albumIdIdx) else -1L
+                        val filePath = if (dataIdx >= 0 && !c.isNull(dataIdx)) c.getString(dataIdx) else null
+                        albumId to filePath
+                    }
                 }
             }.getOrNull()
             val albumId = pair?.first ?: -1L
             val filePath = pair?.second
             if (!filePath.isNullOrBlank()) {
-                val parent = File(filePath).parentFile
-                if (parent != null) {
-                    for (name in FOLDER_ART_NAMES) {
-                        val candidate = File(parent, name)
-                        if (candidate.exists() && candidate.isFile && candidate.length() in 1..MAX_SOURCE_BYTES) {
-                            val bytes = runCatching { candidate.readBytes() }.getOrNull()
-                            if (bytes != null && bytes.isNotEmpty()) return bytes
-                        }
-                    }
-                }
+                readSiblingFileArtBytes(File(filePath).parentFile)?.let { return it }
             }
             if (albumId > 0L) {
                 val albumArtUri = android.content.ContentUris.withAppendedId(

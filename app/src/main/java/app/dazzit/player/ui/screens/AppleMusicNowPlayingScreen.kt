@@ -88,6 +88,7 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.FreeformEditableModule
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.formatDurationMs
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
@@ -195,7 +196,7 @@ fun AppleMusicNowPlayingScreen(
         }
     }
 
-    val isPerformance = PlayerControls.performance(context).value
+    val isPerformance = PlayerControls.performance(context).value || LocalDeepPerformanceMode.current
 
     BoxWithConstraints(
         modifier = modifier

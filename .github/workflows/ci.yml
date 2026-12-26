@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main, master]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -161,3 +162,85 @@ jobs:
           name: ${{ matrix.artifact }}
           path: app/build/outputs/apk/compact/*.apk
           if-no-files-found: error
+
+  release-assets:
+    name: Attach release APKs
+    needs: [rust, android]
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dazzit-debug-apk
+          path: release-staging/armv8
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dazzit-debug-armv7
+          path: release-staging/armv7
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Stage and validate release APKs
+        run: |
+          set -euo pipefail
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -type f -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$APKSIGNER" ]; then
+            echo "apksigner not found in Android SDK build-tools" >&2
+            exit 1
+          fi
+          python3 scripts/check-release-assets.py dry-run
+          python3 scripts/check-release-assets.py stage \
+            --tag "$GITHUB_REF_NAME" \
+            --armv7-apk release-staging/armv7/app-compact.apk \
+            --armv8-apk release-staging/armv8/app-compact.apk \
+            --out release-staging/upload \
+            --apksigner "$APKSIGNER"
+
+      - name: Attach APKs to draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          if ! gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .tag_name" | grep -Fxq "$TAG"; then
+            gh release create "$TAG" \
+              --repo "$GITHUB_REPOSITORY" \
+              --draft \
+              --verify-tag \
+              --title "$TAG" \
+              --notes "Draft release for $TAG. APK assets are attached by CI; publish after verification."
+          fi
+          EXISTING_ASSETS="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .assets[].name")"
+          UPLOAD=()
+          for ABI in armv7 armv8; do
+            ASSET="DazzIt.-${TAG}-${ABI}-Android8+.apk"
+            if printf '%s\n' "$EXISTING_ASSETS" | grep -Fxq "$ASSET"; then
+              echo "Asset already attached; leaving it untouched: $ASSET"
+            else
+              UPLOAD+=("release-staging/upload/$ASSET")
+            fi
+          done
+          if [ "${#UPLOAD[@]}" -gt 0 ]; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" "${UPLOAD[@]}"
+          fi
+
+      - name: Verify attached release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate > release-releases.json
+          python3 scripts/check-release-assets.py check-release \
+            --tag "$GITHUB_REF_NAME" \
+            --manifest release-releases.json
