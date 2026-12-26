@@ -134,6 +134,7 @@ fun PeqScreen(
     onUpdateTubeAmp: (TubeAmpSettings) -> Unit = {},
     onUpdateR2rDac: (R2rDacSettings) -> Unit = {},
     onChannelBalanceChange: (Float) -> Unit = {},
+    onOpenEarmagination: () -> Unit = {},
 ) {
     val context = LocalContext.current
     var showImportDialog by remember { mutableStateOf(false) }
@@ -334,6 +335,26 @@ fun PeqScreen(
                         onClick = { showImportDialog = true },
                         modifier = Modifier.testTag("eq_import_button"),
                     )
+                }
+                item(key = "earmagination_entry") {
+                    val earmag = uiState.earmagination
+                    val earmagSubtitle = if (earmag.enabled && earmag.targetModel != null) {
+                        "Active \u00b7 ${earmag.targetModel.displayLabel}"
+                    } else {
+                        "Make your IEM or headphone sound like another"
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        app.dazzit.player.ui.hig.HigNavigationRow(
+                            title = "Earmagination",
+                            subtitle = earmagSubtitle,
+                            onClick = onOpenEarmagination,
+                            modifier = Modifier.testTag("eq_earmagination_button"),
+                        )
+                        app.dazzit.player.ui.components.EarmaginationPill(
+                            state = earmag,
+                            onClick = onOpenEarmagination,
+                        )
+                    }
                 }
                 item(key = "profile_library") { SavedProfiles() }
 

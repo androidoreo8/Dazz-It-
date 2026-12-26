@@ -138,9 +138,11 @@ fun ObbyFloatingIconNavBar(
         }.coerceAtLeast(0)
     }
 
-    val itemWidthDp = 56.dp
-    val itemSpacingDp = 10.dp
-    val stepDp = itemWidthDp + itemSpacingDp
+    val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
+    val outerHPad = if (adaptive.isTinyScreen) 8.dp else 16.dp
+    val innerHPad = if (adaptive.isTinyScreen) 6.dp else 10.dp
+    val outerVPad = if (adaptive.isTinyScreen) 6.dp else 10.dp
+    val innerVPad = if (adaptive.isTinyScreen) 4.dp else 8.dp
 
     val deepPerf = LocalDeepPerformanceMode.current
     val glassEnabled = LocalLiquidGlassEnabled.current
@@ -148,12 +150,19 @@ fun ObbyFloatingIconNavBar(
     val isSolid = deepPerf || !glassEnabled ||
         finish == app.dazzit.player.data.SurfaceFinish.TONAL ||
         finish == app.dazzit.player.data.SurfaceFinish.MATTE
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = outerHPad, vertical = outerVPad),
         contentAlignment = Alignment.Center,
     ) {
+        val count = items.size.coerceAtLeast(1)
+        val availableForRow = (maxWidth - innerHPad * 2).coerceAtLeast(0.dp)
+        val preferredSpacing = if (adaptive.isTinyScreen) 4.dp else 10.dp
+        val itemSpacingDp = if (count > 1 && availableForRow < 56.dp * count + preferredSpacing * (count - 1)) 2.dp else preferredSpacing
+        val rawItemWidth = (availableForRow - itemSpacingDp * (count - 1)) / count
+        val itemWidthDp = rawItemWidth.coerceIn(36.dp, 56.dp)
+        val stepDp = itemWidthDp + itemSpacingDp
         Box(
             modifier = Modifier
                 .graphicsLayer {
@@ -162,7 +171,7 @@ fun ObbyFloatingIconNavBar(
                     clip = false
                 }
                 .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = pillShape)
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .padding(horizontal = innerHPad, vertical = innerVPad)
                 .testTag("obby_floating_nav_bar"),
         ) {
             Row(

@@ -1,6 +1,14 @@
 # Status
 
-## Unreleased - Earmagination UI & DESIGN.md update
+## v1.0.14-nightly.2 - Whole-app review fixes, MainActivity split & Earmagination wiring (nightly, code 126)
+
+- Split Home, Library, and Settings out of `MainActivity.onCreate` to clear the 64 KB JVM bytecode limit.
+- Wired **Earmagination** (route, EQ entry button, live Auto-PEQ apply/restore, floating return pill) and **per-track lyric timing offset** into the player's `-0.1s / Sync / +0.1s` bar (separate from global offset).
+- Fixed Rust local FLAC/WAV/ALAC USB DAC routing + Tier A/gapless skip, and Mixxit! Deck-2 format-change race + early silence handoff.
+- Unified Performance Mode across wallpaper, visualizer, cards, and karaoke clock; made `Material 3` / `Matte` / Performance Mode opaque without blur on cards & sheets; fixed Default Player artwork bleed in split-landscape; tightened compact `480×640` / large-font sizing; fixed empty-library `.bak` restore and Dazzle unsynced lyric intro guard.
+- Verified: `:app:compileDebugKotlin` and targeted unit tests passed (`EarmaginationEngineTest` 4/4, `PerTrackLyricOffsetTest` 4/4, `StorageSafetyTest`, `HigPrimitivesTest`, `FolderHierarchyAndCodecFormatTest`, `KaraokeSyncPrefsTest`).
+
+### Earmagination UI & DESIGN.md update
 
 - Polished `EarmaginationScreen.kt` (light/dark target curve colors + high-contrast amber icon badge, readable loading/error overlays over curves, identical-model status copy, left dB axis labels, tightened spacing) and cleaned an unused import in `EarmaginationPill.kt`.
 - Added Section 6 (*Current Refined Visual Look*) to `DESIGN.md`.

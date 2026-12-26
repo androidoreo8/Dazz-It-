@@ -5,6 +5,7 @@ import app.dazzit.player.stream.*
 import app.dazzit.player.stream.spotify.SpotifySyncedPlaylist
 import android.net.Uri
 import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.EarmaginationState
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.core.OutputFacts
@@ -103,6 +104,7 @@ data class DazzitUiState(
     val eqEnabled: Boolean = false,
     val eqPreset: PeqPreset = PeqEngine.flatDefault(),
     val eqError: String? = null,
+    val earmagination: EarmaginationState = EarmaginationState(),
     val settings: UserSettings = UserSettings(),
     val isMiniplayerVisible: Boolean = true,
     val smartDjActive: Boolean = false,
@@ -112,6 +114,7 @@ data class DazzitUiState(
     val upNextQueue: List<LibraryTrack> = emptyList(),
     val customPlaylists: List<CustomPlaylist> = emptyList(),
     val activeLyrics: TrackLyrics? = null,
+    val activeTrackLyricsOffsetMs: Int = 0,
     val isLoadingLyrics: Boolean = false,
     val lyricsLookupFailedPromptToken: Int = 0,
     val cassetteSimulationPositionsMs: Map<String, Long> = emptyMap(),

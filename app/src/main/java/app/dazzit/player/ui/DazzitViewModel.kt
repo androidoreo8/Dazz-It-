@@ -23,6 +23,8 @@ import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.DazzitCorePlayer
 import app.dazzit.player.core.DsdOutputMode
+import app.dazzit.player.core.EarmaginationEngine
+import app.dazzit.player.core.EarmaginationState
 import app.dazzit.player.core.GaplessPolicy
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputDeviceType
@@ -65,6 +67,7 @@ import app.dazzit.player.integrations.ScrobbleConfig
 import app.dazzit.player.integrations.ScrobbleManager
 import app.dazzit.player.integrations.ScrobbleServiceType
 import app.dazzit.player.data.PerformanceTelemetry
+import app.dazzit.player.data.PerTrackLyricOffsetStore
 import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.updateCassetteSimulationHistory
@@ -533,8 +536,46 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     )
     val uiState: StateFlow<DazzitUiState> = _uiState.asStateFlow()
     val peqLibrary by lazy { PeqLibrary(application, ::activateProfile) }
+    private val perTrackLyricOffsets = PerTrackLyricOffsetStore()
+    private var preEarmaginationEq: Pair<Boolean, PeqPreset>? = null
 
-    fun activateProfile(preset: PeqPreset) = equalizer.activateProfile(preset)
+    fun activateProfile(preset: PeqPreset) {
+        clearActiveEarmagination()
+        equalizer.activateProfile(preset)
+    }
+
+    fun updateEarmagination(next: EarmaginationState) {
+        val prev = _uiState.value
+        if (next.enabled) {
+            if (!prev.earmagination.enabled) {
+                preEarmaginationEq = prev.eqEnabled to prev.eqPreset
+            }
+            _uiState.update { it.copy(earmagination = next) }
+            equalizer.activateProfile(next.toPeqPreset())
+        } else {
+            val wasEnabled = prev.earmagination.enabled
+            val saved = if (wasEnabled) preEarmaginationEq else null
+            preEarmaginationEq = null
+            _uiState.update { it.copy(earmagination = next) }
+            if (wasEnabled) {
+                if (saved != null) {
+                    val (wasEqOn, oldPreset) = saved
+                    equalizer.selectEqPreset(oldPreset)
+                    equalizer.toggleEqEnabled(wasEqOn)
+                } else {
+                    equalizer.toggleEqEnabled(false)
+                }
+            }
+        }
+    }
+
+    private fun clearActiveEarmagination() {
+        preEarmaginationEq = null
+        val cur = _uiState.value.earmagination
+        if (cur.enabled) {
+            _uiState.update { it.copy(earmagination = EarmaginationEngine.setEnabled(cur, false)) }
+        }
+    }
 
     fun saveAndActivate(preset: PeqPreset): Boolean {
         if (!peqLibrary.save(preset)) return false
@@ -956,6 +997,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         viewModelScope.launch {
             app.dazzit.player.core.SpeakerAutoEqEngine.state.collect { syncDspChain() }
+        }
+        viewModelScope.launch {
+            _uiState
+                .map { it.activeTrack?.let { t -> t.id to t.uri?.toString() } }
+                .distinctUntilChanged()
+                .collect { pair ->
+                    val trackOffset = pair?.let { (id, uri) -> perTrackLyricOffsets.getOffsetMs(id, uri) } ?: 0
+                    _uiState.update { st ->
+                        if (st.activeTrackLyricsOffsetMs == trackOffset) st
+                        else st.copy(activeTrackLyricsOffsetMs = trackOffset)
+                    }
+                }
         }
         PlaybackSessionBridge.registerTransport(sessionTransport)
         // Wire live A/B & ABX Compare audio path hooks across all decks.
@@ -3975,8 +4028,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         EqualizerCommands(_uiState, viewModelScope, settingsRepo, { syncDspChain() }, ::syncMediaSession)
     }
 
-    fun toggleEqEnabled(enabled: Boolean) = equalizer.toggleEqEnabled(enabled)
-    fun selectEqPreset(preset: PeqPreset) = equalizer.selectEqPreset(preset)
+    fun toggleEqEnabled(enabled: Boolean) {
+        if (!enabled) clearActiveEarmagination()
+        equalizer.toggleEqEnabled(enabled)
+    }
+    fun selectEqPreset(preset: PeqPreset) {
+        clearActiveEarmagination()
+        equalizer.selectEqPreset(preset)
+    }
     fun updatePreampDb(preampDb: Float) = equalizer.updatePreampDb(preampDb)
     fun applyRecommendedPreamp() = equalizer.applyRecommendedPreamp()
     fun updateBand(index: Int, band: PeqBand) = equalizer.updateBand(index, band)
@@ -3989,7 +4048,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         false
     }
     fun exportCurrentPeqText(): String = equalizer.exportCurrentPeqText()
-    fun setGraphicEqEnabled(enabled: Boolean) = equalizer.setGraphicEqEnabled(enabled)
+    fun setGraphicEqEnabled(enabled: Boolean) {
+        if (enabled) clearActiveEarmagination()
+        equalizer.setGraphicEqEnabled(enabled)
+    }
     fun updateGraphicEqBand(index: Int, gainDb: Float) = equalizer.updateGraphicEqBand(index, gainDb)
     fun applyGraphicEqPreset(gainsDb: List<Float>) = equalizer.applyGraphicEqPreset(gainsDb)
     fun setToneEnabled(enabled: Boolean) = equalizer.setToneEnabled(enabled)
@@ -4541,6 +4603,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val clamped = offsetMs.coerceIn(-5_000, 5_000)
         _uiState.update { it.copy(settings = it.settings.copy(lyricsOffsetMs = clamped)) }
         viewModelScope.launch { settingsRepo.setLyricsOffsetMs(clamped) }
+    }
+
+    fun setActiveTrackLyricsOffsetMs(offsetMs: Int) {
+        val track = _uiState.value.activeTrack ?: return
+        val uri = track.uri?.toString()
+        val next = if (offsetMs == 0) {
+            perTrackLyricOffsets.reset(track.id, uri)
+            0
+        } else {
+            perTrackLyricOffsets.setOffsetMs(track.id, uri, offsetMs)
+        }
+        _uiState.update { it.copy(activeTrackLyricsOffsetMs = next) }
     }
 
     fun setAddonSources(config: AddonSourcesConfig) {

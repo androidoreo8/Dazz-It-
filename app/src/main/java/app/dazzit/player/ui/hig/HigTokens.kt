@@ -250,14 +250,18 @@ fun Modifier.higMaterial(
     val hairline = higHairline()
     val activeHaze = hazeState ?: LocalHigHazeState.current
     val deepPerf = LocalDeepPerformanceMode.current
+    val finish = LocalSurfaceFinish.current
+    val solidSurface = deepPerf ||
+        finish == app.dazzit.player.data.SurfaceFinish.TONAL ||
+        finish == app.dazzit.player.data.SurfaceFinish.MATTE
     val glassEnabled = LocalLiquidGlassEnabled.current
     val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val weakChip = androidx.compose.runtime.remember(ctx) {
         app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).disableHeavyBlur
     }
-    val skipBlur = deepPerf || weakChip || !glassEnabled
-    val resolvedTransparency = if (glassEnabled) glassTransparency else 1f
+    val skipBlur = solidSurface || weakChip || !glassEnabled
+    val resolvedTransparency = if (glassEnabled && !solidSurface) glassTransparency else 1f
     val borderColor = if (colors.isDark) {
         Color.White.copy(alpha = 0.08f)
     } else {
@@ -272,12 +276,12 @@ fun Modifier.higMaterial(
             .hazeEffect(state = activeHaze, style = hazeStyle)
             .border(width = hairline, color = borderColor, shape = shape)
     } else {
-        val fallbackColor = if (glassEnabled && !deepPerf && !weakChip) {
-            material.tintColor(colors.isDark, resolvedTransparency).let { c ->
+        val fallbackColor = when {
+            solidSurface || !glassEnabled -> material.tintColor(colors.isDark, 1f).copy(alpha = 1f)
+            !weakChip -> material.tintColor(colors.isDark, resolvedTransparency).let { c ->
                 c.copy(alpha = c.alpha.coerceAtLeast(0.55f))
             }
-        } else {
-            material.tintColor(colors.isDark, 1f)
+            else -> material.tintColor(colors.isDark, 1f)
         }
         this
             .clip(shape)

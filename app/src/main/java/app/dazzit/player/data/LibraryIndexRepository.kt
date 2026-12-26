@@ -140,25 +140,16 @@ class LibraryIndexRepository(private val context: Context) {
 
     suspend fun load(): LibraryIndexState = withContext(Dispatchers.IO) {
         sharedIndexMutex.withLock {
-            // Prefer a non-empty tracked index, then automatic fallback to .bak so a mid-exit
-            // write or an empty-tracks index never wipes scanned files.
+            // Only restore .bak when primary is missing/empty/corrupt JSON, so an intentional
+            // empty index (user cleared all folders) is respected.
             val primary = readFromFile(indexFile)
-            if (primary != null && primary.tracks.isNotEmpty()) {
-                return@withLock primary
-            }
+            if (primary != null) return@withLock primary
             val backup = readFromFile(backupFile)
-            if (backup != null && backup.tracks.isNotEmpty()) {
+            if (backup != null) {
                 runCatching { backupFile.copyTo(indexFile, overwrite = true) }
                 return@withLock backup
             }
-            if (primary != null && (primary.tracks.isNotEmpty() || primary.folderEntries.isNotEmpty())) {
-                return@withLock primary
-            }
-            if (backup != null && (backup.tracks.isNotEmpty() || backup.folderEntries.isNotEmpty())) {
-                runCatching { backupFile.copyTo(indexFile, overwrite = true) }
-                return@withLock backup
-            }
-            primary ?: backup ?: LibraryIndexState()
+            LibraryIndexState()
         }
     }
 

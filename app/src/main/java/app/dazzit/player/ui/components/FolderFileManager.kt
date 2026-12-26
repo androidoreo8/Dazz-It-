@@ -253,6 +253,7 @@ fun FolderFileManagerBrowser(
             val canGoUp = currentPath.isNotEmpty()
             Row(
                 modifier = Modifier
+                    .weight(0.6f, fill = false)
                     .defaultMinSize(minHeight = 44.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -262,7 +263,7 @@ fun FolderFileManagerBrowser(
                         CircleShape,
                     )
                     .then(if (canGoUp) Modifier.clickable(onClick = goUp) else Modifier)
-                    .padding(horizontal = 14.dp)
+                    .padding(horizontal = 12.dp)
                     .then(
                         if (canGoUp) Modifier.testTag("folder_nav_up_button")
                         else Modifier.testTag("folder_hierarchy_pill"),
@@ -281,11 +282,12 @@ fun FolderFileManagerBrowser(
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(0.4f)
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

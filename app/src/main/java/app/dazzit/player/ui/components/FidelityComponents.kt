@@ -191,13 +191,15 @@ fun XmbPspGoWallpaper(
     xmbGradientVariant: app.dazzit.player.ui.theme.XmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.PS3_SILK_HORIZON,
 ) {
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
+    val perfMode = LocalDeepPerformanceMode.current
+    val animateWaves = motion.enabled && !perfMode
     val prevPage = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageIndex) }
 
-    androidx.compose.runtime.LaunchedEffect(pageIndex, motion.enabled) {
+    androidx.compose.runtime.LaunchedEffect(pageIndex, animateWaves) {
         val delta = pageIndex - prevPage.floatValue
         prevPage.floatValue = pageIndex
         if (kotlin.math.abs(delta) > 0.01f) {
-            if (motion.enabled) {
+            if (animateWaves) {
                 val impulse = delta.coerceIn(-2.5f, 2.5f) * 2.4f
                 waveState.directionalVelocity = (waveState.directionalVelocity + impulse).coerceIn(-6.5f, 6.5f)
             } else {
@@ -208,7 +210,7 @@ fun XmbPspGoWallpaper(
 
     val animatedPageOffset by androidx.compose.animation.core.animateFloatAsState(
         targetValue = pageIndex,
-        animationSpec = if (motion.enabled) {
+        animationSpec = if (animateWaves) {
             androidx.compose.animation.core.tween(
                 durationMillis = motion.duration(820),
                 easing = app.dazzit.player.ui.theme.AppleEase,
@@ -219,8 +221,8 @@ fun XmbPspGoWallpaper(
         label = "xmbPagePhase",
     )
 
-    androidx.compose.runtime.LaunchedEffect(motion.enabled, isPlaying) {
-        if (!motion.enabled) {
+    androidx.compose.runtime.LaunchedEffect(animateWaves, isPlaying) {
+        if (!animateWaves) {
             waveState.splashSpeedFactor = 0f
             waveState.splashPulse = 0f
             return@LaunchedEffect

@@ -54,14 +54,15 @@ fun LibraryCardArtworkLayer(
         else -> resolutionPx
     }
 
+    val deepPerf = LocalDeepPerformanceMode.current
     Box(modifier = modifier) {
         val artMod = when {
-            gradientStyle == CardGradientStyle.BLUR && Build.VERSION.SDK_INT >= 31 -> {
+            !deepPerf && gradientStyle == CardGradientStyle.BLUR && Build.VERSION.SDK_INT >= 31 -> {
                 Modifier
                     .fillMaxSize()
                     .blur(12.dp)
             }
-            gradientStyle == CardGradientStyle.FROSTED_GLASS && Build.VERSION.SDK_INT >= 31 -> {
+            !deepPerf && gradientStyle == CardGradientStyle.FROSTED_GLASS && Build.VERSION.SDK_INT >= 31 -> {
                 Modifier
                     .fillMaxSize()
                     .blur(6.dp)
@@ -102,7 +103,7 @@ fun LibraryCardArtworkLayer(
             }
 
             CardGradientStyle.BLUR -> {
-                val veilAlpha = if (Build.VERSION.SDK_INT >= 31) 0.62f else 0.78f
+                val veilAlpha = if (!deepPerf && Build.VERSION.SDK_INT >= 31) 0.62f else 0.78f
                 val brush = remember(isHorizontalGradient, veilAlpha, surface) {
                     if (isHorizontalGradient) {
                         Brush.horizontalGradient(

@@ -71,6 +71,11 @@ class StorageSafetyTest {
         val backup = File(filesDir, "library_index.json.bak")
         assertTrue(backup.exists())
         assertTrue(backup.readText().contains("track-1"))
+        // Intentionally saved empty index must not resurrect .bak.
+        assertTrue(repo.load().tracks.isEmpty())
+        assertTrue(repo.load().folderEntries.isEmpty())
+        // Missing or corrupt primary restores from .bak.
+        File(filesDir, "library_index.json").writeText("{corrupt")
         assertEquals(listOf("track-1"), repo.load().tracks.map { it.id })
     }
 

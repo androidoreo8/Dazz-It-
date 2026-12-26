@@ -46,15 +46,20 @@ fun HigSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = rememberHigColors()
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val finish = LocalSurfaceFinish.current
     val glassEnabled = LocalLiquidGlassEnabled.current
     val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
-    val sheetContainerColor = remember(colors.isDark, glassEnabled, glassTransparency) {
-        if (glassEnabled) {
+    val solidSurface = deepPerf || !glassEnabled ||
+        finish == app.dazzit.player.data.SurfaceFinish.TONAL ||
+        finish == app.dazzit.player.data.SurfaceFinish.MATTE
+    val sheetContainerColor = remember(colors.isDark, solidSurface, glassTransparency) {
+        if (solidSurface) {
+            HigMaterial.Regular.tintColor(colors.isDark, 1f).copy(alpha = 1f)
+        } else {
             HigMaterial.Regular.tintColor(colors.isDark, glassTransparency).let { c ->
                 c.copy(alpha = c.alpha.coerceAtLeast(0.55f))
             }
-        } else {
-            HigMaterial.Regular.tintColor(colors.isDark, 1f).copy(alpha = 1f)
         }
     }
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }

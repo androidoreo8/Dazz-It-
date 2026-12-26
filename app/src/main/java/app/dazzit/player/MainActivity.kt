@@ -187,6 +187,9 @@ object SettingsRoute
 object EqRoute
 
 @Serializable
+object EarmaginationRoute
+
+@Serializable
 object ProbeRoute
 
 @Serializable
@@ -1046,30 +1049,14 @@ class MainActivity : ComponentActivity() {
                             CompositionLocalProvider(
                                 app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
                             ) {
-                            HomeScreen(
-                                onRecap = { navController.navigate(DazzWazzItRoute) },
-                                uiState = uiState,
-                                onOpenNowPlaying = { isPlayerExpanded = true },
-                                onNavigateTab = ::navigateTopLevel,
-                                onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                onTogglePlayPause = { vm.togglePlayPause() },
-                                onSkipNext = { vm.skipNext() },
-                                onSkipPrevious = { vm.skipPrevious() },
-                                onShufflePlay = vm::shufflePlay,
-                                onDismissMiniplayer = vm::dismissMiniplayer,
-                                onSeekTo = vm::seekTo,
-                                onEnqueueTrack = vm::enqueueTrack,
-                                onOpenCookieLogin = {
-                                    if (navController.currentBackStackEntry?.destination?.hasRoute<InnerTubeLoginRoute>() != true) {
-                                        navController.navigate(InnerTubeLoginRoute)
-                                    }
-                                },
-                                onShareRecap = ::shareDazzWazzItSummary,
-                                onOpenExplore = { q -> navController.navigate(ExploreSearchRoute(initialQuery = q)) },
-                                onOpenRadio = { title, artist ->
-                                    navController.navigate(RadioStationRoute(seedTitle = title, seedArtist = artist))
-                                },
-                            )
+                                renderHomeScreen(
+                                    uiState = uiState,
+                                    vm = vm,
+                                    navController = navController,
+                                    onNavigateTab = ::navigateTopLevel,
+                                    onOpenNowPlaying = { isPlayerExpanded = true },
+                                    onShareRecap = ::shareDazzWazzItSummary,
+                                )
                             }
                         }
 
@@ -1126,56 +1113,34 @@ class MainActivity : ComponentActivity() {
                             CompositionLocalProvider(
                                 app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
                             ) {
-                            LibraryScreen(
-                                uiState = uiState,
-                                onOpenNowPlaying = {
-                                    if (motion.enabled && !uiState.settings.deepPerformanceMode) clusterLaunch.open()
-                                    isPlayerExpanded = true
-                                },
-                                onNavigateTab = ::navigateTopLevel,
-                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
-                                onAddFolder = ::launchAddFolder,
-                                onScanLibrary = vm::scanLibrary,
-                                onScanAllStorage = ::launchScanAllStorage,
-                                onRemoveFolder = vm::removeFolderFromLibrary,
-                                onSelectTrack = { vm.selectTrackAndPlay(it) },
-                                onPlayTrackList = vm::playTrackList,
-                                onPlayNext = vm::playNext,
-                                onEnqueueTrack = vm::enqueueTrack,
-                                onRemoveTrackFromLibrary = vm::removeTrackFromLibrary,
-                                onCreatePlaylist = vm::createPlaylist,
-                                onRenamePlaylist = vm::renamePlaylist,
-                                onDeletePlaylist = vm::deletePlaylist,
-                                onAddTrackToPlaylist = vm::addTrackToPlaylist,
-                                onRemoveTrackFromPlaylist = vm::removeTrackFromPlaylist,
-                                onMoveTrackInPlaylist = vm::moveTrackInPlaylist,
-                                onTogglePlayPause = { vm.togglePlayPause() },
-                                onSkipNext = { vm.skipNext() },
-                                onSkipPrevious = { vm.skipPrevious() },
-                                onShufflePlay = vm::shufflePlay,
-                                onDismissMiniplayer = vm::dismissMiniplayer,
-                                onSeekTo = vm::seekTo,
-                                onImportPlaylist = { importPlaylistFile.launch(arrayOf("*/*")) },
-                                onExportPlaylist = ::launchExportPlaylist,
-                                onNavigateEq = {
-                                    returnToPlayerAfterEq = false
-                                    navController.navigate(EqRoute)
-                                },
-                                onNavigateProbe = { navController.navigate(ProbeRoute) },
-                                pickedRepairCoverBytes = pickedRepairCoverBytes,
-                                onClearPickedRepairCover = { pickedRepairCoverBytes = null },
-                                onPickRepairCoverImage = {
-                                    pickRepairCoverImage.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
-                                onClearRepairSearchResults = vm::clearRepairSearchResults,
-                                onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
-                                onSelectSortBy = vm::setLibrarySortBy,
-                                pendingLibraryJump = pendingLibraryJump,
-                                onConsumePendingLibraryJump = { pendingLibraryJump = null },
-                            )
+                                renderLibraryScreen(
+                                    uiState = uiState,
+                                    vm = vm,
+                                    navController = navController,
+                                    onNavigateTab = ::navigateTopLevel,
+                                    onOpenNowPlaying = {
+                                        if (motion.enabled && !uiState.settings.deepPerformanceMode) clusterLaunch.open()
+                                        isPlayerExpanded = true
+                                    },
+                                    onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                    onAddFolder = ::launchAddFolder,
+                                    onScanAllStorage = ::launchScanAllStorage,
+                                    onImportPlaylist = { importPlaylistFile.launch(arrayOf("*/*")) },
+                                    onExportPlaylist = ::launchExportPlaylist,
+                                    onOpenEq = {
+                                        returnToPlayerAfterEq = false
+                                        navController.navigate(EqRoute)
+                                    },
+                                    pickedRepairCoverBytes = pickedRepairCoverBytes,
+                                    onClearPickedRepairCover = { pickedRepairCoverBytes = null },
+                                    onPickRepairCoverImage = {
+                                        pickRepairCoverImage.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                                    pendingLibraryJump = pendingLibraryJump,
+                                    onConsumePendingLibraryJump = { pendingLibraryJump = null },
+                                )
                             }
                         }
 
@@ -1183,194 +1148,32 @@ class MainActivity : ComponentActivity() {
                             CompositionLocalProvider(
                                 app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
                             ) {
-                            SettingsScreen(
-                                uiState = uiState,
-                                onNavigateTab = ::navigateTopLevel,
-                                onOpenNowPlaying = { isPlayerExpanded = true },
-                                onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
-                                onSelectLibraryTheme = vm::setLibraryTheme,
-                                onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
-                                onSelectPlayerUiStyle = vm::setPlayerUiStyle,
-                                onSelectMiniplayerTransitionStyle = vm::setMiniplayerTransitionStyle,
-                                onSelectSeekbarStyle = vm::setSeekbarStyle,
-                                onSelectPlaySwipeUp = vm::setPlaySwipeUpAction,
-                                onSelectPlaySwipeDown = vm::setPlaySwipeDownAction,
-                                onSelectModeSwipeLeft = vm::setModeSwipeLeftAction,
-                                onSelectModeSwipeRight = vm::setModeSwipeRightAction,
-                                onSetControlsFadeSeconds = vm::setControlsFadeSeconds,
-                                onSetFadeSeekbar = vm::setFadeSeekbar,
-                                onSetFadeBottomButtons = vm::setFadeBottomButtons,
-                                onSetFadeTopButtons = vm::setFadeTopButtons,
-                                onSetFadeActionDock = vm::setFadeActionDock,
-                                onSetTextFadeSeconds = vm::setTextFadeSeconds,
-                                onSetHudFadeSeconds = vm::setHudFadeSeconds,
-                                onSetFadeGhostOpacity = vm::setFadeGhostOpacity,
-                                onSetShowRemainingTime = vm::setShowRemainingTime,
-                                onSetShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay,
-                                onSetShowAudioCodecBadge = vm::setShowAudioCodecBadge,
-                                onSetPlayerNavButtonTarget = vm::setPlayerNavButtonTarget,
-                                onSelectSettingsCategory = vm::setLastSettingsCategory,
-                                onSetStartupPageMode = vm::setStartupPageMode,
-                                onSetAnimationsEnabled = vm::setAnimationsEnabled,
-                                onSetAnimationSpeed = vm::setAnimationSpeed,
-                                onSetHideStatusBar = vm::setHideStatusBar,
-                                onSetBatteryBarIndicatorEnabled = vm::setBatteryBarIndicatorEnabled,
-                                onSetLocalRecentlyAddedLimit = vm::setLocalRecentlyAddedLimit,
-                                onSetStreamingRecentlyAddedLimit = vm::setStreamingRecentlyAddedLimit,
-                                onSetLibraryScrollMode = vm::setLibraryScrollMode,
-                                onSetAutoPlayOnLibrarySelect = vm::setAutoPlayOnLibrarySelect,
-                                onSetFirstTapInstaPlay = vm::setFirstTapInstaPlay,
-                                onSetPerformanceTelemetryEnabled = vm::setPerformanceTelemetryEnabled,
-                                onSetRescanInterval = vm::setRescanInterval,
-                                onAddFolder = ::launchAddFolder,
-                                onScanLibrary = vm::scanLibrary,
-                                onScanAllStorage = ::launchScanAllStorage,
-                                onRemoveFolder = vm::removeFolderFromLibrary,
-                                onSetSmartTransitions = vm::setSmartTransitions,
-                                onSetSmartDjVoice = vm::setSmartDjVoice,
-                                onSetMergeListeningStats = vm::setMergeListeningStats,
-                                onToggleDarkTheme = vm::setDarkTheme,
-                                onUpdateArcConfig = vm::setArcConfig,
-                                onResetArcConfig = vm::resetArcConfig,
-                                onUpdateCardDeckConfig = vm::setCardDeckConfig,
-                                onResetCardDeckConfig = vm::resetCardDeckConfig,
-                                onUpdateClusterConfig = vm::setClusterConfig,
-                                onResetClusterConfig = vm::resetClusterConfig,
-                                onUpdateDoorFlipConfig = vm::setDoorFlipConfig,
-                                onResetDoorFlipConfig = vm::resetDoorFlipConfig,
-                                onUpdateWall3DConfig = vm::setWall3DConfig,
-                                onResetWall3DConfig = vm::resetWall3DConfig,
-                                onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
-                                onResetCoverFlowConfig = vm::resetCoverFlowConfig,
-                                onSetUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
-                                onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
-                                onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
-                                onSetPlayerUiSoundChannel = vm::setPlayerUiSoundChannel,
-                                onSetUiSoundPreset = vm::setUiSoundPreset,
-                                onSetUiSoundVolume = vm::setUiSoundVolume,
-                                onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
-                                onPickCustomUiSound = { pickCustomUiSound.launch(arrayOf("audio/*")) },
-                                onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
-                                onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
-                                onSetTrackArtworkVideoEnabled = vm::setTrackArtworkVideoEnabled,
-                                onSetPlayAlongsideOtherApps = vm::setPlayAlongsideOtherApps,
-                                onSetStreamQualityWifi = vm::setStreamQualityWifi,
-                                onSetStreamQualityCellular = vm::setStreamQualityCellular,
-                                onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,
-                                onSetLyricsProviders = vm::setLyricsProviders,
-                                onMoveLyricProvider = vm::moveLyricProvider,
-                                onToggleLyricProvider = vm::toggleLyricProvider,
-                                onAddCustomLyricProvider = vm::addCustomLyricProvider,
-                                onRemoveCustomLyricProvider = vm::removeCustomLyricProvider,
-                                onSetLyricsWindowStyle = vm::setLyricsWindowStyle,
-                                onSetLyricsBehavior = vm::setLyricsBehavior,
-                                onSetLyricsOffsetMs = vm::setLyricsOffsetMs,
-                                onSetAutoRomanizeLyrics = vm::setAutoRomanizeLyrics,
-                                onSetSwapRomanizationAsMain = vm::setSwapRomanizationAsMain,
-                                onSetMiniLyricsStyle = vm::setMiniLyricsStyle,
-                                onSetLyricsAnimationStyle = vm::setLyricsAnimationStyle,
-                                onSetLyricsFontScale = vm::setLyricsFontScale,
-                                onSetLyricsCenterAligned = vm::setLyricsCenterAligned,
-                                onClearLyricsCache = vm::clearLyricsCache,
-                                onSetOnlineMetadataAndArtEnabled = vm::setOnlineMetadataAndArtEnabled,
-                                onSetLyricsSaveDestination = vm::setLyricsSaveDestination,
-                                onScanMetadataConflicts = vm::scanMetadataConflicts,
-                                onApproveMetadataConflict = vm::approveMetadataConflict,
-                                onRejectMetadataConflict = vm::rejectMetadataConflict,
-                                onMassApproveMetadataConflicts = vm::massApproveMetadataConflicts,
-                                onMassRejectMetadataConflicts = vm::massRejectMetadataConflicts,
-                                onScanPotentialDuplicates = vm::scanPotentialDuplicates,
-                                onApproveDuplicateGroup = vm::approveDuplicateGroup,
-                                onRejectDuplicateGroup = vm::rejectDuplicateGroup,
-                                onMassCleanPotentialDuplicates = vm::massCleanPotentialDuplicates,
-                                onMassRejectPotentialDuplicates = vm::massRejectPotentialDuplicates,
-                                pickedRepairCoverBytes = pickedRepairCoverBytes,
-                                onClearPickedRepairCover = { pickedRepairCoverBytes = null },
-                                onPickRepairCoverImage = {
-                                    pickRepairCoverImage.launch(
-                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                    )
-                                },
-                                onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
-                                onClearRepairSearchResults = vm::clearRepairSearchResults,
-                                onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
-                                onStartBatchEnrich = vm::startBatchEnrichMatchedSongs,
-                                onCancelBatchEnrich = vm::cancelBatchEnrich,
-                                onShowTransientStatus = vm::setTransientStatus,
-                                onToggleEq = vm::toggleEqEnabled,
-                                onSetDitherSettings = vm::setDitherSettings,
-                                onSetTuning432 = vm::setTuning432,
-                                onSetTubeAmp = vm::setTubeAmp,
-                                onSetR2rDac = vm::setR2rDac,
-                                onSelectXmbColorTheme = vm::setXmbColorTheme,
-                                onSelectXmbGradientVariant = vm::setXmbGradientVariant,
-                                onSelectAppUiShell = vm::setAppUiShell,
-                                onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
-                                onSetTierBUsbExclusiveEnabled = vm::setTierBUsbExclusiveEnabled,
-                                onUsbPolicy = vm::setUsbPolicy,
-                                onReleaseUsb = vm::releaseUsb,
-                                onSetDsdOutputMode = vm::setDsdOutputMode,
-                                onOpenEq = {
-                                    returnToPlayerAfterEq = false
-                                    navController.navigate(EqRoute)
-                                },
-                                onOpenProbe = { navController.navigate(ProbeRoute) },
-                                onOpenStreamReceiver = { navController.navigate(StreamReceiverRoute) },
-                                onOpenPlayerUiStudio = { navController.navigate(PlayerUiStudioRoute) },
-                                onOpenEditPlayerLayout = {
-                                    app.dazzit.player.core.FreeformLayoutPrefs.setEditing(uiState.settings.playerUiStyle.name)
-                                    isPlayerExpanded = true
-                                },
-                                onOpenLibraryUiStudio = { navController.navigate(LibraryUiStudioRoute) },
-                                onOpenHigGallery = {
-                                    if (BuildConfig.DEBUG) {
-                                        navController.navigate(HigGalleryRoute)
-                                    }
-                                },
-                                onOpenSpotifyLogin = {
-                                    if (uiState.settings.spotifyUnofficialEnabled &&
-                                        navController.currentBackStackEntry?.destination?.hasRoute<SpotifyLoginRoute>() != true
-                                    ) {
-                                        navController.navigate(SpotifyLoginRoute)
-                                    }
-                                },
-                                onSetAllowLocalHttpForModules = vm::setAllowLocalHttpForModules,
-                                onOpenModuleDetails = { moduleId ->
-                                    navController.navigate(ModuleDetailsRoute(moduleId))
-                                },
-                                onTogglePlayPause = { vm.togglePlayPause() },
-                                onSkipNext = { vm.skipNext() },
-                                onSkipPrevious = { vm.skipPrevious() },
-                                onShufflePlay = vm::shufflePlay,
-                                onDismissMiniplayer = vm::dismissMiniplayer,
-                                onSeekTo = vm::seekTo,
-                                onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
-                                onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
-                                onSetSurfaceFinish = vm::setSurfaceFinish,
-                                onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
-                                onSetGlassTransparency = vm::setGlassTransparency,
-                                onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
-                                onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
-                                onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,
-                                onSetSmartLyricSyncEnabled = vm::setSmartLyricSyncEnabled,
-                                onToggleSmartLyricModel = vm::toggleSmartLyricModel,
-                                onDownloadSmartLyricModel = vm::downloadSmartLyricModel,
-                                onImportSmartLyricModel = vm::importSmartLyricModel,
-                                onDeleteSmartLyricModel = vm::deleteSmartLyricModel,
-                                onSetGithubUpdaterRepoSlug = vm::setGithubUpdaterRepoSlug,
-                                onNeverRemindUpdate = vm::neverRemindUpdateVersion,
-                                onSnoozeUpdateLater = { vm.snoozeUpdateLater(24L) },
-                                onBuildBackupJson = vm::buildBackupJson,
-                                onApplyBackupJson = vm::applyBackupJson,
-                                onImportThemePackJson = { raw ->
-                                    val pack = app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(raw).getOrNull()
-                                    if (pack != null) {
-                                        vm.applyDeclarativeThemePack(pack)
-                                        true
-                                    } else false
-                                },
-                                smartLyricStates = vm.smartLyricSyncManager.states.collectAsStateWithLifecycle().value,
-                            )
+                                renderSettingsScreen(
+                                    uiState = uiState,
+                                    vm = vm,
+                                    navController = navController,
+                                    onNavigateTab = ::navigateTopLevel,
+                                    onOpenNowPlaying = { isPlayerExpanded = true },
+                                    onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
+                                    onAddFolder = ::launchAddFolder,
+                                    onScanAllStorage = ::launchScanAllStorage,
+                                    onPickCustomUiSound = { pickCustomUiSound.launch(arrayOf("audio/*")) },
+                                    pickedRepairCoverBytes = pickedRepairCoverBytes,
+                                    onClearPickedRepairCover = { pickedRepairCoverBytes = null },
+                                    onPickRepairCoverImage = {
+                                        pickRepairCoverImage.launch(
+                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                        )
+                                    },
+                                    onOpenEq = {
+                                        returnToPlayerAfterEq = false
+                                        navController.navigate(EqRoute)
+                                    },
+                                    onOpenEditPlayerLayout = {
+                                        app.dazzit.player.core.FreeformLayoutPrefs.setEditing(uiState.settings.playerUiStyle.name)
+                                        isPlayerExpanded = true
+                                    },
+                                )
                             }
                         }
 
@@ -1387,6 +1190,20 @@ class MainActivity : ComponentActivity() {
                                 onClearReturn = { returnToPlayerAfterEq = false },
                                 onBackStack = { navController.popBackStack() },
                                 onRestorePlayer = { isPlayerExpanded = true },
+                                onOpenEarmagination = { navController.navigate(EarmaginationRoute) },
+                            )
+                        }
+
+                        composable<EarmaginationRoute>(
+                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            exitTransition = { motion.pushExit(toLeft = true) },
+                            popEnterTransition = { motion.pushEnter(fromRight = false) },
+                            popExitTransition = { motion.pushExit(toLeft = false) },
+                        ) {
+                            renderEarmaginationScreen(
+                                uiState = uiState,
+                                vm = vm,
+                                onBack = { navController.popBackStack() },
                             )
                         }
 
@@ -1734,6 +1551,22 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                    }
+                    val showFloatingEarmaginationPill = uiState.earmagination.enabled &&
+                        !isPlayerExpanded &&
+                        !isNowPlayingRoute &&
+                        !splashOverlayActive &&
+                        dest?.hasRoute<EarmaginationRoute>() != true &&
+                        dest?.hasRoute<EqRoute>() != true
+                    if (showFloatingEarmaginationPill) {
+                        app.dazzit.player.ui.components.EarmaginationPill(
+                            state = uiState.earmagination,
+                            onClick = { navController.navigate(EarmaginationRoute) { launchSingleTop = true } },
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 8.dp, start = 16.dp, end = 16.dp),
+                        )
                     }
 
                     }
@@ -2185,6 +2018,299 @@ private fun applyPreferredRefreshRate(
 }
 
 @androidx.compose.runtime.Composable
+private fun renderHomeScreen(
+    uiState: app.dazzit.player.ui.DazzitUiState,
+    vm: DazzitViewModel,
+    navController: androidx.navigation.NavHostController,
+    onNavigateTab: (PrimaryNavTab) -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    onShareRecap: () -> Unit,
+) {
+    HomeScreen(
+        onRecap = { navController.navigate(DazzWazzItRoute) },
+        uiState = uiState,
+        onOpenNowPlaying = onOpenNowPlaying,
+        onNavigateTab = onNavigateTab,
+        onSelectTrack = { vm.selectTrackAndPlay(it) },
+        onTogglePlayPause = { vm.togglePlayPause() },
+        onSkipNext = { vm.skipNext() },
+        onSkipPrevious = { vm.skipPrevious() },
+        onShufflePlay = vm::shufflePlay,
+        onDismissMiniplayer = vm::dismissMiniplayer,
+        onSeekTo = vm::seekTo,
+        onEnqueueTrack = vm::enqueueTrack,
+        onOpenCookieLogin = {
+            if (navController.currentBackStackEntry?.destination?.hasRoute<InnerTubeLoginRoute>() != true) {
+                navController.navigate(InnerTubeLoginRoute)
+            }
+        },
+        onShareRecap = onShareRecap,
+        onOpenExplore = { q -> navController.navigate(ExploreSearchRoute(initialQuery = q)) },
+        onOpenRadio = { title, artist ->
+            navController.navigate(RadioStationRoute(seedTitle = title, seedArtist = artist))
+        },
+    )
+}
+
+@androidx.compose.runtime.Composable
+private fun renderLibraryScreen(
+    uiState: app.dazzit.player.ui.DazzitUiState,
+    vm: DazzitViewModel,
+    navController: androidx.navigation.NavHostController,
+    onNavigateTab: (PrimaryNavTab) -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    onAddFiles: () -> Unit,
+    onAddFolder: (LibraryScanDepth) -> Unit,
+    onScanAllStorage: (LibraryScanDepth) -> Unit,
+    onImportPlaylist: () -> Unit,
+    onExportPlaylist: (String, List<LibraryTrack>, PlaylistFormat) -> Unit,
+    onOpenEq: () -> Unit,
+    pickedRepairCoverBytes: ByteArray?,
+    onClearPickedRepairCover: () -> Unit,
+    onPickRepairCoverImage: () -> Unit,
+    pendingLibraryJump: Pair<LibraryCategory, String>?,
+    onConsumePendingLibraryJump: () -> Unit,
+) {
+    LibraryScreen(
+        uiState = uiState,
+        onOpenNowPlaying = onOpenNowPlaying,
+        onNavigateTab = onNavigateTab,
+        onAddFiles = onAddFiles,
+        onAddFolder = onAddFolder,
+        onScanLibrary = vm::scanLibrary,
+        onScanAllStorage = onScanAllStorage,
+        onRemoveFolder = vm::removeFolderFromLibrary,
+        onSelectTrack = { vm.selectTrackAndPlay(it) },
+        onPlayTrackList = vm::playTrackList,
+        onPlayNext = vm::playNext,
+        onEnqueueTrack = vm::enqueueTrack,
+        onRemoveTrackFromLibrary = vm::removeTrackFromLibrary,
+        onCreatePlaylist = vm::createPlaylist,
+        onRenamePlaylist = vm::renamePlaylist,
+        onDeletePlaylist = vm::deletePlaylist,
+        onAddTrackToPlaylist = vm::addTrackToPlaylist,
+        onRemoveTrackFromPlaylist = vm::removeTrackFromPlaylist,
+        onMoveTrackInPlaylist = vm::moveTrackInPlaylist,
+        onTogglePlayPause = { vm.togglePlayPause() },
+        onSkipNext = { vm.skipNext() },
+        onSkipPrevious = { vm.skipPrevious() },
+        onShufflePlay = vm::shufflePlay,
+        onDismissMiniplayer = vm::dismissMiniplayer,
+        onSeekTo = vm::seekTo,
+        onImportPlaylist = onImportPlaylist,
+        onExportPlaylist = onExportPlaylist,
+        onNavigateEq = onOpenEq,
+        onNavigateProbe = { navController.navigate(ProbeRoute) },
+        pickedRepairCoverBytes = pickedRepairCoverBytes,
+        onClearPickedRepairCover = onClearPickedRepairCover,
+        onPickRepairCoverImage = onPickRepairCoverImage,
+        onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
+        onClearRepairSearchResults = vm::clearRepairSearchResults,
+        onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
+        onSelectSortBy = vm::setLibrarySortBy,
+        pendingLibraryJump = pendingLibraryJump,
+        onConsumePendingLibraryJump = onConsumePendingLibraryJump,
+    )
+}
+
+@androidx.compose.runtime.Composable
+private fun renderSettingsScreen(
+    uiState: app.dazzit.player.ui.DazzitUiState,
+    vm: DazzitViewModel,
+    navController: androidx.navigation.NavHostController,
+    onNavigateTab: (PrimaryNavTab) -> Unit,
+    onOpenNowPlaying: () -> Unit,
+    onAddFiles: () -> Unit,
+    onAddFolder: (LibraryScanDepth) -> Unit,
+    onScanAllStorage: (LibraryScanDepth) -> Unit,
+    onPickCustomUiSound: () -> Unit,
+    pickedRepairCoverBytes: ByteArray?,
+    onClearPickedRepairCover: () -> Unit,
+    onPickRepairCoverImage: () -> Unit,
+    onOpenEq: () -> Unit,
+    onOpenEditPlayerLayout: () -> Unit,
+) {
+    SettingsScreen(
+        uiState = uiState,
+        onNavigateTab = onNavigateTab,
+        onOpenNowPlaying = onOpenNowPlaying,
+        onAddFiles = onAddFiles,
+        onSelectLibraryTheme = vm::setLibraryTheme,
+        onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
+        onSelectPlayerUiStyle = vm::setPlayerUiStyle,
+        onSelectMiniplayerTransitionStyle = vm::setMiniplayerTransitionStyle,
+        onSelectSeekbarStyle = vm::setSeekbarStyle,
+        onSelectPlaySwipeUp = vm::setPlaySwipeUpAction,
+        onSelectPlaySwipeDown = vm::setPlaySwipeDownAction,
+        onSelectModeSwipeLeft = vm::setModeSwipeLeftAction,
+        onSelectModeSwipeRight = vm::setModeSwipeRightAction,
+        onSetControlsFadeSeconds = vm::setControlsFadeSeconds,
+        onSetFadeSeekbar = vm::setFadeSeekbar,
+        onSetFadeBottomButtons = vm::setFadeBottomButtons,
+        onSetFadeTopButtons = vm::setFadeTopButtons,
+        onSetFadeActionDock = vm::setFadeActionDock,
+        onSetTextFadeSeconds = vm::setTextFadeSeconds,
+        onSetHudFadeSeconds = vm::setHudFadeSeconds,
+        onSetFadeGhostOpacity = vm::setFadeGhostOpacity,
+        onSetShowRemainingTime = vm::setShowRemainingTime,
+        onSetShowArtworkWaveOverlay = vm::setShowArtworkWaveOverlay,
+        onSetShowAudioCodecBadge = vm::setShowAudioCodecBadge,
+        onSetPlayerNavButtonTarget = vm::setPlayerNavButtonTarget,
+        onSelectSettingsCategory = vm::setLastSettingsCategory,
+        onSetStartupPageMode = vm::setStartupPageMode,
+        onSetAnimationsEnabled = vm::setAnimationsEnabled,
+        onSetAnimationSpeed = vm::setAnimationSpeed,
+        onSetHideStatusBar = vm::setHideStatusBar,
+        onSetBatteryBarIndicatorEnabled = vm::setBatteryBarIndicatorEnabled,
+        onSetLocalRecentlyAddedLimit = vm::setLocalRecentlyAddedLimit,
+        onSetStreamingRecentlyAddedLimit = vm::setStreamingRecentlyAddedLimit,
+        onSetLibraryScrollMode = vm::setLibraryScrollMode,
+        onSetAutoPlayOnLibrarySelect = vm::setAutoPlayOnLibrarySelect,
+        onSetFirstTapInstaPlay = vm::setFirstTapInstaPlay,
+        onSetPerformanceTelemetryEnabled = vm::setPerformanceTelemetryEnabled,
+        onSetRescanInterval = vm::setRescanInterval,
+        onAddFolder = onAddFolder,
+        onScanLibrary = vm::scanLibrary,
+        onScanAllStorage = onScanAllStorage,
+        onRemoveFolder = vm::removeFolderFromLibrary,
+        onSetSmartTransitions = vm::setSmartTransitions,
+        onSetSmartDjVoice = vm::setSmartDjVoice,
+        onSetMergeListeningStats = vm::setMergeListeningStats,
+        onToggleDarkTheme = vm::setDarkTheme,
+        onUpdateArcConfig = vm::setArcConfig,
+        onResetArcConfig = vm::resetArcConfig,
+        onUpdateCardDeckConfig = vm::setCardDeckConfig,
+        onResetCardDeckConfig = vm::resetCardDeckConfig,
+        onUpdateClusterConfig = vm::setClusterConfig,
+        onResetClusterConfig = vm::resetClusterConfig,
+        onUpdateDoorFlipConfig = vm::setDoorFlipConfig,
+        onResetDoorFlipConfig = vm::resetDoorFlipConfig,
+        onUpdateWall3DConfig = vm::setWall3DConfig,
+        onResetWall3DConfig = vm::resetWall3DConfig,
+        onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
+        onResetCoverFlowConfig = vm::resetCoverFlowConfig,
+        onSetUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
+        onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
+        onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
+        onSetPlayerUiSoundChannel = vm::setPlayerUiSoundChannel,
+        onSetUiSoundPreset = vm::setUiSoundPreset,
+        onSetUiSoundVolume = vm::setUiSoundVolume,
+        onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
+        onPickCustomUiSound = onPickCustomUiSound,
+        onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
+        onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
+        onSetTrackArtworkVideoEnabled = vm::setTrackArtworkVideoEnabled,
+        onSetPlayAlongsideOtherApps = vm::setPlayAlongsideOtherApps,
+        onSetStreamQualityWifi = vm::setStreamQualityWifi,
+        onSetStreamQualityCellular = vm::setStreamQualityCellular,
+        onSetOnlineLyricsEnabled = vm::setOnlineLyricsEnabled,
+        onSetLyricsProviders = vm::setLyricsProviders,
+        onMoveLyricProvider = vm::moveLyricProvider,
+        onToggleLyricProvider = vm::toggleLyricProvider,
+        onAddCustomLyricProvider = vm::addCustomLyricProvider,
+        onRemoveCustomLyricProvider = vm::removeCustomLyricProvider,
+        onSetLyricsWindowStyle = vm::setLyricsWindowStyle,
+        onSetLyricsBehavior = vm::setLyricsBehavior,
+        onSetLyricsOffsetMs = vm::setLyricsOffsetMs,
+        onSetAutoRomanizeLyrics = vm::setAutoRomanizeLyrics,
+        onSetSwapRomanizationAsMain = vm::setSwapRomanizationAsMain,
+        onSetMiniLyricsStyle = vm::setMiniLyricsStyle,
+        onSetLyricsAnimationStyle = vm::setLyricsAnimationStyle,
+        onSetLyricsFontScale = vm::setLyricsFontScale,
+        onSetLyricsCenterAligned = vm::setLyricsCenterAligned,
+        onClearLyricsCache = vm::clearLyricsCache,
+        onSetOnlineMetadataAndArtEnabled = vm::setOnlineMetadataAndArtEnabled,
+        onSetLyricsSaveDestination = vm::setLyricsSaveDestination,
+        onScanMetadataConflicts = vm::scanMetadataConflicts,
+        onApproveMetadataConflict = vm::approveMetadataConflict,
+        onRejectMetadataConflict = vm::rejectMetadataConflict,
+        onMassApproveMetadataConflicts = vm::massApproveMetadataConflicts,
+        onMassRejectMetadataConflicts = vm::massRejectMetadataConflicts,
+        onScanPotentialDuplicates = vm::scanPotentialDuplicates,
+        onApproveDuplicateGroup = vm::approveDuplicateGroup,
+        onRejectDuplicateGroup = vm::rejectDuplicateGroup,
+        onMassCleanPotentialDuplicates = vm::massCleanPotentialDuplicates,
+        onMassRejectPotentialDuplicates = vm::massRejectPotentialDuplicates,
+        pickedRepairCoverBytes = pickedRepairCoverBytes,
+        onClearPickedRepairCover = onClearPickedRepairCover,
+        onPickRepairCoverImage = onPickRepairCoverImage,
+        onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
+        onClearRepairSearchResults = vm::clearRepairSearchResults,
+        onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
+        onStartBatchEnrich = vm::startBatchEnrichMatchedSongs,
+        onCancelBatchEnrich = vm::cancelBatchEnrich,
+        onShowTransientStatus = vm::setTransientStatus,
+        onToggleEq = vm::toggleEqEnabled,
+        onSetDitherSettings = vm::setDitherSettings,
+        onSetTuning432 = vm::setTuning432,
+        onSetTubeAmp = vm::setTubeAmp,
+        onSetR2rDac = vm::setR2rDac,
+        onSelectXmbColorTheme = vm::setXmbColorTheme,
+        onSelectXmbGradientVariant = vm::setXmbGradientVariant,
+        onSelectAppUiShell = vm::setAppUiShell,
+        onSetTierABitPerfectEnabled = vm::setTierABitPerfectEnabled,
+        onSetTierBUsbExclusiveEnabled = vm::setTierBUsbExclusiveEnabled,
+        onUsbPolicy = vm::setUsbPolicy,
+        onReleaseUsb = vm::releaseUsb,
+        onSetDsdOutputMode = vm::setDsdOutputMode,
+        onOpenEq = onOpenEq,
+        onOpenProbe = { navController.navigate(ProbeRoute) },
+        onOpenStreamReceiver = { navController.navigate(StreamReceiverRoute) },
+        onOpenPlayerUiStudio = { navController.navigate(PlayerUiStudioRoute) },
+        onOpenEditPlayerLayout = onOpenEditPlayerLayout,
+        onOpenLibraryUiStudio = { navController.navigate(LibraryUiStudioRoute) },
+        onOpenHigGallery = {
+            if (BuildConfig.DEBUG) {
+                navController.navigate(HigGalleryRoute)
+            }
+        },
+        onOpenSpotifyLogin = {
+            if (uiState.settings.spotifyUnofficialEnabled &&
+                navController.currentBackStackEntry?.destination?.hasRoute<SpotifyLoginRoute>() != true
+            ) {
+                navController.navigate(SpotifyLoginRoute)
+            }
+        },
+        onSetAllowLocalHttpForModules = vm::setAllowLocalHttpForModules,
+        onOpenModuleDetails = { moduleId ->
+            navController.navigate(ModuleDetailsRoute(moduleId))
+        },
+        onTogglePlayPause = { vm.togglePlayPause() },
+        onSkipNext = { vm.skipNext() },
+        onSkipPrevious = { vm.skipPrevious() },
+        onShufflePlay = vm::shufflePlay,
+        onDismissMiniplayer = vm::dismissMiniplayer,
+        onSeekTo = vm::seekTo,
+        onPreviewAppUpdate = vm::setPreviewAppUpdateAvailable,
+        onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
+        onSetSurfaceFinish = vm::setSurfaceFinish,
+        onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
+        onSetGlassTransparency = vm::setGlassTransparency,
+        onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
+        onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
+        onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,
+        onSetSmartLyricSyncEnabled = vm::setSmartLyricSyncEnabled,
+        onToggleSmartLyricModel = vm::toggleSmartLyricModel,
+        onDownloadSmartLyricModel = vm::downloadSmartLyricModel,
+        onImportSmartLyricModel = vm::importSmartLyricModel,
+        onDeleteSmartLyricModel = vm::deleteSmartLyricModel,
+        onSetGithubUpdaterRepoSlug = vm::setGithubUpdaterRepoSlug,
+        onNeverRemindUpdate = vm::neverRemindUpdateVersion,
+        onSnoozeUpdateLater = { vm.snoozeUpdateLater(24L) },
+        onBuildBackupJson = vm::buildBackupJson,
+        onApplyBackupJson = vm::applyBackupJson,
+        onImportThemePackJson = { raw ->
+            val pack = app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(raw).getOrNull()
+            if (pack != null) {
+                vm.applyDeclarativeThemePack(pack)
+                true
+            } else false
+        },
+        smartLyricStates = vm.smartLyricSyncManager.states.collectAsStateWithLifecycle().value,
+    )
+}
+
+@androidx.compose.runtime.Composable
 private fun renderEqScreen(
     uiState: app.dazzit.player.ui.DazzitUiState,
     vm: DazzitViewModel,
@@ -2192,6 +2318,7 @@ private fun renderEqScreen(
     onClearReturn: () -> Unit,
     onBackStack: () -> Unit,
     onRestorePlayer: () -> Unit,
+    onOpenEarmagination: () -> Unit,
 ) {
     val exitEq: () -> Unit = {
         val restorePlayer = returnToPlayerAfterEq
@@ -2227,6 +2354,22 @@ private fun renderEqScreen(
         onUpdateTuning432 = vm::setTuning432,
         onUpdateTubeAmp = vm::setTubeAmp,
         onUpdateR2rDac = vm::setR2rDac,
+        onOpenEarmagination = onOpenEarmagination,
+    )
+}
+
+@androidx.compose.runtime.Composable
+private fun renderEarmaginationScreen(
+    uiState: app.dazzit.player.ui.DazzitUiState,
+    vm: DazzitViewModel,
+    onBack: () -> Unit,
+) {
+    app.dazzit.player.ui.screens.EarmaginationScreen(
+        onBack = onBack,
+        initialState = uiState.earmagination,
+        sampleRate = uiState.activeTrack?.format?.sampleRate
+            ?: app.dazzit.player.core.EarmaginationEngine.DEFAULT_SAMPLE_RATE,
+        onStateChange = vm::updateEarmagination,
     )
 }
 

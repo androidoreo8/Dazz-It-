@@ -174,12 +174,27 @@ fun AppleMusicNowPlayingScreen(
         val activeIdx = when {
             lyrics!!.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectiveLyricsPosMs)
             durationMs > 0L -> {
-                val frac = (effectiveLyricsPosMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 0.9999f)
-                (frac * lines.size).toInt().coerceIn(0, lines.lastIndex)
+                val introGuardMs = app.dazzit.player.core.SmartLyricSyncCatalog
+                    .vocalIntroGuardMs(durationMs)
+                    .coerceAtMost((durationMs * 0.5f).toLong())
+                if (effectiveLyricsPosMs < introGuardMs) {
+                    -1
+                } else {
+                    val bodyMs = (durationMs - introGuardMs).coerceAtLeast(1L)
+                    val frac = ((effectiveLyricsPosMs - introGuardMs).toFloat() / bodyMs.toFloat()).coerceIn(0f, 0.9999f)
+                    (frac * lines.size).toInt().coerceIn(0, lines.lastIndex)
+                }
             }
-            else -> ((effectiveLyricsPosMs / 3_500L) % lines.size.coerceAtLeast(1)).toInt()
+            else -> {
+                val introGuardMs = app.dazzit.player.core.SmartLyricSyncCatalog.vocalIntroGuardMs(0L)
+                if (effectiveLyricsPosMs < introGuardMs) {
+                    -1
+                } else {
+                    (((effectiveLyricsPosMs - introGuardMs) / 3_500L) % lines.size.coerceAtLeast(1)).toInt()
+                }
+            }
         }
-        if (lyrics.isSynced && activeIdx < 0) return@remember null
+        if (activeIdx < 0) return@remember null
         val safeIdx = activeIdx.coerceAtLeast(0)
         val activeLine = lines.getOrNull(safeIdx)?.text?.trim()?.takeIf { it.isNotBlank() }
             ?: lines.drop(safeIdx).firstOrNull { it.text.isNotBlank() }?.text?.trim()

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -349,111 +350,109 @@ fun EarmaginationScreen(
                 }
             }
 
-            // Upper half: locked database dropdown + dual FR graph
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.52f)
-                    .padding(horizontal = adaptive.horizontalPadding),
-                verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-            ) {
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = HigSpacing.x6)
-                            .higLiquidGlass(LiquidGlassStyle.NavPill, CircleShape)
-                            .higPressable(
-                                onClick = { databaseMenuOpen = true },
-                                role = Role.Button,
-                                pressedScale = 0.985f,
+            val useSingleScroll = adaptive.isTinyScreen || adaptive.heightDp < 660.dp
+            val upperSection: @Composable (Modifier, androidx.compose.ui.unit.Dp?) -> Unit = { sectionMod, graphHeight ->
+                Column(
+                    modifier = sectionMod
+                        .fillMaxWidth()
+                        .padding(horizontal = adaptive.horizontalPadding),
+                    verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                ) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = HigSpacing.x6)
+                                .higLiquidGlass(LiquidGlassStyle.NavPill, CircleShape)
+                                .higPressable(
+                                    onClick = { databaseMenuOpen = true },
+                                    role = Role.Button,
+                                    pressedScale = 0.985f,
+                                )
+                                .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)
+                                .testTag("earmagination_database_dropdown"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Language,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
                             )
-                            .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)
-                            .testTag("earmagination_database_dropdown"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Language,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Reviewer database",
-                                style = HigType.caption2,
-                                color = colors.secondaryLabel,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = selectedDb?.displayName ?: "Choose database",
-                                style = HigType.footnote.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Reviewer database",
+                                    style = HigType.caption2,
+                                    color = colors.secondaryLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = selectedDb?.displayName ?: "Choose database",
+                                    style = HigType.footnote.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Outlined.ExpandMore,
+                                contentDescription = null,
+                                tint = colors.secondaryLabel,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Outlined.ExpandMore,
-                            contentDescription = null,
-                            tint = colors.secondaryLabel,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
 
-                    HigPopoverMenu(
-                        expanded = databaseMenuOpen,
-                        onDismissRequest = { databaseMenuOpen = false },
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .heightIn(max = 300.dp)
-                                .verticalScroll(rememberScrollState()),
+                        HigPopoverMenu(
+                            expanded = databaseMenuOpen,
+                            onDismissRequest = { databaseMenuOpen = false },
                         ) {
-                            reviewers.forEachIndexed { index, site ->
-                                val isSelected = selectedDb?.let {
-                                    EarmaginationEngine.isSameDatabase(it, site)
-                                } == true
-                                HigMenuItem(
-                                    title = site.displayName,
-                                    onClick = {
-                                        databaseMenuOpen = false
-                                        applySelection { EarmaginationEngine.selectDatabase(state, site) }
-                                    },
-                                    checked = isSelected,
-                                    showDivider = index < reviewers.lastIndex,
-                                )
+                            Column(
+                                modifier = Modifier
+                                    .heightIn(max = 300.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                reviewers.forEachIndexed { index, site ->
+                                    val isSelected = selectedDb?.let {
+                                        EarmaginationEngine.isSameDatabase(it, site)
+                                    } == true
+                                    HigMenuItem(
+                                        title = site.displayName,
+                                        onClick = {
+                                            databaseMenuOpen = false
+                                            applySelection { EarmaginationEngine.selectDatabase(state, site) }
+                                        },
+                                        checked = isSelected,
+                                        showDivider = index < reviewers.lastIndex,
+                                    )
+                                }
                             }
                         }
                     }
-                }
 
-                EarmaginationGraphCard(
-                    sourceModel = state.sourceModel,
-                    targetModel = state.targetModel,
-                    sourceCurve = sourceCurve,
-                    targetCurve = targetCurve,
-                    loading = curvesLoading,
-                    error = curvesError,
-                    onRetry = { curveReloadKey++ },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .testTag("earmagination_graph_card"),
-                )
+                    EarmaginationGraphCard(
+                        sourceModel = state.sourceModel,
+                        targetModel = state.targetModel,
+                        sourceCurve = sourceCurve,
+                        targetCurve = targetCurve,
+                        loading = curvesLoading,
+                        error = curvesError,
+                        onRetry = { curveReloadKey++ },
+                        modifier = (if (graphHeight != null) Modifier.height(graphHeight) else Modifier.weight(1f))
+                            .fillMaxWidth()
+                            .testTag("earmagination_graph_card"),
+                    )
+                }
             }
 
-            // Lower half: scrollable steps, preamp, active toggle
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(0.48f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(top = HigSpacing.x2, bottom = HigSpacing.x3),
-                verticalArrangement = Arrangement.spacedBy(HigSpacing.x2),
-            ) {
+            val lowerSection: @Composable (Modifier) -> Unit = { sectionMod ->
+                Column(
+                    modifier = sectionMod
+                        .fillMaxWidth()
+                        .padding(top = HigSpacing.x2, bottom = HigSpacing.x3),
+                    verticalArrangement = Arrangement.spacedBy(HigSpacing.x2),
+                ) {
                 HigListSection(
                     header = "Models",
                     footer = selectedDb?.let { "Both models are locked to ${it.displayName}." }
@@ -617,6 +616,27 @@ fun EarmaginationScreen(
                         modifier = Modifier.testTag("earmagination_active_toggle"),
                     )
                 }
+                }
+            }
+
+            if (useSingleScroll) {
+                val compactGraphHeight = (adaptive.heightDp * 0.42f).coerceIn(160.dp, 240.dp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    upperSection(Modifier, compactGraphHeight)
+                    lowerSection(Modifier)
+                }
+            } else {
+                upperSection(Modifier.weight(0.52f), null)
+                lowerSection(
+                    Modifier
+                        .weight(0.48f)
+                        .verticalScroll(rememberScrollState()),
+                )
             }
         }
     }

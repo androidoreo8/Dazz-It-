@@ -593,19 +593,26 @@ fun XmbAudioPipelineSheet(
         )
     }
 
-    val flowTransition = rememberInfiniteTransition(label = "pipelineSignalFlow")
-    val flowPhase by flowTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(
-                durationMillis = if (uiState.isPlaying) 2400 else 4800,
-                easing = LinearEasing,
+    val perfMode = LocalDeepPerformanceMode.current
+    val shouldAnimateFlow = motion.enabled && !perfMode && uiState.isPlaying && uiState.volume > 0.001f
+    val flowPhase = if (shouldAnimateFlow) {
+        val flowTransition = rememberInfiniteTransition(label = "pipelineSignalFlow")
+        val phase by flowTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(
+                    durationMillis = 2400,
+                    easing = LinearEasing,
+                ),
+                repeatMode = RepeatMode.Restart,
             ),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "pipelineSignalFlowPhase",
-    )
+            label = "pipelineSignalFlowPhase",
+        )
+        phase
+    } else {
+        0f
+    }
 
     val accent = when (uiState.outputStatus) {
         OutputStatus.BIT_PERFECT -> PipelineGreenDot
@@ -679,7 +686,7 @@ fun XmbAudioPipelineSheet(
                             stageIndex = index,
                             stageCount = stages.size,
                             flowPhase = flowPhase,
-                            animateFlow = motion.enabled && uiState.isPlaying && uiState.volume > 0.001f,
+                            animateFlow = shouldAnimateFlow,
                             pulseStrength = uiState.volume.coerceIn(0f, 1f),
                         )
                     }

@@ -381,7 +381,9 @@ fun XmbNowPlayingScreen(
         }
         val perfActive = PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value ||
             app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
-        if (defaultCfg.showArtworkBleed && !uiState.showLyrics) {
+        val isSplitLandscape = adaptive.useSplitLandscapeLayout
+        val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape
+        if (showBleedArtwork && !uiState.showLyrics) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val bleedHeight = maxHeight * if (maxWidth > maxHeight) 0.68f else 0.58f
                 DazzleArtworkBleed(
@@ -396,7 +398,6 @@ fun XmbNowPlayingScreen(
             }
         }
 
-        val isSplitLandscape = adaptive.useSplitLandscapeLayout
         val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
@@ -515,7 +516,7 @@ fun XmbNowPlayingScreen(
                                             label = "artworkCrossfade",
                                         ) { _ ->
                                             Box(modifier = Modifier.fillMaxSize()) {
-                                                if (!defaultCfg.showArtworkBleed) {
+                                                if (!showBleedArtwork) {
                                                     StitchTrackArtwork(
                                                         uri = activeTrack?.uri,
                                                         contentDescription = activeTrack?.title ?: "Track artwork",

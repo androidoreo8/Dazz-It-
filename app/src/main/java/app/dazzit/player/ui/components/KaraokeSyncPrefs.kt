@@ -75,13 +75,14 @@ fun rememberSmoothKaraokePositionMs(
     isPlaying: Boolean,
     globalOffsetMs: Int,
 ): MutableLongState {
+    val deepPerf = LocalDeepPerformanceMode.current
     val smoothedMs = remember { mutableLongStateOf(effectivePosMs + globalOffsetMs) }
     val anchorPosMs = remember { mutableLongStateOf(effectivePosMs) }
     val anchorNanos = remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(effectivePosMs) {
+    LaunchedEffect(effectivePosMs, globalOffsetMs, deepPerf) {
         val nowNanos = System.nanoTime()
-        if (KaraokeSyncPrefs.shouldSnapAnchor(anchorPosMs.longValue, effectivePosMs)) {
+        if (deepPerf || KaraokeSyncPrefs.shouldSnapAnchor(anchorPosMs.longValue, effectivePosMs)) {
             anchorPosMs.longValue = effectivePosMs
             anchorNanos.longValue = nowNanos
             smoothedMs.longValue = (effectivePosMs + globalOffsetMs).coerceAtLeast(0L)
@@ -92,8 +93,8 @@ fun rememberSmoothKaraokePositionMs(
         }
     }
 
-    LaunchedEffect(isPlaying, globalOffsetMs) {
-        if (!isPlaying) {
+    LaunchedEffect(isPlaying, globalOffsetMs, deepPerf) {
+        if (!isPlaying || deepPerf) {
             smoothedMs.longValue = (anchorPosMs.longValue + globalOffsetMs).coerceAtLeast(0L)
             return@LaunchedEffect
         }

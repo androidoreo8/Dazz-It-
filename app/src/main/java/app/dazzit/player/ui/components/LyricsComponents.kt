@@ -70,6 +70,7 @@ import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +123,13 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 /**
+ * Per-track lyric offset override (separate from global `lyricsOffsetMs`).
+ * When provided by `NowPlayingDeckHost`, live `-0.1s / Sync / +0.1s` adjustments operate on
+ * this per-track value while playback sync and seeking combine global + per-track offsets.
+ */
+val LocalPerTrackLyricsOffsetMs = compositionLocalOf<Int?> { null }
+
+/**
  * Default-on compact live caption strip rendered cleanly at the bottom of Player artwork/stage.
  * Applies [lyricsOffsetMs] and whole-song CJK context romanization.
  */
@@ -158,7 +166,8 @@ fun BottomLyricsCaptionStrip(
         return
     }
     val motion = LocalDazzitMotion.current
-    val effectivePosMs = (positionMs + lyricsOffsetMs).coerceAtLeast(0L)
+    val perTrackOffsetMs = LocalPerTrackLyricsOffsetMs.current ?: 0
+    val effectivePosMs = (positionMs + lyricsOffsetMs + perTrackOffsetMs).coerceAtLeast(0L)
     val isUnsynced = lyrics != null && !lyrics.isSynced && lyrics.lines.isNotEmpty()
     val introGuardMs = remember(durationMs) {
         app.dazzit.player.core.SmartLyricSyncCatalog.vocalIntroGuardMs(durationMs)
@@ -463,7 +472,9 @@ fun CanvasLyricsStage(
         }
     }
 
-    val effectivePosMs = (positionMs + lyricsOffsetMs).coerceAtLeast(0L)
+    val perTrackOffsetMs = LocalPerTrackLyricsOffsetMs.current
+    val combinedOffsetMs = lyricsOffsetMs + (perTrackOffsetMs ?: 0)
+    val effectivePosMs = (positionMs + combinedOffsetMs).coerceAtLeast(0L)
     val activeLineIdx = remember(lyrics, effectivePosMs) {
         lyrics?.let { LyricsResolver.activeLineIndex(it, effectivePosMs) } ?: -1
     }
@@ -857,7 +868,7 @@ fun CanvasLyricsStage(
                                                         romanizedLinesMap = romanizedLinesMap,
                                                         songLanguageContext = songLanguageContext,
                                                         onSeekTo = { targetMs ->
-                                                            onSeekTo((targetMs - lyricsOffsetMs).coerceAtLeast(0L))
+                                                            onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                                         },
                                                     )
                                                 }
@@ -926,7 +937,7 @@ fun CanvasLyricsStage(
                                             romanizedLinesMap = romanizedLinesMap,
                                             songLanguageContext = songLanguageContext,
                                             onSeekTo = { targetMs ->
-                                                onSeekTo((targetMs - lyricsOffsetMs).coerceAtLeast(0L))
+                                                onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                             },
                                         )
                                     }
@@ -954,7 +965,7 @@ fun CanvasLyricsStage(
                     lyrics = lyrics,
                     chromeAlpha = chromeAlpha,
                     autoRomanize = autoRomanize,
-                    lyricsOffsetMs = lyricsOffsetMs,
+                    lyricsOffsetMs = perTrackOffsetMs ?: lyricsOffsetMs,
                     isSmartSynced = isSmartSynced,
                     autoScrollLockedOff = autoScrollLockedOff,
                     unsyncedHoldingIntro = unsyncedHoldingIntro,
