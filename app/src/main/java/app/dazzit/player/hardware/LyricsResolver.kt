@@ -935,13 +935,18 @@ object LyricsResolver {
         }
 
         // Rule 4: Duration strict +/- 3 s by default; allow larger delta (TV size vs full)
-        // ONLY when title AND artist both match at >= 0.95.
+        // ONLY when title AND artist both match at >= 0.95 AND edition qualifiers match
+        // (prevents e.g. "(Rock version)" from matching a different studio cut).
         if (expectedDurationSec != null && expectedDurationSec > 0 &&
             candidateDurationSec != null && candidateDurationSec > 0
         ) {
             val diffSec = abs(expectedDurationSec - candidateDurationSec)
             if (diffSec > 3) {
-                val allowTvSizeOverride = titleScore >= 0.95f && artistScore >= 0.95f
+                val editionTokens = Regex("""\b(rock|acoustic|live|remix|ver|version|edit|demo|instrumental|slowed|sped|piano|orchestral|ballad|karaoke)\b""", RegexOption.IGNORE_CASE)
+                val expEd = editionTokens.findAll(expectedTitle).map { it.value.lowercase() }.toSet()
+                val candEd = allCandTitles.flatMap { editionTokens.findAll(it).map { m -> m.value.lowercase() } }.toSet()
+                val editionsCompatible = expEd == candEd
+                val allowTvSizeOverride = editionsCompatible && titleScore >= 0.95f && artistScore >= 0.95f
                 if (!allowTvSizeOverride) {
                     return MetadataMatchEvaluation(
                         matched = false,

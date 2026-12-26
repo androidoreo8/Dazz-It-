@@ -130,11 +130,40 @@ fun buildFolderLevel(
     val underCurrent = mutableListOf<LibraryTrack>()
     val directFiles = mutableListOf<LibraryTrack>()
     val childBuckets = linkedMapOf<String, MutableList<LibraryTrack>>()
-    val childSubdirSets = linkedMapOf<String, MutableSet<String>>()
+    val childFullPaths = linkedMapOf<String, List<String>>()
+
+    if (currentPath.isEmpty()) {
+        // Poweramp-style flat folder list: every folder directly containing audio appears
+        // on one equal top-level layer regardless of subfolder nesting.
+        for (track in matchingTracks) {
+            val segs = extractTrackFolderSegments(track)
+            val key = segs.joinToString("/") { it.lowercase(Locale.US) }
+            underCurrent.add(track)
+            childBuckets.getOrPut(key) { mutableListOf() }.add(track)
+            childFullPaths.putIfAbsent(key, segs)
+        }
+        val flatFolders = childBuckets.entries
+            .map { (key, list) ->
+                val fullPath = childFullPaths[key].orEmpty()
+                FolderChildEntry(
+                    name = fullPath.lastOrNull() ?: "Local Library",
+                    fullPath = fullPath,
+                    subfolderCount = 0,
+                    recursiveTracks = list.sortedBy { it.title.lowercase(Locale.US) },
+                )
+            }
+            .sortedBy { it.name.lowercase(Locale.US) }
+        return FolderLevelView(
+            currentPath = currentPath,
+            subfolders = flatFolders,
+            files = emptyList(),
+            allTracksUnderCurrent = underCurrent.sortedBy { it.title.lowercase(Locale.US) },
+        )
+    }
 
     for (track in matchingTracks) {
         val segs = extractTrackFolderSegments(track)
-        if (segs.size < currentPath.size) continue
+        if (segs.size != currentPath.size) continue
         var matchesPrefix = true
         for (i in currentPath.indices) {
             if (!segs[i].equals(currentPath[i], ignoreCase = true)) {
@@ -144,31 +173,12 @@ fun buildFolderLevel(
         }
         if (!matchesPrefix) continue
         underCurrent.add(track)
-        if (segs.size == currentPath.size) {
-            directFiles.add(track)
-        } else {
-            val childName = segs[currentPath.size]
-            childBuckets.getOrPut(childName) { mutableListOf() }.add(track)
-            if (segs.size > currentPath.size + 1) {
-                childSubdirSets.getOrPut(childName) { mutableSetOf() }.add(segs[currentPath.size + 1])
-            }
-        }
+        directFiles.add(track)
     }
-
-    val subfolders = childBuckets.entries
-        .map { (name, list) ->
-            FolderChildEntry(
-                name = name,
-                fullPath = currentPath + name,
-                subfolderCount = childSubdirSets[name]?.size ?: 0,
-                recursiveTracks = list.sortedBy { it.title.lowercase(Locale.US) },
-            )
-        }
-        .sortedBy { it.name.lowercase(Locale.US) }
 
     return FolderLevelView(
         currentPath = currentPath,
-        subfolders = subfolders,
+        subfolders = emptyList(),
         files = directFiles.sortedBy { it.title.lowercase(Locale.US) },
         allTracksUnderCurrent = underCurrent.sortedBy { it.title.lowercase(Locale.US) },
     )

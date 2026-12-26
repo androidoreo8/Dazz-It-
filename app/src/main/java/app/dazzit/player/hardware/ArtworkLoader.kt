@@ -288,6 +288,42 @@ object ArtworkLoader {
                 if (bytes != null && bytes.isNotEmpty()) return bytes
             }
         }
+
+        // MediaStore content://media/... fallback for Android 8–10 DAPs (e.g. Surfans F20 Pro Plus):
+        // check sibling cover files via _DATA first, then MediaStore album art URI.
+        if (audioUri.scheme.equals("content", ignoreCase = true) && audioUri.authority == "media") {
+            val projection = arrayOf(
+                android.provider.MediaStore.Audio.Media.ALBUM_ID,
+                android.provider.MediaStore.Audio.Media.DATA,
+            )
+            val pair = runCatching {
+                context.contentResolver.query(audioUri, projection, null, null, null)?.use { c ->
+                    if (!c.moveToFirst()) null
+                    else c.getLong(0) to c.getString(1)
+                }
+            }.getOrNull()
+            val albumId = pair?.first ?: -1L
+            val filePath = pair?.second
+            if (!filePath.isNullOrBlank()) {
+                val parent = File(filePath).parentFile
+                if (parent != null) {
+                    for (name in FOLDER_ART_NAMES) {
+                        val candidate = File(parent, name)
+                        if (candidate.exists() && candidate.isFile && candidate.length() in 1..MAX_SOURCE_BYTES) {
+                            val bytes = runCatching { candidate.readBytes() }.getOrNull()
+                            if (bytes != null && bytes.isNotEmpty()) return bytes
+                        }
+                    }
+                }
+            }
+            if (albumId > 0L) {
+                val albumArtUri = android.content.ContentUris.withAppendedId(
+                    Uri.parse("content://media/external/audio/albumart"),
+                    albumId,
+                )
+                readBoundedUriBytes(context, albumArtUri)?.takeIf { it.isNotEmpty() }?.let { return it }
+            }
+        }
         return null
     }
 

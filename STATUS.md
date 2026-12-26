@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.13-nightly.5 - Surfans F20 Pro Plus fixes (nightly, code 120)
+
+- **Lyrics edition matching (`LyricsResolver.kt`):** Blocked the ±3s duration bypass (`allowTvSizeOverride`) when edition qualifiers differ (`rock`, `acoustic`, `live`, `remix`, `version`, `edit`, `demo`, `instrumental`, etc.), preventing mismatched studio cuts (e.g. `Ghost (Rock version) - muque`) from pulling shifted LRC timestamps.
+- **Artwork fallback (`ArtworkLoader.kt`):** Added `MediaStore` fallback for `content://media/...` URIs (common on Android 8–10 DAPs like Surfans F20 Pro Plus): resolves sibling cover files via `_DATA` first, then falls back to `content://media/external/audio/albumart/<albumId>`.
+- **Poweramp-style flat folders (`FolderFileManager.kt`):** Flattened `buildFolderLevel(...)` at root so every folder directly containing audio appears on one equal top-level layer regardless of subfolder nesting.
+
 ## v1.0.13-nightly.4 - Liquid Glass across Daxx and Obby (nightly, code 119)
 
 - Added `app/src/main/java/app/dazzit/player/ui/hig/HigLiquidGlass.kt` with `LiquidGlassStyle` (`NavPill`, `MiniPlayer`, `Overlay`), `Modifier.higLiquidGlass(...)` (Haze frosted blur, curved inner luminance sheen, diagonal Fresnel specular rim), `LocalLiquidGlassEnabled`, and standalone API 33+ `LiquidGlassAgsl` refraction/dispersion shader source.
