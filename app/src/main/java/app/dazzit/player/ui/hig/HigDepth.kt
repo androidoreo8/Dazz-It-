@@ -44,25 +44,27 @@ internal fun TrackOverlay(progress: () -> Float) {
 // Quantize only the GPU filter. Position and scale follow the gesture continuously.
 @Composable
 internal fun Modifier.focusBehind(maxDp: Float, recession: Float, progress: () -> Float): Modifier {
-    if (!LocalDazzitMotion.current.enabled || LocalDeepPerformanceMode.current) return this
+    if (!LocalDazzitMotion.current.enabled || LocalDeepPerformanceMode.current || !LocalLiquidGlassEnabled.current) return this
     val context = LocalContext.current
     if (remember(context) { LowEndChipsetProfile.detect(context).disableHeavyBlur }) return this
     val density = LocalDensity.current
-    val effects = remember(density, maxDp) {
-        arrayOfNulls<androidx.compose.ui.graphics.RenderEffect>(25)
+    val cappedMaxDp = maxDp.coerceAtMost(7f)
+    val steps = 8
+    val effects = remember(density, cappedMaxDp) {
+        arrayOfNulls<androidx.compose.ui.graphics.RenderEffect>(steps + 1)
     }
     return graphicsLayer {
         val amount = focusCurve(progress())
         scaleX = 1f - recession * amount
         scaleY = scaleX
         if (Build.VERSION.SDK_INT >= 31) {
-            val step = (amount * 24f + 0.5f).toInt()
+            val step = (amount * steps + 0.5f).toInt().coerceIn(0, steps)
             renderEffect = if (step == 0) null else effects[step] ?: run {
-                val radius = (maxDp * step / 24f).dp.toPx()
-                val matrix = android.graphics.ColorMatrix().apply { setSaturation(1f - step / 100f) }
-                android.graphics.RenderEffect.createColorFilterEffect(
-                    android.graphics.ColorMatrixColorFilter(matrix),
-                    android.graphics.RenderEffect.createBlurEffect(radius, radius, android.graphics.Shader.TileMode.CLAMP),
+                val radius = (cappedMaxDp * step / steps).dp.toPx()
+                android.graphics.RenderEffect.createBlurEffect(
+                    radius,
+                    radius,
+                    android.graphics.Shader.TileMode.CLAMP,
                 ).asComposeRenderEffect().also { effects[step] = it }
             }
         } else {

@@ -2,6 +2,16 @@ package app.dazzit.player.ui.components
 
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,33 +25,30 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.outlined.CloudUpload
+import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,14 +58,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.dazzit.player.data.PlaylistFormat
+import androidx.compose.ui.unit.sp
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.util.Locale
+import kotlin.math.roundToInt
 
 data class FolderChildEntry(
     val name: String,
@@ -107,7 +119,8 @@ fun extractTrackFolderSegments(track: LibraryTrack): List<String> {
 }
 
 /**
- * Builds the immediate subfolders and audio files visible at [currentPath].
+ * Builds the hierarchical folder level visible at [currentPath]: every immediate child folder
+ * (with recursive track rollups and nested-folder counts) plus audio files directly inside it.
  */
 fun buildFolderLevel(
     tracks: List<LibraryTrack>,
@@ -130,40 +143,12 @@ fun buildFolderLevel(
     val underCurrent = mutableListOf<LibraryTrack>()
     val directFiles = mutableListOf<LibraryTrack>()
     val childBuckets = linkedMapOf<String, MutableList<LibraryTrack>>()
-    val childFullPaths = linkedMapOf<String, List<String>>()
-
-    if (currentPath.isEmpty()) {
-        // Poweramp-style flat folder list: every folder directly containing audio appears
-        // on one equal top-level layer regardless of subfolder nesting.
-        for (track in matchingTracks) {
-            val segs = extractTrackFolderSegments(track)
-            val key = segs.joinToString("/") { it.lowercase(Locale.US) }
-            underCurrent.add(track)
-            childBuckets.getOrPut(key) { mutableListOf() }.add(track)
-            childFullPaths.putIfAbsent(key, segs)
-        }
-        val flatFolders = childBuckets.entries
-            .map { (key, list) ->
-                val fullPath = childFullPaths[key].orEmpty()
-                FolderChildEntry(
-                    name = fullPath.lastOrNull() ?: "Local Library",
-                    fullPath = fullPath,
-                    subfolderCount = 0,
-                    recursiveTracks = list.sortedBy { it.title.lowercase(Locale.US) },
-                )
-            }
-            .sortedBy { it.name.lowercase(Locale.US) }
-        return FolderLevelView(
-            currentPath = currentPath,
-            subfolders = flatFolders,
-            files = emptyList(),
-            allTracksUnderCurrent = underCurrent.sortedBy { it.title.lowercase(Locale.US) },
-        )
-    }
+    val childDisplayNames = linkedMapOf<String, String>()
+    val childNestedFolders = linkedMapOf<String, MutableSet<String>>()
 
     for (track in matchingTracks) {
         val segs = extractTrackFolderSegments(track)
-        if (segs.size != currentPath.size) continue
+        if (segs.size < currentPath.size) continue
         var matchesPrefix = true
         for (i in currentPath.indices) {
             if (!segs[i].equals(currentPath[i], ignoreCase = true)) {
@@ -172,22 +157,47 @@ fun buildFolderLevel(
             }
         }
         if (!matchesPrefix) continue
+
         underCurrent.add(track)
-        directFiles.add(track)
+        if (segs.size == currentPath.size) {
+            directFiles.add(track)
+        } else {
+            val childName = segs[currentPath.size]
+            val key = childName.lowercase(Locale.US)
+            childDisplayNames.putIfAbsent(key, childName)
+            childBuckets.getOrPut(key) { mutableListOf() }.add(track)
+            if (segs.size > currentPath.size + 1) {
+                childNestedFolders.getOrPut(key) { linkedSetOf() }
+                    .add(segs[currentPath.size + 1].lowercase(Locale.US))
+            }
+        }
     }
+
+    val subfolders = childBuckets.entries
+        .map { (key, list) ->
+            val displayName = childDisplayNames[key] ?: key
+            FolderChildEntry(
+                name = displayName,
+                fullPath = currentPath + displayName,
+                subfolderCount = childNestedFolders[key]?.size ?: 0,
+                recursiveTracks = list.sortedBy { it.title.lowercase(Locale.US) },
+            )
+        }
+        .sortedBy { it.name.lowercase(Locale.US) }
 
     return FolderLevelView(
         currentPath = currentPath,
-        subfolders = emptyList(),
+        subfolders = subfolders,
         files = directFiles.sortedBy { it.title.lowercase(Locale.US) },
         allTracksUnderCurrent = underCurrent.sortedBy { it.title.lowercase(Locale.US) },
     )
 }
 
 /**
- * File-manager-style hierarchical browser for Library → Folders with breadcrumbs,
- * nested navigation, one-tap Smart Playlist creation from folder metadata,
- * direct YouTube Music & Spotify sync triggers, and simplified M3U8 export.
+ * File-manager-style hierarchical browser for Library → Folders with a Poweramp-style
+ * folder list (folder name, parent path subtitle, track count, duration), smooth drill-down
+ * and up navigation with the folder title morphing, one-tap Smart Playlist creation,
+ * YouTube Music / Spotify sync triggers, and M3U8 export.
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -204,20 +214,27 @@ fun FolderFileManagerBrowser(
     onExportFolderM3u8: (String, List<LibraryTrack>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val motion = LocalDazzitMotion.current
     var currentPathKey by rememberSaveable { mutableStateOf("") }
     val currentPath = remember(currentPathKey) {
         currentPathKey.split('/').filter { it.isNotBlank() }
     }
     var smartPlaylistDialogFolder by remember { mutableStateOf<Pair<String, List<LibraryTrack>>?>(null) }
 
+    val navigateTo: (List<String>) -> Unit = { target ->
+        currentPathKey = target.joinToString("/")
+    }
+    val goUp: () -> Unit = {
+        if (currentPath.isNotEmpty()) navigateTo(currentPath.dropLast(1))
+    }
+
     BackHandler(enabled = currentPath.isNotEmpty()) {
-        currentPathKey = currentPath.dropLast(1).joinToString("/")
+        goUp()
     }
 
     val level = remember(tracks, currentPath, searchQuery) {
         buildFolderLevel(tracks = tracks, currentPath = currentPath, searchQuery = searchQuery)
     }
-
     val currentFolderName = currentPath.lastOrNull() ?: "All Local Folders"
 
     Column(
@@ -225,27 +242,46 @@ fun FolderFileManagerBrowser(
             .fillMaxSize()
             .testTag("folder_file_manager"),
     ) {
-        // Breadcrumb & Up Navigation Bar
+        // Top bar: up-navigation pill + breadcrumb trail
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            if (currentPath.isNotEmpty()) {
-                IconButton(
-                    onClick = { currentPathKey = currentPath.dropLast(1).joinToString("/") },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("folder_nav_up_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = "Parent folder",
-                        tint = MaterialTheme.colorScheme.onSurface,
+            val canGoUp = currentPath.isNotEmpty()
+            Row(
+                modifier = Modifier
+                    .defaultMinSize(minHeight = 44.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f),
+                        CircleShape,
                     )
-                }
+                    .then(if (canGoUp) Modifier.clickable(onClick = goUp) else Modifier)
+                    .padding(horizontal = 14.dp)
+                    .then(
+                        if (canGoUp) Modifier.testTag("folder_nav_up_button")
+                        else Modifier.testTag("folder_hierarchy_pill"),
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.ArrowUpward,
+                    contentDescription = if (canGoUp) "Parent folder" else null,
+                    tint = if (canGoUp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    text = "Folders Hierarchy",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                )
             }
             Row(
                 modifier = Modifier
@@ -269,8 +305,86 @@ fun FolderFileManagerBrowser(
                         label = seg,
                         selected = idx == currentPath.lastIndex,
                         onClick = {
-                            currentPathKey = currentPath.take(idx + 1).joinToString("/")
+                            navigateTo(currentPath.take(idx + 1))
                         },
+                    )
+                }
+            }
+        }
+
+        // Hero folder title block: morphs smoothly when drilling down or up
+        AnimatedContent(
+            targetState = currentPathKey,
+            transitionSpec = {
+                if (!motion.enabled) {
+                    androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                } else {
+                    val forward = folderPathDepth(targetState) >= folderPathDepth(initialState)
+                    val enter = slideInVertically(motion.smoothSpringSpec()) { h ->
+                        if (forward) h / 3 else -h / 3
+                    } + fadeIn(motion.microSpringSpec())
+                    val exit = slideOutVertically(motion.smoothSpringSpec()) { h ->
+                        if (forward) -h / 3 else h / 3
+                    } + fadeOut(motion.microSpringSpec())
+                    (enter togetherWith exit).using(SizeTransform(clip = false))
+                }
+            },
+            label = "folderTitleMorph",
+        ) { pathKey ->
+            val path = remember(pathKey) { pathKey.split('/').filter { it.isNotBlank() } }
+            val headerLevel = remember(tracks, path, searchQuery) {
+                buildFolderLevel(tracks = tracks, currentPath = path, searchQuery = searchQuery)
+            }
+            val title = path.lastOrNull() ?: "All Local Folders"
+            val parentLabel = remember(path) {
+                (listOf("Device Storage") + path.dropLast(1)).joinToString(" / ")
+            }
+            val count = headerLevel.allTracksUnderCurrent.size
+            val totalMs = remember(headerLevel.allTracksUnderCurrent) {
+                headerLevel.allTracksUnderCurrent.sumOf { it.durationMs }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = 6.dp, bottom = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = (-0.4).sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = parentLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 0.1.sp,
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.82f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.MusicNote,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(13.dp),
+                    )
+                    Text(
+                        text = "$count ${if (count == 1) "track" else "tracks"} · ${formatTotalDuration(totalMs)}",
+                        style = MonoMdStyle.copy(fontWeight = FontWeight.SemiBold),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
+                        maxLines = 1,
                     )
                 }
             }
@@ -286,22 +400,31 @@ fun FolderFileManagerBrowser(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                val pillPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
                 FilledTonalButton(
                     onClick = { onPlayTracks(level.allTracksUnderCurrent, 0) },
+                    shape = CircleShape,
+                    contentPadding = pillPadding,
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
+                        .defaultMinSize(minHeight = 44.dp)
                         .testTag("folder_play_all_button"),
                 ) {
                     Icon(Icons.Outlined.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Play (${level.allTracksUnderCurrent.size})")
+                    Text(
+                        text = "Play (${level.allTracksUnderCurrent.size})",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
                 OutlinedButton(
                     onClick = {
                         smartPlaylistDialogFolder = currentFolderName to level.allTracksUnderCurrent
                     },
+                    shape = CircleShape,
+                    contentPadding = pillPadding,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
+                        .defaultMinSize(minHeight = 44.dp)
                         .testTag("folder_smart_playlist_button"),
                 ) {
                     Icon(
@@ -310,173 +433,99 @@ fun FolderFileManagerBrowser(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("Smart Playlist")
+                    Text(
+                        text = "Smart Playlist",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
                 OutlinedButton(
                     onClick = { onExportFolderM3u8(currentFolderName, level.allTracksUnderCurrent) },
+                    shape = CircleShape,
+                    contentPadding = pillPadding,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 48.dp)
+                        .defaultMinSize(minHeight = 44.dp)
                         .testTag("folder_export_m3u8_button"),
                 ) {
                     Icon(Icons.Outlined.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Export M3U8")
+                    Text(
+                        text = "Export M3U8",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
                 }
             }
         }
 
-        if (level.subfolders.isEmpty() && level.files.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = if (searchQuery.isNotBlank()) "No matching folders or files" else "No local folders indexed yet",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        // Folder / file list: horizontal drill-down and up transitions
+        AnimatedContent(
+            targetState = currentPathKey,
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth(),
+            transitionSpec = {
+                if (!motion.enabled) {
+                    androidx.compose.animation.EnterTransition.None togetherWith androidx.compose.animation.ExitTransition.None
+                } else {
+                    val forward = folderPathDepth(targetState) >= folderPathDepth(initialState)
+                    val enter = slideInHorizontally(motion.smoothSpringSpec()) { w ->
+                        (w * 0.14f * if (forward) 1 else -1).roundToInt()
+                    } + fadeIn(motion.microSpringSpec())
+                    val exit = slideOutHorizontally(motion.smoothSpringSpec()) { w ->
+                        (w * 0.10f * if (forward) -1 else 1).roundToInt()
+                    } + fadeOut(motion.microSpringSpec())
+                    enter togetherWith exit
+                }
+            },
+            label = "folderLevelTransition",
+        ) { pathKey ->
+            val path = remember(pathKey) { pathKey.split('/').filter { it.isNotBlank() } }
+            val levelForPath = remember(tracks, path, searchQuery) {
+                buildFolderLevel(tracks = tracks, currentPath = path, searchQuery = searchQuery)
             }
-        } else {
-            androidx.compose.foundation.layout.BoxWithConstraints(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-            ) {
-                val oneUiTopPad = if (maxHeight >= 520.dp) (maxHeight * 0.36f) else 6.dp
+            if (levelForPath.subfolders.isEmpty() && levelForPath.files.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (searchQuery.isNotBlank()) "No matching folders or files" else "No local folders indexed yet",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
                 LazyColumn(
+                    state = rememberLazyListState(),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = oneUiTopPad, bottom = 128.dp),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 128.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                items(level.subfolders, key = { "dir_${it.fullPath.joinToString("/")}" }) { dir ->
-                    val losslessCount = dir.recursiveTracks.count { it.codec.isLossless() }
-                    val meta = buildString {
-                        if (dir.subfolderCount > 0) {
-                            append("${dir.subfolderCount} ${if (dir.subfolderCount == 1) "folder" else "folders"} · ")
-                        }
-                        append("${dir.recursiveTracks.size} ${if (dir.recursiveTracks.size == 1) "track" else "tracks"}")
-                        if (losslessCount > 0) append(" · $losslessCount lossless")
+                    items(
+                        items = levelForPath.subfolders,
+                        key = { "dir_${it.fullPath.joinToString("/")}" },
+                    ) { dir ->
+                        FolderRow(
+                            dir = dir,
+                            onOpen = { navigateTo(dir.fullPath) },
+                            onCreateSmartPlaylist = { smartPlaylistDialogFolder = dir.name to dir.recursiveTracks },
+                            onExportM3u8 = { onExportFolderM3u8(dir.name, dir.recursiveTracks) },
+                        )
                     }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .clickable { currentPathKey = dir.fullPath.joinToString("/") }
-                            .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
-                            .testTag("folder_dir_${dir.name.lowercase(Locale.US)}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Folder,
-                                contentDescription = "Folder",
-                                tint = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = dir.name,
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = meta,
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        IconButton(
-                            onClick = { smartPlaylistDialogFolder = dir.name to dir.recursiveTracks },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                contentDescription = "Create smart playlist from ${dir.name}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        IconButton(
-                            onClick = { onExportFolderM3u8(dir.name, dir.recursiveTracks) },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.FileDownload,
-                                contentDescription = "Export ${dir.name} as M3U8",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
 
-                items(level.files, key = { "file_${it.id}" }) { track ->
-                    val isActive = track.id == activeTrackId
-                    val fileIndex = level.files.indexOf(track).coerceAtLeast(0)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 60.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
-                                else MaterialTheme.colorScheme.surfaceContainerLowest,
-                            )
-                            .clickable { onPlayTracks(level.files, fileIndex) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        StitchTrackArtwork(
-                            uri = track.uri,
-                            contentDescription = track.title,
-                            maxDimPx = 120,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(8.dp)),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = track.title,
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                                ),
-                                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = listOfNotNull(
-                                    track.artist.takeIf { it.isNotBlank() },
-                                    track.album.takeIf { it.isNotBlank() },
-                                ).joinToString(" · ").ifBlank { track.codec.name },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Text(
-                            text = "${track.codec.name} · ${formatDurationMs(track.durationMs)}",
-                            style = MonoSmStyle,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                    itemsIndexed(
+                        items = levelForPath.files,
+                        key = { _, track -> "file_${track.id}" },
+                    ) { index, track ->
+                        TrackFileRow(
+                            track = track,
+                            isActive = track.id == activeTrackId,
+                            onClick = { onPlayTracks(levelForPath.files, index) },
                         )
                     }
                 }
-            }
             }
         }
     }
@@ -556,6 +605,235 @@ fun FolderFileManagerBrowser(
 }
 
 @Composable
+private fun FolderRow(
+    dir: FolderChildEntry,
+    onOpen: () -> Unit,
+    onCreateSmartPlaylist: () -> Unit,
+    onExportM3u8: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val trackCount = dir.recursiveTracks.size
+    val totalMs = remember(dir.recursiveTracks) { dir.recursiveTracks.sumOf { it.durationMs } }
+    val losslessCount = remember(dir.recursiveTracks) { dir.recursiveTracks.count { it.codec.isLossless() } }
+    val artTrack = remember(dir.recursiveTracks) { dir.recursiveTracks.firstOrNull { it.uri != null } }
+    val parentLabel = remember(dir.fullPath) { folderParentLabel(dir.fullPath) }
+    val meta = buildString {
+        if (dir.subfolderCount > 0) {
+            append("${dir.subfolderCount} ${if (dir.subfolderCount == 1) "folder" else "folders"} · ")
+        }
+        append("$trackCount ${if (trackCount == 1) "track" else "tracks"}")
+        append(" · ${formatTotalDuration(totalMs)}")
+        if (losslessCount > 0) append(" · $losslessCount lossless")
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), shape)
+            .clickable(onClick = onOpen)
+            .padding(start = 10.dp, end = 2.dp, top = 9.dp, bottom = 9.dp)
+            .testTag("folder_dir_${dir.name.lowercase(Locale.US)}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.78f),
+                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                        ),
+                    ),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (artTrack != null) {
+                StitchTrackArtwork(
+                    uri = artTrack.uri,
+                    contentDescription = null,
+                    maxDimPx = 160,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(12.dp)),
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Outlined.Folder,
+                    contentDescription = "Folder",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(26.dp),
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(3.dp)
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color(0xCC0B0E13))
+                    .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(6.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Folder,
+                    contentDescription = null,
+                    tint = Color(0xFFF4F7FB),
+                    modifier = Modifier.size(12.dp),
+                )
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = dir.name,
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = parentLabel,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = meta,
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.76f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onCreateSmartPlaylist,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                    contentDescription = "Create smart playlist from ${dir.name}",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            IconButton(
+                onClick = onExportM3u8,
+                modifier = Modifier.size(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.FileDownload,
+                    contentDescription = "Export ${dir.name} as M3U8",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackFileRow(
+    track: LibraryTrack,
+    isActive: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 64.dp)
+            .clip(shape)
+            .background(
+                if (isActive) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
+                else MaterialTheme.colorScheme.surfaceContainerLowest,
+            )
+            .border(
+                width = 1.dp,
+                color = if (isActive) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                },
+                shape = shape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        StitchTrackArtwork(
+            uri = track.uri,
+            contentDescription = track.title,
+            maxDimPx = 120,
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(10.dp)),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Text(
+                text = track.title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                ),
+                color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = listOfNotNull(
+                    track.artist.takeIf { it.isNotBlank() },
+                    track.album.takeIf { it.isNotBlank() },
+                ).joinToString(" · ").ifBlank { track.codec.name },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = "${track.codec.name} · ${formatDurationMs(track.durationMs)}",
+            style = MonoSmStyle.copy(fontWeight = FontWeight.SemiBold),
+            color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun folderParentLabel(fullPath: List<String>): String {
+    val parents = fullPath.dropLast(1)
+    return if (parents.isEmpty()) "Device Storage" else parents.joinToString(" / ")
+}
+
+private fun folderPathDepth(pathKey: String): Int =
+    if (pathKey.isBlank()) 0 else pathKey.count { it == '/' } + 1
+
+private fun formatTotalDuration(ms: Long): String {
+    val totalSecs = (ms / 1000L).coerceAtLeast(0L)
+    val hours = totalSecs / 3600L
+    val mins = (totalSecs % 3600L) / 60L
+    val secs = totalSecs % 60L
+    return if (hours > 0L) {
+        String.format(Locale.US, "%d:%02d:%02d", hours, mins, secs)
+    } else {
+        String.format(Locale.US, "%d:%02d", mins, secs)
+    }
+}
+
+@Composable
 private fun BreadcrumbSegment(
     label: String,
     selected: Boolean,
@@ -563,7 +841,7 @@ private fun BreadcrumbSegment(
 ) {
     Box(
         modifier = Modifier
-            .defaultMinSize(minHeight = 48.dp)
+            .defaultMinSize(minHeight = 44.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 8.dp),

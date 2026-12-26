@@ -86,6 +86,29 @@ class WaveLyricsVinylReelOverhaulTest {
     }
 
     @Test
+    fun smartLyricSyncHoldsIntroWithoutEnvelopeAndIgnoresSingleSpike() {
+        val lines = listOf("Line one", "Line two", "Line three", "Line four")
+        val noEnv = SmartLyricSyncCatalog.alignLinesToTimestamps(lines, 180_000L, energyEnvelope = null)
+        assertEquals(4, noEnv.size)
+        assertTrue("Envelope-less alignment must hold during opening melody", noEnv.first().first >= 12_000L)
+
+        val spikyIntro = FloatArray(64) { idx ->
+            when {
+                idx == 2 -> 0.8f // single drum transient during intro
+                idx < 10 -> 0.04f
+                idx > 54 -> 0.04f
+                else -> 0.8f
+            }
+        }
+        val spikeAligned = SmartLyricSyncCatalog.alignLinesToTimestamps(lines, 128_000L, spikyIntro)
+        assertTrue("Single intro transient must not trigger vocals early", spikeAligned.first().first >= 18_000L)
+
+        val shortAligned = SmartLyricSyncCatalog.alignLinesToTimestamps(lines, 5_000L, null)
+        assertEquals(4, shortAligned.size)
+        assertTrue(shortAligned.all { it.first in 0L until 5_000L })
+    }
+
+    @Test
     fun spotifyWebViewResolverKeepsAuthInWebViewAndBlocksExternalHosts() {
         val httpsLogin = SpotifyClient.resolveInWebViewLoginUrl("https://accounts.spotify.com/en/login")
         assertEquals("https://accounts.spotify.com/en/login", httpsLogin)

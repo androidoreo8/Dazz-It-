@@ -1541,6 +1541,23 @@ private fun HomeRecommendationCardPage(
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
                         )
                     }
+
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier
+                            .applePressScale(0.92f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable(onClick = onViewRecap)
+                            .testTag("home_hero_ranking_btn"),
+                    ) {
+                        Text(
+                            text = "Ranking",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+                        )
+                    }
                 } else {
                     Surface(
                         shape = RoundedCornerShape(999.dp),

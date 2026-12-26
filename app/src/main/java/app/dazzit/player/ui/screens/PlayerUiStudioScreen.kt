@@ -520,6 +520,13 @@ fun PlayerUiStudioScreen(
                                 )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.BlurOn,
+                                    title = "Artwork Bleed",
+                                    checked = cfg.showArtworkBleed,
+                                    tag = "default_player_bleed_toggle",
+                                    onToggle = { onUpdateDefaultPlayerConfig(cfg.copy(showArtworkBleed = it)) },
+                                )
+                                SettingsSwitchRow(
+                                    icon = Icons.Outlined.BlurOn,
                                     title = "Background Arc Guide",
                                     checked = cfg.showBackgroundArcGuide,
                                     tag = "player_studio_bg_arc_guide_toggle",

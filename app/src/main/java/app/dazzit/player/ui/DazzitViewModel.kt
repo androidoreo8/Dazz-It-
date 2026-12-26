@@ -3869,11 +3869,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     fun toggleLyrics() {
         _uiState.update {
-            val next = !it.showLyrics
-            it.copy(
-                showLyrics = next,
-                transientStatus = if (next) "Synced Lyrics" else "Artwork View",
-            )
+            it.copy(showLyrics = !it.showLyrics)
         }
     }
 
@@ -4946,6 +4942,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 it.copy(transientStatus = if (enabled) "Liquid Glass on" else "Liquid Glass off")
             }
         }
+    }
+
+    fun setGlassTransparency(value: Float) {
+        val clamped = value.coerceIn(0.2f, 1.0f)
+        _uiState.update { it.copy(settings = it.settings.copy(glassTransparency = clamped)) }
+        viewModelScope.launch { settingsRepo.setGlassTransparency(clamped) }
     }
 
     fun setDeepPerformanceMode(enabled: Boolean) {

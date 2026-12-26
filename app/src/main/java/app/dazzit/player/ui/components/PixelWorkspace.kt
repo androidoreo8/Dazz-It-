@@ -30,6 +30,7 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
     val edge = ink.copy(alpha = 0.42f)
     val deepPerf = LocalDeepPerformanceMode.current
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     val finish = LocalSurfaceFinish.current
     val solidSurface = deepPerf || !glassEnabled || finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE
     val title = PrimaryNavTab.entries.getOrNull(page.toInt())?.label ?: "Dazz It!"
@@ -58,7 +59,7 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
             repeat(3) { Box(Modifier.size(8.dp).border(higHairline(), edge)) }
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(higHairline())
-            .background(if (solidSurface) colors.surface else colors.surface.copy(alpha = 0.85f))) { content() }
+            .background(if (solidSurface) colors.surface else colors.surface.copy(alpha = scaleGlassAlpha(0.85f, glassTransparency).coerceAtLeast(0.55f)))) { content() }
     }
 }
 

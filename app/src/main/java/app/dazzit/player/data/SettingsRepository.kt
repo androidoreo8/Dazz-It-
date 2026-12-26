@@ -822,6 +822,7 @@ data class UserSettings(
     val deepPerformanceMode: Boolean = false,
     val surfaceFinish: SurfaceFinish = SurfaceFinish.LIQUID,
     val liquidGlassEnabled: Boolean = true,
+    val glassTransparency: Float = 0.7f,
     val seamlessQualityUpgradeEnabled: Boolean = false,
     val directSourceStreamEnabled: Boolean = false,
     val smartLyricSyncEnabled: Boolean = false,
@@ -1014,6 +1015,7 @@ class SettingsRepository(private val context: Context) {
         val DEEP_PERFORMANCE_MODE = booleanPreferencesKey("deep_performance_mode")
         val FINISH = stringPreferencesKey("surface_finish")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+        val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
         val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
         val SMART_LYRIC_SYNC_ENABLED = booleanPreferencesKey("smart_lyric_sync_enabled")
@@ -1265,6 +1267,7 @@ class SettingsRepository(private val context: Context) {
             deepPerformanceMode = prefs[Keys.DEEP_PERFORMANCE_MODE] ?: false,
             surfaceFinish = SurfaceFinish.fromName(prefs[Keys.FINISH]),
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: true,
+            glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.7f).coerceIn(0.2f, 1.0f),
             seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
             directSourceStreamEnabled = prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] ?: false,
             smartLyricSyncEnabled = prefs[Keys.SMART_LYRIC_SYNC_ENABLED] ?: false,
@@ -2140,6 +2143,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.LIQUID_GLASS_ENABLED] = enabled }
+    }
+
+    suspend fun setGlassTransparency(value: Float) {
+        val clamped = value.coerceIn(0.2f, 1.0f)
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.GLASS_TRANSPARENCY] = clamped }
     }
 
     suspend fun setSeamlessQualityUpgradeEnabled(enabled: Boolean) {

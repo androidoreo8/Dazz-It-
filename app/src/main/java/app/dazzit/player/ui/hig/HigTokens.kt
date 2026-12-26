@@ -209,10 +209,10 @@ enum class HigMaterial(
     val darkAlpha: Float,
     val blurRadius: Dp,
 ) {
-    UltraThin(lightAlpha = 0.65f, darkAlpha = 0.62f, blurRadius = 14.dp),
-    Thin(lightAlpha = 0.78f, darkAlpha = 0.74f, blurRadius = 20.dp),
-    Regular(lightAlpha = 0.92f, darkAlpha = 0.90f, blurRadius = 26.dp),
-    Thick(lightAlpha = 0.96f, darkAlpha = 0.94f, blurRadius = 32.dp),
+    UltraThin(lightAlpha = 0.65f, darkAlpha = 0.62f, blurRadius = 10.dp),
+    Thin(lightAlpha = 0.78f, darkAlpha = 0.74f, blurRadius = 14.dp),
+    Regular(lightAlpha = 0.92f, darkAlpha = 0.90f, blurRadius = 18.dp),
+    Thick(lightAlpha = 0.96f, darkAlpha = 0.94f, blurRadius = 20.dp),
 }
 
 val LocalHigHazeState = staticCompositionLocalOf<HazeState?> { null }
@@ -220,17 +220,18 @@ val LocalHigHazeState = staticCompositionLocalOf<HazeState?> { null }
 fun Modifier.higBlurSource(hazeState: HazeState): Modifier =
     this.hazeSource(state = hazeState)
 
-fun HigMaterial.tintColor(isDark: Boolean): Color {
+fun HigMaterial.tintColor(isDark: Boolean, transparency: Float = 1f): Color {
     val base = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    val alpha = if (isDark) darkAlpha else lightAlpha
+    val baseAlpha = if (isDark) darkAlpha else lightAlpha
+    val alpha = if (transparency >= 0.999f) baseAlpha else scaleGlassAlpha(baseAlpha, transparency)
     return base.copy(alpha = alpha)
 }
 
-fun HigMaterial.toHazeStyle(isDark: Boolean): HazeStyle {
+fun HigMaterial.toHazeStyle(isDark: Boolean, transparency: Float = 1f): HazeStyle {
     val base = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
     return HazeStyle(
         backgroundColor = base,
-        tint = HazeTint(tintColor(isDark)),
+        tint = HazeTint(tintColor(isDark, transparency)),
         blurRadius = blurRadius,
     )
 }
@@ -249,25 +250,38 @@ fun Modifier.higMaterial(
     val hairline = higHairline()
     val activeHaze = hazeState ?: LocalHigHazeState.current
     val deepPerf = LocalDeepPerformanceMode.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val weakChip = androidx.compose.runtime.remember(ctx) {
         app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).disableHeavyBlur
     }
-    val skipBlur = deepPerf || weakChip
+    val skipBlur = deepPerf || weakChip || !glassEnabled
+    val resolvedTransparency = if (glassEnabled) glassTransparency else 1f
     val borderColor = if (colors.isDark) {
         Color.White.copy(alpha = 0.08f)
     } else {
         Color.Black.copy(alpha = 0.06f)
     }
     if (activeHaze != null && !skipBlur) {
+        val hazeStyle = androidx.compose.runtime.remember(material, colors.isDark, resolvedTransparency) {
+            material.toHazeStyle(colors.isDark, resolvedTransparency)
+        }
         this
             .clip(shape)
-            .hazeEffect(state = activeHaze, style = material.toHazeStyle(colors.isDark))
+            .hazeEffect(state = activeHaze, style = hazeStyle)
             .border(width = hairline, color = borderColor, shape = shape)
     } else {
+        val fallbackColor = if (glassEnabled && !deepPerf && !weakChip) {
+            material.tintColor(colors.isDark, resolvedTransparency).let { c ->
+                c.copy(alpha = c.alpha.coerceAtLeast(0.55f))
+            }
+        } else {
+            material.tintColor(colors.isDark, 1f)
+        }
         this
             .clip(shape)
-            .background(color = material.tintColor(colors.isDark), shape = shape)
+            .background(color = fallbackColor, shape = shape)
             .border(width = hairline, color = borderColor, shape = shape)
     }
 }

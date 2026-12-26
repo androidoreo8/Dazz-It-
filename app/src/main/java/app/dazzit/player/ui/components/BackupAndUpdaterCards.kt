@@ -27,10 +27,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,8 +104,10 @@ fun PerformanceAndFpsSettingsCard(
     onToggleDeepPerformance: (Boolean) -> Unit,
     onSelectRefreshRate: (DisplayRefreshRateTarget) -> Unit,
     liquidGlassEnabled: Boolean = true,
+    glassTransparency: Float = 0.7f,
     onSelectFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit = {},
     onToggleLiquidGlass: (Boolean) -> Unit = {},
+    onGlassTransparencyChange: (Float) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -130,7 +134,39 @@ fun PerformanceAndFpsSettingsCard(
                 onCheckedChange = onToggleLiquidGlass,
                 testTag = "liquid_glass_toggle",
             )
-            if (liquidGlassEnabled) FinishPicker(onSelectFinish)
+            if (liquidGlassEnabled) {
+                FinishPicker(onSelectFinish)
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Glass transparency",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "${(glassTransparency.coerceIn(0.2f, 1.0f) * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    text = "Lower values let more background show through bars and overlays.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Slider(
+                    value = glassTransparency.coerceIn(0.2f, 1.0f),
+                    onValueChange = { onGlassTransparencyChange(it.coerceIn(0.2f, 1.0f)) },
+                    valueRange = 0.2f..1.0f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("glass_transparency_slider"),
+                )
+            }
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),

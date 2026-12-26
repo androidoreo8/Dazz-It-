@@ -123,4 +123,17 @@ class HigPrimitivesTest {
             assertTrue("Expected ${radii[i]} < ${radii[i + 1]}", radii[i] < radii[i + 1])
         }
     }
+
+    @Test
+    fun glassTransparencyScalesAndClampsSafely() {
+        assertEquals(0.49f, app.dazzit.player.ui.hig.scaleGlassAlpha(0.7f, 0.7f), 0.001f)
+        assertEquals(0.14f, app.dazzit.player.ui.hig.scaleGlassAlpha(0.7f, 0.0f), 0.001f)
+        assertEquals(0.7f, app.dazzit.player.ui.hig.scaleGlassAlpha(0.7f, 2.0f), 0.001f)
+        assertEquals(0.08f, app.dazzit.player.ui.hig.scaleGlassAlpha(0.1f, 0.2f), 0.001f)
+    }
+
+    @Test
+    fun defaultPlayerArtworkBleedDefaultsOn() {
+        assertTrue(app.dazzit.player.data.DefaultPlayerConfig().showArtworkBleed)
+    }
 }

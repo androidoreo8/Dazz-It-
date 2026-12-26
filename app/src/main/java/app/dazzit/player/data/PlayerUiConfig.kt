@@ -14,6 +14,7 @@ data class DefaultPlayerConfig(
     val uiScale: Float = 1.0f,
     val ambientBackdropAlpha: Float = 0.72f,
     val showArtworkWaveOverlay: Boolean = true,
+    val showArtworkBleed: Boolean = true,
     val showBackgroundArcGuide: Boolean = false,
     val showCodecBadge: Boolean = true,
     val uiSoundsEnabled: Boolean = true,

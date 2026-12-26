@@ -46,6 +46,17 @@ fun HigSheet(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = rememberHigColors()
+    val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
+    val sheetContainerColor = remember(colors.isDark, glassEnabled, glassTransparency) {
+        if (glassEnabled) {
+            HigMaterial.Regular.tintColor(colors.isDark, glassTransparency).let { c ->
+                c.copy(alpha = c.alpha.coerceAtLeast(0.55f))
+            }
+        } else {
+            HigMaterial.Regular.tintColor(colors.isDark, 1f).copy(alpha = 1f)
+        }
+    }
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
     val childDepth = remember { LayerDepth() }
@@ -54,13 +65,13 @@ fun HigSheet(
     val window = LocalView.current
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier.focusBehind(7f, 0.014f, childDepth::amount).onGloballyPositioned { coords ->
+        modifier = modifier.focusBehind(6f, 0.014f, childDepth::amount).onGloballyPositioned { coords ->
             val height = window.rootView.height.toFloat()
             exposure.floatValue = sheetExposure(height, coords.size.height.toFloat(), coords.positionInWindow().y)
         },
         sheetState = sheetState,
         shape = shape,
-        containerColor = HigMaterial.Regular.tintColor(colors.isDark),
+        containerColor = sheetContainerColor,
         scrimColor = Color.Black.copy(alpha = 0.34f),
         dragHandle = { HigGrabber() },
         content = {

@@ -86,6 +86,8 @@ import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.NumericReadout
+import app.dazzit.player.ui.components.rememberSliderDetent
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -93,6 +95,7 @@ import app.dazzit.player.ui.theme.applePressScale
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.pow
+import kotlin.math.roundToInt
 
 private enum class DspSectionTab(val label: String) {
     EASY_EQ("EasyEQ"),
@@ -529,28 +532,54 @@ fun PeqScreen(
                             color = MaterialTheme.colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                         ) {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val balCenter = rememberSliderDetent(0f, 0.06f)
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text("Left / Right Balance", style = MaterialTheme.typography.titleSmall)
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(balLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                                        if (kotlin.math.abs(bal) > 0.005f) {
-                                            TextButton(onClick = { onChannelBalanceChange(0f) }) { Text("Center") }
-                                        }
+                                    if (kotlin.math.abs(bal) > 0.005f) {
+                                        TextButton(
+                                            onClick = { onChannelBalanceChange(0f) },
+                                            modifier = Modifier.testTag("eq_lr_balance_reset"),
+                                        ) { Text("Center") }
                                     }
                                 }
-                                PeqNumericField(
-                                    label = "Balance (-1.0 L … +1.0 R)",
-                                    valueText = String.format(Locale.US, "%.2f", bal),
-                                    allowNegative = true,
-                                    onCommit = { v -> onChannelBalanceChange(v.coerceIn(-1f, 1f)) },
-                                    modifier = Modifier.fillMaxWidth().testTag("eq_lr_balance_input"),
-                                )
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    Slider(
+                                        value = bal,
+                                        onValueChange = { raw ->
+                                            val snapped = (balCenter.snap(raw) * 100f).roundToInt() / 100f
+                                            onChannelBalanceChange(snapped.coerceIn(-1f, 1f))
+                                        },
+                                        onValueChangeFinished = balCenter::release,
+                                        valueRange = -1f..1f,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("eq_lr_balance_slider"),
+                                    )
+                                    Box(
+                                        modifier = Modifier.widthIn(min = 60.dp),
+                                        contentAlignment = Alignment.CenterEnd,
+                                    ) {
+                                        NumericReadout(
+                                            text = balLabel,
+                                            style = MonoMdStyle,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.testTag("eq_lr_balance_value"),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(end = 72.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
                                     Text("L", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("Center", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("R", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

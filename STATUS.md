@@ -1,5 +1,19 @@
 # Status
 
+## v1.0.13-nightly.9 - Smart Sync stop/intro guard, Liquid Glass perf, folders & codec badges (nightly, code 124)
+
+- Smart Lyric Sync & non-timestamped lyrics hold during intro melodies and add a **Stop Smart Sync / Stop Auto-Scroll** failsafe button.
+- Replaced L/R channel balance text box with a center-detent slider + side readout matching Bass/Treble sliders.
+- Optimized Liquid Glass blur caps & overlay layers, added global **Glass transparency** slider (`20%–100%`), and added Default Player **Artwork Bleed** toggle (on by default).
+- Removed `"Synced Lyrics"` / `"Artwork View"` pill alert, added **Ranking** button next to **Share** on Dazz Wazzit!, and extracted `renderEqScreen(...)` from `MainActivity.onCreate` to stay under the JVM bytecode limit.
+
+### Folder hierarchy, title morph & audio codec badges
+
+- **Folder hierarchy (`FolderFileManager.kt`):** Library → Folders now builds a true hierarchy of immediate child folders plus direct files at every level instead of flattening all leaf folders at root. Folder rows show name, parent-path subtitle, subfolder/track/duration/lossless counts, artwork thumbnail with folder emblem, and existing playlist/export actions.
+- **Navigation polish (`FolderFileManager.kt`):** Added up-navigation pill, breadcrumbs, spring-driven horizontal drill-down/up list transitions, and a vertically morphing hero folder header (title, parent path, track count + total duration) that respects reduced motion.
+- **Audio codec badges (`AudioCodecBadge.kt`):** Badges now use crisp 1dp-bordered dark technical plates with bolder codec labels and tabular monospace detail segments (`FLAC · 24-bit · 44.1 kHz`, `Hi-Res · 24-bit · 96 kHz`, `DSD 128`, `AAC · 320 kbps`). Legacy preview labels (`24/96k`, `16/44.1k`, `96k`) normalize automatically. Fidelity/OutputStatus logic untouched.
+- **Verification:** On a clean-HEAD worktree containing only these changes, `:app:compileDebugKotlin` passed and targeted unit tests passed (`FolderHierarchyAndCodecFormatTest` 4/4, `PolishDownloadsSyncAndRedesignTest` 5/5). Live Compose UI/animation visuals remain unverified on device. The shared working tree had unrelated in-progress edits causing `MainActivity` `MethodTooLargeException`.
+
 ## Unreleased - CI release asset staging & dry-run validation
 
 - `.github/workflows/ci.yml` now triggers on `v*` tag pushes and runs a `release-assets` job after `rust` and `android`. It stages both ABI APKs with exact `DazzIt.-v<version>-armv7-Android8+.apk` / `-armv8-Android8+.apk` names, verifies ABI contents and shared signer identity, creates a draft release when absent, and uploads only missing assets without overwriting existing ones. Signing configs are unchanged.

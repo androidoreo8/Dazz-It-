@@ -37,10 +37,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.LocalCodec
@@ -78,6 +81,12 @@ data class AudioCodecBadgeSpec(
 
 private val MQA_TOKEN_REGEX = Regex("""(^|[^a-z0-9])mqa($|[^a-z0-9])""", RegexOption.IGNORE_CASE)
 
+private fun formatKhzLabel(sampleRate: Int): String? = when {
+    sampleRate <= 0 -> null
+    sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz"
+    else -> String.format(Locale.US, "%.1f kHz", sampleRate / 1000.0)
+}
+
 /**
  * Resolves the authentic source codec badge for [track], or null if no track is active.
  */
@@ -110,12 +119,7 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
 
     // 2. MQA studio-encoded container indicator
     if (codec.isLossless() && MQA_TOKEN_REGEX.containsMatchIn(mqaHintSource)) {
-        val khz = if (fmt.sampleRate >= 1000) {
-            if (fmt.sampleRate % 1000 == 0) "${fmt.sampleRate / 1000}k"
-            else String.format(Locale.US, "%.1fk", fmt.sampleRate / 1000.0)
-        } else {
-            null
-        }
+        val khz = if (fmt.sampleRate >= 1000) formatKhzLabel(fmt.sampleRate) else null
         return AudioCodecBadgeSpec(
             kind = AudioCodecBadgeKind.MQA,
             primaryLabel = "MQA",
@@ -126,12 +130,10 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
 
     // 3. Hi-Res Lossless PCM (>= 24-bit or > 48 kHz)
     if (codec.isLossless() && (fmt.bitDepth >= 24 || fmt.sampleRate > 48_000)) {
-        val rateText = when {
-            fmt.sampleRate <= 0 -> null
-            fmt.sampleRate % 1000 == 0 -> "${fmt.sampleRate / 1000}k"
-            else -> String.format(Locale.US, "%.1fk", fmt.sampleRate / 1000.0)
-        }
-        val spec = if (rateText != null && fmt.bitDepth > 0) "${fmt.bitDepth}/$rateText" else codec.name
+        val spec = listOfNotNull(
+            fmt.bitDepth.takeIf { it > 0 }?.let { "${it}-bit" },
+            formatKhzLabel(fmt.sampleRate),
+        ).joinToString(" · ").ifBlank { codec.name }
         return AudioCodecBadgeSpec(
             kind = AudioCodecBadgeKind.HI_RES_GOLD,
             primaryLabel = "Hi-Res",
@@ -140,14 +142,11 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
         )
     }
 
-    val cdSpec = if (fmt.sampleRate > 0 && fmt.bitDepth > 0) {
-        val khz = if (fmt.sampleRate % 1000 == 0) "${fmt.sampleRate / 1000}k"
-        else String.format(Locale.US, "%.1fk", fmt.sampleRate / 1000.0)
-        "${fmt.bitDepth}/$khz"
-    } else {
-        null
-    }
-    val bitrateTag = track.bitrateKbps.takeIf { it > 0 }?.let { "${it}k" }
+    val cdSpec = listOfNotNull(
+        fmt.bitDepth.takeIf { it > 0 }?.let { "${it}-bit" },
+        formatKhzLabel(fmt.sampleRate),
+    ).joinToString(" · ").takeIf { it.isNotBlank() }
+    val bitrateTag = track.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" }
 
     return when (codec) {
         LocalCodec.FLAC -> AudioCodecBadgeSpec(
@@ -545,54 +544,128 @@ fun AudioCodecLogoBadge(
     }
 }
 
+/**
+ * Converts compact legacy secondary labels ("16/44.1k", "96k") and full labels
+ * ("24-bit · 96 kHz") into clean display segments with tabular numerals.
+ */
+internal fun normalizeCodecDetailSegments(raw: String?): List<String> {
+    val detail = raw?.trim().orEmpty()
+    if (detail.isEmpty()) return emptyList()
+    val slashRate = Regex("""^(\d+)\s*/\s*(\d+(?:\.\d+)?)\s*k$""").matchEntire(detail)
+    val normalized = when {
+        slashRate != null -> "${slashRate.groupValues[1]}-bit · ${slashRate.groupValues[2]} kHz"
+        else -> {
+            val rateOnly = Regex("""^(\d+(?:\.\d+)?)\s*k$""").matchEntire(detail)
+            if (rateOnly != null) "${rateOnly.groupValues[1]} kHz" else detail
+        }
+    }
+    return normalized.split('·').map { it.trim() }.filter { it.isNotEmpty() }
+}
+
+internal fun readableBadgeAccent(color: Color, minLuminance: Float = 0.45f): Color {
+    val lum = color.luminance()
+    if (lum >= minLuminance) return color
+    val t = ((minLuminance - lum) / (1f - lum).coerceAtLeast(0.01f)).coerceIn(0f, 1f)
+    return lerp(color, Color.White, t)
+}
+
+@Composable
+private fun CodecDetailText(
+    detail: String?,
+    textColor: Color,
+    dotColor: Color,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 9.5.sp,
+    fontWeight: FontWeight = FontWeight.SemiBold,
+) {
+    val segments = remember(detail) { normalizeCodecDetailSegments(detail) }
+    if (segments.isEmpty()) return
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(2.5.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+        segments.forEachIndexed { index, segment ->
+            if (index > 0) {
+                Box(
+                    modifier = Modifier
+                        .size(2.5.dp)
+                        .clip(CircleShape)
+                        .background(dotColor.copy(alpha = 0.72f)),
+                )
+            }
+            Text(
+                text = segment,
+                style = MonoSmStyle.copy(
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.25f,
+                    fontWeight = fontWeight,
+                    letterSpacing = 0.2.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = textColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
 @Composable
 private fun HiResGoldBadge(
     spec: AudioCodecBadgeSpec,
     modifier: Modifier = Modifier,
 ) {
-    val goldLight = Color(0xFFF3D478)
-    val goldDeep = Color(0xFFC5962C)
-    val obsidian = Color(0xFF0E0D0A)
-    val shape = RoundedCornerShape(4.dp)
+    val goldLight = Color(0xFFF6DC8C)
+    val goldMid = Color(0xFFD9AE4A)
+    val goldDeep = Color(0xFFA9791E)
+    val obsidian = Color(0xFF0C0A06)
+    val shape = RoundedCornerShape(6.dp)
 
     Row(
         modifier = modifier
             .clip(shape)
-            .background(obsidian)
-            .border(1.dp, goldDeep, shape),
+            .background(Brush.verticalGradient(listOf(Color(0xFF16120A), Color(0xFF090806))))
+            .border(1.dp, goldMid.copy(alpha = 0.9f), shape),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(
             modifier = Modifier
-                .background(Brush.verticalGradient(listOf(goldLight, goldDeep)))
-                .padding(horizontal = 6.dp, vertical = 2.dp),
+                .background(Brush.verticalGradient(listOf(goldLight, goldMid, goldDeep)))
+                .padding(horizontal = 7.dp, vertical = 3.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = "Hi-Res",
                 color = obsidian,
-                fontSize = 9.sp,
-                lineHeight = 10.sp,
+                fontSize = 10.sp,
+                lineHeight = 11.sp,
                 fontWeight = FontWeight.Black,
-                letterSpacing = (-0.2).sp,
+                letterSpacing = (-0.25).sp,
             )
             Text(
                 text = "AUDIO",
-                color = obsidian.copy(alpha = 0.86f),
+                color = obsidian.copy(alpha = 0.88f),
                 fontSize = 6.5.sp,
-                lineHeight = 7.sp,
+                lineHeight = 7.5.sp,
                 fontWeight = FontWeight.ExtraBold,
-                letterSpacing = 1.1.sp,
+                letterSpacing = 1.25.sp,
             )
         }
-        spec.secondaryLabel?.let { detail ->
-            Text(
-                text = detail,
-                style = MonoSmStyle.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                color = goldLight,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
+        CodecDetailText(
+            detail = spec.secondaryLabel,
+            textColor = goldLight,
+            dotColor = goldMid,
+            modifier = Modifier.padding(horizontal = 7.dp),
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -601,18 +674,19 @@ private fun DsdEmblemBadge(
     spec: AudioCodecBadgeSpec,
     modifier: Modifier = Modifier,
 ) {
-    val cobaltDark = Color(0xFF0A1628)
-    val cobaltMid = Color(0xFF17355E)
-    val silverBright = Color(0xFFE2ECF7)
-    val silverEdge = Color(0xFF88A9CE)
-    val shape = RoundedCornerShape(5.dp)
+    val cobaltDark = Color(0xFF07101E)
+    val cobaltMid = Color(0xFF14325A)
+    val cobaltEdge = Color(0xFF2D578C)
+    val silverBright = Color(0xFFF2F7FD)
+    val tierInk = Color(0xFFA6D9FF)
+    val shape = RoundedCornerShape(6.dp)
 
     Row(
         modifier = modifier
             .clip(shape)
             .background(Brush.horizontalGradient(listOf(cobaltDark, cobaltMid)))
-            .border(1.dp, silverEdge.copy(alpha = 0.85f), shape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .border(1.dp, cobaltEdge, shape)
+            .padding(start = 7.dp, end = 6.dp, top = 3.5.dp, bottom = 3.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -627,28 +701,35 @@ private fun DsdEmblemBadge(
             drawPath(
                 path = path,
                 color = silverBright,
-                style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = 1.7.dp.toPx(), cap = StrokeCap.Round),
             )
         }
         Text(
             text = spec.primaryLabel,
             color = silverBright,
-            fontSize = 10.sp,
-            lineHeight = 11.sp,
+            fontSize = 10.5.sp,
+            lineHeight = 12.sp,
             fontWeight = FontWeight.Black,
-            letterSpacing = 1.0.sp,
+            letterSpacing = 1.1.sp,
         )
         spec.secondaryLabel?.let { mult ->
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(silverBright.copy(alpha = 0.16f))
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(Color.White.copy(alpha = 0.10f))
+                    .border(1.dp, cobaltEdge, RoundedCornerShape(4.dp))
                     .padding(horizontal = 4.dp, vertical = 1.dp),
             ) {
                 Text(
                     text = mult,
-                    style = MonoSmStyle.copy(fontSize = 8.sp, fontWeight = FontWeight.Bold),
-                    color = Color(0xFF9ED4FF),
+                    style = MonoSmStyle.copy(
+                        fontSize = 8.5.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.3.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = tierInk,
                 )
             }
         }
@@ -660,17 +741,18 @@ private fun MqaStudioBadge(
     spec: AudioCodecBadgeSpec,
     modifier: Modifier = Modifier,
 ) {
-    val studioBg = Color(0xFF101318)
-    val studioBlue = Color(0xFF39B7FF)
-    val studioWhite = Color(0xFFF2F5F8)
-    val shape = RoundedCornerShape(5.dp)
+    val studioBg = Color(0xFF0A0E14)
+    val studioBlue = Color(0xFF3FBDFF)
+    val studioWhite = Color(0xFFF4F8FC)
+    val detailInk = Color(0xFF9BD9FF)
+    val shape = RoundedCornerShape(6.dp)
 
     Row(
         modifier = modifier
             .clip(shape)
-            .background(studioBg)
-            .border(1.dp, studioBlue.copy(alpha = 0.65f), shape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .background(Brush.verticalGradient(listOf(Color(0xFF121A26), studioBg)))
+            .border(1.dp, studioBlue.copy(alpha = 0.72f), shape)
+            .padding(start = 7.dp, end = 8.dp, top = 3.5.dp, bottom = 3.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
@@ -683,18 +765,18 @@ private fun MqaStudioBadge(
         Text(
             text = "MQA",
             color = studioWhite,
-            fontSize = 10.sp,
-            lineHeight = 11.sp,
+            fontSize = 10.5.sp,
+            lineHeight = 12.sp,
             fontWeight = FontWeight.ExtraBold,
             letterSpacing = 1.4.sp,
         )
-        spec.secondaryLabel?.let { detail ->
-            Text(
-                text = detail,
-                style = MonoSmStyle.copy(fontSize = 8.sp, fontWeight = FontWeight.SemiBold),
-                color = studioBlue,
-            )
-        }
+        CodecDetailText(
+            detail = spec.secondaryLabel,
+            textColor = detailInk,
+            dotColor = studioBlue,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -703,21 +785,21 @@ private fun LosslessAudiophileBadge(
     spec: AudioCodecBadgeSpec,
     modifier: Modifier = Modifier,
 ) {
-    val accent = MaterialTheme.colorScheme.primary
-    val surface = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.85f)
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val shape = RoundedCornerShape(5.dp)
+    val accent = readableBadgeAccent(MaterialTheme.colorScheme.primary)
+    val labelInk = Color(0xFFF5F8FC)
+    val detailInk = Color(0xFFE2E9F2)
+    val shape = RoundedCornerShape(6.dp)
 
     Row(
         modifier = modifier
             .clip(shape)
-            .background(surface)
-            .border(1.dp, accent.copy(alpha = 0.55f), shape)
-            .padding(horizontal = 7.dp, vertical = 3.dp),
+            .background(Brush.verticalGradient(listOf(Color(0xFF171C24), Color(0xFF0A0D12))))
+            .border(1.dp, accent.copy(alpha = 0.80f), shape)
+            .padding(start = 7.dp, end = 8.dp, top = 3.5.dp, bottom = 3.5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Canvas(modifier = Modifier.width(10.dp).height(9.dp)) {
+        Canvas(modifier = Modifier.width(11.dp).height(10.dp)) {
             val barW = size.width / 5f
             val heights = floatArrayOf(0.45f, 0.95f, 0.65f)
             heights.forEachIndexed { idx, frac ->
@@ -727,26 +809,26 @@ private fun LosslessAudiophileBadge(
                     color = accent,
                     start = Offset(x, size.height - barH),
                     end = Offset(x, size.height),
-                    strokeWidth = 1.5.dp.toPx(),
+                    strokeWidth = 1.7.dp.toPx(),
                     cap = StrokeCap.Round,
                 )
             }
         }
         Text(
             text = spec.primaryLabel,
-            color = onSurface,
-            fontSize = 9.5.sp,
-            lineHeight = 10.sp,
-            fontWeight = FontWeight.Black,
-            letterSpacing = 0.9.sp,
+            color = labelInk,
+            fontSize = 10.5.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 1.1.sp,
         )
-        spec.secondaryLabel?.let { detail ->
-            Text(
-                text = detail,
-                style = MonoSmStyle.copy(fontSize = 8.sp),
-                color = accent,
-            )
-        }
+        CodecDetailText(
+            detail = spec.secondaryLabel,
+            textColor = detailInk,
+            dotColor = accent,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -755,31 +837,33 @@ private fun LossyHairlineBadge(
     spec: AudioCodecBadgeSpec,
     modifier: Modifier = Modifier,
 ) {
-    val outline = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-    val fg = MaterialTheme.colorScheme.onSurfaceVariant
-    val bg = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
-    val shape = RoundedCornerShape(5.dp)
+    val labelInk = Color(0xFFDDE4EE)
+    val detailInk = Color(0xFFB9C4D1)
+    val shape = RoundedCornerShape(6.dp)
 
     Row(
         modifier = modifier
             .clip(shape)
-            .background(bg)
-            .border(0.8.dp, outline, shape)
-            .padding(horizontal = 6.dp, vertical = 2.5.dp),
+            .background(Brush.verticalGradient(listOf(Color(0xFF141920), Color(0xFF0B0E13))))
+            .border(1.dp, Color.White.copy(alpha = 0.26f), shape)
+            .padding(start = 7.dp, end = 8.dp, top = 3.5.dp, bottom = 3.5.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Text(
             text = spec.primaryLabel,
-            style = MonoSmStyle.copy(fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-            color = fg,
+            color = labelInk,
+            fontSize = 10.sp,
+            lineHeight = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.0.sp,
         )
-        spec.secondaryLabel?.let { br ->
-            Text(
-                text = br,
-                style = MonoSmStyle.copy(fontSize = 8.sp),
-                color = fg.copy(alpha = 0.78f),
-            )
-        }
+        CodecDetailText(
+            detail = spec.secondaryLabel,
+            textColor = detailInk,
+            dotColor = Color.White.copy(alpha = 0.42f),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Medium,
+        )
     }
 }

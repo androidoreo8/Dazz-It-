@@ -86,6 +86,9 @@ fun CustomVolumeHudOverlay(
 ) {
     val colors = MaterialTheme.colorScheme
     val animate = app.dazzit.player.ui.theme.LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
+    val glassEnabled = app.dazzit.player.ui.hig.LocalLiquidGlassEnabled.current
+    val glassTransparency = app.dazzit.player.ui.hig.LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
+    val hudBgAlpha = if (glassEnabled) app.dazzit.player.ui.hig.scaleGlassAlpha(0.95f, glassTransparency).coerceAtLeast(0.45f) else 1f
     val ctx = LocalContext.current
     val event by CustomVolumeHudBus.events.collectAsState()
     var visible by remember { mutableStateOf(false) }
@@ -128,7 +131,7 @@ fun CustomVolumeHudOverlay(
                 .width(56.dp)
                 .height(176.dp)
                 .clip(shape)
-                .background(colors.surfaceContainerHigh.copy(alpha = 0.95f))
+                .background(colors.surfaceContainerHigh.copy(alpha = hudBgAlpha))
                 .border(
                     width = 0.75.dp,
                     brush = Brush.verticalGradient(

@@ -379,6 +379,22 @@ fun XmbNowPlayingScreen(
                 alpha = 0.28f,
             )
         }
+        val perfActive = PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value ||
+            app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+        if (defaultCfg.showArtworkBleed && !uiState.showLyrics) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                val bleedHeight = maxHeight * if (maxWidth > maxHeight) 0.68f else 0.58f
+                DazzleArtworkBleed(
+                    artworkUri = activeTrack?.uri,
+                    coverUrl = activeTrack?.coverUrl,
+                    contentDescription = activeTrack?.title ?: "Track artwork",
+                    artHeight = bleedHeight,
+                    featherFraction = 0.36f,
+                    washAlpha = defaultCfg.ambientBackdropAlpha.coerceIn(0.25f, 1.0f),
+                    isPerformance = perfActive,
+                )
+            }
+        }
 
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
         val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
@@ -499,13 +515,15 @@ fun XmbNowPlayingScreen(
                                             label = "artworkCrossfade",
                                         ) { _ ->
                                             Box(modifier = Modifier.fillMaxSize()) {
-                                                StitchTrackArtwork(
-                                                    uri = activeTrack?.uri,
-                                                    contentDescription = activeTrack?.title ?: "Track artwork",
-                                                    maxDimPx = 0,
-                                                    coverUrl = activeTrack?.coverUrl.orEmpty(),
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
+                                                if (!defaultCfg.showArtworkBleed) {
+                                                    StitchTrackArtwork(
+                                                        uri = activeTrack?.uri,
+                                                        contentDescription = activeTrack?.title ?: "Track artwork",
+                                                        maxDimPx = 0,
+                                                        coverUrl = activeTrack?.coverUrl.orEmpty(),
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                }
                                                 if (settings.canvasOnNowPlayingPoster && !uiState.activeSpotifyCanvasUrl.isNullOrBlank()) {
                                                     SpotifyCanvasBackdrop(
                                                         canvasUrl = uiState.activeSpotifyCanvasUrl,

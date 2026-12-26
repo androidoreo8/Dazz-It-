@@ -621,6 +621,7 @@ class MainActivity : ComponentActivity() {
                     app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
                     app.dazzit.player.ui.hig.LocalSurfaceFinish provides uiState.settings.surfaceFinish,
                     app.dazzit.player.ui.hig.LocalLiquidGlassEnabled provides uiState.settings.liquidGlassEnabled,
+                    app.dazzit.player.ui.hig.LocalGlassTransparency provides uiState.settings.glassTransparency,
                     app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
                     app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
                 ) {
@@ -1347,6 +1348,7 @@ class MainActivity : ComponentActivity() {
                                 onSetDeepPerformanceMode = vm::setDeepPerformanceMode,
                                 onSetSurfaceFinish = vm::setSurfaceFinish,
                                 onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
+                                onSetGlassTransparency = vm::setGlassTransparency,
                                 onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
                                 onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
                                 onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,
@@ -1378,42 +1380,13 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.pushEnter(fromRight = false) },
                             popExitTransition = { motion.pushExit(toLeft = false) },
                         ) {
-                            val exitEq: () -> Unit = {
-                                val restorePlayer = returnToPlayerAfterEq
-                                returnToPlayerAfterEq = false
-                                navController.popBackStack()
-                                if (restorePlayer) {
-                                    isPlayerExpanded = true
-                                }
-                            }
-                            BackHandler(onBack = exitEq)
-                            PeqScreen(
+                            renderEqScreen(
                                 uiState = uiState,
-                                onBack = exitEq,
-                                onToggleEq = vm::toggleEqEnabled,
-                                onSelectPreset = vm::selectEqPreset,
-                                onPreampChange = vm::updatePreampDb,
-                                onAutoPreamp = vm::applyRecommendedPreamp,
-                                onUpdateBand = vm::updateBand,
-                                onAddBand = vm::addBand,
-                                onRemoveBand = vm::removeBand,
-                                onImportText = vm::importPeqText,
-                                onExportText = vm::exportCurrentPeqText,
-                                onToggleAutoSwitchDeviceEq = vm::setAutoSwitchEqByDevice,
-                                onPinEqToDevice = vm::pinCurrentEqToActiveDevice,
-                                onUnpinEqForDevice = vm::unpinEqForActiveDevice,
-                                onToggleGraphicEq = vm::setGraphicEqEnabled,
-                                onUpdateGraphicEqBand = vm::updateGraphicEqBand,
-                                onApplyGraphicEqPreset = vm::applyGraphicEqPreset,
-                                onToggleToneControls = vm::setToneEnabled,
-                                onBassChange = vm::setBassDb,
-                                onTrebleChange = vm::setTrebleDb,
-                                onChannelBalanceChange = vm::setChannelBalance,
-                                onSelectDitherMode = vm::setDitherMode,
-                                onUpdateDitherSettings = vm::setDitherSettings,
-                                onUpdateTuning432 = vm::setTuning432,
-                                onUpdateTubeAmp = vm::setTubeAmp,
-                                onUpdateR2rDac = vm::setR2rDac,
+                                vm = vm,
+                                returnToPlayerAfterEq = returnToPlayerAfterEq,
+                                onClearReturn = { returnToPlayerAfterEq = false },
+                                onBackStack = { navController.popBackStack() },
+                                onRestorePlayer = { isPlayerExpanded = true },
                             )
                         }
 
@@ -2209,5 +2182,51 @@ private fun applyPreferredRefreshRate(
         params.preferredDisplayModeId = bestMode.modeId
         window.attributes = params
     }
+}
+
+@Composable
+private fun renderEqScreen(
+    uiState: app.dazzit.player.ui.DazzitUiState,
+    vm: DazzitViewModel,
+    returnToPlayerAfterEq: Boolean,
+    onClearReturn: () -> Unit,
+    onBackStack: () -> Unit,
+    onRestorePlayer: () -> Unit,
+) {
+    val exitEq: () -> Unit = {
+        val restorePlayer = returnToPlayerAfterEq
+        onClearReturn()
+        onBackStack()
+        if (restorePlayer) onRestorePlayer()
+    }
+    BackHandler(onBack = exitEq)
+    PeqScreen(
+        uiState = uiState,
+        onBack = exitEq,
+        onToggleEq = vm::toggleEqEnabled,
+        onSelectPreset = vm::selectEqPreset,
+        onPreampChange = vm::updatePreampDb,
+        onAutoPreamp = vm::applyRecommendedPreamp,
+        onUpdateBand = vm::updateBand,
+        onAddBand = vm::addBand,
+        onRemoveBand = vm::removeBand,
+        onImportText = vm::importPeqText,
+        onExportText = vm::exportCurrentPeqText,
+        onToggleAutoSwitchDeviceEq = vm::setAutoSwitchEqByDevice,
+        onPinEqToDevice = vm::pinCurrentEqToActiveDevice,
+        onUnpinEqForDevice = vm::unpinEqForActiveDevice,
+        onToggleGraphicEq = vm::setGraphicEqEnabled,
+        onUpdateGraphicEqBand = vm::updateGraphicEqBand,
+        onApplyGraphicEqPreset = vm::applyGraphicEqPreset,
+        onToggleToneControls = vm::setToneEnabled,
+        onBassChange = vm::setBassDb,
+        onTrebleChange = vm::setTrebleDb,
+        onChannelBalanceChange = vm::setChannelBalance,
+        onSelectDitherMode = vm::setDitherMode,
+        onUpdateDitherSettings = vm::setDitherSettings,
+        onUpdateTuning432 = vm::setTuning432,
+        onUpdateTubeAmp = vm::setTubeAmp,
+        onUpdateR2rDac = vm::setR2rDac,
+    )
 }
 

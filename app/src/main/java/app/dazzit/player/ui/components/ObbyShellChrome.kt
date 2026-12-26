@@ -370,6 +370,7 @@ fun ObbyFloatingMiniplayer(
     val deepPerf = LocalDeepPerformanceMode.current
     val weakChip = remember(mpCtx) { app.dazzit.player.core.LowEndChipsetProfile.detect(mpCtx).disableHeavyBlur }
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTransparency = app.dazzit.player.ui.hig.LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     val finish = LocalSurfaceFinish.current
     val isSolid = deepPerf || weakChip || !glassEnabled ||
         finish == app.dazzit.player.data.SurfaceFinish.TONAL ||
@@ -377,11 +378,16 @@ fun ObbyFloatingMiniplayer(
     val barBgOverride: Color? = when (mpCfg.theme) {
         app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL -> colors.groupedBackground
         app.dazzit.player.core.PlayerBarTheme.OBBY_DAZZLE ->
-            MaterialTheme.colorScheme.surfaceContainerLow.let { if (isSolid) it else it.copy(alpha = 0.94f) }
+            MaterialTheme.colorScheme.surfaceContainerLow.let {
+                if (isSolid) it else it.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.94f, glassTransparency).coerceAtLeast(0.45f))
+            }
         app.dazzit.player.core.PlayerBarTheme.ARTWORK_TINT ->
-            MaterialTheme.colorScheme.primaryContainer.let { if (isSolid) it else it.copy(alpha = 0.88f) }
+            MaterialTheme.colorScheme.primaryContainer.let {
+                if (isSolid) it else it.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.88f, glassTransparency).coerceAtLeast(0.45f))
+            }
         app.dazzit.player.core.PlayerBarTheme.FROSTED_GLASS ->
-            if (isSolid) colors.secondaryGroupedBackground else colors.secondaryGroupedBackground.copy(alpha = 0.72f)
+            if (isSolid) colors.secondaryGroupedBackground
+            else colors.secondaryGroupedBackground.copy(alpha = app.dazzit.player.ui.hig.scaleGlassAlpha(0.72f, glassTransparency).coerceAtLeast(0.35f))
         app.dazzit.player.core.PlayerBarTheme.MATCH_SHELL -> null
     }
     val primary = MaterialTheme.colorScheme.primary

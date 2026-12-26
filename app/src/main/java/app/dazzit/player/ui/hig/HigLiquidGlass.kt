@@ -50,7 +50,7 @@ enum class LiquidGlassStyle(
 ) {
     /** Floating primary navigation pills & docks. */
     NavPill(
-        blurRadius = 22.dp,
+        blurRadius = 16.dp,
         darkTintAlpha = 0.56f,
         lightTintAlpha = 0.68f,
         specularTopAlpha = 0.30f,
@@ -60,7 +60,7 @@ enum class LiquidGlassStyle(
 
     /** Floating miniplayer bars sitting above scrolled artwork. */
     MiniPlayer(
-        blurRadius = 26.dp,
+        blurRadius = 18.dp,
         darkTintAlpha = 0.64f,
         lightTintAlpha = 0.76f,
         specularTopAlpha = 0.24f,
@@ -70,12 +70,12 @@ enum class LiquidGlassStyle(
 
     /** Elevated dialogs, pickers, and transient overlays. */
     Overlay(
-        blurRadius = 32.dp,
+        blurRadius = 18.dp,
         darkTintAlpha = 0.76f,
         lightTintAlpha = 0.86f,
         specularTopAlpha = 0.28f,
         specularBottomAlpha = 0.07f,
-        innerSheenAlpha = 0.12f,
+        innerSheenAlpha = 0.0f,
     ),
 }
 
@@ -138,10 +138,16 @@ object LiquidGlassAgsl {
 val LocalSurfaceFinish = staticCompositionLocalOf { SurfaceFinish.LIQUID }
 val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
 
+/** Global glass opacity multiplier (`0.2f..1.0f`, default `0.7f`) shared across glass modes. */
+val LocalGlassTransparency = staticCompositionLocalOf { 0.7f }
+
+fun scaleGlassAlpha(baseAlpha: Float, transparency: Float): Float =
+    (baseAlpha * transparency.coerceIn(0.2f, 1.0f)).coerceIn(0.08f, 1.0f)
+
 /**
  * Applies a layered Liquid Glass surface compatible with both `Daxx` and `Obby` shells:
  * 1. Frosted Haze backdrop blur when [LocalHigHazeState] (or [hazeState]) is active.
- * 2. Curved inner luminance sheen simulating light pooling across a glass lens.
+ * 2. Curved inner luminance sheen simulating light pooling across a glass lens (compact pills/bars only).
  * 3. Diagonal Fresnel specular rim hairline (bright top-left → soft bottom-right).
  *
  * Automatically degrades to a flat translucent tint + hairline stroke under
@@ -163,43 +169,55 @@ fun Modifier.higLiquidGlass(
         LowEndChipsetProfile.detect(ctx).disableHeavyBlur
     }
     val glassEnabled = LocalLiquidGlassEnabled.current
+    val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     val finish = LocalSurfaceFinish.current
     val palette = MaterialTheme.colorScheme
     val accent = palette.primary
     val base = palette.surface
     val optical = finish in setOf(SurfaceFinish.LIQUID, SurfaceFinish.ACRYLIC, SurfaceFinish.FROST, SurfaceFinish.PRISM)
+    val isOverlay = style == LiquidGlassStyle.Overlay
     val skipBlur = deepPerf || weakChip || !glassEnabled || !optical
     val boost = glintBoost.coerceIn(0f, 1f)
-    val tintAlpha = if (colors.isDark) style.darkTintAlpha else style.lightTintAlpha
-    val radius = when (finish) {
-        SurfaceFinish.FROST -> 32.dp
-        SurfaceFinish.ACRYLIC -> 18.dp
-        SurfaceFinish.PRISM -> 10.dp
+    val baseTintAlpha = if (colors.isDark) style.darkTintAlpha else style.lightTintAlpha
+    val tintAlpha = if (glassEnabled) scaleGlassAlpha(baseTintAlpha, glassTransparency) else 1f
+    val rawRadius = when (finish) {
+        SurfaceFinish.FROST -> 20.dp
+        SurfaceFinish.ACRYLIC -> 14.dp
+        SurfaceFinish.PRISM -> 8.dp
         else -> style.blurRadius
     }
+    val radius = if (isOverlay) rawRadius.coerceAtMost(18.dp) else rawRadius
     val tint = when (finish) {
         SurfaceFinish.TONAL -> palette.surfaceContainerHigh
         SurfaceFinish.MATTE -> palette.surfaceContainer
-        SurfaceFinish.BRUSHED -> lerp(base, palette.onSurface, 0.09f)
-        SurfaceFinish.Y2K -> lerp(base, accent, 0.20f)
-        SurfaceFinish.ACRYLIC -> lerp(base, accent, 0.12f).copy(alpha = 0.78f)
-        SurfaceFinish.FROST -> base.copy(alpha = 0.84f)
+        SurfaceFinish.BRUSHED -> lerp(base, palette.onSurface, 0.09f).copy(alpha = tintAlpha)
+        SurfaceFinish.Y2K -> lerp(base, accent, 0.20f).copy(alpha = tintAlpha)
+        SurfaceFinish.ACRYLIC -> lerp(base, accent, 0.12f).copy(
+            alpha = if (glassEnabled) scaleGlassAlpha(0.78f, glassTransparency) else 1f,
+        )
+        SurfaceFinish.FROST -> base.copy(
+            alpha = if (glassEnabled) scaleGlassAlpha(0.84f, glassTransparency) else 1f,
+        )
         else -> lerp(base, accent, 0.06f).copy(alpha = tintAlpha)
     }
+    val solidFinish = finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE
     val resolvedTint = when {
-        !glassEnabled -> base
-        skipBlur || activeHaze == null -> tint.copy(alpha = 1f)
-        else -> tintOverride ?: tint
+        !glassEnabled || deepPerf || weakChip || solidFinish -> tint.copy(alpha = 1f)
+        tintOverride != null -> tintOverride
+        skipBlur || activeHaze == null -> tint.copy(
+            alpha = scaleGlassAlpha(0.96f, glassTransparency).coerceAtLeast(0.55f),
+        )
+        else -> tint
     }
     val glint = remember { mutableFloatStateOf(-1f) }
-    val interactive = !skipBlur && LocalDazzitMotion.current.enabled &&
+    val interactive = !isOverlay && !skipBlur && LocalDazzitMotion.current.enabled &&
         (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
 
     val rimBrush = remember(colors.isDark, style, boost) {
         val topAlpha = (style.specularTopAlpha + boost * 0.16f).coerceIn(0f, 0.65f)
         val bottomAlpha = (style.specularBottomAlpha + boost * 0.06f).coerceIn(0f, 0.35f)
         val rimColor = if (colors.isDark) Color.White else Color.Black
-        val topHighlight = if (colors.isDark) Color.White else Color.White
+        val topHighlight = Color.White
         Brush.linearGradient(
             0f to topHighlight.copy(alpha = topAlpha),
             0.35f to rimColor.copy(alpha = topAlpha * 0.35f),
@@ -227,8 +245,13 @@ fun Modifier.higLiquidGlass(
     }
 
     val flatRim = palette.onSurface.copy(alpha = 0.12f)
-    if (!glassEnabled || deepPerf || weakChip || finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE) {
+    if (!glassEnabled || deepPerf || weakChip || solidFinish) {
         return@composed baseLayer.border(hairline, flatRim, shape)
+    }
+    val borderWidth = hairline.coerceAtLeast(0.75.dp)
+    // Skip redundant inner sheen, grain, lens radial, and pointer tracking on large overlays.
+    if (isOverlay && (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.ACRYLIC || finish == SurfaceFinish.FROST)) {
+        return@composed baseLayer.border(borderWidth, rimBrush, shape)
     }
     // Observe the initial pass without consuming taps or scrubs intended for the controls.
     val tracking = if (!interactive) Modifier else Modifier.pointerInput(finish) {
@@ -246,6 +269,7 @@ fun Modifier.higLiquidGlass(
             }
         }
     }
+    val drawLens = !isOverlay && (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
     baseLayer.then(tracking).drawWithCache {
         val white = Color.White
         val wash = when (finish) {
@@ -264,18 +288,19 @@ fun Modifier.higLiquidGlass(
                 0.86f to Color.Transparent, 1f to accent.copy(0.10f),
             )
         }
-        val lens = Brush.radialGradient(
-            listOf(white.copy(0.23f), Color.Transparent),
-            center = Offset.Zero, radius = size.height.coerceAtLeast(1f) * 1.7f,
-        )
-        val grain = when (finish) {
-            SurfaceFinish.ACRYLIC -> {
-                val random = kotlin.random.Random(27)
-                List((size.width * size.height / 90f).toInt().coerceIn(0, 2400)) {
-                    Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
-                }
+        val lens = if (drawLens) {
+            Brush.radialGradient(
+                listOf(white.copy(0.23f), Color.Transparent),
+                center = Offset.Zero, radius = size.height.coerceAtLeast(1f) * 1.7f,
+            )
+        } else null
+        val grain = if (finish == SurfaceFinish.ACRYLIC && !isOverlay) {
+            val random = kotlin.random.Random(27)
+            List((size.width * size.height / 180f).toInt().coerceIn(0, 900)) {
+                Offset(random.nextFloat() * size.width, random.nextFloat() * size.height)
             }
-            else -> emptyList()
+        } else {
+            emptyList()
         }
         onDrawBehind {
             drawRect(wash)
@@ -285,12 +310,12 @@ fun Modifier.higLiquidGlass(
                     drawLine(white.copy(0.07f), Offset(0f, y.toFloat()), Offset(size.width, y.toFloat()))
                 }
             }
-            if (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM) {
+            if (lens != null) {
                 val x = if (interactive && glint.floatValue >= 0f) glint.floatValue else size.width * 0.18f
                 translate(left = x) {
                     drawRect(lens, topLeft = Offset(-x, 0f), size = size)
                 }
             }
         }
-    }.border(hairline.coerceAtLeast(0.75.dp), rimBrush, shape)
+    }.border(borderWidth, rimBrush, shape)
 }

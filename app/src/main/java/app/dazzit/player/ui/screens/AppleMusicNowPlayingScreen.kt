@@ -293,86 +293,15 @@ fun AppleMusicNowPlayingScreen(
         val featherFraction = config.blurDissolveHeightFraction.coerceIn(0.24f, 0.48f)
         val washAlpha = config.ambientWashIntensity.coerceIn(0.25f, 1.0f)
 
-        // Layer 1a: Extended blurred continuation reaching past artHeight so color bleeds seamlessly
-        // into the Cider / Diffuse backdrop with zero hard cutoff line on any API level.
-        if (!isPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(artHeight * 1.24f)
-                    .align(Alignment.TopCenter)
-                    .graphicsLayer {
-                        compositingStrategy = CompositingStrategy.Offscreen
-                        alpha = 0.88f * washAlpha
-                    }
-                    .drawWithCache {
-                        val bleedMask = Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            0.42f to Color.Black.copy(alpha = 0.82f),
-                            0.74f to Color.Black.copy(alpha = 0.56f),
-                            0.90f to Color.Black.copy(alpha = 0.18f),
-                            1.0f to Color.Transparent,
-                        )
-                        onDrawWithContent {
-                            drawContent()
-                            drawRect(bleedMask, blendMode = BlendMode.DstIn)
-                        }
-                    }
-                    .blur(38.dp),
-            ) {
-                if (!track?.coverUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    StitchTrackArtwork(uri = track?.uri, contentDescription = null, modifier = Modifier.fillMaxSize())
-                }
-            }
-        }
-
-        // Layer 1b: Full-bleed crisp top artwork masked via DstIn ALL THE WAY TO 0% opacity
-        // so its bottom edge can never form an abrupt horizontal line.
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(artHeight)
-                .align(Alignment.TopCenter)
-                .graphicsLayer {
-                    compositingStrategy = CompositingStrategy.Offscreen
-                }
-                .drawWithCache {
-                    val topFadeStart = (1f - featherFraction * 1.35f).coerceIn(0.28f, 0.72f)
-                    val artMask = Brush.verticalGradient(
-                        0.0f to Color.Black,
-                        topFadeStart to Color.Black,
-                        (topFadeStart + (1f - topFadeStart) * 0.42f) to Color.Black.copy(alpha = 0.68f),
-                        (topFadeStart + (1f - topFadeStart) * 0.76f) to Color.Black.copy(alpha = 0.22f),
-                        1.0f to Color.Transparent,
-                    )
-                    onDrawWithContent {
-                        drawContent()
-                        drawRect(artMask, blendMode = BlendMode.DstIn)
-                    }
-                },
-        ) {
-            if (!track?.coverUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = upgradeYouTubeArtworkUrl(track?.coverUrl.orEmpty()),
-                    contentDescription = track?.title ?: "Artwork",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                StitchTrackArtwork(
-                    uri = track?.uri,
-                    contentDescription = track?.title ?: "Artwork",
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
+        DazzleArtworkBleed(
+            artworkUri = track?.uri,
+            coverUrl = track?.coverUrl,
+            contentDescription = track?.title ?: "Artwork",
+            artHeight = artHeight,
+            featherFraction = featherFraction,
+            washAlpha = washAlpha,
+            isPerformance = isPerformance,
+        )
 
         // Black top veil removed so artwork and album palette flow cleanly without dark scrims.
 
@@ -807,6 +736,104 @@ fun AppleMusicNowPlayingScreen(
                 onClearUpNext = { onClearUpNext?.invoke() },
                 onToggleAutoContinue = onToggleQueueAutoContinue,
             )
+        }
+    }
+}
+
+/**
+ * Shared Dazzle-style edge-to-edge top artwork with extended blurred continuation
+ * and multi-stop `DstIn` dissolve to transparent. Reused by Default player when
+ * artwork bleed is enabled.
+ */
+@Composable
+internal fun DazzleArtworkBleed(
+    artworkUri: android.net.Uri?,
+    coverUrl: String?,
+    contentDescription: String,
+    artHeight: androidx.compose.ui.unit.Dp,
+    featherFraction: Float = 0.36f,
+    washAlpha: Float = 1.0f,
+    isPerformance: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    val safeFeather = featherFraction.coerceIn(0.24f, 0.48f)
+    val safeWash = washAlpha.coerceIn(0.25f, 1.0f)
+    Box(modifier = modifier.fillMaxWidth()) {
+        if (!isPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(artHeight * 1.24f)
+                    .align(Alignment.TopCenter)
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        alpha = 0.88f * safeWash
+                    }
+                    .drawWithCache {
+                        val bleedMask = Brush.verticalGradient(
+                            0.0f to Color.Transparent,
+                            0.42f to Color.Black.copy(alpha = 0.82f),
+                            0.74f to Color.Black.copy(alpha = 0.56f),
+                            0.90f to Color.Black.copy(alpha = 0.18f),
+                            1.0f to Color.Transparent,
+                        )
+                        onDrawWithContent {
+                            drawContent()
+                            drawRect(bleedMask, blendMode = BlendMode.DstIn)
+                        }
+                    }
+                    .blur(32.dp),
+            ) {
+                if (!coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = upgradeYouTubeArtworkUrl(coverUrl),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    StitchTrackArtwork(uri = artworkUri, contentDescription = null, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(artHeight)
+                .align(Alignment.TopCenter)
+                .graphicsLayer {
+                    compositingStrategy = CompositingStrategy.Offscreen
+                }
+                .drawWithCache {
+                    val topFadeStart = (1f - safeFeather * 1.35f).coerceIn(0.28f, 0.72f)
+                    val artMask = Brush.verticalGradient(
+                        0.0f to Color.Black,
+                        topFadeStart to Color.Black,
+                        (topFadeStart + (1f - topFadeStart) * 0.42f) to Color.Black.copy(alpha = 0.68f),
+                        (topFadeStart + (1f - topFadeStart) * 0.76f) to Color.Black.copy(alpha = 0.22f),
+                        1.0f to Color.Transparent,
+                    )
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(artMask, blendMode = BlendMode.DstIn)
+                    }
+                },
+        ) {
+            if (!coverUrl.isNullOrBlank()) {
+                AsyncImage(
+                    model = upgradeYouTubeArtworkUrl(coverUrl),
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                StitchTrackArtwork(
+                    uri = artworkUri,
+                    contentDescription = contentDescription,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }
