@@ -111,3 +111,75 @@ After modifying any UI screen or shared component:
 - **No uppercase eyebrow noise:** Skip decorative small-caps labels above headings unless they group real sections.
 - **No nested card-in-card chrome:** One clean grouped surface per section with `1px` `higHairline()` dividers.
 - **Short, plain labels:** Prefer scannable everyday words and generous spacing over decorative gradients.
+
+---
+
+## 8. UI/UX Motion & Micro-Interaction Principles (Distilled for Compose)
+> Extracted **only** the UI/UX-relevant ideas from the reference animation repos (`affectui`, `motion`, `anime`, `lottie-web`, `ola`, `shifty`, `TweenJS`). Never import web/JS libraries; map everything to native Jetpack Compose (`spring`, `Animatable`, `graphicsLayer`). Non-UI tools (`blender`, `manim`, `gifenc`, `remotion-dev/skills`, `motion-canvas`, `lume`, `konva`, `two.js`) are intentionally excluded.
+
+- **Interruptible, gesture-first springs (`motion`, `affectui`):** Every animated sheet, pill, tab indicator, and shared-element morph must retarget cleanly from its live position with velocity handoff (`Animatable.animateTo(..., initialVelocity = v)`), never locking out input mid-transition.
+- **Smooth live-value interpolation (`ola`):** For values updated continuously by gestures, scroll offset, or audio telemetry (progress rings, parallax headers, level meters), interpolate smoothly per frame instead of restarting fixed-duration timers on every tick.
+- **Staggered list/section choreography (`anime`, `motion`):** Keep entrance staggers tight (`25–45 ms` per item, capped around `200 ms` total) and combine subtle vertical offset (`8–12 dp`) with opacity on `graphicsLayer` so lists feel alive without delaying interaction.
+- **Purposeful micro-easings (`shifty`, `TweenJS`):** When a non-gesture transition *does* use a curve (e.g., opacity cross-fade or color shift), prefer fast-out/slow-in deceleration rather than linear timing; avoid bouncy overshoot on functional chrome.
+- **Lightweight vector animations (`lottie-web` concept):** Reserve vector/Lottie-style micro-animations strictly for small, rare moments (empty states, onboarding checkmarks, loading rings)—never for continuous background loops—and always freeze/hide under `LocalDeepPerformanceMode` or `!LocalDazzitMotion.current.enabled`.
+
+---
+
+## 9. Interaction Design & Transition Checks (Distilled from `d3motion` & `showcase-motion`)
+> Kept **only** the product UI/UX and motion-craft rules that apply to Jetpack Compose. HTML/Canvas/MP4/scripted-cursor export rules are intentionally omitted.
+
+- **Intent sentence (before adding motion):** *When the person ___, the ___ moves from ___ to ___ because ___, leaving ___ visible.*
+- **One visual connection across screens:** Reveal destinations from the control that caused them (e.g., artwork/pill expands into the player or sheet) while keeping unrelated chrome still.
+- **One main movement per beat:** Never stack bounce, glow, ripple, and label roll on the same button. Use tight timing bands: press `90–150 ms`, icon/color swap `160–240 ms`, label roll `240–280 ms`, tab/panel change `350–550 ms`.
+- **Local rolling text & stable widths:** When swapping a dynamic label or readout, clip only the text bounds and use tabular numerals so buttons, icons, and neighboring cards never shift.
+- **Complete states:** Handle idle, focus, pressed, changing, settled, cancelled, and error cleanly. Rapid repeat taps must retarget from the live state without getting stuck between panels.
+- **Freeze & swap self-checks:**
+  - *Freeze test:* Pause any transition at `0%`, `35%`, `70%`, and `100%` — every frame should have one clear subject and zero unreadable overlaps.
+  - *Swap test:* Replace labels/icons mentally with another app; if the layout feels generic, tighten the hierarchy around music playback first.
+
+---
+
+## 10. Taste, Reference Extraction & Optical Effects (Distilled)
+> Kept **only** the UI/UX-relevant principles from `design-dna`, `taste-skill`, `unslop`, `onetake`, and `shader-skills`. Video, AI-image, diagram, and 3D-web tools (`ComfyUI`, `remotion`, `effectcraft`, `anatomy`, `three.js`, `excalidraw`, `world-taste`, `inkworks-skill`, `hyperframes`, `papercraft`) are intentionally excluded.
+
+- **Extract tokens, not pixels (`design-dna`):** When following a reference screen, record its proportions (spacing rhythm, corner radii, type weight contrast, surface opacity) and map them onto `HigSpacing`, `HigRadius`, `HigType`, and `rememberHigColors()`.
+- **Continuous "one-take" transitions (`onetake` concept):** Prefer smooth, unbroken transitions between related states (list → detail, miniplayer → Now Playing, folder drill-down) rather than hard cuts or flashing modals.
+- **Kill generic AI polish (`taste-skill`, `unslop`):** Cut unnecessary borders, duplicate card wrappers, default purple/neon gradients, and decorative badges. Let typography weight, dark OLED contrast, and whitespace carry the screen.
+- **Restrained GPU shaders (`shader-skills` concept):** Use Android 13+ AGSL (`RuntimeShader`) only for subtle optical polish (edge refraction, soft gradients, fine grain) — always paired with a fast, crisp fallback for older Android versions and `LocalDeepPerformanceMode`.
+
+---
+
+## 11. Micro-Interaction & Polish Checklist (Mobile / Compose)
+> Kept **only** the details that apply to touch/DAP Jetpack Compose UI. Desktop mouse-only items (`shake to find cursor`, `safe triangle`, `magic corners`, hover-only tooltips/fan-outs, `text decode` gimmick) are excluded.
+
+- **Feedback & state:**
+  - *Status in button:* Show `Saving…` / `Saved` inline inside the button instead of spawning extra popups.
+  - *Optimistic toggle:* Flip likes/hearts immediately; roll back only if the action fails.
+  - *Undo over confirms:* Skip "Are you sure?" dialogs on reversible actions — remove cleanly and offer an **Undo** pill/toast.
+  - *Hold-to-delete (destructive actions):* Fill progress over ~2 s, draining quickly if released early.
+  - *Error shake & patient validation:* Validate form inputs on blur/submit rather than mid-keystroke; accept flexible spacing/dashes and normalize automatically. Give a brief horizontal shake on invalid PIN/code entry.
+- **Spatial & motion polish:**
+  - *Directionality:* Forward navigation slides left; back navigation slides right.
+  - *Origin-aware menus & expanding elements:* Anchor popovers to their trigger; expand tapped cards into their destination.
+  - *Drag lift & magnetic snap:* Slightly scale up and elevate dragged queue/list rows, snapping smoothly when near a slot.
+  - *Delete collapse:* Fade out removed rows, then smoothly close the gap.
+  - *Sliding tab highlight & carousel depth:* Glide active tab pills smoothly; emphasize the center item in Flow/carousel views.
+  - *Rolling numbers & checkmark draw:* Roll digits directionally on counters/timers; morph small spinners into checkmarks on completion.
+  - *Swipe actions & stacked toasts:* Hide secondary row actions (remove/queue) behind swipe; stack transient notifications cleanly.
+- **Visual & typographic polish:**
+  - *Concentric corners:* `outerRadius = innerRadius + padding`.
+  - *Optical alignment:* Shift play triangles and asymmetric icons slightly by eye until visually centered.
+  - *Balanced headlines:* Avoid orphaned single words on the last line of titles/empty states.
+  - *Fade at scroll edge:* Apply a soft edge mask to scrollable rows/lists to signal overflow.
+  - *Blurry-to-sharp artwork:* Fade from cached/blurred thumbnail to crisp artwork once decoded.
+  - *Soft elevation over harsh borders:* Prefer subtle spacing and soft depth over outlining every card (respecting dark OLED contrast and Performance Mode).
+
+---
+
+## 12. Liquid Glass & Expressive Spring Physics (API 33+ AGSL + Compose)
+> Implementation shader details, wiring steps, and open-source references live in [docs/NEXT-PHASE-HANDOFF.md](docs/NEXT-PHASE-HANDOFF.md).
+
+- **Optical refraction over flat blur:** On `Build.VERSION.SDK_INT >= 33` and `!LowEndChipsetProfile.isLowEnd`, back floating pills, overlays, and glass chrome with `Modifier.liquidGlass(...)` / `Modifier.higLiquidGlass(...)` (`RenderEffect.createRuntimeShaderEffect` AGSL) using rounded-box/capsule SDF edge bending (`rimWidth = 14.dp`, `±1.5px` R/B chromatic dispersion inside the outermost `4.dp` rim), directional specular highlight, `0.5.dp` inner shadow, and `12%–18%` adaptive luminance tint for WCAG contrast over bright album art.
+- **Zero-overhead fallback:** On API `< 33`, `LocalDeepPerformanceMode`, or weak DAPs (e.g. Surfans F20 Pro+), degrade gracefully to a translucent tinted surface + directional gradient hairline border with no runtime shader pass.
+- **Expressive liquid spring spec:** Use `spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)` for interactive overlays, bottom pill bars, and multi-page Control Center / Quick-Settings drawers (no linear/fixed tweens).
+- **Velocity-coupled squash & stretch:** During drag/overscroll, deform via `graphicsLayer` anchored to drag origin (`TransformOrigin`) up to `1.06f` along the swipe axis and `0.97f` perpendicular. On release, settle `translation`, `scaleX`, and `scaleY` independently back to `1.0f` with the underdamped spring, passing drag velocity `(vx, vy)` into the shader's light-angle uniform for coupled specular shimmer.
