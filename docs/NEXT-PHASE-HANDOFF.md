@@ -102,7 +102,7 @@ Lock-free dual-deck ring buffer around Symphonia supporting **both local files a
 
 ### 3. UI Readiness Pill & Scrubber Feedback (Jetpack Compose + UniFFI)
 Expose `AutoMixState` over UniFFI to Now Playing:
-- **Live Status Pill (next to `OutputStatus` fidelity badge):**
+- **Live Status Pill (reuse the app's existing notification pill — do NOT build a brand-new pill component):**
   - `Buffering Mix...` / `Analyzing Mix...`
   - `Mix Ready • -0:14`
   - `AutoMixing`
