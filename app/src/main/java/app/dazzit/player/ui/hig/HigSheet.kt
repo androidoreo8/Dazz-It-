@@ -19,16 +19,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -59,17 +55,10 @@ fun HigSheet(
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
     val childDepth = remember { LayerDepth() }
-    val exposure = remember(sheetState) { mutableFloatStateOf(0f) }
-    TrackOverlay { exposure.floatValue }
-    val window = LocalView.current
+    TrackOverlay()
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier
-            .onGloballyPositioned { coords ->
-                val height = window.rootView.height.toFloat()
-                exposure.floatValue = sheetExposure(height, coords.size.height.toFloat(), coords.positionInWindow().y)
-            }
-            .focusBehind(6f, 0.014f, childDepth::amount),
+        modifier = modifier.focusBehind(5f, childDepth::amount),
         sheetState = sheetState,
         shape = shape,
         containerColor = sheetContainerColor,
@@ -121,7 +110,7 @@ fun HigOverlayDialog(
         }
     }
 
-    TrackOverlay { alpha.value }
+    TrackOverlay()
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = properties,
@@ -139,7 +128,7 @@ fun HigOverlayDialog(
                     clip = false
                 },
         ) {
-            content(alpha.value.coerceIn(0f, 1f))
+            content(1f)
         }
     }
 }

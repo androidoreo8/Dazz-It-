@@ -234,8 +234,10 @@ import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
-import app.dazzit.player.ui.components.stitchDockDeck
-import app.dazzit.player.ui.components.stitchDockDeckShape
+import app.dazzit.player.ui.components.StitchDockDeck
+import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.dockUnderlapsPage
+import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
@@ -492,6 +494,8 @@ fun SettingsScreen(
         }
 
         var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
+        val dockBackdrop = rememberDockBackdrop()
+        val dockInset = if (dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
 
         Box(
             modifier = Modifier
@@ -512,6 +516,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.Center),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -555,7 +560,7 @@ fun SettingsScreen(
                             .nestedScroll(collapseState.nestedScrollConnection)
                             .observeVerticalScrollForChrome(collapseState)
                             .testTag("settings_search_results"),
-                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp + dockInset),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (rankedResults.isEmpty()) {
@@ -662,7 +667,7 @@ fun SettingsScreen(
                                 // Extra right-side gutter gives right-thumbers a clean accidental-tap-free scroll lane.
                                 end = adaptive.horizontalPadding + 28.dp,
                                 top = 12.dp,
-                                bottom = if (maxHeight < 520.dp) 96.dp else 44.dp,
+                                bottom = dockInset + if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
@@ -2419,13 +2424,13 @@ fun SettingsScreen(
                     }
                         SettingsRightEdgeScrollRail(
                             listState = categoryListState,
-                            modifier = Modifier.align(Alignment.CenterEnd),
+                            modifier = Modifier.align(Alignment.CenterEnd).padding(bottom = dockInset),
                         )
                 }
                 }
                 }
 
-                Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
+                if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
             }
 
             // Lower Stack: Shadowed container (shortened-from-left Miniplayer -> XMB Category Tabs -> NavBar)
@@ -2454,13 +2459,13 @@ fun SettingsScreen(
                 }
             }
 
-            Box(
+            StitchDockDeck(
+                backdrop = dockBackdrop,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.BottomCenter)
-                    .onSizeChanged { shadowSurfaceHeightPx = it.height }
-                    .stitchDockDeck(shape = stitchDockDeckShape()),
+                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
             ) {
                 Column(
                     modifier = Modifier

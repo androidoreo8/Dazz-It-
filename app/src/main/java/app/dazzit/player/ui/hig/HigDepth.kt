@@ -1,16 +1,12 @@
 package app.dazzit.player.ui.hig
 
 import android.os.Build
-import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RenderEffect
@@ -25,9 +21,7 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
-import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlin.math.abs
-import kotlinx.coroutines.flow.collectLatest
 
 @Immutable
 internal data class HigSurfacePolicy(
@@ -45,7 +39,7 @@ internal data class HigSurfacePolicy(
 @Composable
 internal fun rememberHigSurfacePolicy(): HigSurfacePolicy {
     val deepPerf = LocalDeepPerformanceMode.current
-    val motionEnabled = LocalDazzitMotion.current.enabled
+    val motionEnabled = app.dazzit.player.ui.theme.LocalDazzitMotion.current.enabled
     val finish = LocalSurfaceFinish.current
     val glassEnabled = LocalLiquidGlassEnabled.current
     val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
@@ -86,74 +80,48 @@ internal fun sheetExposure(windowHeight: Float, sheetHeight: Float, top: Float):
 }
 
 internal class LayerDepth {
-    val overlays = mutableStateListOf<() -> Float>()
-    fun amount(): Float = overlays.maxOfOrNull { it() } ?: 0f
+    private val overlays = mutableStateListOf<Any>()
+    fun amount(): Float = if (overlays.isEmpty()) 0f else 1f
+    fun attach(token: Any) { overlays.add(token) }
+    fun detach(token: Any) { overlays.remove(token) }
 }
 
 internal val LocalLayerDepth = staticCompositionLocalOf<LayerDepth?> { null }
 
 @Composable
-internal fun TrackOverlay(progress: () -> Float) {
+internal fun TrackOverlay() {
     val depth = LocalLayerDepth.current ?: return
-    val current = rememberUpdatedState(progress)
     DisposableEffect(depth) {
-        val read = { current.value() }
-        depth.overlays.add(read)
-        onDispose { depth.overlays.remove(read) }
+        val token = Any()
+        depth.attach(token)
+        onDispose { depth.detach(token) }
     }
 }
 
-// Quantize only the GPU filter. Smooth discrete jumps (mount/unmount) with an interruptible spring
-// while letting small continuous gesture deltas track 1:1 with zero added lag.
+// Animate one filter for the window, independent of each popup's layout and scrim.
 @Composable
-internal fun Modifier.focusBehind(maxDp: Float, recession: Float, progress: () -> Float): Modifier {
+internal fun Modifier.focusBehind(maxDp: Float, progress: () -> Float): Modifier {
     val policy = rememberHigSurfacePolicy()
     if (!policy.backdropDepthEnabled) return this
-    val motion = LocalDazzitMotion.current
+    val level = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = progress().coerceIn(0f, 1f),
+        animationSpec = higDepthSpring(),
+        label = "windowFocus",
+    )
     val density = LocalDensity.current
-    val cappedMaxDp = maxDp.coerceAtMost(7f)
-    val steps = 8
-    val effects = remember(density, cappedMaxDp) {
-        arrayOfNulls<RenderEffect>(steps + 1)
-    }
-    val depthSpring = remember { Animatable(progress().coerceIn(0f, 1f)) }
-    val latestProgress = rememberUpdatedState(progress)
-    val latestSpring = rememberUpdatedState(higDepthSpring<Float>())
-
-    LaunchedEffect(motion.clampedSpeed) {
-        snapshotFlow { latestProgress.value().coerceIn(0f, 1f) }
-            .collectLatest { target ->
-                if (abs(target - depthSpring.value) < 0.002f && !depthSpring.isRunning) {
-                    return@collectLatest
-                }
-                if (shouldSnapDepth(depthSpring.isRunning, depthSpring.value, target)) {
-                    depthSpring.snapTo(target)
-                } else {
-                    depthSpring.animateTo(
-                        targetValue = target,
-                        animationSpec = latestSpring.value,
-                        initialVelocity = depthSpring.velocity,
-                    )
-                }
-            }
-    }
-
+    val steps = 6
+    val effects = remember(density, maxDp) { arrayOfNulls<RenderEffect>(steps + 1) }
     return graphicsLayer {
-        val amount = focusCurve(depthSpring.value)
-        scaleX = 1f - recession * amount
-        scaleY = scaleX
         if (Build.VERSION.SDK_INT >= 31) {
-            val step = quantizeBlurStep(depthSpring.value, steps)
+            val step = quantizeBlurStep(level.value, steps)
             renderEffect = if (step == 0) null else effects[step] ?: run {
-                val radius = (cappedMaxDp * step / steps).dp.toPx()
+                val radius = (maxDp * step / steps).dp.toPx()
                 android.graphics.RenderEffect.createBlurEffect(
-                    radius,
-                    radius,
-                    android.graphics.Shader.TileMode.CLAMP,
+                    radius, radius, android.graphics.Shader.TileMode.CLAMP,
                 ).asComposeRenderEffect().also { effects[step] = it }
             }
         } else {
-            alpha = 1f - 0.12f * amount
+            alpha = 1f - 0.12f * focusCurve(level.value)
         }
     }
 }

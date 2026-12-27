@@ -48,8 +48,10 @@ import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
-import app.dazzit.player.ui.components.stitchDockDeck
-import app.dazzit.player.ui.components.stitchDockDeckShape
+import app.dazzit.player.ui.components.StitchDockDeck
+import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.dockUnderlapsPage
+import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
@@ -88,6 +90,8 @@ fun HomeScreen(
     val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
     val density = LocalDensity.current
     var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
+    val dockBackdrop = rememberDockBackdrop()
+    val dockInset = if (dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
     val extraActions = LocalPlayerExtraActions.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
@@ -173,6 +177,7 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
                             .widthIn(max = adaptive.contentMaxWidth)
                             .align(Alignment.Center),
                         verticalArrangement = Arrangement.SpaceBetween,
@@ -190,11 +195,12 @@ fun HomeScreen(
                                 .fillMaxWidth(),
                         ) {
                             // Keep the hero card fully legible above the bottom dock in both Daxx and Obby.
-                            val heroCardHeight = minOf(fullHeight * 0.65f, maxHeight * 0.94f).coerceAtLeast(260.dp)
+                            val heroCardHeight = minOf(fullHeight * 0.65f, (maxHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
                             MusicHomeFeedList(
                                 uiState = uiState,
                                 feedState = feedState,
                                 halfScreenHeroHeight = heroCardHeight,
+                                dockInset = dockInset,
                                 horizontalPadding = hPad,
                                 onSelectTrack = onSelectTrack,
                                 onEnqueueTrack = onEnqueueTrack,
@@ -215,18 +221,18 @@ fun HomeScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
+                        if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
                     }
 
                     // Bottom dock deck matches Library & Settings: rounded top corners, shared higLiquidGlass, identical expanded height.
                     val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
-                    Box(
+                    StitchDockDeck(
+                        backdrop = dockBackdrop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)
                             .align(Alignment.BottomCenter)
-                            .onSizeChanged { shadowSurfaceHeightPx = it.height }
-                            .stitchDockDeck(shape = stitchDockDeckShape()),
+                            .onSizeChanged { shadowSurfaceHeightPx = it.height },
                     ) {
                         Column(
                             modifier = Modifier

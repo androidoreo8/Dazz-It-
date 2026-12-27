@@ -147,8 +147,10 @@ import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
-import app.dazzit.player.ui.components.stitchDockDeck
-import app.dazzit.player.ui.components.stitchDockDeckShape
+import app.dazzit.player.ui.components.StitchDockDeck
+import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.dockUnderlapsPage
+import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
@@ -468,6 +470,7 @@ fun LibraryScreen(
 
         val density = LocalDensity.current
         var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
+        val dockBackdrop = rememberDockBackdrop()
 
         Box(
             modifier = Modifier
@@ -488,6 +491,7 @@ fun LibraryScreen(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
                     .background(Color.Transparent)
                     .browseAmbience(uiState.activeTrack?.uri)
                     .widthIn(max = adaptive.stageMaxWidth)
@@ -1049,13 +1053,13 @@ fun LibraryScreen(
                 }
             }
 
-            Box(
+            StitchDockDeck(
+                backdrop = dockBackdrop,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.BottomCenter)
-                    .onSizeChanged { shadowSurfaceHeightPx = it.height }
-                    .stitchDockDeck(shape = stitchDockDeckShape()),
+                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
             ) {
                 Column(
                     modifier = Modifier

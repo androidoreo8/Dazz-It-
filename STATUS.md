@@ -1,5 +1,11 @@
 # Status
 
+## v1.0.15-nightly.3 - Player dismissal, popup focus and dock glass
+
+Removed destination recession and pre-exit drag reset. Output shares the same window blur as other player sheets. Separated scrolling sources from dock glass, tuned material opacity and cached edge refraction, replaced the Daxx battery strip with a percentage and made tab selection neutral. Performance Mode bypasses heavy effects.
+
+Debug build and 476 tests passed. API 37 Medium Phone smoke checks covered Obby Home through glass, Settings and Library navigation, expanding/minimizing an idle player, Output backdrop blur, Pipeline and Info. Still verify playback frame pacing, EQ handoff, Daxx, light themes and weaker devices.
+
 ## v1.0.15-nightly.2 - P2 foundation batch (nightly, code 135)
 
 - **Playlist sorting (#151):** Added `PlaylistSorter.kt` + `PlaylistSorterTest.kt` (`7/7` passed) supporting `MANUAL`, `TITLE`, `ARTIST`, `ADDED_DATE`, `RELEASE_DATE`, and `DURATION` (asc/desc, undated last).

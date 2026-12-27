@@ -70,6 +70,7 @@ fun FullscreenPeqCurveDialog(
     val safeSelected = selectedIdx.coerceIn(0, (bands.size - 1).coerceAtLeast(0))
     val activeBand = bands.getOrNull(safeSelected)
 
+    app.dazzit.player.ui.hig.TrackOverlay()
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),

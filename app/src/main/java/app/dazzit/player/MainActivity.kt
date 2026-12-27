@@ -94,7 +94,6 @@ import app.dazzit.player.ui.hig.HigSimpleAlertDialog
 import app.dazzit.player.ui.hig.LayerDepth
 import app.dazzit.player.ui.hig.LocalLayerDepth
 import app.dazzit.player.ui.hig.focusBehind
-import app.dazzit.player.ui.hig.LocalHigHazeState
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
@@ -103,10 +102,8 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.theme.projectMomentumPx
 import app.dazzit.player.ui.theme.rubberBandPx
-import dev.chrisbanes.haze.HazeState
 import app.dazzit.player.data.DisplayRefreshRateTarget
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
@@ -364,7 +361,6 @@ class MainActivity : ComponentActivity() {
             var pendingLibraryJump by remember { mutableStateOf<Pair<LibraryCategory, String>?>(null) }
             var splashContentRevealed by rememberSaveable { mutableStateOf(savedInstanceState != null) }
             var splashOverlayActive by rememberSaveable { mutableStateOf(savedInstanceState == null) }
-            val sheetDragOffsetY = remember { Animatable(0f) }
             val motion = remember(
                 uiState.settings.animationsEnabled,
                 uiState.settings.animationSpeed,
@@ -786,10 +782,7 @@ class MainActivity : ComponentActivity() {
                 val isNowPlayingRoute = dest?.hasRoute<NowPlayingRoute>() == true
                 LaunchedEffect(isPlayerExpanded, isNowPlayingRoute) {
                     vm.setPlayerExpanded(isPlayerExpanded || isNowPlayingRoute)
-                    if (isPlayerExpanded) {
-                        sheetDragOffsetY.snapTo(0f)
-                    } else {
-                        sheetDragOffsetY.snapTo(0f)
+                    if (!isPlayerExpanded) {
                         vm.showMiniplayer()
                     }
                 }
@@ -850,24 +843,8 @@ class MainActivity : ComponentActivity() {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 val layerDepth = remember { LayerDepth() }
                 SharedTransitionLayout {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize().focusBehind(12f, 0.018f, layerDepth::amount)) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().focusBehind(6f, layerDepth::amount)) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
-                    val dismissProgress = if (isPlayerExpanded) {
-                        (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
-                    // Capture the release position before the close effect resets the sheet.
-                    // Only the multiplier is frozen. The exit spring keeps its live value.
-                    val releasedDepth = remember(isPlayerExpanded) {
-                        1f - (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
-                    }
-                    val depthScale = if (isPlayerExpanded) 1f - dismissProgress else releasedDepth
-                    val playerDepth by animateFloatAsState(
-                        targetValue = if (isPlayerExpanded) 1f else 0f,
-                        animationSpec = motion.smoothSpringSpec(),
-                        label = "playerDepth",
-                    )
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,
                         animationSpec = motion.tweenSpec(360),
@@ -1008,11 +985,9 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    val rootHazeState = remember { HazeState() }
                     CompositionLocalProvider(
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         LocalLayerDepth provides layerDepth,
-                        LocalHigHazeState provides rootHazeState,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
@@ -1035,15 +1010,8 @@ class MainActivity : ComponentActivity() {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .focusBehind(10f, 0.055f) { playerDepth * depthScale }
-                            .graphicsLayer {
-                                alpha = splashContentAlpha
-                                // Keep animated depth reads in the layer, outside the whole navigation composition.
-                                val radius = 18f * playerDepth.coerceIn(0f, 1f) * depthScale
-                                clip = radius > 0f
-                                if (clip) shape = app.dazzit.player.ui.hig.ContinuousRoundedShape(radius.dp)
-                            }
-                            .higBlurSource(rootHazeState),
+                            // Only the foreground player moves. Never scale the destination.
+                            .graphicsLayer { alpha = splashContentAlpha },
                     ) {
                     app.dazzit.player.ui.components.PixelWorkspace(xmbPageIndex) {
                     NavHost(
@@ -1188,7 +1156,7 @@ class MainActivity : ComponentActivity() {
                         }
 
                         composable<EqRoute>(
-                            enterTransition = { motion.pushEnter(fromRight = true) },
+                            enterTransition = { if (returnToPlayerAfterEq) fadeIn(motion.microSpringSpec()) else motion.pushEnter(fromRight = true) },
                             exitTransition = { motion.pushExit(toLeft = true) },
                             popEnterTransition = { motion.pushEnter(fromRight = false) },
                             popExitTransition = { motion.pushExit(toLeft = false) },
@@ -1599,6 +1567,15 @@ class MainActivity : ComponentActivity() {
                         exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        // Keep the dragged position until the outgoing surface is disposed.
+                        // Only an interrupted dismissal should pull the player back up.
+                        val sheetDragOffsetY = remember { Animatable(0f) }
+                        LaunchedEffect(isPlayerExpanded) {
+                            if (isPlayerExpanded && sheetDragOffsetY.value != 0f) {
+                                sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                            }
+                        }
+                        val dismissProgress = (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
                         val sheetShape = app.dazzit.player.ui.hig.ContinuousRoundedShape(sheetRadiusDp)
                         val canSharePlayerBounds = uiState.isMiniplayerVisible && activeTopTab != null
@@ -1621,9 +1598,6 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     translationY = sheetDragOffsetY.value
-                                    val s = lerp(1.0f, 0.91f, dismissProgress)
-                                    scaleX = s
-                                    scaleY = s
                                 }
                                 .then(sharedBoundsModifier)
                                 .clip(sheetShape)
@@ -1703,7 +1677,6 @@ class MainActivity : ComponentActivity() {
                                 onSheetDragCancel = handleSheetDragCancel,
                             )
                         }
-                    }
                     }
 
                     // Global top floating pill notification:
@@ -1970,6 +1943,7 @@ class MainActivity : ComponentActivity() {
                             onSaveWidditDisplayName = vm::setWidditDisplayName,
                         )
                     }
+                    } // Shared overlay depth includes Output and global dialogs.
                     if (splashOverlayActive) {
                         LaunchWave(
                             enabled = uiState.settings.animationsEnabled,

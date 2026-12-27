@@ -375,6 +375,7 @@ fun EasyEqTab(
 
     // DazzU — Find My Target Graph full-screen dialog
     if (showDazzu) {
+        app.dazzit.player.ui.hig.TrackOverlay()
         Dialog(
             onDismissRequest = { showDazzu = false },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

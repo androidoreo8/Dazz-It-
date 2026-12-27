@@ -20,6 +20,28 @@ import org.junit.Test
 
 class SurfaceMaterialTest {
     @Test
+    fun glassFinishesKeepDifferentLevelsOfClarity() {
+        val finishes = listOf(SurfaceFinish.LIQUID, SurfaceFinish.PRISM, SurfaceFinish.ACRYLIC, SurfaceFinish.FROST)
+        val opacity = finishes.map { resolveMaterialTintAlpha(it, 0.56f, 0.7f, true, false) }
+        assertTrue(opacity.zipWithNext().all { (a, b) -> a < b })
+        val blur = finishes.map { blurRadiusForFinish(it, LiquidGlassStyle.NavPill, false).value }
+        assertTrue(blur.zipWithNext().all { (a, b) -> a < b })
+    }
+
+    @Test
+    fun closingOnePopupKeepsOtherPopupInFocus() {
+        val depth = app.dazzit.player.ui.hig.LayerDepth()
+        val first = Any()
+        val second = Any()
+        depth.attach(first)
+        depth.attach(second)
+        depth.detach(first)
+        assertEquals(1f, depth.amount(), 0f)
+        depth.detach(second)
+        assertEquals(0f, depth.amount(), 0f)
+    }
+
+    @Test
     fun surfaceFinishRoundTripsAndIncludesNewMaterials() {
         assertEquals(SurfaceFinish.LIQUID, SurfaceFinish.fromName(null))
         assertEquals(SurfaceFinish.LIQUID, SurfaceFinish.fromName("NO_SUCH_FINISH"))

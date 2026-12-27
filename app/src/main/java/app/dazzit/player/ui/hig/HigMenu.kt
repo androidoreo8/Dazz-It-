@@ -115,7 +115,7 @@ fun HigPopoverMenu(
         transitionSpec = { higSmoothSpring() },
         label = "higPopoverMenuScale",
     ) { shown -> if (shown) 1f else 0.85f }
-    val alpha by transition.animateFloat(
+    val menuAlpha by transition.animateFloat(
         transitionSpec = { higSnappySpring() },
         label = "higPopoverMenuAlpha",
     ) { shown -> if (shown) 1f else 0f }
@@ -123,9 +123,8 @@ fun HigPopoverMenu(
     val policy = rememberHigSurfacePolicy()
     val shape = remember { ContinuousRoundedShape(HigRadius.menu) }
     val origin = TransformOrigin(pivot, if (flipped) 1f else 0f)
-    val clampedAlpha = alpha.coerceIn(0f, 1f)
 
-    TrackOverlay { clampedAlpha * 0.70f }
+    TrackOverlay()
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
@@ -136,9 +135,9 @@ fun HigPopoverMenu(
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    this.alpha = clampedAlpha
+                    this.alpha = menuAlpha.coerceIn(0f, 1f)
                     transformOrigin = origin
-                    shadowElevation = (if (policy.solidSurface) 12.dp else 18.dp).toPx() * clampedAlpha
+                    shadowElevation = (if (policy.solidSurface) 12.dp else 18.dp).toPx() * this.alpha
                     this.shape = shape
                     clip = false
                 }
@@ -147,7 +146,7 @@ fun HigPopoverMenu(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .higMaterial(material = HigMaterial.Thick, shape = shape, blurProgress = clampedAlpha),
+                    .higMaterial(material = HigMaterial.Thick, shape = shape),
                 content = content,
             )
         }

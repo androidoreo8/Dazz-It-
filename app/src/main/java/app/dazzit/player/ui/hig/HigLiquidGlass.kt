@@ -122,31 +122,21 @@ object LiquidGlassAgsl {
             vec2 halfSize = max(center - 1.0, vec2(1.0));
             float d = sdRoundedBox(p, halfSize, cornerRadius);
 
-            vec2 normal = vec2(0.0);
-            if (d < 0.0) {
-                float eps = 1.0;
-                float dx = sdRoundedBox(p + vec2(eps, 0.0), halfSize, cornerRadius) -
-                           sdRoundedBox(p - vec2(eps, 0.0), halfSize, cornerRadius);
-                float dy = sdRoundedBox(p + vec2(0.0, eps), halfSize, cornerRadius) -
-                           sdRoundedBox(p - vec2(0.0, eps), halfSize, cornerRadius);
-                vec2 g = vec2(dx, dy);
-                float len = max(length(g), 0.0001);
-                normal = g / len;
-            }
-
+            // Most fragments are flat. Evaluate the lens only within the curved edge.
             float depth = clamp(-d / max(1.0, refractionAmount * 2.4), 0.0, 1.0);
-            float edgeFactor = 4.0 * depth * (1.0 - depth);
             if (depth >= 1.0 || d >= 0.0) return inputShader.eval(fragCoord);
+            vec2 q = abs(p) - halfSize + cornerRadius;
+            vec2 outward = max(q, vec2(0.0));
+            vec2 normal = sign(p) * (length(outward) > 0.001 ? normalize(outward) :
+                (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)));
+            float edgeFactor = 4.0 * depth * (1.0 - depth);
             vec2 refractPx = -normal * edgeFactor * refractionAmount;
-            float r = inputShader.eval(fragCoord + refractPx + normal * 0.85).r;
-            float g = inputShader.eval(fragCoord + refractPx).g;
-            float b = inputShader.eval(fragCoord + refractPx - normal * 0.85).b;
-            vec4 refracted = vec4(r, g, b, 1.0);
-
-            float rim = smoothstep(-2.2, 0.0, d) * (1.0 - smoothstep(0.0, 2.5, d));
-            vec2 lightDir = normalize(vec2(-0.6, -0.8));
-            float spec = max(0.0, dot(normal, lightDir)) * rim;
-            return refracted + vec4(1.0) * (spec * 0.42);
+            vec4 sampleColor = inputShader.eval(fragCoord + refractPx);
+            float light = dot(normal, vec2(-0.6, -0.8));
+            float rim = 1.0 - smoothstep(0.0, 0.18, depth);
+            float reflection = rim * (0.12 + 0.50 * pow(abs(light), 4.0));
+            float caustic = edgeFactor * max(-light, 0.0) * 0.13;
+            return vec4(mix(sampleColor.rgb, vec3(sampleColor.a), reflection + caustic), sampleColor.a);
         }
     """
 
@@ -181,12 +171,17 @@ fun resolveMaterialTintAlpha(
         // Translucent directly tracks the slider with no blur, gloss, or artificial high floor.
         SurfaceFinish.TRANSLUCENT -> scaleGlassAlpha(0.92f, t)
         SurfaceFinish.LIQUID -> if (hasBackdrop) {
-            scaleGlassAlpha(baseTintAlpha * 0.72f, t)
+            scaleGlassAlpha(baseTintAlpha * 0.50f, t)
         } else {
-            scaleGlassAlpha(0.86f, t).coerceAtLeast(0.42f)
+            scaleGlassAlpha(0.78f, t).coerceAtLeast(0.32f)
         }
         SurfaceFinish.ACRYLIC, SurfaceFinish.FROST, SurfaceFinish.PRISM -> if (hasBackdrop) {
-            scaleGlassAlpha(baseTintAlpha, t)
+            val density = when (finish) {
+                SurfaceFinish.FROST -> 1.05f
+                SurfaceFinish.ACRYLIC -> 0.86f
+                else -> 0.64f
+            }
+            scaleGlassAlpha(baseTintAlpha * density, t)
         } else {
             scaleGlassAlpha(0.94f, t).coerceAtLeast(0.52f)
         }
@@ -198,7 +193,7 @@ fun resolveMaterialTintAlpha(
 fun blurRadiusForFinish(finish: SurfaceFinish, style: LiquidGlassStyle, isOverlay: Boolean): Dp {
     if (!finish.usesBlur) return 0.dp
     val raw = when (finish) {
-        SurfaceFinish.LIQUID -> if (isOverlay) style.blurRadius else 8.dp
+        SurfaceFinish.LIQUID -> if (isOverlay) style.blurRadius else 4.dp
         SurfaceFinish.FROST -> 22.dp
         SurfaceFinish.ACRYLIC -> 14.dp
         SurfaceFinish.PRISM -> 10.dp
@@ -210,7 +205,7 @@ fun blurRadiusForFinish(finish: SurfaceFinish, style: LiquidGlassStyle, isOverla
 fun noiseFactorForFinish(finish: SurfaceFinish): Float = when (finish) {
     SurfaceFinish.ACRYLIC -> 0.12f
     SurfaceFinish.FROST -> 0.06f
-    SurfaceFinish.LIQUID -> 0.02f
+    SurfaceFinish.LIQUID -> 0f
     else -> 0f
 }
 
@@ -308,7 +303,7 @@ fun Modifier.higLiquidGlass(
         baseTintAlpha = baseTintAlpha,
         transparency = glassTransparency,
         hasBackdrop = hasBackdrop,
-        isSolidFallback = solidFallback || (weakChip && finish != SurfaceFinish.TRANSLUCENT && !finish.isOpaquePhysical),
+        isSolidFallback = solidFallback,
     )
 
     val woodPalette = remember(woodConfig, accent) {
@@ -335,7 +330,7 @@ fun Modifier.higLiquidGlass(
         SurfaceFinish.ACRYLIC -> lerp(base, accent, 0.08f).copy(alpha = tintAlpha)
         SurfaceFinish.FROST -> base.copy(alpha = tintAlpha)
         SurfaceFinish.PRISM -> lerp(base, accent, 0.09f).copy(alpha = tintAlpha)
-        SurfaceFinish.LIQUID -> lerp(base, accent, 0.05f).copy(alpha = tintAlpha)
+        SurfaceFinish.LIQUID -> base.copy(alpha = tintAlpha)
     }
 
     val resolvedTint = when {
@@ -370,7 +365,7 @@ fun Modifier.higLiquidGlass(
         return@composed baseLayer.border(hairline, flatRim, shape)
     }
 
-    val borderWidth = hairline.coerceAtLeast(if (finish == SurfaceFinish.LIQUID) 0.9.dp else 0.75.dp)
+    val borderWidth = hairline.coerceAtLeast(if (finish == SurfaceFinish.LIQUID) 0.6.dp else 0.75.dp)
     val rimBrush = remember(finish, colors.isDark, style, boost, accent, palette.tertiary, woodPalette) {
         val topAlpha = (style.specularTopAlpha + boost * 0.16f).coerceIn(0f, 0.72f)
         val bottomAlpha = (style.specularBottomAlpha + boost * 0.08f).coerceIn(0f, 0.40f)
@@ -456,8 +451,8 @@ fun Modifier.higLiquidGlass(
                     0f to white.copy(alpha = if (colors.isDark) sheenAlpha * 0.65f else sheenAlpha + 0.06f),
                     0.26f to white.copy(alpha = if (colors.isDark) 0.06f else 0.14f),
                     0.58f to Color.Transparent,
-                    0.86f to accent.copy(alpha = 0.025f),
-                    1f to accent.copy(alpha = 0.06f),
+                    0.86f to Color.Transparent,
+                    1f to white.copy(alpha = 0.06f),
                 )
                 SurfaceFinish.Y2K -> Brush.verticalGradient(
                     0f to white.copy(alpha = 0.34f),
@@ -524,7 +519,7 @@ fun Modifier.higLiquidGlass(
             // Curved optical brow along top edge of Liquid Glass surfaces.
             val browBrush = if (finish == SurfaceFinish.LIQUID) {
                 Brush.verticalGradient(
-                    0f to white.copy(alpha = if (colors.isDark) 0.26f else 0.44f),
+                    0f to white.copy(alpha = if (colors.isDark) 0.12f else 0.24f),
                     0.60f to white.copy(alpha = if (colors.isDark) 0.06f else 0.12f),
                     1f to Color.Transparent,
                     startY = 0f,
@@ -545,16 +540,16 @@ fun Modifier.higLiquidGlass(
             val drawLens = !isOverlay && (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
             val lens = if (drawLens) {
                 Brush.radialGradient(
-                    0f to white.copy(alpha = if (finish == SurfaceFinish.LIQUID) 0.28f else 0.24f),
+                    0f to white.copy(alpha = if (finish == SurfaceFinish.LIQUID) 0.16f else 0.20f),
                     0.45f to white.copy(alpha = 0.08f),
                     1f to Color.Transparent,
                     center = Offset.Zero,
-                    radius = h * 1.65f,
+                    radius = h * 1.15f,
                 )
             } else null
             val secondaryGlint = if (finish == SurfaceFinish.LIQUID && !isOverlay) {
                 Brush.radialGradient(
-                    0f to accent.copy(alpha = 0.20f),
+                    0f to white.copy(alpha = 0.12f),
                     0.5f to white.copy(alpha = 0.06f),
                     1f to Color.Transparent,
                     center = Offset(w * 0.86f, h * 0.92f),
@@ -722,20 +717,20 @@ fun Modifier.higLiquidGlass(
 }
 
 private fun Modifier.trackGlassLight(glint: androidx.compose.runtime.MutableFloatState) = pointerInput(glint) {
-        awaitEachGesture {
-            val down = awaitFirstDown(false, PointerEventPass.Initial)
-            try {
-                glint.floatValue = down.position.x
-                while (true) {
-                    val event = awaitPointerEvent(PointerEventPass.Initial)
-                    val finger = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
-                    glint.floatValue = finger.position.x
-                }
-            } finally {
-                glint.floatValue = -1f
+    awaitEachGesture {
+        val down = awaitFirstDown(false, PointerEventPass.Initial)
+        try {
+            glint.floatValue = down.position.x
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val finger = event.changes.firstOrNull { it.id == down.id && it.pressed } ?: break
+                glint.floatValue = finger.position.x
             }
+        } finally {
+            glint.floatValue = -1f
         }
     }
+}
 
 @Composable
 internal fun NavigationGlass(
@@ -766,14 +761,24 @@ private fun RefractingPlate(
     modifier: Modifier, shape: Shape, corner: Dp?, light: androidx.compose.runtime.MutableFloatState,
 ) {
     val shader = remember { runCatching { LiquidGlassAgsl.createShader() }.getOrNull() }
-    Box(modifier.graphicsLayer {
-        if (shader != null && size.minDimension > 0f) {
-            val radius = size.minDimension / 2f
-            shader.setFloatUniform("resolution", size.width, size.height)
-            shader.setFloatUniform("cornerRadius", corner?.toPx()?.coerceAtMost(radius) ?: radius)
-            shader.setFloatUniform("refractionAmount", minOf(6.dp.toPx(), radius * 0.32f))
-            renderEffect = android.graphics.RenderEffect
-                .createRuntimeShaderEffect(shader, "inputShader").asComposeRenderEffect()
+    val plateLayer: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = remember(shader, corner) {
+        var lastSize = androidx.compose.ui.geometry.Size.Zero
+        var lastDensity = 0f
+        var cachedEffect: androidx.compose.ui.graphics.RenderEffect? = null
+        val applyLens: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
+            if (shader != null && size.minDimension > 0f && (size != lastSize || density != lastDensity)) {
+                lastSize = size
+                lastDensity = density
+                val radius = size.minDimension / 2f
+                shader.setFloatUniform("resolution", size.width, size.height)
+                shader.setFloatUniform("cornerRadius", corner?.toPx()?.coerceAtMost(radius) ?: radius)
+                shader.setFloatUniform("refractionAmount", minOf(6.dp.toPx(), radius * 0.32f))
+                cachedEffect = android.graphics.RenderEffect
+                    .createRuntimeShaderEffect(shader, "inputShader").asComposeRenderEffect()
+            }
+            renderEffect = cachedEffect
         }
-    }.higLiquidGlass(LiquidGlassStyle.NavPill, shape, touchLight = light))
+        applyLens
+    }
+    Box(modifier.graphicsLayer(plateLayer).higLiquidGlass(LiquidGlassStyle.NavPill, shape, touchLight = light))
 }

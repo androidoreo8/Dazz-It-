@@ -177,7 +177,7 @@ fun ObbyFloatingIconNavBar(
                     step = stepDp,
                     width = itemWidthDp,
                     height = HigSpacing.x5,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                    color = navSelectionColor(),
                     inset = 0.dp,
                 ),
                 horizontalArrangement = Arrangement.spacedBy(itemSpacingDp),
@@ -186,7 +186,7 @@ fun ObbyFloatingIconNavBar(
                 items.forEachIndexed { index, (label, icon, action) ->
                     val isSelected = index == selectedIndex
                     val tint by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else colors.secondaryLabel,
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         animationSpec = motion.springSpec(0.9f, 520f),
                         label = "obbyNavTint_$label",
                     )
@@ -274,6 +274,7 @@ fun FirstLaunchShellPickerDialog(
     )
     val selected = remember { androidx.compose.runtime.mutableStateOf(currentShell) }
 
+    app.dazzit.player.ui.hig.TrackOverlay()
     Dialog(
         onDismissRequest = { onConfirm(selected.value) },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),

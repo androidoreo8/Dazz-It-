@@ -119,6 +119,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.lerp
 import app.dazzit.player.R
 import app.dazzit.player.core.AudioFormat
@@ -1489,10 +1490,36 @@ fun stitchDockTopPadding(
 fun stitchDockThumbBandHeight(isCompactVertical: Boolean): androidx.compose.ui.unit.Dp =
     if (isCompactVertical) 48.dp else 56.dp
 
-/** Shared material surface for the bottom dock deck behind the miniplayer across all tabs and shells. */
-fun Modifier.stitchDockDeck(
-    shape: androidx.compose.ui.graphics.Shape,
-): Modifier = this.higLiquidGlass(style = LiquidGlassStyle.Overlay, shape = shape)
+/** Only the scrolling sibling is a source. A bar must never sample itself or another bar. */
+@Composable
+internal fun rememberDockBackdrop(): dev.chrisbanes.haze.HazeState? {
+    val policy = app.dazzit.player.ui.hig.rememberHigSurfacePolicy()
+    return if (policy.skipBlur) null else remember { dev.chrisbanes.haze.HazeState() }
+}
+
+@Composable
+internal fun dockUnderlapsPage(): Boolean {
+    val finish = app.dazzit.player.ui.hig.LocalSurfaceFinish.current
+    return !app.dazzit.player.ui.hig.rememberHigSurfacePolicy().solidSurface &&
+        (finish.usesBlur || finish == app.dazzit.player.data.SurfaceFinish.TRANSLUCENT)
+}
+
+@Composable
+internal fun StitchDockDeck(
+    backdrop: dev.chrisbanes.haze.HazeState?,
+    modifier: Modifier,
+    content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
+) {
+    val shape = stitchDockDeckShape()
+    // A single light scrim behind the independently sampled controls avoids double frosting.
+    val plate = if (dockUnderlapsPage()) {
+        val opacity = app.dazzit.player.ui.hig.LocalGlassTransparency.current
+        modifier.clip(shape).background(MaterialTheme.colorScheme.surface.copy(alpha = opacity * 0.36f))
+    } else modifier.higLiquidGlass(style = LiquidGlassStyle.Overlay, shape = shape)
+    androidx.compose.runtime.CompositionLocalProvider(app.dazzit.player.ui.hig.LocalHigHazeState provides backdrop) {
+        Box(modifier = plate, content = content)
+    }
+}
 
 /** Only Daxx morphs the miniplayer into the primary nav bar; Obby/Pixel keep the expanded miniplayer visible. */
 val AppUiShell.supportsCollapsedNavMiniplayer: Boolean
@@ -1624,18 +1651,6 @@ fun StitchPrimaryNavBar(
     val batteryState = rememberBatteryAndPinState()
     val statusBarHiddenByInsets = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) == 0
     val showBatteryBar = batteryBarEnabled && (hideStatusBar || batteryState.isScreenPinned || statusBarHiddenByInsets)
-    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val batteryColor by animateColorAsState(
-        targetValue = resolveBatteryTierColor(batteryState.percent, isDark = isDarkSurface),
-        animationSpec = motion.tweenSpec(300),
-        label = "navBatteryTierColor",
-    )
-    val batteryFraction by animateFloatAsState(
-        targetValue = (batteryState.percent / 100f).coerceIn(0f, 1f),
-        animationSpec = motion.tweenSpec(320),
-        label = "navBatteryFillFraction",
-    )
-
     val effectiveCollapse = if (collapsedMiniplayerVisible) collapseFraction.coerceIn(0f, 1f) else 0f
     val disablePlayerTrigger = collapsedMiniplayerVisible && effectiveCollapse > 0.25f
     val collapsedLeftTab = remember(activeTab, previousTab) {
@@ -1650,23 +1665,6 @@ fun StitchPrimaryNavBar(
         shape = navShape,
         corner = 14.dp,
     ) {
-        if (showBatteryBar) {
-            // Subtle Apple-style gradient battery wash blending smoothly into the nav bar
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .background(
-                        androidx.compose.ui.graphics.Brush.horizontalGradient(
-                            0.0f to batteryColor.copy(alpha = 0.11f),
-                            (batteryFraction * 0.72f).coerceIn(0.01f, 0.96f) to batteryColor.copy(alpha = 0.05f),
-                            batteryFraction.coerceIn(0.02f, 1.0f) to Color.Transparent,
-                            1.0f to Color.Transparent,
-                        ),
-                    )
-                    .testTag("nav_battery_indicator"),
-            )
-        }
-
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1691,7 +1689,7 @@ fun StitchPrimaryNavBar(
                     step = tabFullWidth,
                     width = (tabFullWidth - 16.dp).coerceAtLeast(24.dp),
                     height = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp),
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f * indicatorAlpha),
+                    color = navSelectionColor(indicatorAlpha),
                 ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1797,7 +1795,7 @@ fun StitchPrimaryNavBar(
                     val inlineMod = Modifier
                         .width(inlineMiniWidth)
                         .fillMaxHeight()
-                        .padding(start = 4.dp, top = 2.dp, bottom = if (showBatteryBar) 4.dp else 2.dp)
+                        .padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
                         .graphicsLayer {
                             alpha = ((effectiveCollapse - 0.10f) / 0.90f).coerceIn(0f, 1f)
                         }
@@ -1843,38 +1841,14 @@ fun StitchPrimaryNavBar(
         }
 
         if (showBatteryBar) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .height(2.dp)
-                    .padding(horizontal = 14.dp)
-                    .clip(CircleShape)
-                    .background(if (isDarkSurface) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.14f)),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(batteryFraction)
-                        .clip(CircleShape)
-                        .background(
-                            androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                if (isDarkSurface) {
-                                    listOf(
-                                        batteryColor.copy(alpha = 0.55f),
-                                        batteryColor.copy(alpha = 0.85f),
-                                    )
-                                } else {
-                                    listOf(
-                                        batteryColor.copy(alpha = 0.90f),
-                                        batteryColor,
-                                    )
-                                },
-                            ),
-                        )
-                        .testTag("nav_battery_strip"),
-                )
-            }
+            // Keep the optional battery reading without a tinted strip across the controls.
+            Text(
+                text = "${batteryState.percent}%",
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 2.dp)
+                    .testTag("nav_battery_indicator"),
+            )
         }
     }
 }

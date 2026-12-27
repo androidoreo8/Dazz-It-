@@ -336,6 +336,7 @@ internal fun MusicHomeFeedList(
     uiState: DazzitUiState,
     feedState: MusicHomeFeedState,
     halfScreenHeroHeight: Dp,
+    dockInset: Dp = 0.dp,
     horizontalPadding: Dp,
     onSelectTrack: (LibraryTrack) -> Unit,
     onEnqueueTrack: (LibraryTrack) -> Unit,
@@ -550,7 +551,7 @@ internal fun MusicHomeFeedList(
                 },
                 onSingleLongPress = onLongPressTrack,
             ),
-        contentPadding = PaddingValues(bottom = 12.dp),
+        contentPadding = PaddingValues(bottom = 12.dp + dockInset),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // TOP 65% VIEWPORT: Swipeable Recommendation Card with Progressive Bottom Alpha Fade
@@ -1283,6 +1284,7 @@ internal fun MusicHomeFeedList(
     }
 
     if (showIzDazzItGame || showIzDazzItSplash) {
+        app.dazzit.player.ui.hig.TrackOverlay()
         androidx.compose.ui.window.Dialog(
             onDismissRequest = {
                 showIzDazzItSplash = false
@@ -2142,6 +2144,7 @@ private fun AddonSourcesCard(
                 }
             }
             if (showSourcePackDialog) {
+                app.dazzit.player.ui.hig.TrackOverlay()
                 AlertDialog(
                     onDismissRequest = { showSourcePackDialog = false },
                     title = { Text("Import Source Pack") },

@@ -10,9 +10,20 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+
+/** Keep the accent on the icon, with a neutral contrast plate over changing artwork. */
+@Composable
+internal fun navSelectionColor(visibility: Float = 1f): Color {
+    val palette = androidx.compose.material3.MaterialTheme.colorScheme
+    val alpha = visibility.coerceIn(0f, 1f)
+    if (!dockUnderlapsPage()) return palette.onSurface.copy(alpha = 0.10f * alpha)
+    return if (palette.primary.luminance() > 0.36f) Color.Black.copy(alpha = 0.46f * alpha)
+    else Color.White.copy(alpha = 0.62f * alpha)
+}
 
 /** Two followers stretch the capsule on travel and swap sides naturally on reversal. */
 @Composable
