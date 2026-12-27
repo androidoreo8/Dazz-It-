@@ -78,22 +78,36 @@ Hinged top-loading CD and tray players, adaptive layouts, multiple lyric sources
 - **`Kyant0/AndroidLiquidGlass`** (Apache-2.0): Jetpack Compose reference for Apple-style SDF refraction, chromatic dispersion, and spring-deforming liquid glass capsules on Android 13+.
 - **`compose-cupertino`** (MIT): Reference for iOS-style rubber-band overscroll and spring physics curves in Compose.
 
-## Dual-Deck Smart `MixxIt!` & Bit-Perfect Fidelity Spec (`rust-core` + Compose)
+## Dual-Deck Smart `MixxIt!` Spec (Local + Streaming & Bit-Perfect Handoff)
 
-### 1. User Setting (`AutoMixRateMismatchPolicy`)
-Add under **Settings → Player UI → MixxIt!** (or **Audio & Output → MixxIt!**):
-- `SEAMLESS_RESAMPLE` (**Default**): Always perform `MixxIt!` crossfades. If Track A and Track B have different sample rates, keep the USB DAC locked at Track A's clock rate, resample Track B in Rust (`rubato` / high-precision sinc resampler), and report `OutputStatus::Processing` for Track B until a natural boundary or manual seek triggers a native hardware clock relock.
-- `STRICT_NATIVE_RELOCK` (**Audiophile Toggle**): When `track_b.sample_rate != track_a.sample_rate` (or bit-depth/DSD mode differs on an exclusive hardware sink), bypass `MixxIt!` for that transition, perform a clean gapless-style USB endpoint teardown + hardware clock relock at `0:00`, and resume `OutputStatus::BitPerfect` immediately.
+### 1. Core Pipeline & Source-Aware Pre-Cueing (`rust-core/src/automix.rs`)
+Lock-free dual-deck ring buffer around Symphonia supporting **both local files and HTTP streams**:
+- **Local Files (`FLAC`, `WAV`, `ALAC`, `MP3`, `OGG`, `MP4`):**
+  - Fast background Symphonia packet-seek scan (`< 50ms`) over first 25s (intro) and last 30s (outro) on a worker thread.
+  - Extract RMS energy envelope, onset flux (BPM/beat grid), and digital silence trim points (`trim_start_ms`, `trim_end_ms`).
+  - **SQLite Cue Cache:** Persist `(intro_cue_ms, outro_cue_ms, trim_start_ms, trim_end_ms, bpm)` keyed by `(source_uri, last_modified)` for `0ms` repeat plays.
+- **Online / HTTP Streams:**
+  - **Early Progressive Pre-Fetch (`T - 35s` or `75%` progress):** Buffer Track B's stream early so intro packets are ready before Track A's outro.
+  - **Incremental Chunk Analysis:** Feed first `~512 KB` of incoming stream packets into Symphonia as bytes arrive to compute `intro_cue_ms` without waiting for full download.
+  - **Network Fallback Guarantee:** If slow network prevents cue analysis completing before `outro_cue_ms`, fall back to a clean **4-second equal-power crossfade**.
+- **Manual "Skip / Next" Micro-Mix:**
+  - Tapping Next mid-track with `MixxIt!` enabled triggers an immediate `< 20ms` emergency micro-fade (`1.5s–2.5s` equal-power curve) into Track B's cached/buffered `intro_cue_ms`.
 
-### 2. Rust Dual-Deck Mixer State Machine (`rust-core/src/automix.rs`)
-Lock-free dual-deck ring-buffer pipeline around Symphonia:
-- **`SoloBitPerfect` (Default):** Single decoder (`Deck A`) at unity gain (`1.0`). Zero sample multiplication, resampling, or summation — raw PCM passes straight to output sink; `fidelity.rs` reports `Bit-Perfect` when hardware path is verified.
-- **`PreCueing` (`T - 20s` before Track A outro cue):** Spawn `Deck B` decoder on a background worker thread; analyze last 25s of Track A and first 25s of Track B (RMS energy envelope & onset flux) for smart mix-out / mix-in cue points (skipping trailing/leading digital silence).
-- **`Crossfading` (Active Mix Window, default 8s):** Equal-power sine/cosine curve (`gain_a = cos(t * PI/2)`, `gain_b = sin(t * PI/2)`) plus optional **120 Hz high-pass bass-swap** on outgoing deck. Transition `fidelity.rs` to `OutputStatus::Processing` (UI pill shows `AutoMixing`).
-- **`PostMixHandoff`:** Drop `Deck A` once `gain_a == 0.0`. If `track_b.sample_rate == active_dac_rate`, bypass mixer math at `gain_b = 1.0` and return `fidelity.rs` to `OutputStatus::BitPerfect` immediately with zero dropout. If mismatched, remain in `SEAMLESS_RESAMPLE` (`OutputStatus::Processing`) until the next track transition or seek re-locks the DAC.
+### 2. Equal-Power Mixing & Bit-Perfect Fidelity Policy (`rust-core/src/fidelity.rs`)
+- **DSP Crossfade Math:** Equal-power curve (`gain_a = cos(t * PI/2)`, `gain_b = sin(t * PI/2)`) + optional **120 Hz high-pass bass-swap** on outgoing deck. Switch `OutputStatus` to `Processing` (`AutoMixing`) while summed.
+- **`AutoMixRateMismatchPolicy` (Settings → Audio & Output → `MixxIt!`):**
+  - `SEAMLESS_RESAMPLE` (**Default**): Keep USB DAC locked at Track A's clock rate, resample Track B in Rust (`rubato`), keep `OutputStatus::Processing` until natural boundary or manual seek triggers native clock relock.
+  - `STRICT_NATIVE_RELOCK` (**Audiophile Toggle**): When sample rate or DSD/PCM format differs on an exclusive hardware sink, skip crossfade, perform clean USB endpoint teardown + hardware clock relock at `0:00`, and resume `OutputStatus::BitPerfect` immediately.
+  - **Same-Rate Handoff (`44.1 kHz → 44.1 kHz`):** Drop Deck A once `gain_a == 0.0`, bypass mixer math at `gain_b = 1.0`, and return `OutputStatus` directly to `Bit-Perfect`.
 
-### 3. UI & Fidelity Pill Integration
-- Expose `AutoMixPhase` (`Idle`, `Cueing`, `Mixing(progress: f32)`) over UniFFI so the Now Playing bar, `MixxIt!` pill, and `dazu!` visualizer display transition feedback without polling.
-- `LowEndChipsetProfile` defaults `MixxIt!` to `OFF` on weak DAPs (e.g., Surfans F20 Pro+) to preserve CPU headroom.
+### 3. UI Readiness Pill & Scrubber Feedback (Jetpack Compose + UniFFI)
+Expose `AutoMixState` over UniFFI to Now Playing:
+- **Live Status Pill (next to `OutputStatus` fidelity badge):**
+  - `Buffering Mix...` / `Analyzing Mix...`
+  - `Mix Ready • -0:14`
+  - `AutoMixing`
+  - `Mix Skipped (Native Rate)` (briefly when `STRICT_NATIVE_RELOCK` bypasses a rate mismatch)
+- **Progress Scrubber Tick:** Subtle vertical tick mark on the Now Playing seekbar at `outro_cue_ms`.
+- **Hardware Guardrail:** Default `MixxIt!` to `OFF` when `LowEndChipsetProfile.isLowEnd` is true (e.g., Surfans F20 Pro+).
 
 *Note: another app fixing these issues does not establish that Dazz It! has them.*
