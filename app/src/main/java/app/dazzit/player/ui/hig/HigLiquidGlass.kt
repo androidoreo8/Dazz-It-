@@ -1,6 +1,11 @@
 package app.dazzit.player.ui.hig
 
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -47,6 +52,8 @@ import app.dazzit.player.data.WoodFinishConfig
 import app.dazzit.player.data.WoodGrain
 import app.dazzit.player.data.resolveWoodPalette
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.LocalAppUiShell
+import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
@@ -71,7 +78,7 @@ enum class LiquidGlassStyle(
 ) {
     /** Floating primary navigation pills & docks. */
     NavPill(
-        blurRadius = 16.dp,
+        blurRadius = 8.dp,
         darkTintAlpha = 0.56f,
         lightTintAlpha = 0.68f,
         specularTopAlpha = 0.36f,
@@ -81,7 +88,7 @@ enum class LiquidGlassStyle(
 
     /** Floating miniplayer bars sitting above scrolled artwork. */
     MiniPlayer(
-        blurRadius = 18.dp,
+        blurRadius = 10.dp,
         darkTintAlpha = 0.62f,
         lightTintAlpha = 0.74f,
         specularTopAlpha = 0.30f,
@@ -91,7 +98,7 @@ enum class LiquidGlassStyle(
 
     /** Elevated dialogs, pickers, and transient overlays. */
     Overlay(
-        blurRadius = 18.dp,
+        blurRadius = 12.dp,
         darkTintAlpha = 0.74f,
         lightTintAlpha = 0.84f,
         specularTopAlpha = 0.32f,
@@ -100,48 +107,59 @@ enum class LiquidGlassStyle(
     ),
 }
 
-/**
- * Bend only the navigation backdrop. Text and icons are separate, undistorted siblings.
- */
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+/** Process the captured backdrop only. The border, text and controls are drawn separately. */
+@RequiresApi(33)
 object LiquidGlassAgsl {
-    const val SHADER_SRC: String = """
+    const val SHADER_SRC = """
         uniform shader inputShader;
-        uniform vec2 resolution;
+        uniform float2 resolution;
         uniform float cornerRadius;
-        uniform float refractionAmount;
+        uniform float bevel;
+        uniform float saturation;
+        uniform float topOnly;
 
-        float sdRoundedBox(vec2 p, vec2 b, float r) {
-            vec2 q = abs(p) - b + r;
-            return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
-        }
-
-        vec4 main(vec2 fragCoord) {
-            vec2 center = resolution * 0.5;
-            vec2 p = fragCoord - center;
-            vec2 halfSize = max(center - 1.0, vec2(1.0));
-            float d = sdRoundedBox(p, halfSize, cornerRadius);
-
-            // Most fragments are flat. Evaluate the lens only within the curved edge.
-            float depth = clamp(-d / max(1.0, refractionAmount * 2.4), 0.0, 1.0);
-            if (depth >= 1.0 || d >= 0.0) return inputShader.eval(fragCoord);
-            vec2 q = abs(p) - halfSize + cornerRadius;
-            vec2 outward = max(q, vec2(0.0));
-            vec2 normal = sign(p) * (length(outward) > 0.001 ? normalize(outward) :
-                (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0)));
-            float edgeFactor = 4.0 * depth * (1.0 - depth);
-            vec2 refractPx = -normal * edgeFactor * refractionAmount;
-            vec4 sampleColor = inputShader.eval(fragCoord + refractPx);
-            float light = dot(normal, vec2(-0.6, -0.8));
-            float rim = 1.0 - smoothstep(0.0, 0.18, depth);
-            float reflection = rim * (0.12 + 0.50 * pow(abs(light), 4.0));
-            float caustic = edgeFactor * max(-light, 0.0) * 0.13;
-            return vec4(mix(sampleColor.rgb, vec3(sampleColor.a), reflection + caustic), sampleColor.a);
+        half4 main(float2 xy) {
+            float2 halfSize = resolution * 0.5;
+            float2 p = xy - halfSize;
+            float r = (topOnly > 0.5 && p.y > 0.0) ? 0.0 : cornerRadius;
+            float2 q = abs(p) - halfSize + r;
+            float2 arc = max(q, 0.0);
+            float len = length(arc);
+            float depth = r - len - min(max(q.x, q.y), 0.0);
+            if (depth > 0.0 && depth < bevel) {
+                float2 axis = q.x > q.y ? float2(1.0, 0.0) : float2(0.0, 1.0);
+                float2 outward = sign(p) * (len > 0.001 ? arc / len : axis);
+                // Inward displacement and its slope both reach zero at the flat face.
+                float edge = 1.0 - depth / bevel;
+                xy -= outward * (0.44 * bevel * edge * edge);
+            }
+            half4 c = inputShader.eval(xy);
+            float luma = dot(c.rgb, float3(0.2126, 0.7152, 0.0722));
+            return half4(clamp(mix(float3(luma), c.rgb, saturation), 0.0, c.a), c.a);
         }
     """
-
-    fun createShader(): RuntimeShader = RuntimeShader(SHADER_SRC)
 }
+
+// Pages are transparent over the shell. Fill gaps in the captured scene with the same
+// color as the host so blurring text never exposes an unrelated gray surface behind it.
+@Composable
+private fun glassSceneColor(): Color = if (LocalAppUiShell.current == AppUiShell.OBBY) {
+    rememberHigColors().groupedBackground
+} else {
+    MaterialTheme.colorScheme.background
+}
+
+internal val GlassTextShadow = Shadow(Color.Black.copy(alpha = 0.45f), blurRadius = 6f)
+internal val GlassRim = Brush.linearGradient(
+    0f to Color.White.copy(alpha = 0.45f),
+    0.5f to Color.White.copy(alpha = 0.04f),
+    1f to Color.White.copy(alpha = 0.20f),
+)
+private const val GlassSaturation = 1.25f
+
+@Composable
+internal fun liquidSurfaceActive(): Boolean = LocalSurfaceFinish.current == SurfaceFinish.LIQUID &&
+    LocalLiquidGlassEnabled.current && !LocalDeepPerformanceMode.current
 
 /** Active surface finish across both app shells. */
 val LocalSurfaceFinish = staticCompositionLocalOf { SurfaceFinish.LIQUID }
@@ -170,11 +188,7 @@ fun resolveMaterialTintAlpha(
     return when (finish) {
         // Translucent directly tracks the slider with no blur, gloss, or artificial high floor.
         SurfaceFinish.TRANSLUCENT -> scaleGlassAlpha(0.92f, t)
-        SurfaceFinish.LIQUID -> if (hasBackdrop) {
-            scaleGlassAlpha(baseTintAlpha * 0.50f, t)
-        } else {
-            scaleGlassAlpha(0.78f, t).coerceAtLeast(0.32f)
-        }
+        SurfaceFinish.LIQUID -> (if (hasBackdrop) 0.06f else 0.10f) * (t / 0.7f)
         SurfaceFinish.ACRYLIC, SurfaceFinish.FROST, SurfaceFinish.PRISM -> if (hasBackdrop) {
             val density = when (finish) {
                 SurfaceFinish.FROST -> 1.05f
@@ -193,7 +207,7 @@ fun resolveMaterialTintAlpha(
 fun blurRadiusForFinish(finish: SurfaceFinish, style: LiquidGlassStyle, isOverlay: Boolean): Dp {
     if (!finish.usesBlur) return 0.dp
     val raw = when (finish) {
-        SurfaceFinish.LIQUID -> if (isOverlay) style.blurRadius else 4.dp
+        SurfaceFinish.LIQUID -> style.blurRadius
         SurfaceFinish.FROST -> 22.dp
         SurfaceFinish.ACRYLIC -> 14.dp
         SurfaceFinish.PRISM -> 10.dp
@@ -273,7 +287,6 @@ fun Modifier.higLiquidGlass(
     hazeState: HazeState? = null,
     tintOverride: Color? = null,
     glintBoost: Float = 0f,
-    touchLight: androidx.compose.runtime.MutableFloatState? = null,
 ): Modifier = composed {
     val colors = rememberHigColors()
     val hairline = higHairline()
@@ -305,6 +318,25 @@ fun Modifier.higLiquidGlass(
         hasBackdrop = hasBackdrop,
         isSolidFallback = solidFallback,
     )
+
+    if (finish == SurfaceFinish.LIQUID && !solidFallback) {
+        val scene = glassSceneColor()
+        val face = Color.White.copy(alpha = tintAlpha)
+        val clipped = clip(shape)
+        val plate = when {
+            hasBackdrop && activeHaze != null -> clipped.hazeEffect(state = activeHaze) {
+                backgroundColor = scene
+                blurRadius = blurRadiusForFinish(finish, style, isOverlay)
+                noiseFactor = 0f
+                tints = listOf(HazeTint(face))
+                fallbackTint = HazeTint(base.copy(alpha = 0.80f))
+            }
+            // With no blur, separate foreground labels from the unfiltered page.
+            weakChip -> clipped.background(lerp(base, Color.White, tintAlpha).copy(alpha = 0.82f))
+            else -> clipped.background(face)
+        }
+        return@composed plate.border(1.2.dp, GlassRim, shape)
+    }
 
     val woodPalette = remember(woodConfig, accent) {
         resolveWoodPalette(woodConfig, accent.toArgb().toLong() and 0xFFFFFFFFL)
@@ -365,18 +397,11 @@ fun Modifier.higLiquidGlass(
         return@composed baseLayer.border(hairline, flatRim, shape)
     }
 
-    val borderWidth = hairline.coerceAtLeast(if (finish == SurfaceFinish.LIQUID) 0.6.dp else 0.75.dp)
+    val borderWidth = hairline.coerceAtLeast(0.75.dp)
     val rimBrush = remember(finish, colors.isDark, style, boost, accent, palette.tertiary, woodPalette) {
         val topAlpha = (style.specularTopAlpha + boost * 0.16f).coerceIn(0f, 0.72f)
         val bottomAlpha = (style.specularBottomAlpha + boost * 0.08f).coerceIn(0f, 0.40f)
         when (finish) {
-            SurfaceFinish.LIQUID -> Brush.linearGradient(
-                0f to Color.White.copy(alpha = (topAlpha + 0.12f).coerceAtMost(0.68f)),
-                0.24f to Color.White.copy(alpha = topAlpha * 0.42f),
-                0.55f to Color.White.copy(alpha = 0.06f),
-                0.82f to accent.copy(alpha = (bottomAlpha * 1.15f).coerceAtMost(0.32f)),
-                1f to Color.White.copy(alpha = (bottomAlpha + 0.10f).coerceAtMost(0.36f)),
-            )
             SurfaceFinish.PRISM -> Brush.linearGradient(
                 0f to Color.White.copy(alpha = 0.50f),
                 0.30f to accent.copy(alpha = 0.34f),
@@ -422,12 +447,12 @@ fun Modifier.higLiquidGlass(
         }
     }
 
-    val glint = touchLight ?: remember { mutableFloatStateOf(-1f) }
+    val glint = remember { mutableFloatStateOf(-1f) }
     val interactive = !isOverlay && LocalDazzitMotion.current.enabled &&
-        (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
+        finish == SurfaceFinish.PRISM
 
     // Observe initial pass without consuming taps or scrubs intended for child controls.
-    val tracking = if (interactive && touchLight == null) Modifier.trackGlassLight(glint) else Modifier
+    val tracking = if (interactive) Modifier.trackGlassLight(glint) else Modifier
 
     val sheenAlpha = (style.innerSheenAlpha + boost * 0.08f).coerceIn(0f, 0.34f)
     val carbonBrush = if (finish == SurfaceFinish.CARBON) {
@@ -447,13 +472,6 @@ fun Modifier.higLiquidGlass(
             val white = Color.White
 
             val wash = when (finish) {
-                SurfaceFinish.LIQUID -> Brush.verticalGradient(
-                    0f to white.copy(alpha = if (colors.isDark) sheenAlpha * 0.65f else sheenAlpha + 0.06f),
-                    0.26f to white.copy(alpha = if (colors.isDark) 0.06f else 0.14f),
-                    0.58f to Color.Transparent,
-                    0.86f to Color.Transparent,
-                    1f to white.copy(alpha = 0.06f),
-                )
                 SurfaceFinish.Y2K -> Brush.verticalGradient(
                     0f to white.copy(alpha = 0.34f),
                     0.47f to white.copy(alpha = 0.10f),
@@ -516,47 +534,16 @@ fun Modifier.higLiquidGlass(
                 )
             }
 
-            // Curved optical brow along top edge of Liquid Glass surfaces.
-            val browBrush = if (finish == SurfaceFinish.LIQUID) {
-                Brush.verticalGradient(
-                    0f to white.copy(alpha = if (colors.isDark) 0.12f else 0.24f),
-                    0.60f to white.copy(alpha = if (colors.isDark) 0.06f else 0.12f),
-                    1f to Color.Transparent,
-                    startY = 0f,
-                    endY = (h * 0.32f).coerceAtMost(20.dp.toPx()),
-                )
-            } else null
-
-            // Inner meniscus vignette suggesting curved glass thickness at the bottom edge.
-            val meniscusBrush = if (finish == SurfaceFinish.LIQUID) {
-                Brush.verticalGradient(
-                    0f to Color.Transparent,
-                    0.68f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = if (colors.isDark) 0.22f else 0.09f),
-                )
-            } else null
-
-            // Primary dynamic caustic lens + subtle secondary opposite bounce glint.
-            val drawLens = !isOverlay && (finish == SurfaceFinish.LIQUID || finish == SurfaceFinish.PRISM)
+            val drawLens = !isOverlay && finish == SurfaceFinish.PRISM
             val lens = if (drawLens) {
                 Brush.radialGradient(
-                    0f to white.copy(alpha = if (finish == SurfaceFinish.LIQUID) 0.16f else 0.20f),
+                    0f to white.copy(alpha = 0.20f),
                     0.45f to white.copy(alpha = 0.08f),
                     1f to Color.Transparent,
                     center = Offset.Zero,
                     radius = h * 1.15f,
                 )
             } else null
-            val secondaryGlint = if (finish == SurfaceFinish.LIQUID && !isOverlay) {
-                Brush.radialGradient(
-                    0f to white.copy(alpha = 0.12f),
-                    0.5f to white.copy(alpha = 0.06f),
-                    1f to Color.Transparent,
-                    center = Offset(w * 0.86f, h * 0.92f),
-                    radius = h * 1.2f,
-                )
-            } else null
-
             // Cached grain / bead-blast point clouds.
             val grainPoints = when {
                 finish == SurfaceFinish.ACRYLIC && !isOverlay -> {
@@ -655,17 +642,6 @@ fun Modifier.higLiquidGlass(
                 drawRect(wash)
 
                 when (finish) {
-                    SurfaceFinish.LIQUID -> {
-                        if (browBrush != null) {
-                            drawRect(
-                                brush = browBrush,
-                                topLeft = Offset(0f, 0f),
-                                size = androidx.compose.ui.geometry.Size(w, (h * 0.32f).coerceAtMost(20.dp.toPx())),
-                            )
-                        }
-                        if (meniscusBrush != null) drawRect(meniscusBrush)
-                        if (secondaryGlint != null) drawRect(secondaryGlint)
-                    }
                     SurfaceFinish.ACRYLIC -> {
                         if (grainPoints.isNotEmpty()) {
                             drawPoints(grainPoints, PointMode.Points, white.copy(alpha = 0.09f), 1f)
@@ -732,47 +708,124 @@ private fun Modifier.trackGlassLight(glint: androidx.compose.runtime.MutableFloa
     }
 }
 
+/** Shade the glyph mask, never the icon button's rectangular bounds. */
+internal fun Modifier.glassIconShadow(): Modifier = composed {
+    if (Build.VERSION.SDK_INT < 31 || !liquidSurfaceActive() || rememberHigSurfacePolicy().skipBlur) {
+        return@composed this
+    }
+    val shadow = remember {
+        val mask = android.graphics.RenderEffect.createColorFilterEffect(
+            android.graphics.BlendModeColorFilter(GlassTextShadow.color.toArgb(), android.graphics.BlendMode.SRC_IN),
+        )
+        val halo = android.graphics.RenderEffect.createBlurEffect(
+            GlassTextShadow.blurRadius, GlassTextShadow.blurRadius, mask, android.graphics.Shader.TileMode.DECAL,
+        )
+        android.graphics.RenderEffect.createBlendModeEffect(
+            halo, android.graphics.RenderEffect.createOffsetEffect(0f, 0f), android.graphics.BlendMode.SRC_OVER,
+        ).asComposeRenderEffect()
+    }
+    graphicsLayer { renderEffect = shadow }
+}
+
+/** A sibling backdrop keeps glyphs, album art and press feedback outside the shader. */
 @Composable
 internal fun NavigationGlass(
     modifier: Modifier,
     shape: Shape,
     corner: Dp? = null,
+    style: LiquidGlassStyle = LiquidGlassStyle.NavPill,
+    hazeState: HazeState? = LocalHigHazeState.current,
+    contentAlignment: androidx.compose.ui.Alignment = androidx.compose.ui.Alignment.TopStart,
+    fallback: Modifier? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val context = LocalContext.current
-    val lens = Build.VERSION.SDK_INT >= 33 && LocalSurfaceFinish.current == SurfaceFinish.LIQUID &&
-        LocalLiquidGlassEnabled.current && !LocalDeepPerformanceMode.current &&
-        LocalHigHazeState.current != null && !remember(context) { LowEndChipsetProfile.detect(context).disableHeavyBlur }
-    val light = remember { mutableFloatStateOf(-1f) }
-    val follow = lens && LocalDazzitMotion.current.enabled
-    val shell = if (lens) modifier.clip(shape).then(if (follow) Modifier.trackGlassLight(light) else Modifier)
-        else modifier.higLiquidGlass(LiquidGlassStyle.NavPill, shape)
-    Box(shell) {
-        if (lens && Build.VERSION.SDK_INT >= 33) {
-            RefractingPlate(Modifier.matchParentSize(), shape, corner, light)
-        }
-        content()
+    val liquid = liquidSurfaceActive()
+    val live = liquid && hazeState != null && !rememberHigSurfacePolicy().skipBlur
+    val shell = when {
+        live -> modifier.clip(shape).border(1.2.dp, GlassRim, shape)
+        !liquid && fallback != null -> modifier.then(fallback)
+        else -> modifier.higLiquidGlass(style, shape, hazeState)
     }
+    Box(shell, contentAlignment = contentAlignment) {
+        if (live && hazeState != null) {
+            GlassBackdrop(Modifier.matchParentSize(), hazeState, shape, corner, style)
+        }
+        if (liquid) {
+            CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(shadow = GlassTextShadow)) {
+                content()
+            }
+        } else content()
+    }
+}
+
+@Composable
+private fun GlassBackdrop(
+    modifier: Modifier,
+    source: HazeState,
+    shape: Shape,
+    corner: Dp?,
+    style: LiquidGlassStyle,
+) {
+    val base = glassSceneColor()
+    val overlay = style == LiquidGlassStyle.Overlay
+    val opacity = resolveMaterialTintAlpha(SurfaceFinish.LIQUID, 0f, LocalGlassTransparency.current, true, false)
+    val layer = if (Build.VERSION.SDK_INT >= 33) {
+        modifier.refract(shape, corner)
+    } else if (Build.VERSION.SDK_INT >= 31) {
+        modifier.vibrantBackdrop()
+    } else modifier
+    Box(layer.hazeEffect(state = source) {
+        backgroundColor = base
+        blurRadius = blurRadiusForFinish(SurfaceFinish.LIQUID, style, overlay)
+        noiseFactor = 0f
+        tints = listOf(HazeTint(Color.White.copy(alpha = opacity)))
+        fallbackTint = HazeTint(base.copy(alpha = 0.80f))
+    })
+}
+
+@RequiresApi(31)
+@Composable
+private fun Modifier.vibrantBackdrop(): Modifier {
+    val saturation = remember {
+        val matrix = android.graphics.ColorMatrix().apply { setSaturation(GlassSaturation) }
+        android.graphics.RenderEffect.createColorFilterEffect(
+            android.graphics.ColorMatrixColorFilter(matrix),
+        ).asComposeRenderEffect()
+    }
+    return graphicsLayer { renderEffect = saturation }
 }
 
 @RequiresApi(33)
 @Composable
-private fun RefractingPlate(
-    modifier: Modifier, shape: Shape, corner: Dp?, light: androidx.compose.runtime.MutableFloatState,
-) {
-    val shader = remember { runCatching { LiquidGlassAgsl.createShader() }.getOrNull() }
-    val plateLayer: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = remember(shader, corner) {
+private fun Modifier.refract(shape: Shape, corner: Dp?): Modifier {
+    val shader = remember {
+        runCatching { RuntimeShader(LiquidGlassAgsl.SHADER_SRC) }.onFailure {
+            android.util.Log.w("DazzGlass", "Lens unavailable, using saturation only", it)
+        }.getOrNull()
+    } ?: return vibrantBackdrop()
+    val direction = LocalLayoutDirection.current
+    val plateLayer: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = remember(shader, shape, corner, direction) {
         var lastSize = androidx.compose.ui.geometry.Size.Zero
         var lastDensity = 0f
         var cachedEffect: androidx.compose.ui.graphics.RenderEffect? = null
         val applyLens: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit = {
-            if (shader != null && size.minDimension > 0f && (size != lastSize || density != lastDensity)) {
+            if (size.minDimension > 0f && (size != lastSize || density != lastDensity)) {
                 lastSize = size
                 lastDensity = density
                 val radius = size.minDimension / 2f
+                val curve = corner?.toPx() ?: when (shape) {
+                    is ContinuousRoundedShape -> shape.radius.toPx()
+                    else -> when (val outline = shape.createOutline(size, direction, this)) {
+                        is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
+                        is Outline.Rectangle -> 0f
+                        else -> radius
+                    }
+                }
                 shader.setFloatUniform("resolution", size.width, size.height)
-                shader.setFloatUniform("cornerRadius", corner?.toPx()?.coerceAtMost(radius) ?: radius)
-                shader.setFloatUniform("refractionAmount", minOf(6.dp.toPx(), radius * 0.32f))
+                shader.setFloatUniform("cornerRadius", curve.coerceIn(0f, radius))
+                shader.setFloatUniform("bevel", minOf(10.dp.toPx(), radius))
+                shader.setFloatUniform("saturation", GlassSaturation)
+                shader.setFloatUniform("topOnly", if (shape is ContinuousRoundedShape && shape.topOnly) 1f else 0f)
                 cachedEffect = android.graphics.RenderEffect
                     .createRuntimeShaderEffect(shader, "inputShader").asComposeRenderEffect()
             }
@@ -780,5 +833,5 @@ private fun RefractingPlate(
         }
         applyLens
     }
-    Box(modifier.graphicsLayer(plateLayer).higLiquidGlass(LiquidGlassStyle.NavPill, shape, touchLight = light))
+    return graphicsLayer(plateLayer)
 }

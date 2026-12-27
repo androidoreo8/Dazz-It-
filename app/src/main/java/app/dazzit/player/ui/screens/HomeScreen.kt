@@ -224,7 +224,7 @@ fun HomeScreen(
                         if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
                     }
 
-                    // Bottom dock deck matches Library & Settings: rounded top corners, shared higLiquidGlass, identical expanded height.
+                    // Keep the same dock spacing as Library and Settings.
                     val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
                     StitchDockDeck(
                         backdrop = dockBackdrop,

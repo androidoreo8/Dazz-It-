@@ -85,12 +85,11 @@ fun AbCompareResultsCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(cardShape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(colors.accent.copy(alpha = 0.22f), colors.groupedBackground),
-                ),
+            .then(
+                if (app.dazzit.player.ui.hig.liquidSurfaceActive()) Modifier else Modifier
+                    .background(Brush.verticalGradient(listOf(colors.accent.copy(alpha = 0.22f), colors.groupedBackground)))
+                    .border(1.dp, colors.accent.copy(alpha = 0.45f), cardShape),
             )
-            .border(1.dp, colors.accent.copy(alpha = 0.45f), cardShape)
             .padding(HigSpacing.x3)
             .testTag("ab_results_share_card"),
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.GlassTextShadow
+import app.dazzit.player.ui.hig.glassIconShadow
+import app.dazzit.player.ui.hig.liquidSurfaceActive
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -25,10 +28,10 @@ fun AutomixPhasePill(status: AutomixStatus, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Icon(Icons.Outlined.AllInclusive, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+        Icon(Icons.Outlined.AllInclusive, null, Modifier.size(18.dp).glassIconShadow(), tint = MaterialTheme.colorScheme.primary)
         Text(
             status.phaseLabel.takeIf { it.isNotBlank() }?.let { "Mixxit!  /  $it" } ?: "Mixxit!",
-            style = HigType.footnote, color = MaterialTheme.colorScheme.onSurface,
+            style = if (liquidSurfaceActive()) HigType.footnote.copy(shadow = GlassTextShadow) else HigType.footnote, color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
     }

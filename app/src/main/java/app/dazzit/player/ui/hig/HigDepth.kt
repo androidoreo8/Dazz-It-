@@ -80,11 +80,19 @@ internal fun sheetExposure(windowHeight: Float, sheetHeight: Float, top: Float):
 }
 
 internal class LayerDepth {
+    // Sample the host of this overlay only. Nested sheets have their own independent source.
+    val backdrop by lazy { dev.chrisbanes.haze.HazeState() }
     private val overlays = mutableStateListOf<Any>()
     fun amount(): Float = if (overlays.isEmpty()) 0f else 1f
     fun attach(token: Any) { overlays.add(token) }
     fun detach(token: Any) { overlays.remove(token) }
 }
+
+@Composable
+internal fun Modifier.popupSource(depth: LayerDepth): Modifier =
+    if (liquidSurfaceActive() && !rememberHigSurfacePolicy().skipBlur && depth.amount() > 0f) {
+        higBlurSource(depth.backdrop)
+    } else this
 
 internal val LocalLayerDepth = staticCompositionLocalOf<LayerDepth?> { null }
 

@@ -154,7 +154,10 @@ import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
-import app.dazzit.player.ui.hig.higLiquidGlass
+import app.dazzit.player.ui.hig.NavigationGlass
+import app.dazzit.player.ui.hig.liquidSurfaceActive
+import app.dazzit.player.ui.hig.GlassTextShadow
+import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
@@ -1073,55 +1076,63 @@ fun LibraryScreen(
                         enter = motion.expandVerticalEnter(220),
                         exit = motion.shrinkVerticalExit(180),
                     ) {
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = {
-                                searchQuery = it
-                                activeIndex = 0
-                            },
-                            singleLine = true,
-                            placeholder = { Text("Filter ${selectedCategory.label}...") },
-                            leadingIcon = {
-                                Icon(Icons.Outlined.Search, contentDescription = null)
-                            },
-                            trailingIcon = {
-                                IconButton(
-                                    onClick = {
-                                        if (searchQuery.isNotEmpty()) {
-                                            searchQuery = ""
-                                        } else {
-                                            searchExpanded = false
-                                        }
-                                    },
-                                    modifier = Modifier.testTag("library_search_clear_or_close"),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Close,
-                                        contentDescription = if (searchQuery.isNotEmpty()) "Clear search" else "Close search",
-                                    )
-                                }
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = Color.Transparent,
-                                unfocusedContainerColor = Color.Transparent,
-                                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                                unfocusedBorderColor = Color.Transparent,
-                            ),
+                        val liquidSearch = liquidSurfaceActive()
+                        val searchShape = if (liquidSearch) CircleShape else RoundedCornerShape(14.dp)
+                        val searchText = androidx.compose.material3.LocalTextStyle.current.let {
+                            if (liquidSearch) it.copy(shadow = GlassTextShadow) else it
+                        }
+                        NavigationGlass(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = hPad)
                                 .padding(
                                     top = surfaceTopPadding + 2.dp,
                                     bottom = if (hideBottomChromeForKeyboard) 8.dp else 4.dp,
-                                )
-                                .higLiquidGlass(
-                                    style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
-                                    shape = RoundedCornerShape(14.dp),
-                                )
-                                .focusRequester(librarySearchFocusRequester)
-                                .testTag("library_search_input"),
-                        )
+                                ),
+                            shape = searchShape,
+                        ) {
+                            OutlinedTextField(
+                                value = searchQuery,
+                                onValueChange = {
+                                    searchQuery = it
+                                    activeIndex = 0
+                                },
+                                singleLine = true,
+                                textStyle = searchText,
+                                placeholder = { Text(style = searchText, text = "Filter ${selectedCategory.label}...") },
+                                leadingIcon = {
+                                    Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.glassIconShadow())
+                                },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = {
+                                            if (searchQuery.isNotEmpty()) {
+                                                searchQuery = ""
+                                            } else {
+                                                searchExpanded = false
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("library_search_clear_or_close"),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.Close,
+                                            contentDescription = if (searchQuery.isNotEmpty()) "Clear search" else "Close search",
+                                        )
+                                    }
+                                },
+                                shape = searchShape,
+                                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedBorderColor = if (liquidSearch) Color.Transparent else MaterialTheme.colorScheme.primary,
+                                    unfocusedBorderColor = Color.Transparent,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(librarySearchFocusRequester)
+                                    .testTag("library_search_input"),
+                            )
+                        }
                     }
 
                     if (!hideBottomChromeForKeyboard) {
@@ -1287,7 +1298,9 @@ fun LibraryScreen(
                         .padding(horizontal = hPad),
                     contentAlignment = Alignment.BottomStart,
                 ) {
-                    Box(
+                    NavigationGlass(
+                        shape = CircleShape,
+                        hazeState = dockBackdrop,
                         modifier = Modifier
                             .offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
                             .onSizeChanged {
@@ -1295,10 +1308,6 @@ fun LibraryScreen(
                                 pillHeightPx = it.height
                             }
                             .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
-                            .higLiquidGlass(
-                                style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
-                                shape = CircleShape,
-                            )
                             .testTag("library_bottom_action_dock"),
                     ) {
                         Row(
@@ -1324,6 +1333,7 @@ fun LibraryScreen(
                             ) {
                                 Icon(
                                     imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    modifier = Modifier.glassIconShadow(),
                                     contentDescription = if (searchExpanded) "Close search" else "Search library",
                                     tint = if (searchExpanded || searchQuery.isNotBlank()) {
                                         MaterialTheme.colorScheme.primary

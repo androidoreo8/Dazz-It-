@@ -1,6 +1,14 @@
 # Status
 
-## Unreleased - Compact controls, popup edges, droplet entry and local playlist fix
+## v1.0.15-nightly.8 - Liquid Glass dock and popups (code 140)
+
+Removed the dock backing card. The mini-player, search and navigation share a live backdrop with a thin diagonal rim. On supported Android 13+ devices the shader bends only the outer 10 dp and boosts saturation. Menus, dialogs and sheets sample the window beneath them. Deep Performance Mode and low-end devices skip the expensive lens. Restored the optional fading battery indicator with a hard limit at the current charge.
+
+The debug APK built, all 485 Android tests passed, and scripts/check.sh passed with 153 Rust tests. Visually checked Obby on the 4 GB API 37 emulator, including Home over colored cards, Settings, the feed menu, Audio Pipeline and Output. Still check Daxx and Pixel visually, a populated Library, the battery glow at partial charge and the Surfans fallback on hardware.
+
+## v1.0.15-nightly.5 through .7 - Compact controls, popup edges, droplet entry and local playlist fix
+
+Nightly .6 switched the main interface to static Inter v21 font weights. Nightly .7 corrected the packaged version to code 139.
 
 Shared dock collapse state across tabs. Compact controls follow the outer edge and hide the overlapping battery reading. Removed shadows behind translucent menus and dialogs. Droplet mode skips container resizing and reveals the default full-bleed cover through a feathered radial mask after impact. Fixed `Save Local Only` folder playlists disappearing from Library's Local and All tabs when Home is in Online mode (`buildCategoryItems` in `StitchChrome.kt`). Verified: `DazzitCoreTests` and `LibrarySelectionTest` passed (`BUILD SUCCESSFUL`). Verify transitions and frame pacing on device.
 

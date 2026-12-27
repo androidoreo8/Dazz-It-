@@ -33,8 +33,8 @@ internal fun continuousCornerGeometry(
  * When [topOnly] is true, the bottom corners remain square (for bottom sheets).
  */
 class ContinuousRoundedShape(
-    private val radius: Dp,
-    private val topOnly: Boolean = false,
+    internal val radius: Dp,
+    internal val topOnly: Boolean = false,
 ) : Shape {
     override fun createOutline(
         size: Size,

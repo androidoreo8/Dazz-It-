@@ -94,6 +94,7 @@ import app.dazzit.player.ui.hig.HigSimpleAlertDialog
 import app.dazzit.player.ui.hig.LayerDepth
 import app.dazzit.player.ui.hig.LocalLayerDepth
 import app.dazzit.player.ui.hig.focusBehind
+import app.dazzit.player.ui.hig.popupSource
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
@@ -843,7 +844,7 @@ class MainActivity : ComponentActivity() {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 val layerDepth = remember { LayerDepth() }
                 SharedTransitionLayout {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize().focusBehind(6f, layerDepth::amount)) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().focusBehind(6f, layerDepth::amount).popupSource(layerDepth)) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,

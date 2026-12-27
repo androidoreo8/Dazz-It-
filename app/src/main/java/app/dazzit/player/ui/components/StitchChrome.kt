@@ -87,14 +87,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import app.dazzit.player.ui.hig.GlassTextShadow
 import app.dazzit.player.ui.hig.LiquidGlassStyle
+import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.hig.higLiquidGlass
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -119,7 +124,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
+import app.dazzit.player.ui.hig.NavigationGlass
+import app.dazzit.player.ui.hig.GlassRim
+import app.dazzit.player.ui.hig.liquidSurfaceActive
 import androidx.compose.ui.unit.lerp
 import app.dazzit.player.R
 import app.dazzit.player.core.AudioFormat
@@ -995,6 +1003,119 @@ fun rememberPlayerOverlayZModifier(
 }
 
 /**
+ * Concentric corner radius for artwork nested inside a pill or rounded container:
+ * `outerRadius = innerRadius + padding`, clamped to a full circle at half the artwork size.
+ */
+internal fun concentricArtworkRadius(
+    containerHeight: Dp,
+    padding: Dp,
+    artworkSize: Dp,
+): Dp {
+    val innerRadius = (containerHeight.value / 2f - padding.value).coerceAtLeast(0f)
+    return innerRadius.coerceAtMost(artworkSize.value / 2f).dp
+}
+
+/** Translucent tinted fill for mini-player transport buttons across both shells. */
+internal fun transportPlayButtonColor(primary: Color, isDark: Boolean): Color =
+    primary.copy(alpha = if (isDark) 0.24f else 0.18f)
+
+/** Keep the transport glyph readable against the translucent tinted button. */
+internal fun resolveTransportPlayTint(primary: Color, container: Color): Color {
+    fun contrast(a: Color, b: Color): Float {
+        val high = maxOf(a.luminance(), b.luminance())
+        val low = minOf(a.luminance(), b.luminance())
+        return (high + 0.05f) / (low + 0.05f)
+    }
+    return when {
+        contrast(primary, container) >= 4.5f -> primary
+        contrast(Color.White, container) >= contrast(Color.Black, container) -> Color.White
+        else -> Color.Black
+    }
+}
+
+/** Battery percentage as a 0..1 fraction clipped at the battery reading. */
+internal fun batteryFillFraction(percent: Int): Float =
+    percent.coerceIn(0, 100) / 100f
+
+/** Shared visibility policy for the optional nav battery light across both shells. */
+internal fun shouldShowNavBattery(
+    batteryBarEnabled: Boolean,
+    hideStatusBar: Boolean,
+    isScreenPinned: Boolean,
+    statusBarHiddenByInsets: Boolean,
+): Boolean = batteryBarEnabled &&
+    (hideStatusBar || isScreenPinned || statusBarHiddenByInsets)
+
+@Composable
+internal fun rememberNavBatteryState(
+    batteryBarEnabled: Boolean,
+    hideStatusBar: Boolean,
+): Pair<BatteryAndPinState, Boolean> {
+    val batteryState = rememberBatteryAndPinState()
+    val density = LocalDensity.current
+    val statusBarHiddenByInsets = WindowInsets.statusBars.getTop(density) == 0
+    val show = shouldShowNavBattery(
+        batteryBarEnabled = batteryBarEnabled,
+        hideStatusBar = hideStatusBar,
+        isScreenPinned = batteryState.isScreenPinned,
+        statusBarHiddenByInsets = statusBarHiddenByInsets,
+    )
+    return batteryState to show
+}
+
+/**
+ * Subtle tier-colored battery light that fades rightward and stops exactly at [percent].
+ * Rendered behind nav controls so glyphs stay legible.
+ */
+@Composable
+internal fun NavBatteryFadeLight(
+    percent: Int,
+    modifier: Modifier = Modifier,
+) {
+    val motion = LocalDazzitMotion.current
+    val isDarkSurface = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+    val batteryColor by animateColorAsState(
+        targetValue = resolveBatteryTierColor(percent, isDark = isDarkSurface),
+        animationSpec = motion.tweenSpec(300),
+        label = "navBatteryTierColor",
+    )
+    val batteryFraction by animateFloatAsState(
+        targetValue = batteryFillFraction(percent),
+        animationSpec = motion.tweenSpec(320),
+        label = "navBatteryFillFraction",
+    )
+    Canvas(modifier = modifier) {
+        val fillWidth = size.width * batteryFraction.coerceIn(0f, batteryFillFraction(percent))
+        if (fillWidth <= 0f) return@Canvas
+        val washAlpha = if (isDarkSurface) 0.14f else 0.10f
+        val edgeAlpha = if (isDarkSurface) 0.24f else 0.28f
+        val stripHeight = 1.5.dp.toPx().coerceAtMost(size.height)
+        clipRect(right = fillWidth) {
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to batteryColor.copy(alpha = washAlpha),
+                    0.58f to batteryColor.copy(alpha = washAlpha * 0.45f),
+                    1f to batteryColor.copy(alpha = 0f),
+                    startX = 0f,
+                    endX = fillWidth,
+                ),
+                size = Size(fillWidth, size.height),
+            )
+            drawRect(
+                brush = Brush.horizontalGradient(
+                    0f to batteryColor.copy(alpha = edgeAlpha),
+                    1f to batteryColor.copy(alpha = 0f),
+                    startX = 0f,
+                    endX = fillWidth,
+                ),
+                topLeft = Offset(0f, size.height - stripHeight),
+                size = Size(fillWidth, stripHeight),
+            )
+        }
+    }
+}
+
+/**
  * Shared Stitch miniplayer card rendered identically on Home, Library, and Settings.
  * Tap body -> open Now Playing; swipe horizontal -> next / previous; shuffle + play/pause on right.
  */
@@ -1038,8 +1159,20 @@ fun StitchMiniplayerCard(
     val adaptive = LocalDazzitAdaptive.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val isMini = adaptive.miniplayerMinHeight < 58.dp
+    val contentPadding = if (isMini) 6.dp else 8.dp
     val actionWidth = if (isMini) 48.dp else 56.dp
     val artSize = if (isMini) 38.dp else 48.dp
+    val playDiameter = if (isMini) 38.dp else 44.dp
+    val isPixelShell = LocalAppUiShell.current == AppUiShell.PIXEL && !liquidSurfaceActive()
+    val pillHeight = maxOf(adaptive.miniplayerMinHeight, artSize + contentPadding * 2f)
+    val artworkCorner = if (isPixelShell) 6.dp else concentricArtworkRadius(pillHeight, contentPadding, artSize)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val isDarkSurface = surfaceColor.luminance() < 0.5f
+    val playCircleBg = transportPlayButtonColor(primaryColor, isDarkSurface)
+    val playIconTint = remember(primaryColor, playCircleBg, surfaceColor) {
+        resolveTransportPlayTint(primaryColor, playCircleBg.compositeOver(surfaceColor))
+    }
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
     val latestPrev by rememberUpdatedState(onSkipPrevious)
@@ -1059,7 +1192,7 @@ fun StitchMiniplayerCard(
 
     @Composable
     fun MiniplayerCardBody(animatedVisibilityScope: AnimatedVisibilityScope?) {
-        val cardShape = RoundedCornerShape(if (LocalAppUiShell.current == AppUiShell.PIXEL) 2.dp else 8.dp)
+        val cardShape = if (isPixelShell) RoundedCornerShape(2.dp) else CircleShape
         val containerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
             if (!motion.enabled) {
                 tween<Rect>(1)
@@ -1090,271 +1223,280 @@ fun StitchMiniplayerCard(
             sharedCtx = sharedCtx,
             animatedVisibilityScope = animatedVisibilityScope,
             enabled = canShareMorph,
-            startRadiusDp = 6f,
+            startRadiusDp = artworkCorner.value,
         )
 
-        Row(
+        NavigationGlass(
             modifier = modifier
                 .then(containerSharedMod)
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = adaptive.miniplayerMinHeight)
-                .height(IntrinsicSize.Min)
-                .higLiquidGlass(style = LiquidGlassStyle.MiniPlayer, shape = cardShape)
-                .clipToBounds()
                 .testTag("miniplayer_card"),
-            verticalAlignment = Alignment.CenterVertically,
+            shape = cardShape,
+            style = LiquidGlassStyle.MiniPlayer,
         ) {
-            // Full miniplayer body left of Shuffle acts as a live scrubbable seekbar while keeping exact size.
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { latestOpen() })
-                    }
-                    .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
-                        var dragX = 0f
-                        var dragY = 0f
-                        var scrubbing = false
-                        val slopPx = 10.dp.toPx()
-                        detectDragGestures(
-                            onDragStart = {
-                                tracker.resetTracking()
-                                dragX = 0f
-                                dragY = 0f
-                                scrubbing = false
-                            },
-                            onDragCancel = {
-                                dragX = 0f
-                                dragY = 0f
-                                scrubbing = false
-                                scrubProgressState.value = null
-                            },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                dragX += drag.x
-                                dragY += drag.y
-                                val dur = latestDurationMs
-                                if (dur > 0L && size.width > 0 && (scrubbing || (abs(dragX) > slopPx && abs(dragX) >= abs(dragY)))) {
-                                    scrubbing = true
-                                    val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                    scrubProgressState.value = ratio
-                                    latestOnSeekTo((ratio * dur).toLong())
-                                }
-                            },
-                            onDragEnd = {
-                                val vy = tracker.calculateVelocity().y
-                                if (!scrubbing && abs(dragY) > abs(dragX) && (dragY < -36f || vy < -700f)) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    latestDismiss()
-                                }
-                                scrubbing = false
-                                scrubProgressState.value = null
-                                dragX = 0f
-                                dragY = 0f
-                            },
-                        )
-                    }
-                    .testTag("miniplayer_body"),
+            Row(
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = pillHeight).height(IntrinsicSize.Min),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Subtle full-body seekbar progress fill behind track metadata
-                if (displayProgress > 0.002f) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .fillMaxWidth(displayProgress)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                            .testTag("miniplayer_seek_fill"),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomStart)
-                            .height(2.dp)
-                            .fillMaxWidth(displayProgress)
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
-
-                AnimatedContent(
-                    targetState = track,
-                    transitionSpec = {
-                        if (!motion.enabled) {
-                            fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
-                        } else {
-                            (fadeIn(motion.microSpringSpec()) + scaleIn(motion.microSpringSpec(), initialScale = 0.98f)) togetherWith
-                                fadeOut(motion.microSpringSpec())
-                        }
-                    },
-                    label = "miniplayerTrack",
+                // Full miniplayer body left of Shuffle acts as a live scrubbable seekbar while keeping exact size.
+                Box(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(if (isMini) 6.dp else 8.dp),
-                ) { currentTrack ->
-                    Row(
-                        modifier = Modifier.fillMaxSize(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (isMini) 8.dp else 12.dp),
-                    ) {
-                        StitchTrackArtwork(
-                            uri = currentTrack?.uri,
-                            contentDescription = currentTrack?.let { "${it.title} artwork" } ?: "Track artwork",
-                            maxDimPx = if (isMini) 128 else 192,
-                            coverUrl = currentTrack?.coverUrl.orEmpty(),
-                            isUnavailable = currentTrack != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(currentTrack.id, currentTrack.videoId),
-                            modifier = Modifier
-                                .size(artSize)
-                                .onGloballyPositioned { coords ->
-                                    if (canShareMorph && coords.size.width > 0 && coords.size.height > 0) {
-                                        sharedCtx?.onMiniplayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { latestOpen() })
+                        }
+                        .pointerInput(Unit) {
+                            val tracker = VelocityTracker()
+                            var dragX = 0f
+                            var dragY = 0f
+                            var scrubbing = false
+                            val slopPx = 10.dp.toPx()
+                            detectDragGestures(
+                                onDragStart = {
+                                    tracker.resetTracking()
+                                    dragX = 0f
+                                    dragY = 0f
+                                    scrubbing = false
+                                },
+                                onDragCancel = {
+                                    dragX = 0f
+                                    dragY = 0f
+                                    scrubbing = false
+                                    scrubProgressState.value = null
+                                },
+                                onDrag = { change, drag ->
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    dragX += drag.x
+                                    dragY += drag.y
+                                    val dur = latestDurationMs
+                                    if (dur > 0L && size.width > 0 && (scrubbing || (abs(dragX) > slopPx && abs(dragX) >= abs(dragY)))) {
+                                        scrubbing = true
+                                        val ratio = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                        scrubProgressState.value = ratio
+                                        latestOnSeekTo((ratio * dur).toLong())
                                     }
-                                }
-                                .then(artworkSharedMod)
-                                .clip(RoundedCornerShape(6.dp))
-                                .clickable(onClick = { latestOpen() })
-                                .testTag("miniplayer_artwork"),
+                                },
+                                onDragEnd = {
+                                    val vy = tracker.calculateVelocity().y
+                                    if (!scrubbing && abs(dragY) > abs(dragX) && (dragY < -36f || vy < -700f)) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        latestDismiss()
+                                    }
+                                    scrubbing = false
+                                    scrubProgressState.value = null
+                                    dragX = 0f
+                                    dragY = 0f
+                                },
+                            )
+                        }
+                        .testTag("miniplayer_body"),
+                ) {
+                    // Subtle full-body seekbar progress fill behind track metadata
+                    if (displayProgress > 0.002f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(displayProgress)
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
+                                .testTag("miniplayer_seek_fill"),
                         )
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .height(2.dp)
+                                .fillMaxWidth(displayProgress)
+                                .background(MaterialTheme.colorScheme.primary),
+                        )
+                    }
 
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(if (isMini) 2.dp else 4.dp),
+                    AnimatedContent(
+                        targetState = track,
+                        transitionSpec = {
+                            if (!motion.enabled) {
+                                fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
+                            } else {
+                                (fadeIn(motion.microSpringSpec()) + scaleIn(motion.microSpringSpec(), initialScale = 0.98f)) togetherWith
+                                    fadeOut(motion.microSpringSpec())
+                            }
+                        },
+                        label = "miniplayerTrack",
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(contentPadding),
+                    ) { currentTrack ->
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(if (isMini) 8.dp else 12.dp),
                         ) {
-                            Text(
-                                text = currentTrack?.title ?: "No Track",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            StitchTrackArtwork(
+                                uri = currentTrack?.uri,
+                                contentDescription = currentTrack?.let { "${it.title} artwork" } ?: "Track artwork",
+                                maxDimPx = if (isMini) 128 else 192,
+                                coverUrl = currentTrack?.coverUrl.orEmpty(),
+                                isUnavailable = currentTrack != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(currentTrack.id, currentTrack.videoId),
+                                modifier = Modifier
+                                    .size(artSize)
+                                    .onGloballyPositioned { coords ->
+                                        if (canShareMorph && coords.size.width > 0 && coords.size.height > 0) {
+                                            sharedCtx?.onMiniplayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
+                                        }
+                                    }
+                                    .then(artworkSharedMod)
+                                    .clip(RoundedCornerShape(artworkCorner))
+                                    .clickable(onClick = { latestOpen() })
+                                    .testTag("miniplayer_artwork"),
                             )
-                            Text(
-                                text = currentTrack?.artist ?: "Select Track",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(if (isMini) 2.dp else 4.dp),
+                            ) {
+                                Text(
+                                    text = currentTrack?.title ?: "No Track",
+                                    style = MaterialTheme.typography.labelLarge.copy(shadow = GlassTextShadow),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = currentTrack?.artist ?: "Select Track",
+                                    style = MonoSmStyle.copy(shadow = GlassTextShadow),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Left vertical divider + Shuffle button (tap = shuffle, swipe left = prev, swipe right = next)
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-            )
-            Box(
-                modifier = Modifier
-                    .width(actionWidth)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f))
-                    .applePressScale(0.92f)
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { latestShuffle() })
-                    }
-                    .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
-                        var dragX = 0f
-                        detectDragGestures(
-                            onDragStart = {
-                                tracker.resetTracking()
-                                dragX = 0f
-                            },
-                            onDragCancel = { dragX = 0f },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                dragX += drag.x
-                            },
-                            onDragEnd = {
-                                val vx = tracker.calculateVelocity().x
-                                when {
-                                    dragX < -24f || vx < -500f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestPrev()
-                                    }
-                                    dragX > 24f || vx > 500f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestNext()
-                                    }
-                                }
-                                dragX = 0f
-                            },
-                        )
-                    }
-                    .testTag("miniplayer_shuffle_button"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Shuffle,
-                    contentDescription = "Shuffle all tracks (swipe left or right to skip)",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            // Play / Pause primary block (tap = play/pause, swipe left = prev, swipe right = next)
-            Box(
-                modifier = Modifier
-                    .width(actionWidth)
-                    .fillMaxHeight()
-                    .background(MaterialTheme.colorScheme.primary)
-                    .applePressScale(0.92f)
-                    .pointerInput(Unit) {
-                        detectTapGestures(onTap = { latestToggle() })
-                    }
-                    .pointerInput(Unit) {
-                        val tracker = VelocityTracker()
-                        var dragX = 0f
-                        detectDragGestures(
-                            onDragStart = {
-                                tracker.resetTracking()
-                                dragX = 0f
-                            },
-                            onDragCancel = { dragX = 0f },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                dragX += drag.x
-                            },
-                            onDragEnd = {
-                                val vx = tracker.calculateVelocity().x
-                                when {
-                                    dragX < -24f || vx < -500f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestPrev()
-                                    }
-                                    dragX > 24f || vx > 500f -> {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        latestNext()
-                                    }
-                                }
-                                dragX = 0f
-                            },
-                        )
-                    }
-                    .testTag("miniplayer_play_button"),
-                contentAlignment = Alignment.Center,
-            ) {
-                AnimatedContent(
-                    targetState = isPlaying,
-                    transitionSpec = {
-                        if (!motion.enabled) {
-                            fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
-                        } else {
-                            (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) + fadeIn(motion.microSpringSpec())) togetherWith
-                                (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) + fadeOut(motion.microSpringSpec()))
+                // Shuffle button (tap = shuffle, swipe left = prev, swipe right = next)
+                Box(
+                    modifier = Modifier
+                        .width(actionWidth)
+                        .fillMaxHeight()
+                        .applePressScale(0.92f)
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { latestShuffle() })
                         }
-                    },
-                    label = "miniplayerPlayIcon",
-                ) { playing ->
+                        .pointerInput(Unit) {
+                            val tracker = VelocityTracker()
+                            var dragX = 0f
+                            detectDragGestures(
+                                onDragStart = {
+                                    tracker.resetTracking()
+                                    dragX = 0f
+                                },
+                                onDragCancel = { dragX = 0f },
+                                onDrag = { change, drag ->
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    dragX += drag.x
+                                },
+                                onDragEnd = {
+                                    val vx = tracker.calculateVelocity().x
+                                    when {
+                                        dragX < -24f || vx < -500f -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestPrev()
+                                        }
+                                        dragX > 24f || vx > 500f -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestNext()
+                                        }
+                                    }
+                                    dragX = 0f
+                                },
+                            )
+                        }
+                        .testTag("miniplayer_shuffle_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
                     Icon(
-                        imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (playing) "Pause playback (swipe left or right to skip)" else "Resume playback (swipe left or right to skip)",
-                        tint = MaterialTheme.colorScheme.onPrimary,
+                        imageVector = Icons.Outlined.Shuffle,
+                        contentDescription = "Shuffle all tracks (swipe left or right to skip)",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .glassIconShadow(),
                     )
+                }
+
+                // Circular translucent play / pause transport (tap = play/pause, swipe left = prev, swipe right = next)
+                Box(
+                    modifier = Modifier
+                        .width(actionWidth)
+                        .fillMaxHeight()
+                        .applePressScale(0.92f)
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = { latestToggle() })
+                        }
+                        .pointerInput(Unit) {
+                            val tracker = VelocityTracker()
+                            var dragX = 0f
+                            detectDragGestures(
+                                onDragStart = {
+                                    tracker.resetTracking()
+                                    dragX = 0f
+                                },
+                                onDragCancel = { dragX = 0f },
+                                onDrag = { change, drag ->
+                                    change.consume()
+                                    tracker.addPosition(change.uptimeMillis, change.position)
+                                    dragX += drag.x
+                                },
+                                onDragEnd = {
+                                    val vx = tracker.calculateVelocity().x
+                                    when {
+                                        dragX < -24f || vx < -500f -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestPrev()
+                                        }
+                                        dragX > 24f || vx > 500f -> {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            latestNext()
+                                        }
+                                    }
+                                    dragX = 0f
+                                },
+                            )
+                        }
+                        .testTag("miniplayer_play_button"),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(playDiameter)
+                            .clip(CircleShape)
+                            .background(playCircleBg)
+                            .border(1.dp, GlassRim, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                if (!motion.enabled) {
+                                    fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
+                                } else {
+                                    (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) + fadeIn(motion.microSpringSpec())) togetherWith
+                                        (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) + fadeOut(motion.microSpringSpec()))
+                                }
+                            },
+                            label = "miniplayerPlayIcon",
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                contentDescription = if (playing) "Pause playback (swipe left or right to skip)" else "Resume playback (swipe left or right to skip)",
+                                tint = playIconTint,
+                                modifier = Modifier
+                                    .size(if (isMini) 20.dp else 22.dp)
+                                    .glassIconShadow(),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1511,14 +1653,8 @@ internal fun StitchDockDeck(
     modifier: Modifier,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
-    val shape = stitchDockDeckShape()
-    // A single light scrim behind the independently sampled controls avoids double frosting.
-    val plate = if (dockUnderlapsPage()) {
-        val opacity = app.dazzit.player.ui.hig.LocalGlassTransparency.current
-        modifier.clip(shape).background(MaterialTheme.colorScheme.surface.copy(alpha = opacity * 0.36f))
-    } else modifier.higLiquidGlass(style = LiquidGlassStyle.Overlay, shape = shape)
     androidx.compose.runtime.CompositionLocalProvider(app.dazzit.player.ui.hig.LocalHigHazeState provides backdrop) {
-        Box(modifier = plate, content = content)
+        Box(modifier = modifier, content = content)
     }
 }
 
@@ -1536,12 +1672,12 @@ fun MiniplayerManualToggleButton(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    NavigationGlass(
         contentAlignment = Alignment.Center,
+        shape = CircleShape,
         modifier = modifier
             .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             .size(48.dp)
-            .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = CircleShape)
             .applePressScale(0.94f)
             .clickable(role = Role.Button, onClick = onToggle)
             .testTag("miniplayer_manual_toggle_btn"),
@@ -1550,7 +1686,7 @@ fun MiniplayerManualToggleButton(
             imageVector = if (isCollapsed) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
             contentDescription = if (isCollapsed) "Raise miniplayer" else "Lower miniplayer",
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(22.dp).glassIconShadow(),
         )
     }
 }
@@ -1641,31 +1777,38 @@ fun StitchPrimaryNavBar(
             activeTab = activeTab,
             onSelectTab = onSelectTab,
             modifier = modifier,
+            batteryBarEnabled = batteryBarEnabled,
+            hideStatusBar = hideStatusBar,
         )
         return
     }
     val motion = LocalDazzitMotion.current
     val haptic = LocalHapticFeedback.current
     val adaptive = LocalDazzitAdaptive.current
-    val density = LocalDensity.current
     val sharedCtx = LocalSharedPlayerTransition.current
-    val batteryState = rememberBatteryAndPinState()
-    val statusBarHiddenByInsets = androidx.compose.foundation.layout.WindowInsets.statusBars.getTop(density) == 0
-    val showBatteryBar = batteryBarEnabled && (hideStatusBar || batteryState.isScreenPinned || statusBarHiddenByInsets)
+    val (batteryState, showBatteryBar) = rememberNavBatteryState(batteryBarEnabled, hideStatusBar)
     val effectiveCollapse = if (collapsedMiniplayerVisible) collapseFraction.coerceIn(0f, 1f) else 0f
     val disablePlayerTrigger = collapsedMiniplayerVisible && effectiveCollapse > 0.25f
     val collapsedLeftTab = remember(activeTab, previousTab) {
         resolveCollapsedLeftNavTab(activeTab, previousTab)
     }
 
-    val navShape = RoundedCornerShape(14.dp)
+    val navShape = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
     app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
             .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp),
         shape = navShape,
-        corner = 14.dp,
     ) {
+        if (showBatteryBar && effectiveCollapse <= 0.01f) {
+            NavBatteryFadeLight(
+                percent = batteryState.percent,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(navShape)
+                    .testTag("nav_battery_indicator"),
+            )
+        }
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1780,10 +1923,12 @@ fun StitchPrimaryNavBar(
                                 tint = tint,
                                 strokeWidthDp = if (selected || (disablePlayerTrigger && isCollapsedAnchor)) 1.85f else 1.6f,
                                 morphToPlayer = morphProgress.value,
-                                modifier = Modifier.graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                },
+                                modifier = Modifier
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    }
+                                    .glassIconShadow(),
                             )
                         }
                     }
@@ -1841,16 +1986,6 @@ fun StitchPrimaryNavBar(
             }
         }
 
-        if (showBatteryBar && effectiveCollapse <= 0.01f) {
-            // Keep the optional battery reading without a tinted strip across the controls.
-            Text(
-                text = "${batteryState.percent}%",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.align(Alignment.TopEnd).padding(end = 8.dp, top = 2.dp)
-                    .testTag("nav_battery_indicator"),
-            )
-        }
     }
 }
 
@@ -1886,7 +2021,18 @@ private fun StitchCompactNavMiniplayer(
     }
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
     val displayProgress = scrubProgressState.value ?: liveProgress
-    val cardShape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 14.dp, bottomEnd = 14.dp)
+    val cardShape = CircleShape
+    val compactPillHeight = 42.dp
+    val compactPadding = 4.dp
+    val compactArtSize = 34.dp
+    val artworkCorner = concentricArtworkRadius(compactPillHeight, compactPadding, compactArtSize)
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val isDarkSurface = surfaceColor.luminance() < 0.5f
+    val playCircleBg = transportPlayButtonColor(primaryColor, isDarkSurface)
+    val playIconTint = remember(primaryColor, playCircleBg, surfaceColor) {
+        resolveTransportPlayTint(primaryColor, playCircleBg.compositeOver(surfaceColor))
+    }
     val navContainerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
         if (!motion.enabled) {
             tween<Rect>(1)
@@ -1917,7 +2063,7 @@ private fun StitchCompactNavMiniplayer(
         sharedCtx = sharedCtx,
         animatedVisibilityScope = animatedVisibilityScope,
         enabled = true,
-        startRadiusDp = 5f,
+        startRadiusDp = artworkCorner.value,
     )
 
     Row(
@@ -1995,28 +2141,28 @@ private fun StitchCompactNavMiniplayer(
                     coverUrl = track?.coverUrl.orEmpty(),
                     isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
                     modifier = Modifier
-                        .size(34.dp)
+                        .size(compactArtSize)
                         .onGloballyPositioned { coords ->
                             if (coords.size.width > 0 && coords.size.height > 0) {
                                 sharedCtx?.onMiniplayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
                             }
                         }
                         .then(artworkSharedMod)
-                        .clip(RoundedCornerShape(5.dp))
+                        .clip(RoundedCornerShape(artworkCorner))
                         .clickable { latestOpenNowPlaying() }
                         .testTag("nav_morphed_miniplayer_artwork"),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track?.title ?: "No Track",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(shadow = GlassTextShadow),
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = track?.artist ?: "Select Track",
-                        style = MonoSmStyle,
+                        style = MonoSmStyle.copy(shadow = GlassTextShadow),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -2027,15 +2173,8 @@ private fun StitchCompactNavMiniplayer(
 
         Box(
             modifier = Modifier
-                .width(1.dp)
-                .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
-        )
-        Box(
-            modifier = Modifier
                 .width(44.dp)
                 .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f))
                 .applePressScale(0.92f)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestShuffle() })
@@ -2063,7 +2202,9 @@ private fun StitchCompactNavMiniplayer(
                 imageVector = Icons.Outlined.Shuffle,
                 contentDescription = "Shuffle tracks (swipe left or right to skip)",
                 tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier
+                    .size(18.dp)
+                    .glassIconShadow(),
             )
         }
 
@@ -2071,7 +2212,6 @@ private fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .width(48.dp)
                 .fillMaxHeight()
-                .background(MaterialTheme.colorScheme.primary)
                 .applePressScale(0.92f)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestToggle() })
@@ -2095,24 +2235,35 @@ private fun StitchCompactNavMiniplayer(
                 .testTag("nav_morphed_play_button"),
             contentAlignment = Alignment.Center,
         ) {
-            AnimatedContent(
-                targetState = isPlaying,
-                transitionSpec = {
-                    if (!motion.enabled) {
-                        fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
-                    } else {
-                        (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) + fadeIn(motion.microSpringSpec())) togetherWith
-                            (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) + fadeOut(motion.microSpringSpec()))
-                    }
-                },
-                label = "navMorphedPlayIcon",
-            ) { playing ->
-                Icon(
-                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                    contentDescription = if (playing) "Pause playback" else "Resume playback",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(20.dp),
-                )
+            Box(
+                modifier = Modifier
+                    .size(compactArtSize)
+                    .clip(CircleShape)
+                    .background(playCircleBg)
+                    .border(1.dp, GlassRim, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedContent(
+                    targetState = isPlaying,
+                    transitionSpec = {
+                        if (!motion.enabled) {
+                            fadeIn(motion.microSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
+                        } else {
+                            (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) + fadeIn(motion.microSpringSpec())) togetherWith
+                                (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) + fadeOut(motion.microSpringSpec()))
+                        }
+                    },
+                    label = "navMorphedPlayIcon",
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (playing) "Pause playback" else "Resume playback",
+                        tint = playIconTint,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .glassIconShadow(),
+                    )
+                }
             }
         }
     }
@@ -2153,8 +2304,8 @@ fun StitchPrimaryNavRail(
                 animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railTint_${tab.name}",
             )
-            val bgColor by animateColorAsState(
-                targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f) else Color.Transparent,
+            val dropletVisibility by animateFloatAsState(
+                targetValue = if (selected) 1f else 0f,
                 animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railBg_${tab.name}",
             )
@@ -2168,8 +2319,8 @@ fun StitchPrimaryNavRail(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 56.dp)
+                    .navDroplet(visibility = dropletVisibility, cornerRadius = 14.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(bgColor)
                     .applePressScale(0.97f)
                     .clickable(
                         interactionSource = interactionSource,
@@ -2190,14 +2341,16 @@ fun StitchPrimaryNavRail(
                     tint = tint,
                     strokeWidthDp = if (selected) 1.85f else 1.6f,
                     morphToPlayer = morphProgress.value,
-                    modifier = Modifier.graphicsLayer {
-                        scaleX = iconScale
-                        scaleY = iconScale
-                    },
+                    modifier = Modifier
+                        .graphicsLayer {
+                            scaleX = iconScale
+                            scaleY = iconScale
+                        }
+                        .glassIconShadow(),
                 )
                 Text(
                     text = if (selected && morphProgress.value > 0.55f) "Player" else tab.label,
-                    style = MonoSmStyle,
+                    style = MonoSmStyle.copy(shadow = GlassTextShadow),
                     color = tint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

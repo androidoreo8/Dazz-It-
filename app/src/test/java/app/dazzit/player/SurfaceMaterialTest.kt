@@ -82,7 +82,9 @@ class SurfaceMaterialTest {
     fun liquidGlassUsesRealBackdropAndCapsOverlayBlur() {
         val navBlur = blurRadiusForFinish(SurfaceFinish.LIQUID, LiquidGlassStyle.NavPill, isOverlay = false)
         val overlayBlur = blurRadiusForFinish(SurfaceFinish.FROST, LiquidGlassStyle.Overlay, isOverlay = true)
-        assertTrue(navBlur.value > 0f)
+        assertEquals(8f, navBlur.value, 0f)
+        assertEquals(10f, blurRadiusForFinish(SurfaceFinish.LIQUID, LiquidGlassStyle.MiniPlayer, false).value, 0f)
+        assertEquals(12f, blurRadiusForFinish(SurfaceFinish.LIQUID, LiquidGlassStyle.Overlay, true).value, 0f)
         assertTrue(overlayBlur.value <= 18f)
 
         val withBackdrop = resolveMaterialTintAlpha(
@@ -99,6 +101,11 @@ class SurfaceMaterialTest {
             hasBackdrop = false,
             isSolidFallback = false,
         )
+        assertEquals(0.06f, withBackdrop, 0.0001f)
+        val lightTheme = resolveMaterialTintAlpha(SurfaceFinish.LIQUID, 0.84f, 0.7f, true, false)
+        assertEquals(withBackdrop, lightTheme, 0f)
+        assertTrue(resolveMaterialTintAlpha(SurfaceFinish.LIQUID, 0.56f, 0.2f, true, false) < withBackdrop)
+        assertTrue(resolveMaterialTintAlpha(SurfaceFinish.LIQUID, 0.56f, 1f, true, false) > withBackdrop)
         assertTrue("Live backdrop should be clearer than fallback", withBackdrop < withoutBackdrop)
     }
 

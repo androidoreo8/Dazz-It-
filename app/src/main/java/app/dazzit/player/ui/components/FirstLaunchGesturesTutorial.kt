@@ -39,11 +39,9 @@ import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
-import app.dazzit.player.ui.hig.HigMaterial
 import app.dazzit.player.ui.hig.HigOverlayDialog
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
-import app.dazzit.player.ui.hig.higMaterial
 import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -116,11 +114,10 @@ fun FirstLaunchGesturesTutorialDialog(
         onDismissRequest = onDismiss,
         shape = shape,
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = true),
-    ) { blurProgress ->
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .higMaterial(material = HigMaterial.Thick, shape = shape, blurProgress = blurProgress)
                 .padding(20.dp)
                 .testTag("first_launch_gestures_tutorial"),
             verticalArrangement = Arrangement.spacedBy(14.dp),

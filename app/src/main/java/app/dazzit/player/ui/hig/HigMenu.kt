@@ -129,7 +129,8 @@ fun HigPopoverMenu(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
     ) {
-        Box(
+        PopupGlass(
+            shape = shape,
             modifier = modifier
                 .graphicsLayer {
                     scaleX = scale
@@ -142,9 +143,7 @@ fun HigPopoverMenu(
                 .width(256.dp),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .higMaterial(material = HigMaterial.Thick, shape = shape),
+                modifier = Modifier.fillMaxWidth(),
                 content = content,
             )
         }
@@ -196,7 +195,7 @@ fun HigMenuItem(
             }
             Text(
                 text = title,
-                style = HigType.body,
+                style = if (liquidSurfaceActive()) HigType.body.copy(shadow = GlassTextShadow) else HigType.body,
                 color = tint,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -207,7 +206,7 @@ fun HigMenuItem(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(20.dp).glassIconShadow(),
                 )
             }
         }

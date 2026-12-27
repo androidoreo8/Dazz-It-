@@ -34,6 +34,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import app.dazzit.player.ui.hig.higLiquidGlass
+import app.dazzit.player.ui.hig.NavigationGlass
+import app.dazzit.player.ui.hig.liquidSurfaceActive
+import app.dazzit.player.ui.hig.GlassTextShadow
+import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.hig.pageDepth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -69,7 +73,7 @@ import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material.icons.outlined.Sync
-import androidx.compose.material3.AlertDialog
+import app.dazzit.player.ui.hig.HigAlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -1857,63 +1861,71 @@ internal fun MusicHomeBottomThumbDock(
             }
         }
 
-        OutlinedTextField(
-            value = feedState.input,
-            onValueChange = { feedState.input = it },
+        val liquidSearch = liquidSurfaceActive()
+        val searchText = androidx.compose.material3.LocalTextStyle.current.let {
+            if (liquidSearch) it.copy(shadow = GlassTextShadow) else it
+        }
+        NavigationGlass(
             modifier = Modifier
                 .fillMaxWidth()
-                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
-                .higLiquidGlass(
-                    style = app.dazzit.player.ui.hig.LiquidGlassStyle.NavPill,
-                    shape = MetaPillShape,
-                )
-                .onFocusChanged { onFocusChanged(it.isFocused) }
-                .testTag("home_bottom_search_field"),
-            singleLine = true,
+                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL),
             shape = MetaPillShape,
-            placeholder = { Text("Search or explore") },
-            leadingIcon = {
-                IconButton(
-                    onClick = {
-                        keyboard?.hide()
-                        onOpenExplore(feedState.input.trim())
-                    },
-                    modifier = Modifier
-                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                        .testTag("home_open_explore_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Explore,
-                        contentDescription = "Explore",
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(
-                onSearch = {
-                    keyboard?.hide()
-                    feedState.triggerSearch()
+        ) {
+            OutlinedTextField(
+                value = feedState.input,
+                onValueChange = { feedState.input = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { onFocusChanged(it.isFocused) }
+                    .testTag("home_bottom_search_field"),
+                singleLine = true,
+                textStyle = searchText,
+                shape = MetaPillShape,
+                placeholder = { Text(style = searchText, text = "Search or explore") },
+                leadingIcon = {
+                    IconButton(
+                        onClick = {
+                            keyboard?.hide()
+                            onOpenExplore(feedState.input.trim())
+                        },
+                        modifier = Modifier
+                            .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
+                            .testTag("home_open_explore_btn"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Explore,
+                            modifier = Modifier.glassIconShadow(),
+                            contentDescription = "Explore",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 },
-            ),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = Color.Transparent,
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = Color.Transparent,
-            ),
-            trailingIcon = {
-                IconButton(
-                    onClick = {
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
                         keyboard?.hide()
                         feedState.triggerSearch()
                     },
-                    modifier = Modifier.testTag("home_bottom_search_btn"),
-                ) {
-                    Icon(Icons.Default.Search, contentDescription = "Search")
-                }
-            },
-        )
+                ),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedBorderColor = if (liquidSearch) Color.Transparent else MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = Color.Transparent,
+                ),
+                trailingIcon = {
+                    IconButton(
+                        onClick = {
+                            keyboard?.hide()
+                            feedState.triggerSearch()
+                        },
+                        modifier = Modifier.testTag("home_bottom_search_btn"),
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.glassIconShadow())
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -2144,8 +2156,7 @@ private fun AddonSourcesCard(
                 }
             }
             if (showSourcePackDialog) {
-                app.dazzit.player.ui.hig.TrackOverlay()
-                AlertDialog(
+                HigAlertDialog(
                     onDismissRequest = { showSourcePackDialog = false },
                     title = { Text("Import Source Pack") },
                     text = {

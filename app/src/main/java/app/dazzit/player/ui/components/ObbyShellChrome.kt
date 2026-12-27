@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -42,7 +43,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -59,6 +59,11 @@ import kotlin.math.abs
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.GlassTextShadow
+import app.dazzit.player.ui.hig.NavigationGlass
+import app.dazzit.player.ui.hig.GlassRim
+import app.dazzit.player.ui.hig.liquidSurfaceActive
+import app.dazzit.player.ui.hig.PopupGlass
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
@@ -67,6 +72,7 @@ import app.dazzit.player.ui.hig.HigMaterial
 import app.dazzit.player.ui.hig.HigProgressBar
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigType
+import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.hig.LiquidGlassStyle
 import app.dazzit.player.ui.hig.LocalLiquidGlassEnabled
@@ -110,11 +116,14 @@ fun ObbyFloatingIconNavBar(
     onSelectTab: (PrimaryNavTab) -> Unit,
     onOpenSearch: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    batteryBarEnabled: Boolean = false,
+    hideStatusBar: Boolean = false,
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
     val motion = LocalDazzitMotion.current
     val pillShape = CircleShape
+    val (batteryState, showBatteryBar) = rememberNavBatteryState(batteryBarEnabled, hideStatusBar)
 
     val items: List<Triple<String, ImageVector, () -> Unit>> = remember(activeTab, onSelectTab, onOpenSearch) {
         buildList {
@@ -139,7 +148,8 @@ fun ObbyFloatingIconNavBar(
     }
 
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
-    val innerHPad = if (adaptive.isTinyScreen) 6.dp else 10.dp
+    val liquid = liquidSurfaceActive()
+    val innerHPad = if (liquid) 4.dp else if (adaptive.isTinyScreen) 6.dp else 10.dp
     val innerVPad = if (adaptive.isTinyScreen) 2.dp else 4.dp
 
     val deepPerf = LocalDeepPerformanceMode.current
@@ -157,26 +167,35 @@ fun ObbyFloatingIconNavBar(
         val count = items.size.coerceAtLeast(1)
         val availableForRow = (maxWidth - innerHPad * 2).coerceAtLeast(0.dp)
         val preferredSpacing = if (adaptive.isTinyScreen) 4.dp else 10.dp
-        val itemSpacingDp = if (count > 1 && availableForRow < 56.dp * count + preferredSpacing * (count - 1)) 2.dp else preferredSpacing
+        val itemSpacingDp = if (liquid) 0.dp else if (count > 1 && availableForRow < 56.dp * count + preferredSpacing * (count - 1)) 2.dp else preferredSpacing
         val rawItemWidth = (availableForRow - itemSpacingDp * (count - 1)) / count
-        val itemWidthDp = rawItemWidth.coerceIn(36.dp, 56.dp)
+        val itemWidthDp = if (liquid) rawItemWidth.coerceAtLeast(0.dp) else rawItemWidth.coerceIn(36.dp, 56.dp)
         val stepDp = itemWidthDp + itemSpacingDp
         app.dazzit.player.ui.hig.NavigationGlass(
             modifier = Modifier
                 .graphicsLayer {
-                    shadowElevation = if (isSolid) 0f else 6.dp.toPx()
+                    shadowElevation = if (isSolid || liquid) 0f else 6.dp.toPx()
                     shape = pillShape
                     clip = false
                 }
                 .testTag("obby_floating_nav_bar"),
             shape = pillShape,
         ) {
+            if (showBatteryBar) {
+                NavBatteryFadeLight(
+                    percent = batteryState.percent,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(pillShape)
+                        .testTag("nav_battery_indicator"),
+                )
+            }
             Row(
                 modifier = Modifier.padding(horizontal = innerHPad, vertical = innerVPad).navSelection(
                     index = selectedIndex,
                     step = stepDp,
                     width = itemWidthDp,
-                    height = HigSpacing.x5,
+                    height = if (liquid) HigSpacing.minTouch else HigSpacing.x5,
                     color = navSelectionColor(),
                     inset = 0.dp,
                 ),
@@ -223,7 +242,8 @@ fun ObbyFloatingIconNavBar(
                                 .graphicsLayer {
                                     scaleX = iconScale
                                     scaleY = iconScale
-                                },
+                                }
+                                .glassIconShadow(),
                         )
                     }
                 }
@@ -279,69 +299,72 @@ fun FirstLaunchShellPickerDialog(
         onDismissRequest = { onConfirm(selected.value) },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
     ) {
-        Column(
+        PopupGlass(
+            shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
                     this.alpha = alpha.value
-                    shadowElevation = 24.dp.toPx()
                     this.shape = shape
                     clip = false
-                }
-                .higLiquidGlass(style = LiquidGlassStyle.Overlay, shape = shape)
-                .padding(20.dp)
-                .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .testTag("first_launch_shell_picker"),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                },
         ) {
-            Text(text = "Choose your look", style = HigType.title3, color = colors.label)
-            Text(
-                text = "You can switch anytime in Settings → Appearance.",
-                style = HigType.footnote,
-                color = colors.secondaryLabel,
-            )
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .padding(20.dp)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .testTag("first_launch_shell_picker"),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(text = "Choose your look", style = HigType.title3, color = colors.label)
+                Text(
+                    text = "You can switch anytime in Settings → Appearance.",
+                    style = HigType.footnote,
+                    color = colors.secondaryLabel,
+                )
 
-            choices.forEach { (shell, title, desc) ->
-                val isPicked = selected.value == shell
-                Row(
+                choices.forEach { (shell, title, desc) ->
+                    val isPicked = selected.value == shell
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .background(
+                                if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                else colors.secondaryGroupedBackground,
+                            )
+                            .border(
+                                width = higHairline(),
+                                color = if (isPicked) MaterialTheme.colorScheme.primary else colors.separator,
+                                shape = cardShape,
+                            )
+                            .higPressable(onClick = { selected.value = shell }, pressedScale = 0.985f)
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("first_launch_shell_${shell.name.lowercase()}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(text = title, style = HigType.headline, color = colors.label)
+                            Text(text = desc, style = HigType.caption1, color = colors.secondaryLabel)
+                        }
+                        HigCheckmark(visible = isPicked, color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                    }
+                }
+
+                HigButton(
+                    text = "Continue with ${selected.value.title}",
+                    onClick = { onConfirm(selected.value) },
+                    style = HigButtonStyle.Filled,
+                    size = HigButtonSize.Large,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(
-                            if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                            else colors.secondaryGroupedBackground,
-                        )
-                        .border(
-                            width = higHairline(),
-                            color = if (isPicked) MaterialTheme.colorScheme.primary else colors.separator,
-                            shape = cardShape,
-                        )
-                        .higPressable(onClick = { selected.value = shell }, pressedScale = 0.985f)
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
-                        .testTag("first_launch_shell_${shell.name.lowercase()}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(text = title, style = HigType.headline, color = colors.label)
-                        Text(text = desc, style = HigType.caption1, color = colors.secondaryLabel)
-                    }
-                    HigCheckmark(visible = isPicked, color = MaterialTheme.colorScheme.primary, size = 18.dp)
-                }
+                        .padding(top = 4.dp)
+                        .defaultMinSize(minHeight = 48.dp),
+                )
             }
-
-            HigButton(
-                text = "Continue with ${selected.value.title}",
-                onClick = { onConfirm(selected.value) },
-                style = HigButtonStyle.Filled,
-                size = HigButtonSize.Large,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 4.dp)
-                    .defaultMinSize(minHeight = 48.dp),
-            )
         }
     }
 }
@@ -375,8 +398,7 @@ fun ObbyFloatingMiniplayer(
     val mpCfg by app.dazzit.player.core.CustomPlayerBarsPrefs.miniplayer.collectAsState()
     val isClassicBar = mpCfg.style == app.dazzit.player.core.MiniplayerBarStyle.CLASSIC_BAR
     val isArtFocus = mpCfg.style == app.dazzit.player.core.MiniplayerBarStyle.ARTWORK_FOCUS
-    val pillShape = remember(isClassicBar) { ContinuousRoundedShape(if (isClassicBar) 8.dp else 20.dp) }
-    val artShape = remember { ContinuousRoundedShape(12.dp) }
+    val pillShape = CircleShape
     val deepPerf = LocalDeepPerformanceMode.current
     val weakChip = remember(mpCtx) { app.dazzit.player.core.LowEndChipsetProfile.detect(mpCtx).disableHeavyBlur }
     val glassEnabled = LocalLiquidGlassEnabled.current
@@ -402,21 +424,20 @@ fun ObbyFloatingMiniplayer(
     }
     val primary = MaterialTheme.colorScheme.primary
     val effectiveBarBg = (barBgOverride ?: MaterialTheme.colorScheme.surface).compositeOver(MaterialTheme.colorScheme.surface)
-    val playCircleBg = primary.copy(alpha = if (colors.isDark) 0.24f else 0.18f)
+    val playCircleBg = transportPlayButtonColor(primary, colors.isDark)
     val playCircleComposite = playCircleBg.compositeOver(effectiveBarBg)
     val playIconTint = remember(primary, playCircleComposite) {
-        fun contrastRatio(a: Color, b: Color): Float {
-            val l1 = maxOf(a.luminance(), b.luminance())
-            val l2 = minOf(a.luminance(), b.luminance())
-            return (l1 + 0.05f) / (l2 + 0.05f)
-        }
-        when {
-            contrastRatio(primary, playCircleComposite) >= 4.5f -> primary
-            contrastRatio(Color.White, playCircleComposite) >= contrastRatio(Color.Black, playCircleComposite) -> Color.White
-            else -> Color.Black
-        }
+        resolveTransportPlayTint(primary, playCircleComposite)
     }
     val barHeight = if (isArtFocus) maxOf(adaptive.miniplayerMinHeight, 68.dp) else adaptive.miniplayerMinHeight
+    val artworkSize = if (isArtFocus) 50.dp else 44.dp
+    val resolvedPillHeight = maxOf(
+        barHeight,
+        maxOf(HigSpacing.minTouch, if (mpCfg.showArtwork) artworkSize else HigSpacing.minTouch) + 16.dp,
+    )
+    val artShape = remember(resolvedPillHeight, artworkSize) {
+        RoundedCornerShape(concentricArtworkRadius(resolvedPillHeight, 8.dp, artworkSize))
+    }
 
     val latestOpen by rememberUpdatedState(onOpenNowPlaying)
     val latestNext by rememberUpdatedState(onSkipNext)
@@ -433,33 +454,28 @@ fun ObbyFloatingMiniplayer(
     Box(
         modifier = modifier.fillMaxWidth(),
     ) {
-        Box(
+        NavigationGlass(
+            shape = pillShape,
+            style = LiquidGlassStyle.MiniPlayer,
+            fallback = if (mpCfg.theme == app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL) {
+                Modifier
+                    .clip(pillShape)
+                    .background(colors.groupedBackground)
+                    .border(
+                        width = higHairline(),
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                        shape = pillShape,
+                    )
+            } else {
+                Modifier.higLiquidGlass(
+                    style = LiquidGlassStyle.MiniPlayer,
+                    shape = pillShape,
+                    tintOverride = barBgOverride,
+                )
+            },
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = barHeight)
-                .graphicsLayer {
-                    shadowElevation = if (isSolid || isClassicBar) 0f else 6.dp.toPx()
-                    shape = pillShape
-                    clip = false
-                }
-                .then(
-                    if (mpCfg.theme == app.dazzit.player.core.PlayerBarTheme.OLED_MINIMAL) {
-                        Modifier
-                            .clip(pillShape)
-                            .background(colors.groupedBackground)
-                            .border(
-                                width = higHairline(),
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                shape = pillShape,
-                            )
-                    } else {
-                        Modifier.higLiquidGlass(
-                            style = LiquidGlassStyle.MiniPlayer,
-                            shape = pillShape,
-                            tintOverride = barBgOverride,
-                        )
-                    },
-                )
+                .defaultMinSize(minHeight = resolvedPillHeight)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestOpen() })
                 }
@@ -510,8 +526,8 @@ fun ObbyFloatingMiniplayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = barHeight)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .defaultMinSize(minHeight = resolvedPillHeight)
+                    .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (mpCfg.showArtwork) {
@@ -522,7 +538,7 @@ fun ObbyFloatingMiniplayer(
                         coverUrl = coverUrl,
                         isUnavailable = isUnavailable,
                         modifier = Modifier
-                            .size(if (isArtFocus) 50.dp else 44.dp)
+                            .size(artworkSize)
                             .clip(artShape),
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -545,7 +561,7 @@ fun ObbyFloatingMiniplayer(
                         }
                         Text(
                             text = track?.title ?: "Not Playing",
-                            style = if (isArtFocus) HigType.headline else HigType.subheadline,
+                            style = (if (isArtFocus) HigType.headline else HigType.subheadline).copy(shadow = GlassTextShadow),
                             color = colors.label,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -554,7 +570,7 @@ fun ObbyFloatingMiniplayer(
                     if (mpCfg.showArtist) {
                         Text(
                             text = track?.artist ?: "Select a track",
-                            style = HigType.caption1,
+                            style = HigType.caption1.copy(shadow = GlassTextShadow),
                             color = colors.secondaryLabel,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -567,6 +583,7 @@ fun ObbyFloatingMiniplayer(
                         .size(HigSpacing.minTouch)
                         .clip(CircleShape)
                         .background(playCircleBg)
+                        .border(1.dp, GlassRim, CircleShape)
                         .higPressable(
                             onClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -582,7 +599,9 @@ fun ObbyFloatingMiniplayer(
                         imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
                         tint = playIconTint,
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier
+                            .size(22.dp)
+                            .glassIconShadow(),
                     )
                 }
             }

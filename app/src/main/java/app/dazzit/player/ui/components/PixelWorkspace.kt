@@ -72,24 +72,38 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
     val glassEnabled = LocalLiquidGlassEnabled.current
     val finish = LocalSurfaceFinish.current
     val solidSurface = deepPerf || !glassEnabled || finish == SurfaceFinish.TONAL || finish == SurfaceFinish.MATTE
-    val shape = RoundedCornerShape(2.dp)
-    Row(
-        modifier.fillMaxWidth().selectableGroup()
-            .higLiquidGlass(LiquidGlassStyle.NavPill, shape)
-            .border(higHairline(), colors.onSurface.copy(alpha = 0.45f), shape).padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        PrimaryNavTab.entries.forEach { tab ->
-            val selected = active == tab
-            Box(Modifier.weight(1f).defaultMinSize(minHeight = (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(40.dp))
-                .background(if (selected) colors.primary.copy(alpha = if (solidSurface) 1f else 0.86f) else Color.Transparent, shape)
-                .border(higHairline(), colors.onSurface.copy(alpha = if (selected) 0.55f else 0.30f), shape)
-                .selectable(selected, role = Role.Tab) { select(tab) }
-                .padding(horizontal = 4.dp),
-                contentAlignment = Alignment.Center) {
-                Text(tab.label, style = HigType.caption1, fontFamily = FontFamily.Monospace,
-                    color = if (selected) colors.onPrimary else colors.onSurface,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val liquid = liquidSurfaceActive()
+    val shape = if (liquid) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(2.dp)
+    val frame = if (liquid) Modifier else Modifier.border(higHairline(), colors.onSurface.copy(alpha = 0.45f), shape)
+    NavigationGlass(modifier.fillMaxWidth().selectableGroup(), shape) {
+        Row(
+            Modifier.fillMaxWidth().then(frame).padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            PrimaryNavTab.entries.forEach { tab ->
+                val selected = active == tab
+                val key = when {
+                    liquid && selected -> Modifier
+                        .navDroplet(visibility = 1f, cornerRadius = 100.dp)
+                    liquid -> Modifier
+                    else -> Modifier
+                        .background(if (selected) colors.primary.copy(alpha = if (solidSurface) 1f else 0.86f) else Color.Transparent, shape)
+                        .border(higHairline(), colors.onSurface.copy(alpha = if (selected) 0.55f else 0.30f), shape)
+                }
+                Box(
+                    Modifier.weight(1f).defaultMinSize(minHeight = (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(40.dp))
+                        .then(key)
+                        .selectable(selected, role = Role.Tab) { select(tab) }
+                        .padding(horizontal = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        tab.label, style = if (liquid) HigType.caption1.copy(shadow = GlassTextShadow) else HigType.caption1,
+                        fontFamily = FontFamily.Monospace,
+                        color = if (!selected) colors.onSurface else if (liquid) colors.primary else colors.onPrimary,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }

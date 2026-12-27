@@ -268,7 +268,7 @@ fun Modifier.higMaterial(
     val activeHaze = hazeState ?: LocalHigHazeState.current
     val policy = rememberHigSurfacePolicy()
     val finish = LocalSurfaceFinish.current
-    if (!finish.usesBlur) {
+    if (!finish.usesBlur || finish == app.dazzit.player.data.SurfaceFinish.LIQUID) {
         return@composed this.higLiquidGlass(LiquidGlassStyle.Overlay, shape, activeHaze)
     }
     val progress = blurProgress.coerceIn(0f, 1f)

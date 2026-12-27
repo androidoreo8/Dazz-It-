@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.GlassTextShadow
+import app.dazzit.player.ui.hig.glassIconShadow
+import app.dazzit.player.ui.hig.liquidSurfaceActive
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
@@ -52,11 +55,11 @@ fun EarmaginationPill(
             imageVector = Icons.Outlined.GraphicEq,
             contentDescription = null,
             tint = accent,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(16.dp).glassIconShadow(),
         )
         Text(
             text = label,
-            style = HigType.footnote.copy(fontWeight = FontWeight.SemiBold),
+            style = HigType.footnote.copy(fontWeight = FontWeight.SemiBold, shadow = if (liquidSurfaceActive()) GlassTextShadow else null),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

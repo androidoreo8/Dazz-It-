@@ -2,6 +2,9 @@ package app.dazzit.player.ui.hig
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.SheetValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -29,6 +33,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun PopupGlass(
+    modifier: Modifier,
+    shape: Shape,
+    content: @Composable () -> Unit,
+) {
+    if (liquidSurfaceActive()) {
+        NavigationGlass(
+            modifier = modifier,
+            shape = shape,
+            style = LiquidGlassStyle.Overlay,
+            hazeState = LocalLayerDepth.current?.backdrop,
+        ) { content() }
+    } else {
+        Box(modifier.higMaterial(HigMaterial.Thick, shape)) { content() }
+    }
+}
 
 /**
  * Apple HIG bottom sheet wrapper using continuous top corners, Regular material tint,
@@ -54,19 +76,41 @@ fun HigSheet(
     }
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
+    val liquid = liquidSurfaceActive()
+    val scope = rememberCoroutineScope()
     val childDepth = remember { LayerDepth() }
     TrackOverlay()
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier.focusBehind(5f, childDepth::amount),
+        modifier = modifier.focusBehind(5f, childDepth::amount).popupSource(childDepth),
         sheetState = sheetState,
         shape = shape,
-        containerColor = sheetContainerColor,
+        containerColor = if (liquid) Color.Transparent else sheetContainerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = scrimColor,
-        dragHandle = { HigGrabber() },
+        dragHandle = if (liquid) null else ({ HigGrabber() }),
         content = {
-            CompositionLocalProvider(LocalLayerDepth provides childDepth) {
-                content()
+            if (liquid) {
+                PopupGlass(Modifier.fillMaxWidth(), shape) {
+                    Column(Modifier.fillMaxWidth()) {
+                        val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
+                        HigGrabber(
+                            Modifier.align(Alignment.CenterHorizontally).clickable(
+                                onClickLabel = if (expand) "Expand sheet" else "Dismiss sheet",
+                            ) {
+                                scope.launch {
+                                    if (expand) sheetState.expand() else {
+                                        sheetState.hide()
+                                        if (!sheetState.isVisible) onDismissRequest()
+                                    }
+                                }
+                            },
+                        )
+                        CompositionLocalProvider(LocalLayerDepth provides childDepth) { content() }
+                    }
+                }
+            } else {
+                CompositionLocalProvider(LocalLayerDepth provides childDepth) { content() }
             }
         },
     )
@@ -115,7 +159,8 @@ fun HigOverlayDialog(
         onDismissRequest = onDismissRequest,
         properties = properties,
     ) {
-        Box(
+        PopupGlass(
+            shape = shape,
             modifier = modifier
                 .fillMaxWidth()
                 .graphicsLayer {
@@ -152,11 +197,10 @@ fun HigAlertDialog(
         modifier = modifier,
         shape = shape,
         properties = properties,
-    ) { progress ->
+    ) { _ ->
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .higMaterial(material = HigMaterial.Thick, shape = shape, blurProgress = progress)
                 .padding(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
