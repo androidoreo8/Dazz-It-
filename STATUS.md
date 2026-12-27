@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.15-nightly.4 - Adaptive launcher icon safe-zone fix (nightly, code 137)
+
+- Sized `ic_launcher_foreground.xml` from `108dp × 108dp` down to `72dp × 72dp` centered inside the adaptive icon canvas so the logo is no longer zoomed/clipped on Niagara Launcher, Samsung A04, Surfans F20 Pro Plus, or circular/squircle masks.
+
 ## v1.0.15-nightly.3 - Player dismissal, popup focus and dock glass
 
 Removed destination recession and pre-exit drag reset. Output shares the same window blur as other player sheets. Separated scrolling sources from dock glass, tuned material opacity and cached edge refraction, replaced the Daxx battery strip with a percentage and made tab selection neutral. Performance Mode bypasses heavy effects.
