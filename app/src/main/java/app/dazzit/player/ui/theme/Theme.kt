@@ -139,17 +139,17 @@ private val DazzitLightColors: ColorScheme = lightColorScheme(
     outlineVariant = LightOutlineVariant,
 )
 
-// Official SIL Open Font License (OFL) Geist Sans + Geist Mono as Dazz It!'s premium standard.
-// Mapped through the existing family symbols so every screen, HigType, and typography token inherits Geist instantly.
+// Official SIL Open Font License (OFL) Inter (static v21 weights) as Dazz It!'s main UI font.
+// Distinct TTF files per weight ensure crisp heading hierarchy across all Compose & Android API levels.
 val InterFontFamily = FontFamily(
-    Font(R.font.geist, FontWeight.Normal),
-    Font(R.font.geist, FontWeight.Medium),
-    Font(R.font.geist, FontWeight.SemiBold),
-    Font(R.font.geist, FontWeight.Bold),
-    Font(R.font.geist, FontWeight.ExtraBold),
+    Font(R.font.inter_regular, FontWeight.Normal),
+    Font(R.font.inter_medium, FontWeight.Medium),
+    Font(R.font.inter_semibold, FontWeight.SemiBold),
+    Font(R.font.inter_bold, FontWeight.Bold),
+    Font(R.font.inter_extrabold, FontWeight.ExtraBold),
 )
 
-// Compatibility aliases so existing screens inherit Geist Sans seamlessly without missing imports.
+// Compatibility aliases so existing screens inherit Inter seamlessly without missing imports.
 val SuseFontFamily = InterFontFamily
 val UbuntuSansFontFamily = InterFontFamily
 
