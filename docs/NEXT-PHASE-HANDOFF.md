@@ -5,6 +5,7 @@ Merges the `dabestakoh/ReChord` issue backlog and the Flick/ReChord gap review (
 Keep this list clean and concise so either Gemini Helium or Astra 6.3 can pick up any slice immediately.
 
 ## Rules Before Starting
+- **Budget & Orchestration (Current Run):** Do **everything** you can within the **100% 5-hour limit** (with **31% weekly limit** remaining). You may orchestrate if needed. **AGY is unavailable due to limits** — **only DeepSeek Free MAX (singular agent)** is available.
 - Do **not** start any item until owner finishes current-device testing and gives the go-ahead.
 - One writer per file; keep `rust-core/src/fidelity.rs` untouched as the sole `OutputStatus` authority.
 - Use `DESIGN.md` (including Section 7 Anti-Slop Checklist) + `apple-design` for any UI slice.
