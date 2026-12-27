@@ -20,6 +20,15 @@ import org.junit.Test
 
 class SurfaceMaterialTest {
     @Test
+    fun dropletWaitsForImpactAndRevealsContinuously() {
+        val samples = (0..100).map { app.dazzit.player.ui.components.dropletSpread(it / 100f) }
+        assertTrue(samples.take(61).all { it == 0f })
+        assertTrue(samples.zipWithNext().all { (a, b) -> a <= b })
+        assertTrue(samples[80] in 0.4f..0.6f)
+        assertEquals(1f, samples.last(), 0f)
+    }
+
+    @Test
     fun glassFinishesKeepDifferentLevelsOfClarity() {
         val finishes = listOf(SurfaceFinish.LIQUID, SurfaceFinish.PRISM, SurfaceFinish.ACRYLIC, SurfaceFinish.FROST)
         val opacity = finishes.map { resolveMaterialTintAlpha(it, 0.56f, 0.7f, true, false) }

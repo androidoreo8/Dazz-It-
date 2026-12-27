@@ -1,5 +1,9 @@
 # Status
 
+## Unreleased - Compact controls, popup edges, droplet entry and local playlist fix
+
+Shared dock collapse state across tabs. Compact controls follow the outer edge and hide the overlapping battery reading. Removed shadows behind translucent menus and dialogs. Droplet mode skips container resizing and reveals the default full-bleed cover through a feathered radial mask after impact. Fixed `Save Local Only` folder playlists disappearing from Library's Local and All tabs when Home is in Online mode (`buildCategoryItems` in `StitchChrome.kt`). Verified: `DazzitCoreTests` and `LibrarySelectionTest` passed (`BUILD SUCCESSFUL`). Verify transitions and frame pacing on device.
+
 ## v1.0.15-nightly.4 - Adaptive launcher icon safe-zone fix (nightly, code 137)
 
 - Sized `ic_launcher_foreground.xml` from `108dp × 108dp` down to `72dp × 72dp` centered inside the adaptive icon canvas so the logo is no longer zoomed/clipped on Niagara Launcher, Samsung A04, Surfans F20 Pro Plus, or circular/squircle masks.

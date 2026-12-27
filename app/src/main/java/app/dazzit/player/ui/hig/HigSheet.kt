@@ -123,9 +123,8 @@ fun HigOverlayDialog(
                     scaleX = scale.value
                     scaleY = scale.value
                     this.alpha = progress
-                    shadowElevation = (if (policy.solidSurface) 16.dp else 24.dp).toPx() * progress
                     this.shape = shape
-                    clip = false
+                    clip = true
                 },
         ) {
             content(1f)

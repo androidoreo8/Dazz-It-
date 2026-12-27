@@ -120,7 +120,6 @@ fun HigPopoverMenu(
         label = "higPopoverMenuAlpha",
     ) { shown -> if (shown) 1f else 0f }
 
-    val policy = rememberHigSurfacePolicy()
     val shape = remember { ContinuousRoundedShape(HigRadius.menu) }
     val origin = TransformOrigin(pivot, if (flipped) 1f else 0f)
 
@@ -137,9 +136,8 @@ fun HigPopoverMenu(
                     scaleY = scale
                     this.alpha = menuAlpha.coerceIn(0f, 1f)
                     transformOrigin = origin
-                    shadowElevation = (if (policy.solidSurface) 12.dp else 18.dp).toPx() * this.alpha
                     this.shape = shape
-                    clip = false
+                    clip = true
                 }
                 .width(256.dp),
         ) {

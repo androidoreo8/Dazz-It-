@@ -122,6 +122,7 @@ import app.dazzit.player.ui.components.FreeformEditableModule
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalSharedPlayerTransition
 import app.dazzit.player.ui.components.PaintDropletArtworkSplashReveal
+import app.dazzit.player.ui.components.dropletMask
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotifyCanvasBackdrop
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
@@ -356,48 +357,50 @@ fun XmbNowPlayingScreen(
             },
     ) {
         val defaultCfg = settings.defaultPlayerConfig
-        if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
-            trackUri = activeTrack?.uri,
-            isPlaying = uiState.isPlaying,
-            backdropStyle = settings.playerBackdropStyle,
-            coverUrl = activeTrack?.coverUrl,
-            fallbackKey = activeTrack?.id,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = defaultCfg.ambientBackdropAlpha },
-        )
-        SpotifyCanvasBackdrop(
-            canvasUrl = uiState.activeSpotifyCanvasUrl,
-            isPlaying = uiState.isPlaying,
-            opacity = settings.spotifyCanvasOpacity,
-            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (defaultCfg.showArtworkWaveOverlay) {
-            XmbSilkWaveBackdrop(
-                modifier = Modifier.fillMaxSize(),
-                alpha = 0.28f,
-            )
-        }
         val perfActive = PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value ||
             app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
         val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape
-        if (showBleedArtwork && !uiState.showLyrics) {
-            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                val bleedHeight = maxHeight * if (maxWidth > maxHeight) 0.68f else 0.58f
-                DazzleArtworkBleed(
-                    artworkUri = activeTrack?.uri,
-                    coverUrl = activeTrack?.coverUrl,
-                    contentDescription = activeTrack?.title ?: "Track artwork",
-                    artHeight = bleedHeight,
-                    featherFraction = 0.36f,
-                    washAlpha = defaultCfg.ambientBackdropAlpha.coerceIn(0.25f, 1.0f),
-                    isPerformance = perfActive,
+        Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
+            if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
+                trackUri = activeTrack?.uri,
+                isPlaying = uiState.isPlaying,
+                backdropStyle = settings.playerBackdropStyle,
+                coverUrl = activeTrack?.coverUrl,
+                fallbackKey = activeTrack?.id,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = defaultCfg.ambientBackdropAlpha },
+            )
+            SpotifyCanvasBackdrop(
+                canvasUrl = uiState.activeSpotifyCanvasUrl,
+                isPlaying = uiState.isPlaying,
+                opacity = settings.spotifyCanvasOpacity,
+                enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (defaultCfg.showArtworkWaveOverlay) {
+                XmbSilkWaveBackdrop(
+                    modifier = Modifier.fillMaxSize(),
+                    alpha = 0.28f,
                 )
             }
-        }
+            if (showBleedArtwork && !uiState.showLyrics) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    val bleedHeight = maxHeight * if (maxWidth > maxHeight) 0.68f else 0.58f
+                    DazzleArtworkBleed(
+                        artworkUri = activeTrack?.uri,
+                        coverUrl = activeTrack?.coverUrl,
+                        contentDescription = activeTrack?.title ?: "Track artwork",
+                        artHeight = bleedHeight,
+                        featherFraction = 0.36f,
+                        washAlpha = defaultCfg.ambientBackdropAlpha.coerceIn(0.25f, 1.0f),
+                        isPerformance = perfActive,
+                    )
+                }
+            }
 
+        }
         val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(

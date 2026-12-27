@@ -208,8 +208,8 @@ fun buildCategoryItems(
             t.codec.name.lowercase(Locale.US).contains(cleanQuery)
     }
 
-    val includeLocal = homeFeedMode != app.dazzit.player.data.HomeFeedMode.ONLINE
-    val includeOnline = homeFeedMode != app.dazzit.player.data.HomeFeedMode.LOCAL
+    val includeLocal = sourceFilter == app.dazzit.player.data.LibrarySourceFilter.LOCAL || homeFeedMode != app.dazzit.player.data.HomeFeedMode.ONLINE
+    val includeOnline = sourceFilter != app.dazzit.player.data.LibrarySourceFilter.LOCAL
 
     // Explicit Library source pills (Local / YouTube / Spotify) must override HomeFeedMode so
     // switching to Local never shows 0 tracks when HomeFeedMode is set to Online.
@@ -347,45 +347,43 @@ fun buildCategoryItems(
 
         LibraryCategory.PLAYLISTS -> {
             val trackById = queue.associateBy { it.id }
-            val customItems = if (!includeLocal) {
-                emptyList()
-            } else {
-                customPlaylists.mapNotNull { pl ->
-                    val plTracks = pl.trackIds.mapNotNull { trackById[it] }
-                    if (cleanQuery.isNotEmpty() &&
-                        !pl.name.lowercase(Locale.US).contains(cleanQuery) &&
-                        plTracks.none(trackMatchesQuery)
-                    ) {
-                        return@mapNotNull null
-                    }
-                    val overrideCover = playlistCoverOverrides[pl.id]
-                    val lead = (plTracks.firstOrNull() ?: EmptyPlaylistPlaceholderTrack.copy(title = pl.name))
-                        .let { if (!overrideCover.isNullOrBlank()) it.copy(coverUrl = overrideCover) else it }
-                    val sourceTag = when {
-                        pl.id.startsWith("ytm_") -> app.dazzit.player.data.LibrarySourceFilter.YOUTUBE
-                        pl.id.startsWith("sp_") -> app.dazzit.player.data.LibrarySourceFilter.SPOTIFY
-                        else -> app.dazzit.player.data.LibrarySourceFilter.LOCAL
-                    }
-                    LibraryBrowserItem(
-                        id = "custom_playlist_${pl.id}",
-                        title = pl.name,
-                        subtitle = "${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
-                        codecLabel = when (sourceTag) {
-                            app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> "YOUTUBE"
-                            app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> "SPOTIFY"
-                            else -> if (plTracks.isEmpty()) "LOCAL" else if (plTracks.all { it.codec.isLossless() }) "LOSSLESS" else "LOCAL"
-                        },
-                        isHiRes = plTracks.isNotEmpty() && plTracks.all { it.codec.isLossless() },
-                        durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
-                        bitrateLabel = if (plTracks.isEmpty()) "Local" else lead.format.formatted(),
-                        letter = pl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'P',
-                        primaryTrack = lead,
-                        tracks = plTracks,
-                        customPlaylistId = pl.id,
-                        playlistCoverKey = pl.id,
-                        sourceFilterTag = sourceTag,
-                    )
+            // Saved playlists belong to the Library. Filter by sourceTag below, independently
+            // of the Home feed, even when the current playback queue omits their tracks.
+            val customItems = customPlaylists.mapNotNull { pl ->
+                val plTracks = pl.trackIds.mapNotNull { trackById[it] }
+                if (cleanQuery.isNotEmpty() &&
+                    !pl.name.lowercase(Locale.US).contains(cleanQuery) &&
+                    plTracks.none(trackMatchesQuery)
+                ) {
+                    return@mapNotNull null
                 }
+                val overrideCover = playlistCoverOverrides[pl.id]
+                val lead = (plTracks.firstOrNull() ?: EmptyPlaylistPlaceholderTrack.copy(title = pl.name))
+                    .let { if (!overrideCover.isNullOrBlank()) it.copy(coverUrl = overrideCover) else it }
+                val sourceTag = when {
+                    pl.id.startsWith("ytm_") -> app.dazzit.player.data.LibrarySourceFilter.YOUTUBE
+                    pl.id.startsWith("sp_") -> app.dazzit.player.data.LibrarySourceFilter.SPOTIFY
+                    else -> app.dazzit.player.data.LibrarySourceFilter.LOCAL
+                }
+                LibraryBrowserItem(
+                    id = "custom_playlist_${pl.id}",
+                    title = pl.name,
+                    subtitle = "${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
+                    codecLabel = when (sourceTag) {
+                        app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> "YOUTUBE"
+                        app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> "SPOTIFY"
+                        else -> if (plTracks.isEmpty()) "LOCAL" else if (plTracks.all { it.codec.isLossless() }) "LOSSLESS" else "LOCAL"
+                    },
+                    isHiRes = plTracks.isNotEmpty() && plTracks.all { it.codec.isLossless() },
+                    durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
+                    bitrateLabel = if (plTracks.isEmpty()) "Local" else lead.format.formatted(),
+                    letter = pl.name.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: 'P',
+                    primaryTrack = lead,
+                    tracks = plTracks,
+                    customPlaylistId = pl.id,
+                    playlistCoverKey = pl.id,
+                    sourceFilterTag = sourceTag,
+                )
             }
             val smartBuckets = if (!includeLocal || effectiveQueue.isEmpty()) {
                 emptyList()
@@ -1074,7 +1072,7 @@ fun StitchMiniplayerCard(
                 )
             }
         }
-        val containerSharedMod = if (canShareMorph && animatedVisibilityScope != null) {
+        val containerSharedMod = if (canShareMorph && animatedVisibilityScope != null && sharedCtx.transitionStyle != MiniplayerTransitionStyle.PAINT_DROPLET) {
             with(sharedCtx.sharedTransitionScope) {
                 Modifier.sharedBounds(
                     sharedContentState = rememberSharedContentState(key = "player_container"),
@@ -1252,8 +1250,8 @@ fun StitchMiniplayerCard(
                 modifier = Modifier
                     .width(actionWidth)
                     .fillMaxHeight()
-                    .applePressScale(0.92f)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f))
+                    .applePressScale(0.92f)
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestShuffle() })
                     }
@@ -1302,8 +1300,8 @@ fun StitchMiniplayerCard(
                 modifier = Modifier
                     .width(actionWidth)
                     .fillMaxHeight()
-                    .applePressScale(0.92f)
                     .background(MaterialTheme.colorScheme.primary)
+                    .applePressScale(0.92f)
                     .pointerInput(Unit) {
                         detectTapGestures(onTap = { latestToggle() })
                     }
@@ -1454,8 +1452,11 @@ class ScrollChromeCollapseState(
     }
 }
 
+internal val LocalDockCollapse = androidx.compose.runtime.staticCompositionLocalOf<ScrollChromeCollapseState?> { null }
+
 @Composable
 fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState =
+    LocalDockCollapse.current ?:
     rememberSaveable(saver = ScrollChromeCollapseState.Saver) { ScrollChromeCollapseState() }
 
 /**
@@ -1795,7 +1796,7 @@ fun StitchPrimaryNavBar(
                     val inlineMod = Modifier
                         .width(inlineMiniWidth)
                         .fillMaxHeight()
-                        .padding(start = 4.dp, top = 2.dp, bottom = 2.dp)
+                        .padding(start = 4.dp)
                         .graphicsLayer {
                             alpha = ((effectiveCollapse - 0.10f) / 0.90f).coerceIn(0f, 1f)
                         }
@@ -1840,7 +1841,7 @@ fun StitchPrimaryNavBar(
             }
         }
 
-        if (showBatteryBar) {
+        if (showBatteryBar && effectiveCollapse <= 0.01f) {
             // Keep the optional battery reading without a tinted strip across the controls.
             Text(
                 text = "${batteryState.percent}%",
@@ -1885,7 +1886,7 @@ private fun StitchCompactNavMiniplayer(
     }
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
     val displayProgress = scrubProgressState.value ?: liveProgress
-    val cardShape = RoundedCornerShape(8.dp)
+    val cardShape = RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp, topEnd = 14.dp, bottomEnd = 14.dp)
     val navContainerBoundsSpec = remember(motion.enabled, motion.clampedSpeed) {
         if (!motion.enabled) {
             tween<Rect>(1)
@@ -1898,7 +1899,7 @@ private fun StitchCompactNavMiniplayer(
             )
         }
     }
-    val containerSharedMod = if (sharedCtx != null && animatedVisibilityScope != null) {
+    val containerSharedMod = if (sharedCtx != null && animatedVisibilityScope != null && sharedCtx.transitionStyle != MiniplayerTransitionStyle.PAINT_DROPLET) {
         with(sharedCtx.sharedTransitionScope) {
             Modifier.sharedBounds(
                 sharedContentState = rememberSharedContentState(key = "player_container"),
@@ -1922,8 +1923,7 @@ private fun StitchCompactNavMiniplayer(
     Row(
         modifier = modifier
             .then(containerSharedMod)
-            .higLiquidGlass(style = LiquidGlassStyle.MiniPlayer, shape = cardShape)
-            .clipToBounds()
+            .clip(cardShape)
             .testTag("nav_morphed_miniplayer"),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2035,8 +2035,8 @@ private fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .width(44.dp)
                 .fillMaxHeight()
-                .applePressScale(0.92f)
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.28f))
+                .applePressScale(0.92f)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestShuffle() })
                 }
@@ -2071,8 +2071,8 @@ private fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .width(48.dp)
                 .fillMaxHeight()
-                .applePressScale(0.92f)
                 .background(MaterialTheme.colorScheme.primary)
+                .applePressScale(0.92f)
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestToggle() })
                 }

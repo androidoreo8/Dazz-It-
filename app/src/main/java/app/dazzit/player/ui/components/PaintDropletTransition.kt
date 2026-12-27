@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -285,14 +286,15 @@ fun PaintDropletFlightOverlay(
     state: PaintDropletTransitionState,
     modifier: Modifier = Modifier,
 ) {
-    val p = state.progress
-    if (!state.isDropletRevealRunning() || p >= 0.62f) return
+    if (!state.isActive) return
 
     val palette = state.palette
     val sourceRect = state.sourceBoundsInRoot
     val targetRect = state.targetBoundsInRoot
 
     Canvas(modifier = modifier.fillMaxSize()) {
+        val p = state.progress
+        if (p >= 0.62f) return@Canvas
         val startCenter = sourceRect?.center ?: Offset(size.width * 0.14f, size.height * 0.84f)
         val endCenter = targetRect?.center ?: Offset(size.width * 0.50f, size.height * 0.38f)
         val dropHeight = min(size.height * 0.20f, max(84.dp.toPx(), (targetRect?.height ?: 240f) * 0.46f))
@@ -512,16 +514,32 @@ fun PaintDropletFlightOverlay(
     }
 }
 
-/**
- * Container rendered **inside the artwork slot, strictly behind hardware overlays** (CD hub ring,
- * CD smoked lid/glass, Vinyl spindle/tonearm, Cassette window/shell, Default & Cover Flow frames).
- *
- * When the Paint Droplet Morph is active:
- * - `progress < 0.52`: keeps the artwork hidden until the falling droplet lands visibly in front.
- * - `0.52 .. 1.00`: spreads a swirling radial splash of the artwork's major/minor paint tones
- *   clipped to the artwork's exact shape & size (`CircleShape` or `RoundedCornerShape`), then
- *   cleanly crossfades into the crisp track artwork at its configured [artworkAlpha].
- */
+/** The falling bead reaches its destination at 0.60. Reveal actual pixels from that point. */
+internal fun dropletSpread(progress: Float): Float = smoothstep(0.60f, 0.99f, progress)
+
+internal fun Modifier.dropletMask(state: PaintDropletTransitionState?, fullStage: Boolean = false): Modifier {
+    if (state == null || !state.isActive) return this
+    return graphicsLayer {
+        compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+    }.drawWithContent {
+        val spread = dropletSpread(state.progress)
+        if (spread <= 0f) return@drawWithContent
+        drawContent()
+        if (spread >= 1f) return@drawWithContent
+        val origin = if (fullStage) state.targetBoundsInRoot?.center ?: Offset(size.width * 0.5f, size.height * 0.38f)
+            else center
+        val reach = hypot(max(origin.x, size.width - origin.x), max(origin.y, size.height - origin.y))
+        val radius = (reach * spread * 1.22f).coerceAtLeast(1f)
+        drawRect(
+            brush = Brush.radialGradient(
+                0f to Color.White, 0.82f to Color.White, 1f to Color.Transparent,
+                center = origin, radius = radius,
+            ),
+            blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
+        )
+    }
+}
+
 @Composable
 fun PaintDropletArtworkSplashReveal(
     transitionState: PaintDropletTransitionState?,
@@ -532,119 +550,16 @@ fun PaintDropletArtworkSplashReveal(
     artworkContent: @Composable BoxScope.() -> Unit,
 ) {
     val clampedArtworkAlpha = artworkAlpha.coerceIn(0.10f, 1.0f)
-    val running = transitionState?.isDropletRevealRunning() == true
-    val p = transitionState?.progress ?: 1f
     val clipShape = if (isCircular) CircleShape else RoundedCornerShape(cornerRadius)
-
-    val artworkRevealAlpha = if (!running) {
-        clampedArtworkAlpha
-    } else {
-        smoothstep(0.62f, 0.95f, p) * clampedArtworkAlpha
-    }
-    val rotarySpinInDeg = if (running && transitionState?.playerUiStyle?.usesRotaryDiscMorph() == true) {
-        // Rotate artwork smoothly into phase-locked zero relative offset as the circular disc reveals
-        val spinEase = smoothstep(0.52f, 1.0f, p)
-        -180f * (1f - spinEase)
-    } else {
-        0f
-    }
-
-    Box(
-        modifier = modifier.clip(clipShape),
-    ) {
-        // Underlying track artwork with per-UI translucency, splash-coordinated reveal, and rotary phase-in
+    Box(modifier = modifier.clip(clipShape).dropletMask(transitionState)) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    alpha = artworkRevealAlpha
-                    rotationZ = rotarySpinInDeg
-                },
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                alpha = clampedArtworkAlpha
+                if (transitionState?.isActive == true && transitionState.playerUiStyle.usesRotaryDiscMorph()) {
+                    rotationZ = -180f * (1f - dropletSpread(transitionState.progress))
+                }
+            },
             content = artworkContent,
         )
-
-        // Behind-layer paint droplet impact & radial liquid spread (strictly inside the artwork shape!)
-        if (running && p >= 0.50f) {
-            val palette = transitionState!!.palette
-            val splashT = smoothstep(0.52f, 0.90f, p)
-            val veilFade = (1f - smoothstep(0.72f, 0.99f, p)).coerceIn(0f, 1f)
-            val rippleT = ((p - 0.52f) / 0.34f).coerceIn(0f, 1f)
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { rotationZ = rotarySpinInDeg * 0.65f },
-            ) {
-                val center = Offset(size.width * 0.5f, size.height * 0.5f)
-                val maxR = hypot(size.width * 0.5f, size.height * 0.5f) * 1.18f
-                val spreadR = maxR * (0.04f + 0.96f * splashT)
-
-                // Organic paint splash polygon with fluid harmonic lobes expanding radially
-                val lobeAmp = (1f - splashT) * 0.18f
-                val splashPath = Path()
-                val steps = 48
-                for (i in 0..steps) {
-                    val theta = (i.toFloat() / steps) * (2f * PI.toFloat())
-                    val harmonic = 1f + lobeAmp * (
-                        sin(theta * 5f + splashT * 3.1f) * 0.65f +
-                            cos(theta * 8f - splashT * 2.2f) * 0.35f
-                        )
-                    val r = spreadR * harmonic
-                    val px = center.x + cos(theta) * r
-                    val py = center.y + sin(theta) * r
-                    if (i == 0) splashPath.moveTo(px, py) else splashPath.lineTo(px, py)
-                }
-                splashPath.close()
-
-                val effectiveVeilAlpha = (veilFade * clampedArtworkAlpha.coerceAtLeast(0.45f)).coerceIn(0f, 1f)
-
-                // Primary expanding paint pool
-                drawPath(
-                    path = splashPath,
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            palette.highlight.copy(alpha = 0.88f * effectiveVeilAlpha),
-                            palette.dominant.copy(alpha = 0.96f * effectiveVeilAlpha),
-                            palette.secondary.copy(alpha = 0.92f * effectiveVeilAlpha),
-                            palette.deep.copy(alpha = 0.88f * effectiveVeilAlpha),
-                        ),
-                        center = center,
-                        radius = spreadR.coerceAtLeast(1f),
-                    ),
-                )
-
-                // Secondary marbled paint swirl crest
-                if (effectiveVeilAlpha > 0.04f) {
-                    val swirlR = spreadR * 0.72f
-                    val swirlOffset = Offset(
-                        center.x + cos(splashT * 2.8f) * spreadR * 0.14f,
-                        center.y + sin(splashT * 2.8f) * spreadR * 0.14f,
-                    )
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                palette.secondary.copy(alpha = 0.70f * effectiveVeilAlpha),
-                                Color.Transparent,
-                            ),
-                            center = swirlOffset,
-                            radius = swirlR.coerceAtLeast(1f),
-                        ),
-                        radius = swirlR.coerceAtLeast(1f),
-                        center = swirlOffset,
-                    )
-                }
-
-                // Water-drop impact shockwave ring
-                if (rippleT in 0.02f..0.98f) {
-                    val ringAlpha = (1f - rippleT) * 0.65f * clampedArtworkAlpha.coerceAtLeast(0.5f)
-                    drawCircle(
-                        color = palette.highlight.copy(alpha = ringAlpha),
-                        radius = (maxR * (0.08f + 0.88f * rippleT)).coerceAtLeast(1f),
-                        center = center,
-                        style = Stroke(width = (3.5.dp.toPx() * (1f - rippleT * 0.6f)).coerceAtLeast(1f)),
-                    )
-                }
-            }
-        }
     }
 }

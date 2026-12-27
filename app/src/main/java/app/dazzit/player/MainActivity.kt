@@ -890,6 +890,7 @@ class MainActivity : ComponentActivity() {
                     var wasPlayerExpandedForDroplet by remember { mutableStateOf(isPlayerExpanded) }
                     LaunchedEffect(
                         isPlayerExpanded,
+                        useDroplet,
                         uiState.settings.miniplayerTransitionStyle,
                         uiState.settings.playerUiStyle,
                         motion.enabled,
@@ -912,7 +913,7 @@ class MainActivity : ComponentActivity() {
                             }
                             paintDropletState.progress = 1f
                             paintDropletState.isActive = false
-                        } else if (!isPlayerExpanded) {
+                        } else {
                             paintDropletState.isActive = false
                             paintDropletState.progress = 1f
                         }
@@ -987,6 +988,7 @@ class MainActivity : ComponentActivity() {
 
                     CompositionLocalProvider(
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
+                        app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
                         LocalLayerDepth provides layerDepth,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
@@ -1578,7 +1580,7 @@ class MainActivity : ComponentActivity() {
                         val dismissProgress = (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
                         val sheetShape = app.dazzit.player.ui.hig.ContinuousRoundedShape(sheetRadiusDp)
-                        val canSharePlayerBounds = uiState.isMiniplayerVisible && activeTopTab != null
+                        val canSharePlayerBounds = uiState.isMiniplayerVisible && activeTopTab != null && !useDroplet
                         val sharedBoundsModifier = if (canSharePlayerBounds) {
                             with(this@SharedTransitionLayout) {
                                 Modifier.sharedBounds(

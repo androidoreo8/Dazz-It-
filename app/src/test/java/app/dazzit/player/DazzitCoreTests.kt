@@ -521,6 +521,24 @@ class DazzitCoreTests {
         assertEquals(1, playlistItems.size)
         assertEquals("pl_1", playlistItems.first().customPlaylistId)
         assertEquals(listOf("t2", "t1"), playlistItems.first().tracks.map { it.id })
+
+        // A local folder playlist must survive every Home mode, including Online.
+        for (mode in app.dazzit.player.data.HomeFeedMode.entries) {
+            for (source in app.dazzit.player.data.LibrarySourceFilter.entries) {
+                val saved = app.dazzit.player.ui.components.buildCategoryItems(
+                    queue = tracks,
+                    category = app.dazzit.player.ui.components.LibraryCategory.PLAYLISTS,
+                    sortDescending = false,
+                    customPlaylists = playlists,
+                    homeFeedMode = mode,
+                    sourceFilter = source,
+                ).second.filter { it.customPlaylistId == "pl_1" }
+                val visible = source == app.dazzit.player.data.LibrarySourceFilter.LOCAL ||
+                    source == app.dazzit.player.data.LibrarySourceFilter.ALL
+                assertEquals("$mode / $source", if (visible) 1 else 0, saved.size)
+                if (visible) assertEquals(listOf("t2", "t1"), saved.single().tracks.map { it.id })
+            }
+        }
     }
 
     @Test

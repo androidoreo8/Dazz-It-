@@ -26,6 +26,29 @@ class LibrarySelectionTest {
         assertEquals(tracks, mergeTracks(tracks, sequenceOf(track(2).copy(title = "duplicate"))))
     }
 
+    @Test fun localFolderPlaylistSurvivesReloadWithOnlineHome() = kotlinx.coroutines.runBlocking {
+        val tracks = listOf(track(3), track(1))
+        val state = MutableStateFlow(DazzitUiState(queue = tracks))
+        val repo = app.dazzit.player.data.PlaylistRepository(org.robolectric.RuntimeEnvironment.getApplication())
+        var requested = false
+        PlaylistEdits(state) { requested = true }.createPlaylist("Folder mix", tracks)
+        assertTrue(requested)
+        repo.save(state.value.customPlaylists)
+        val restored = repo.load()
+        assertEquals("Folder mix", restored.single().name)
+        for (filter in listOf(app.dazzit.player.data.LibrarySourceFilter.LOCAL, app.dazzit.player.data.LibrarySourceFilter.ALL)) {
+            val items = app.dazzit.player.ui.components.buildCategoryItems(
+                queue = tracks,
+                category = app.dazzit.player.ui.components.LibraryCategory.PLAYLISTS,
+                sortDescending = false,
+                customPlaylists = restored,
+                sourceFilter = filter,
+                homeFeedMode = app.dazzit.player.data.HomeFeedMode.ONLINE,
+            ).second
+            assertEquals(tracks, items.single { it.customPlaylistId == restored.single().id }.tracks)
+        }
+    }
+
     @Test fun importCombinesRepeatedNamesAndSavesOnlyCommittedState() {
         val state = MutableStateFlow(DazzitUiState())
         val writes = mutableListOf<List<String>>()
