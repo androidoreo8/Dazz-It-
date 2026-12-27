@@ -1,5 +1,12 @@
 # Status
 
+## v1.0.15-nightly.2 - P2 foundation batch (nightly, code 135)
+
+- **Playlist sorting (#151):** Added `PlaylistSorter.kt` + `PlaylistSorterTest.kt` (`7/7` passed) supporting `MANUAL`, `TITLE`, `ARTIST`, `ADDED_DATE`, `RELEASE_DATE`, and `DURATION` (asc/desc, undated last).
+- **Secure DNS / DoH config (#85):** Added `DnsOverHttpsConfig.kt` + `DnsOverHttpsConfigTest.kt` (opt-in, Cloudflare/Quad9/AdGuard/custom https validation).
+- **Unified playlist link parser:** Added `PlaylistLinkParser.kt` + `PlaylistLinkParserTest.kt` (`6/6` passed) for Spotify, Apple Music, Qobuz, Deezer, and YouTube Music playlist links.
+- **Surfans F20 Pro Plus wheel/D-pad check:** Confirmed `DapControls.kt` maps wheel/volume/D-pad keys cleanly; per-screen focus-ring visual audit on real DAP hardware remains pending.
+
 ## v1.0.15-nightly.1 - P1 foundation batch (nightly, code 134)
 
 - **Fullscreen lockscreen player:** Added `LockscreenPlayerActivity.kt` (registered in `AndroidManifest.xml`, API 27+ `setShowWhenLocked`/`setTurnScreenOn` with API 26 fallback, playback + unlock only).
