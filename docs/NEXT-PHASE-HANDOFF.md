@@ -14,7 +14,8 @@ Keep this list clean and concise so either Gemini Helium or Astra 6.3 can pick u
 
 | Priority | Feature | Source | Notes |
 | --- | --- | --- | --- |
-| P1 | **Fullscreen lockscreen player** | Owner | First task; opt-in toggle (`setShowWhenLocked` / `setTurnScreenOn`), playback controls only (no settings access without unlock), great for DAPs. |
+| P0 | **Optimize all Liquid Glass popup windows (fix 15–30 fps jank)** | Owner | **First task.** Pressing popups with Liquid Glass (e.g., **Pipeline** window) drops to 15–30 fps. Profile & eliminate redundant blur/recomposition/shader passes, cache layers where static, and complete any Liquid Glass UI fixes & upgrades **before** starting Lockscreen UI. |
+| P1 | **Fullscreen lockscreen player** | Owner | **Second place** (after all Liquid Glass UI fixes & upgrades). Opt-in toggle (`setShowWhenLocked` / `setTurnScreenOn`), playback controls only (no settings access without unlock), great for DAPs. |
 | P1 | **USB preferences per DAC** | Gap review | Direct USB, pipeline reporting, and app volume exist, but no saved direct mode or optional software-volume override per DAC. Test reconnect levels and fallback explanations before claiming parity. |
 | P1 | **Sort library & albums by full release date** | #92 / Gap review | Replace year-only sorting with full release date while preserving existing sort options. |
 | P1 | **Library indexing improvements** | Gap review | Artist splitting in lyrics does not give every credited artist a library entry. Quick, forced, and scheduled scans exist, but no immediate discovery on media changes. |
