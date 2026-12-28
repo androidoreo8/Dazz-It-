@@ -2386,6 +2386,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     val liveSt = _uiState.value
                     if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
                         scrobbleManager.onPositionProgress(currentActive, pos, effectiveDur)
+                        if (pos > 0) prefetchUpcomingStreamTrack(pos, effectiveDur)
                         val posState = PlaybackState.Playing(pos, effectiveDur)
                         corePlayer.updatePlaybackState(posState)
                         _uiState.update {
@@ -3478,6 +3479,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 val liveSt = _uiState.value
                 if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
                     scrobbleManager.onPositionProgress(currentActive, pos, effectiveDur)
+                    if (pos > 0) prefetchUpcomingStreamTrack(pos, effectiveDur)
                     val posState = PlaybackState.Playing(pos, effectiveDur)
                     corePlayer.updatePlaybackState(posState)
                     _uiState.update {
@@ -6627,15 +6629,31 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     }
 
-    private fun prefetchUpcomingStreamTrack() {
+    private var introRequest: Pair<String, String>? = null
+    private var introJob: Job? = null
+
+    @Synchronized
+    private fun prefetchUpcomingStreamTrack(position: Long = 0, duration: Long = 0) {
         val st = _uiState.value
-        val nextVideoId = st.upNextQueue.firstOrNull { !it.videoId.isNullOrBlank() }?.videoId
-            ?: st.savedTracks.firstOrNull { it.id != st.activeTrack?.id && !it.videoId.isNullOrBlank() }?.videoId
-            ?: return
-        val opts = st.streaming
+        val current = st.activeTrack?.id ?: return
+        if (position == 0L) {
+            introRequest = null
+            introJob?.cancel()
+        } else if (!st.automixStatus.enabled || !streamCueDue(position, duration)) return
+        if (st.stopAfterTrackId == current) return
+        val id = transitionPreview.peek(st, current, smartMemory)?.videoId?.takeIf { it.isNotBlank() } ?: return
         val session = musicLogin.session
-        viewModelScope.launch(Dispatchers.IO) {
-            songs.prefetchStream(nextVideoId, opts, session)
+        val opts = st.streaming
+        if (position == 0L) {
+            viewModelScope.launch(Dispatchers.IO) { songs.prefetchStream(id, opts, session) }
+            return
+        }
+        val request = current to id
+        if (introRequest == request) return
+        introRequest = request
+        introJob?.cancel()
+        introJob = viewModelScope.launch(Dispatchers.IO) {
+            songs.prefetchStream(id, opts, session, bufferIntro = true)
         }
     }
 

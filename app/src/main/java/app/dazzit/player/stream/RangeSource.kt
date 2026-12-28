@@ -28,17 +28,28 @@ private fun range(url: String, start: Long, count: Int): Pair<Long, ByteArray>? 
     } finally { c.disconnect() }
 }
 
+internal fun streamCueDue(positionMs: Long, durationMs: Long): Boolean =
+    durationMs > 0 && positionMs in 1L until durationMs &&
+        durationMs - positionMs <= maxOf(35_000L, durationMs / 4)
+
+internal class StreamIntro(val url: String, val length: Long, val bytes: ByteArray)
+
+internal fun warmIntro(stream: Stream): StreamIntro? =
+    range(stream.url, 0, 8 * BLOCK)?.let { (length, bytes) -> StreamIntro(stream.url, length, bytes) }
+
 internal fun openRanges(
     stream: Stream,
     mode: CacheMode,
     temp: File,
     targetBufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
+    intro: StreamIntro? = null,
 ): ReadAhead? {
     if (mode == CacheMode.FULL) return null
     val before = System.nanoTime()
-    val (length, first) = range(stream.url, 0, BLOCK) ?: return null
+    val warm = intro?.takeIf { it.url == stream.url }
+    val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream.url, 0, BLOCK) ?: return null
     val window = BufferWindow(mode, stream.kbps, targetBufferSeconds)
-    window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
+    if (warm == null) window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
     return ReadAhead(File(temp, "audio"), length, window, first, { start, count ->
         val response = range(stream.url, start, count)
         if (response == null || response.first != length) throw IOException("Range unavailable")

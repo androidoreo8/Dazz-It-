@@ -55,10 +55,12 @@ internal class ReadAhead(
     private var publish: (() -> Unit)? = null
 
     init {
-        require(first.size.toLong() == minOf(length, BLOCK.toLong()))
+        require(first.isNotEmpty() && first.size <= length &&
+            (first.size.toLong() == length || first.size % BLOCK == 0))
         disk.setLength(0)
         disk.write(first)
-        ready[0] = true
+        filled = (first.size - 1) / BLOCK + 1
+        ready.fill(true, 0, filled)
         thread(name = "Song prefetch", isDaemon = true) { download() }
     }
 

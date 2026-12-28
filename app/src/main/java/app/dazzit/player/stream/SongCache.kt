@@ -21,6 +21,7 @@ class SongCache(
 ) {
     private val root = File(context.cacheDir, "songs")
     private val prefs = context.getSharedPreferences("stream", Context.MODE_PRIVATE)
+    private var intro: StreamIntro? = null
     @Volatile private var epoch = 0L
     @Volatile var settings = StreamSettings(
         preferred = Resolver.entries.find { it.name == prefs.getString("resolver", "") } ?: Resolver.InnerTube,
@@ -54,6 +55,7 @@ class SongCache(
     @Synchronized fun trim(limit: Int = settings.limitGb) {
         if (limit == 0) {
             epoch++
+            intro = null
             for (dir in entries()) dir.deleteRecursively()
             return
         }
@@ -81,11 +83,16 @@ class SongCache(
     /**
      * Warms the resolved stream URL in memory for an upcoming YouTube track so switching is near-instant.
      */
-    internal fun prefetchStream(videoId: String, options: StreamSettings, session: InnerTubeSession? = null) {
+    internal fun prefetchStream(videoId: String, options: StreamSettings, session: InnerTubeSession? = null, bufferIntro: Boolean = false) {
         if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return
         if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
         runCatching {
-            options.resolve { resolver -> resolveStream(videoId, resolver, session) }
+            val generation = epoch
+            val stream = options.resolve { resolver -> resolveStream(videoId, resolver, session) }
+            if (bufferIntro && options.mode != CacheMode.FULL) {
+                val bytes = warmIntro(stream)
+                synchronized(this) { if (generation == epoch) intro = bytes }
+            }
         }
     }
 
@@ -131,7 +138,10 @@ class SongCache(
             var reader: ReadAhead? = null
             var handedOff = false
             try {
-                reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds())
+                val warm = synchronized(this) {
+                    intro?.takeIf { it.url == stream.url }?.also { intro = null }
+                }
+                reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm)
                 if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job)
                 val extractor = MediaExtractor()
                 val format = try {
