@@ -1,8 +1,8 @@
 # Status
 
-## v1.0.16-nightly.8 (149) — resume here
+## v1.0.16-nightly.8 (149) — published prerelease
 
-148 passed CI but crashed on Android 17 with a VerifyError in LocalAudioEngine.playUri. Do not publish .7. Build 149 protects this class from R8 optimization. Verify the GitHub APK on the emulator before publishing .8. DESIGN.md includes the UI Craft and Living Page review guidance.
+148 passed CI but crashed on Android 17 with a VerifyError in LocalAudioEngine.playUri. Do not publish .7. Build 149 protects this class from R8 optimization. Main and tag CI passed; both APKs attached. ARMv8 SHA-256 matched GitHub and the APK updated 148 and cold-started to shell selection on the Android 17 emulator. ARMv7 startup and physical playback remain untested. DESIGN.md includes the UI Craft and Living Page review guidance. Fixes only until hardware testing supports beta.
 
 ## v1.0.16-nightly.7 (148) — rejected draft, historical notes
 
