@@ -95,6 +95,11 @@ data class DixxitMixConfig(
     val clampedEntryOffsetMs: Long get() = song2EntryOffsetMs.coerceIn(0L, (mixDurationMs - 100L).coerceAtLeast(0L))
     val pairKey: String get() = pairKeyOf(song1Id, song2Id)
 
+    /** Speed Song 2 plays at when it enters, within what the engine allows. */
+    val nextStartSpeed: Float
+        get() = computeTempoRatios(song1Bpm, song2Bpm, tempoMode, clampedEntryOffsetMs.toFloat() / mixDurationMs)
+            .second.coerceIn(0.75f, 1.35f)
+
     /**
      * Evaluates instantaneous gains, tempo multipliers, and active overlap band mutes
      * at Song 1 playback position [song1PosMs].

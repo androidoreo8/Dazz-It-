@@ -69,6 +69,9 @@ data class AutomixStatus(
     val preset: DixxitPreset = DixxitPreset.CLUB_BASS_SWAP,
     val outroCueMs: Long? = null,
     val buffering: Boolean = false,
+    /** Speed the next song starts at so its beat matches, 1 for unchanged. */
+    val nextSpeed: Float? = null,
+    val mixLengthMs: Long? = null,
 )
 
 /**

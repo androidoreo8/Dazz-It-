@@ -467,7 +467,7 @@ fun SeekbarWithVolumeHud(
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
     seekbarFollowPlayhead: Boolean = true,
-    outroCueMs: Long? = null,
+    mixStatus: app.dazzit.player.core.AutomixStatus? = null,
     bufferedFraction: Float = 0f,
 ) {
     val motion = LocalDazzitMotion.current
@@ -547,8 +547,8 @@ fun SeekbarWithVolumeHud(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Box(Modifier.fillMaxWidth().mixCueTick(
-                outroCueMs, durationMs, progress,
+            Box(Modifier.fillMaxWidth().mixCueGlow(
+                mixStatus?.outroCueMs, durationMs, progress,
                 centered = seekbarStyle == SeekbarStyle.CENTERED_WAVE && seekbarFollowPlayhead,
             )) {
                 when (seekbarStyle) {
@@ -580,12 +580,16 @@ fun SeekbarWithVolumeHud(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = formatDurationMs(shownMs),
                     style = MonoMdStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
+                Box(Modifier.weight(1f).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+                    if (mixStatus != null) app.dazzit.player.ui.components.MixStatusLine(mixStatus, positionMs)
+                }
                 Text(
                     text = if (showRemainingTime && durationMs > 0L) {
                         "-${formatDurationMs((durationMs - shownMs).coerceAtLeast(0L))}"

@@ -365,9 +365,6 @@ fun CoverFlowNowPlayingScreen(
                             showCodecBadge = settings.showAudioCodecBadge,
                             onClick = { showInfoSheet = true },
                         )
-                        if (uiState.isPlaying) app.dazzit.player.ui.components.AutomixPhasePill(
-                            status = uiState.automixStatus,
-                        )
                         if (!adaptive.isTinyScreen) {
                             IconButton(
                                 onClick = onNavigateSettings,
@@ -525,7 +522,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
-                                outroCueMs = uiState.automixStatus.outroCueMs,
+                                mixStatus = uiState.automixStatus,
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
                                 volume = uiState.volume,
@@ -711,7 +708,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
-                                outroCueMs = uiState.automixStatus.outroCueMs,
+                                mixStatus = uiState.automixStatus,
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
                                 volume = uiState.volume,

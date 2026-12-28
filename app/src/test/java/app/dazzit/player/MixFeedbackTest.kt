@@ -5,6 +5,9 @@ import app.dazzit.player.core.AutomixStatus
 import app.dazzit.player.core.CamelotKey
 import app.dazzit.player.core.MixCueCache
 import app.dazzit.player.core.TrackMixProfile
+import app.dazzit.player.data.DixxitMixConfig
+import app.dazzit.player.data.DixxitPreset
+import app.dazzit.player.data.DixxitTempoMode
 import app.dazzit.player.ui.components.mixNotice
 import app.dazzit.player.ui.screens.cuePosition
 import org.junit.Assert.*
@@ -34,17 +37,35 @@ class MixFeedbackTest {
     @Test fun noticesFollowEngineReadiness() {
         val idle = AutomixStatus(enabled = true)
         assertNull(idle.mixNotice())
-        assertNull(idle.copy(ready = true).mixNotice())
-        assertEquals("Analyzing Mix...", idle.copy(nextAnalyzing = true).mixNotice())
-        assertEquals("Buffering Mix...", idle.copy(buffering = true).mixNotice())
-        assertEquals("Mix Ready ? -0:09", idle.copy(ready = true, startsInSec = 9).mixNotice())
-        assertEquals("AutoMixing", idle.copy(inMix = true, ready = true).mixNotice())
+        assertNull(AutomixStatus(bpmFrom = 131f).mixNotice())
+        assertEquals("MixxIt! · 131 BPM · next: waiting", idle.copy(bpmFrom = 131f).mixNotice())
+        assertEquals("MixxIt! · 119 BPM · next: analyzing…", idle.copy(bpmFrom = 119f, nextAnalyzing = true).mixNotice())
+        assertEquals("MixxIt! · next: loading…", idle.copy(buffering = true).mixNotice())
+        assertEquals("MixxIt! · ready · 115 → 131 BPM", idle.copy(bpmFrom = 115f, bpmTo = 131f).mixNotice())
         assertNull(idle.copy(inMix = true, handedOver = true).mixNotice())
+    }
+
+    @Test fun theMixCountsDownToItsCue() {
+        val plan = AutomixStatus(
+            enabled = true, ready = true, bpmFrom = 120f, bpmTo = 109.3f, outroCueMs = 160_000L,
+            preset = DixxitPreset.SMOOTH_BLEND, nextSpeed = 1.098f, mixLengthMs = 8_000L,
+        )
+        assertEquals("MixxIt! · mixing in 128 s · next at 1.098×", plan.mixNotice(32_000L))
+        assertEquals("MixxIt! · mixing in 9 s · 120 → 109 BPM", plan.mixNotice(151_500L))
+        assertEquals("MixxIt! · filter mix in 128 s · 4 bars", plan.copy(preset = DixxitPreset.FILTER_RIDE, nextSpeed = 1f).mixNotice(32_000L))
+        assertEquals("MixxIt! · crossfading · 6 s left", plan.copy(inMix = true, progress = 0.25f).mixNotice(162_000L))
+    }
+
+    @Test fun nextSongSpeedMatchesTheMixPlan() {
+        val plan = DixxitMixConfig(song1Id = "a", song2Id = "b", song1Bpm = 120f, song2Bpm = 100f)
+        assertEquals(1.2f, plan.copy(tempoMode = DixxitTempoMode.LOCK_SONG_1).nextStartSpeed, 0.001f)
+        assertEquals(1f, plan.copy(tempoMode = DixxitTempoMode.ORIGINAL).nextStartSpeed, 0.001f)
     }
 
     @Test fun cueMatchesTheWaveViewport() {
         assertNull(cuePosition(null, 100, 0f, false))
         assertNull(cuePosition(95, 100, 0f, true))
+        assertNull(cuePosition(95, 100, 0.96f, false))
         assertEquals(0.95f, cuePosition(95, 100, 0f, false)!!, 0.001f)
         assertEquals(0.5f, cuePosition(95, 100, 0.95f, true)!!, 0.001f)
     }

@@ -456,13 +456,6 @@ internal fun AnalogNowPlayingShell(
                                     onClick = { showInfoSheet = true },
                                 )
                             }
-                            if (uiState.isPlaying) app.dazzit.player.ui.components.AutomixPhasePill(
-                                status = uiState.automixStatus,
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .padding(top = 8.dp)
-                                    .zIndex(3f),
-                            )
 
                             val stageTopPad = when {
                                 unclippedFullScreenStage -> 0.dp
@@ -664,7 +657,7 @@ internal fun AnalogNowPlayingShell(
                     FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                     Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                         SeekbarWithVolumeHud(
-                            outroCueMs = uiState.automixStatus.outroCueMs,
+                            mixStatus = uiState.automixStatus,
                             positionMs = uiState.positionMs,
                             durationMs = uiState.durationMs,
                             volume = uiState.volume,

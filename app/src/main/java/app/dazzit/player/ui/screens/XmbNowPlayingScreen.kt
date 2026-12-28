@@ -509,12 +509,6 @@ fun XmbNowPlayingScreen(
                                     .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                             )
 
-                            if (uiState.isPlaying) app.dazzit.player.ui.components.AutomixPhasePill(
-                                status = uiState.automixStatus,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(bottom = if (uiState.activeLyrics != null) 78.dp else 20.dp),
-                            )
 
                             // Subtle 2-line synced lyric preview anchored cleanly in the gradient fade
                             BottomLyricsCaptionStrip(
@@ -712,7 +706,7 @@ fun XmbNowPlayingScreen(
                 FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                 Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                     SeekbarWithVolumeHud(
-                        outroCueMs = uiState.automixStatus.outroCueMs,
+                        mixStatus = uiState.automixStatus,
                         positionMs = uiState.positionMs,
                         durationMs = uiState.durationMs,
                         volume = uiState.volume,

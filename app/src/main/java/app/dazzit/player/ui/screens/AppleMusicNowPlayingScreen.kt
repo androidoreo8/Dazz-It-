@@ -263,14 +263,6 @@ fun AppleMusicNowPlayingScreen(
             .testTag("apple_music_player_screen"),
     ) {
         // Solid tonal backing gradient + living Cider/Diffuse backdrop behind controls
-        if (uiState.isPlaying) app.dazzit.player.ui.components.AutomixPhasePill(
-            status = uiState.automixStatus,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .statusBarsPadding()
-                .padding(top = 12.dp)
-                .zIndex(6f),
-        )
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -570,7 +562,10 @@ fun AppleMusicNowPlayingScreen(
                         },
                         tint = elementColors.primaryAccent,
                         trackColor = Color.White.copy(alpha = 0.24f),
-                        modifier = Modifier.mixCueTick(uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 10).testTag("apple_music_seekbar"),
+                        modifier = Modifier.mixCueGlow(
+                            uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 10,
+                            glowHeight = 14.dp, color = elementColors.primaryAccent,
+                        ).testTag("apple_music_seekbar"),
                     )
                 }
                 Row(
@@ -600,6 +595,12 @@ fun AppleMusicNowPlayingScreen(
                         color = Color.White.copy(alpha = 0.70f),
                     )
                 }
+                app.dazzit.player.ui.components.MixStatusLine(
+                    status = uiState.automixStatus,
+                    positionMs = uiState.positionMs,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                    color = Color.White.copy(alpha = 0.70f),
+                )
             }
             }
 

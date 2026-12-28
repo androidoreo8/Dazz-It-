@@ -1573,6 +1573,8 @@ class LocalAudioEngine(
                                                     keyTo = k2Label,
                                                     preset = cfg.preset,
                                                     outroCueMs = cfg.mixStartMs,
+                                                    nextSpeed = cfg.nextStartSpeed,
+                                                    mixLengthMs = cfg.mixDurationMs,
                                                     buffering = isBufferingMix,
                                                 )
                                             )
@@ -1657,6 +1659,8 @@ class LocalAudioEngine(
                                                             progress = p,
                                                             preset = cfg.preset,
                                                             outroCueMs = cfg.mixStartMs,
+                                                            nextSpeed = cfg.nextStartSpeed,
+                                                            mixLengthMs = cfg.mixDurationMs,
                                                             buffering = false,
                                                         )
                                                     )
