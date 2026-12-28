@@ -539,7 +539,6 @@ class LocalAudioEngine(
             var activeCodec: MediaCodec? = null
             var preloaded: PreloadedSource? = null
             var activeStream = streamSource
-            var openingStream: android.media.MediaDataSource? = null
             var stopDeckOnExit: (() -> Unit)? = null
             var track: AudioTrack? = null
             var resolvedUsbSink: UsbDirectStreamSink? = usbDirectSink
@@ -749,10 +748,11 @@ class LocalAudioEngine(
                     // Adjacent CUE slices already have a live decoder on this file.
                     if (activeCueEnd > 0 && candidate.uri == activeUri &&
                         kotlin.math.abs(candidate.cueStartMs - activeCueEnd) <= 250L) return
-                    openingStream = if (candidate.progressive) gaplessBridge.claimStream(candidate) ?: return else null
-                    val nextOpened = openDecoderForUri(candidate.uri, openingStream) ?: run {
-                        openingStream?.close()
-                        openingStream = null
+                    val claimedStream = if (candidate.progressive) gaplessBridge.claimStream(candidate) else null
+                    if (candidate.progressive && claimedStream == null) return
+                    val nextOpened = openDecoderForUri(candidate.uri, claimedStream)
+                    if (nextOpened == null) {
+                        claimedStream?.close()
                         return
                     }
                     val (nextExt, nextCodec, nextFmt) = nextOpened
@@ -772,6 +772,7 @@ class LocalAudioEngine(
                     if (!automixAllowed && (nextSr != sampleRate || nextCh != channels || nextEnc != pcmEncoding)) {
                         runCatching { nextCodec.stop(); nextCodec.release() }
                         runCatching { nextExt.release() }
+                        claimedStream?.close()
                         return
                     }
                     val rawNextDur = if (nextFmt.containsKey(MediaFormat.KEY_DURATION)) {
@@ -795,7 +796,7 @@ class LocalAudioEngine(
                     }
                     preloaded = PreloadedSource(
                         candidate = candidate,
-                        source = openingStream,
+                        source = claimedStream,
                         extractor = nextExt,
                         codec = nextCodec,
                         durationMs = nextDur,
@@ -803,7 +804,6 @@ class LocalAudioEngine(
                         channels = nextCh,
                         pcmEncoding = nextEnc,
                     )
-                    openingStream = null
                 }
 
                 val bufferInfo = MediaCodec.BufferInfo()
@@ -1881,7 +1881,6 @@ class LocalAudioEngine(
                 if (automixBridge != null) {
                     automixBridge.onStatus(app.dazzit.player.core.AutomixStatus(enabled = automixBridge.isEnabled()))
                 }
-                openingStream?.close()
                 activeStream?.close()
                 isPlayingFlag.set(false)
                 resolvedUsbSink?.closeQuietly()

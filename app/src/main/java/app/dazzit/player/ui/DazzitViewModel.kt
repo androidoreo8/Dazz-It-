@@ -968,6 +968,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         markStartupComponentReady()
     }
 
+    private val streamDeck = java.util.concurrent.atomic.AtomicReference<StreamDeck?>()
+    private var introRequest: Pair<String, String>? = null
+    private var introJob: Job? = null
+
     init {
         runCatching { corePlayer.setObserver(observer) }
         runCatching { UiSoundEngine.init(application) }
@@ -1405,7 +1409,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         clearStreamDeck()
     }
 
-    private val streamDeck = java.util.concurrent.atomic.AtomicReference<StreamDeck?>()
     private fun clearStreamDeck() {
         streamDeck.getAndSet(null)?.close()
     }
@@ -6683,9 +6686,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
 
     }
-
-    private var introRequest: Pair<String, String>? = null
-    private var introJob: Job? = null
 
     @Synchronized
     private fun prefetchUpcomingStreamTrack(position: Long = 0, duration: Long = 0) {

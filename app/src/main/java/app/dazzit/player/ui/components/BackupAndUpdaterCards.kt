@@ -103,7 +103,7 @@ fun PerformanceAndFpsSettingsCard(
     refreshRateTarget: DisplayRefreshRateTarget,
     onToggleDeepPerformance: (Boolean) -> Unit,
     onSelectRefreshRate: (DisplayRefreshRateTarget) -> Unit,
-    liquidGlassEnabled: Boolean = true,
+    liquidGlassEnabled: Boolean = false,
     glassTransparency: Float = 0.7f,
     onSelectFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit = {},
     onSelectWoodSpecies: (app.dazzit.player.data.WoodSpecies) -> Unit = {},

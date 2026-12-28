@@ -495,7 +495,7 @@ internal fun liquidSurfaceActive(): Boolean = LocalSurfaceFinish.current == Surf
 val LocalSurfaceFinish = staticCompositionLocalOf { SurfaceFinish.LIQUID }
 
 /** Global surface effects toggle across both app shells. */
-val LocalLiquidGlassEnabled = staticCompositionLocalOf { true }
+val LocalLiquidGlassEnabled = staticCompositionLocalOf { false }
 
 /** Global opacity multiplier (`0.2f..1.0f`, default `0.7f`) shared across translucent/glass modes. */
 val LocalGlassTransparency = staticCompositionLocalOf { 0.7f }
