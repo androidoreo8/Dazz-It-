@@ -112,7 +112,7 @@ internal fun SideLyrics(state: app.dazzit.player.ui.DazzitUiState, seek: (Long) 
             lyricsBehavior = settings.lyricsBehavior, lyricsOffsetMs = settings.lyricsOffsetMs,
             fontScale = settings.lyricsFontScale, centerAligned = settings.lyricsCenterAligned,
             autoRomanize = settings.autoRomanizeLyrics, swapRomanizationAsMain = settings.swapRomanizationAsMain,
-            onSeekTo = seek, onLoadLrcFile = {},
+            onSeekTo = seek, onLoadLrcFile = {}, artworkAlreadyVisible = true,
         )
     }
 }

@@ -2,6 +2,8 @@
 
 ## v1.0.16-nightly.9 (150) — candidate
 
+Lyrics animation settings include replayable Rise and glow, Shimmer sweep, Word lift and Plain sweep previews. Dazzle Flow and Spotlight animate words within fixed line breaks. Check word timing, line-only timing, reduced motion and playback on hardware. Normal Android output gain is unchanged.
+
 Split landscape players use equal halves, center mini lyrics over the left stage, and show the selected full lyrics on the right during control fade when lyrics are available. Transport spacing accounts for Queue, Mode, Play and navigation. Verify narrow layouts, tap to restore, and full-screen exceptions on device.
 
 Vinyl and Flow have separate Match artwork color toggles for translucent discs, default on. Both Vinyl deck variations share the Vinyl setting. Cluster uses thumbnail-first loading, a separate prefetch ring and a single transform per cover. Check cold-cache swipes and frame timing with a real library; no measured FPS claim.

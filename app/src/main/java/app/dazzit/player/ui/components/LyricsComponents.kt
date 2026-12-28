@@ -110,7 +110,13 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsBehaviorMode
@@ -451,6 +457,7 @@ fun CanvasLyricsStage(
     modifier: Modifier = Modifier,
     /** Off when the caller already animates the stage into place. */
     animateEntrance: Boolean = true,
+    artworkAlreadyVisible: Boolean = false,
 ) {
     if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
         val msg = remember(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed) {
@@ -782,12 +789,27 @@ fun CanvasLyricsStage(
                             lyricsBehavior.singleLineOnly ||
                             animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE
 
+                        val wordStyle = when {
+                            animationStyle.isWordEffect -> animationStyle
+                            lyricsBehavior.wordSweepEnabled || lyricsBehavior.mode == LyricsBehaviorMode.WORD_SWEEP ->
+                                LyricsAnimationStyle.PLAIN_SWEEP
+                            else -> null
+                        }
+                        // Read the interpolated position only during drawing. Keep paused seeks exact.
+                        val wordPosition: State<Long> = if (animateEntry && isPlaying && lyrics.isSynced &&
+                            (wordStyle != null || animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
+                                lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE) &&
+                            animationStyle != LyricsAnimationStyle.JAPANESE_KARAOKE &&
+                            animationStyle != LyricsAnimationStyle.MELODY_KARAOKE
+                        ) {
+                            rememberSmoothKaraokePositionMs(effectivePosMs, isPlaying, globalOffsetMs = 0)
+                        } else rememberUpdatedState(effectivePosMs)
                         Box(modifier = Modifier.fillMaxSize()) {
                             when {
                                 !autoScrollLockedOff && lyrics.isSynced && (animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
                                     animationStyle == LyricsAnimationStyle.CUE_CARDS ||
                                     animationStyle == LyricsAnimationStyle.TELETYPE) -> {
-                                    PhraseStage(track, lyrics, displayActiveLineIdx, effectivePosMs, fontScale,
+                                    PhraseStage(track, lyrics, displayActiveLineIdx, effectivePosMs, wordPosition, fontScale,
                                         animationStyle, lyricsWindowStyle, autoRomanize, swapRomanizationAsMain,
                                         romanizedLinesMap, animateEntry, lyricsBehavior.singleLineOnly) {
                                         onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L))
@@ -822,9 +844,10 @@ fun CanvasLyricsStage(
 
                                 lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
                                     CinemaLyricsViewport(
+                                        wordStyle = wordStyle,
+                                        wordPosition = wordPosition,
                                         lyrics = lyrics,
                                         activeLineIdx = displayActiveLineIdx,
-                                        effectivePosMs = effectivePosMs,
                                         fontScale = fontScale,
                                         autoRomanize = autoRomanize,
                                         swapRomanizationAsMain = swapRomanizationAsMain,
@@ -837,6 +860,8 @@ fun CanvasLyricsStage(
 
                                 lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE -> {
                                     KaraokeStageViewport(
+                                        wordStyle = wordStyle,
+                                        wordPosition = wordPosition,
                                         lyrics = lyrics,
                                         activeLineIdx = displayActiveLineIdx,
                                         effectivePosMs = effectivePosMs,
@@ -851,6 +876,8 @@ fun CanvasLyricsStage(
 
                                 effectiveSingleLine -> {
                                     MinimalSingleLineViewport(
+                                        wordStyle = wordStyle,
+                                        wordPosition = wordPosition,
                                         lyrics = lyrics,
                                         activeLineIdx = displayActiveLineIdx,
                                         effectivePosMs = effectivePosMs,
@@ -867,7 +894,7 @@ fun CanvasLyricsStage(
                                 else -> {
                                     if (lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE) {
                                         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-                                            val sideBySide = maxWidth >= 560.dp
+                                            val sideBySide = !artworkAlreadyVisible && maxWidth >= 560.dp
                                             val listComposable: @Composable (Modifier) -> Unit = { listMod ->
                                                 Box(modifier = listMod) {
                                                     MultiLineLyricsListViewport(
@@ -875,12 +902,12 @@ fun CanvasLyricsStage(
                                                         listState = lyricsListState,
                                                         scrollLine = effectiveScrollLineIdx,
                                                         activeLineIdx = displayActiveLineIdx,
-                                                        effectivePosMs = effectivePosMs,
+                                                        wordPosition = wordPosition,
                                                         controlsVisible = controlsVisible,
                                                         windowStyle = lyricsWindowStyle,
                                                         behavior = lyricsBehavior,
-                                                        animationStyle = animationStyle,
-                                                        fontScale = (fontScale * if (!controlsVisible) 1.08f else 1.0f),
+                                                        wordStyle = wordStyle,
+                                                        fontScale = if (wordStyle == null && !controlsVisible) fontScale * 1.08f else fontScale,
                                                         centerAligned = false,
                                                         autoRomanize = autoRomanize,
                                                         swapRomanizationAsMain = swapRomanizationAsMain,
@@ -946,11 +973,11 @@ fun CanvasLyricsStage(
                                             listState = lyricsListState,
                                             scrollLine = effectiveScrollLineIdx,
                                             activeLineIdx = displayActiveLineIdx,
-                                            effectivePosMs = effectivePosMs,
+                                            wordPosition = wordPosition,
                                             controlsVisible = controlsVisible,
                                             windowStyle = lyricsWindowStyle,
                                             behavior = lyricsBehavior,
-                                            animationStyle = animationStyle,
+                                            wordStyle = wordStyle,
                                             fontScale = fontScale,
                                             centerAligned = centerAligned,
                                             autoRomanize = autoRomanize,
@@ -1321,11 +1348,11 @@ private fun MultiLineLyricsListViewport(
     listState: androidx.compose.foundation.lazy.LazyListState,
     scrollLine: Int,
     activeLineIdx: Int,
-    effectivePosMs: Long,
+    wordPosition: State<Long>,
     controlsVisible: Boolean,
     windowStyle: LyricsWindowStyle,
     behavior: LyricsBehaviorConfig,
-    animationStyle: LyricsAnimationStyle,
+    wordStyle: LyricsAnimationStyle?,
     fontScale: Float,
     centerAligned: Boolean,
     autoRomanize: Boolean,
@@ -1357,7 +1384,6 @@ private fun MultiLineLyricsListViewport(
     val hidePast = behavior.lineDisappearPast || behavior.mode == LyricsBehaviorMode.LINE_DISAPPEAR
     val translations = LocalLyricTranslation.current
     val focusedTranslation = lyrics.lines.getOrNull(scrollLine)?.let { translations.lines[it.text] }
-    val position by rememberUpdatedState(effectivePosMs)
 
     // Only a mounted list can follow lyrics. A scroll changes layoutInfo every frame, but only
     // viewport changes require a new anchor. Wait for resizing controls to settle before retargeting.
@@ -1427,11 +1453,11 @@ private fun MultiLineLyricsListViewport(
                     isActive = isActive,
                     isPast = isPast,
                     distanceFromActive = distance,
-                    positionMs = if (isActive) position else 0L,
+                    wordPosition = wordPosition,
                     nextLineTimeMs = nextTime,
                     windowStyle = windowStyle,
                     behavior = behavior,
-                    animationStyle = animationStyle,
+                    wordStyle = wordStyle,
                     fontScale = fontScale,
                     textAlign = effectiveAlign,
                     romanizedText = if (autoRomanize) {
@@ -1460,11 +1486,11 @@ private fun StyledLyricRow(
     isActive: Boolean,
     isPast: Boolean,
     distanceFromActive: Int,
-    positionMs: Long,
+    wordPosition: State<Long>,
     nextLineTimeMs: Long?,
     windowStyle: LyricsWindowStyle,
     behavior: LyricsBehaviorConfig,
-    animationStyle: LyricsAnimationStyle,
+    wordStyle: LyricsAnimationStyle?,
     fontScale: Float,
     textAlign: TextAlign,
     romanizedText: String?,
@@ -1476,18 +1502,7 @@ private fun StyledLyricRow(
 ) {
     val motion = LocalDazzitMotion.current
     val canSeek = line.timeMs != null
-    val progress = remember(line, nextLineTimeMs, positionMs, isActive, isPast) {
-        if (!isActive) {
-            if (isPast) 1f else 0f
-        } else {
-            LyricsResolver.lineProgressFraction(line, nextLineTimeMs, positionMs)
-        }
-    }
-
-    val useWordSweep = behavior.wordSweepEnabled ||
-        behavior.mode == LyricsBehaviorMode.WORD_SWEEP ||
-        animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW
-
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
     val progressiveAlpha = if (!hasActiveLock) {
         0.92f
     } else if (behavior.progressiveLineFade || behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE) {
@@ -1510,7 +1525,7 @@ private fun StyledLyricRow(
 
     val activeScale by animateFloatAsState(
         targetValue = when {
-            !hasActiveLock -> 1.0f
+            !hasActiveLock || !animate || wordStyle != null -> 1.0f
             !isActive -> 0.96f
             windowStyle == LyricsWindowStyle.APPLE_MUSIC -> 1.035f
             windowStyle == LyricsWindowStyle.SPOTIFY -> 1.035f
@@ -1523,8 +1538,7 @@ private fun StyledLyricRow(
 
     val driftOffsetY by animateFloatAsState(
         targetValue = when {
-            !hasActiveLock -> 0f
-            animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW && isActive -> -8f
+            !hasActiveLock || !animate || wordStyle != null -> 0f
             windowStyle == LyricsWindowStyle.APPLE_MUSIC && isActive -> -5f
             behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE && isActive -> -2f
             else -> 0f
@@ -1616,77 +1630,10 @@ private fun StyledLyricRow(
         else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.36f)
     }
 
-    val usePerWordLift = animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW
-    val useGlowRise = animationStyle == LyricsAnimationStyle.APPLE_WORD_GLOW
     val (primaryLineText, secondaryLineText) = lyricPair(line.text, romanizedText, swapRomanizationAsMain)
-    val activeShadow = if ((useGlowRise || night) && isActive && !LocalDeepPerformanceMode.current) {
-        Shadow(
-            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f),
-            offset = androidx.compose.ui.geometry.Offset.Zero,
-            blurRadius = 18f,
-        )
+    val activeShadow = if (wordStyle == null && night && isActive && animate) {
+        Shadow(color = MaterialTheme.colorScheme.primary.copy(alpha = 0.72f), blurRadius = 18f)
     } else null
-
-    val styledText = remember(line, primaryLineText, isActive, progress, useWordSweep, usePerWordLift, highlightAccent, unsungTone) {
-        if (!isActive || (!useWordSweep && !usePerWordLift)) {
-            null
-        } else if (line.words.isNotEmpty() && primaryLineText == line.text) {
-            buildAnnotatedString {
-                line.words.forEachIndexed { wIdx, w ->
-                    val wEnd = w.endMs ?: line.words.getOrNull(wIdx + 1)?.timeMs ?: (w.timeMs + 420L)
-                    val reached = positionMs >= w.timeMs
-                    val activeNow = positionMs in w.timeMs..wEnd
-                    val wordColor = when {
-                        activeNow -> highlightAccent
-                        reached -> highlightAccent.copy(alpha = 0.94f)
-                        else -> unsungTone
-                    }
-                    withStyle(
-                        SpanStyle(
-                            color = wordColor,
-                            fontWeight = if (activeNow || reached) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            baselineShift = if (usePerWordLift && activeNow) BaselineShift(0.18f) else BaselineShift.None,
-                        ),
-                    ) {
-                        append(w.text)
-                    }
-                }
-            }
-        } else if (usePerWordLift) {
-            val tokens = primaryLineText.split(" ")
-            val activeTokenIdx = (tokens.size * progress).toInt().coerceIn(0, (tokens.size - 1).coerceAtLeast(0))
-            buildAnnotatedString {
-                tokens.forEachIndexed { tIdx, token ->
-                    val isTokenActive = tIdx == activeTokenIdx
-                    val isTokenReached = tIdx < activeTokenIdx
-                    withStyle(
-                        SpanStyle(
-                            color = when {
-                                isTokenActive -> highlightAccent
-                                isTokenReached -> highlightAccent.copy(alpha = 0.92f)
-                                else -> unsungTone
-                            },
-                            fontWeight = if (isTokenActive || isTokenReached) FontWeight.ExtraBold else FontWeight.SemiBold,
-                            baselineShift = if (isTokenActive) BaselineShift(0.18f) else BaselineShift.None,
-                        ),
-                    ) {
-                        append(token)
-                        if (tIdx < tokens.lastIndex) append(" ")
-                    }
-                }
-            }
-        } else {
-            val splitIdx = (primaryLineText.length * progress).toInt().coerceIn(0, primaryLineText.length)
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = highlightAccent, fontWeight = FontWeight.ExtraBold)) {
-                    append(primaryLineText.substring(0, splitIdx))
-                }
-                withStyle(SpanStyle(color = unsungTone, fontWeight = FontWeight.SemiBold)) {
-                    append(primaryLineText.substring(splitIdx))
-                }
-            }
-        }
-    }
 
     // Only apply inactive blur when lyrics are genuinely synced AND an active line is locked.
     // Never coerce distance 0 -> 1 (which previously permablurred every unsynced / pre-intro line).
@@ -1773,37 +1720,29 @@ private fun StyledLyricRow(
                 windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
             if (line.text == "♪" && isActive && isApple) {
                 AppleInterludeDots()
-            } else if (styledText != null) {
-                Text(
-                    text = styledText,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = baseFontSize,
-                        fontFamily = family,
-                        lineHeight = baseLineHeight,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = if (isApple) (-0.3).sp else 0.sp,
-                        shadow = activeShadow,
-                    ),
-                    textAlign = textAlign,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             } else {
-                Text(
+                LyricWordText(
+                    line = line,
                     text = primaryLineText,
+                    nextTimeMs = nextLineTimeMs,
+                    position = wordPosition,
+                    effect = if (isActive) wordStyle else null,
+                    ink = if (isActive && wordStyle != null) highlightAccent else baseColor,
+                    pending = unsungTone,
                     style = MaterialTheme.typography.titleLarge.copy(
                         fontSize = baseFontSize,
                         fontFamily = family,
                         lineHeight = baseLineHeight,
                         fontWeight = when {
+                            wordStyle != null -> FontWeight.Bold
                             isActive && (isApple || windowStyle == LyricsWindowStyle.SPOTIFY) -> FontWeight.ExtraBold
                             isActive -> FontWeight.Bold
                             else -> FontWeight.SemiBold
                         },
                         letterSpacing = if (isApple) (-0.3).sp else 0.sp,
+                        textAlign = textAlign,
                         shadow = activeShadow,
                     ),
-                    color = baseColor,
-                    textAlign = textAlign,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1970,6 +1909,8 @@ private fun JapaneseKaraokeBouncingBallViewport(
 
 @Composable
 private fun KaraokeStageViewport(
+    wordStyle: LyricsAnimationStyle?,
+    wordPosition: State<Long>,
     lyrics: TrackLyrics,
     activeLineIdx: Int,
     effectivePosMs: Long,
@@ -1995,34 +1936,6 @@ private fun KaraokeStageViewport(
     }
 
     val (lead, support) = lyricPair(currentLine.text, romanized, swapRomanizationAsMain)
-    val sweepAnnotated = remember(currentLine, lead, progress, effectivePosMs) {
-        if (lead == currentLine.text && currentLine.words.isNotEmpty()) {
-            buildAnnotatedString {
-                currentLine.words.forEach { w ->
-                    val reached = effectivePosMs >= w.timeMs
-                    withStyle(
-                        SpanStyle(
-                            color = if (reached) sungGold else unsungIce,
-                            fontWeight = FontWeight.ExtraBold,
-                        ),
-                    ) {
-                        append(w.text)
-                    }
-                }
-            }
-        } else {
-            val split = (lead.length * progress).toInt().coerceIn(0, lead.length)
-            buildAnnotatedString {
-                withStyle(SpanStyle(color = sungGold, fontWeight = FontWeight.ExtraBold)) {
-                    append(lead.substring(0, split))
-                }
-                withStyle(SpanStyle(color = unsungIce, fontWeight = FontWeight.Bold)) {
-                    append(lead.substring(split))
-                }
-            }
-        }
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2038,14 +1951,15 @@ private fun KaraokeStageViewport(
             color = sungGold, trackColor = unsungIce,
         )
         Spacer(Modifier.height(10.dp))
-        Text(
-            text = sweepAnnotated,
+        LyricWordText(
+            line = currentLine, text = lead, nextTimeMs = nextLine?.timeMs, position = wordPosition,
+            effect = wordStyle ?: LyricsAnimationStyle.PLAIN_SWEEP, ink = sungGold, pending = unsungIce,
             style = MaterialTheme.typography.headlineMedium.copy(
                 fontSize = (30f * fontScale).sp,
                 lineHeight = (38f * fontScale).sp,
                 fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
             ),
-            textAlign = TextAlign.Center,
             modifier = Modifier.fillMaxWidth(),
         )
         if (!support.isNullOrBlank()) {
@@ -2093,9 +2007,10 @@ private fun KaraokeStageViewport(
 
 @Composable
 private fun CinemaLyricsViewport(
+    wordStyle: LyricsAnimationStyle?,
+    wordPosition: State<Long>,
     lyrics: TrackLyrics,
     activeLineIdx: Int,
-    effectivePosMs: Long,
     fontScale: Float,
     swapRomanizationAsMain: Boolean,
     autoRomanize: Boolean,
@@ -2145,16 +2060,16 @@ private fun CinemaLyricsViewport(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = lead,
+                LyricWordText(
+                    line = line, text = lead, nextTimeMs = nextLine?.timeMs, position = wordPosition,
+                    effect = if (line == currentLine) wordStyle else null, ink = Color(0xFFFAFAFA),
                     style = MaterialTheme.typography.titleLarge.copy(
+                        textAlign = TextAlign.Center,
                         fontSize = (24f * fontScale).sp,
                         lineHeight = (30f * fontScale).sp,
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp,
                     ),
-                    color = Color(0xFFFAFAFA),
-                    textAlign = TextAlign.Center,
                 )
                 if (!support.isNullOrBlank()) {
                     Text(
@@ -2187,6 +2102,8 @@ private fun CinemaLyricsViewport(
 
 @Composable
 private fun MinimalSingleLineViewport(
+    wordStyle: LyricsAnimationStyle?,
+    wordPosition: State<Long>,
     lyrics: TrackLyrics,
     activeLineIdx: Int,
     effectivePosMs: Long,
@@ -2242,15 +2159,15 @@ private fun MinimalSingleLineViewport(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text = lead,
+                LyricWordText(
+                    line = line, text = lead, nextTimeMs = nextTime, position = wordPosition,
+                    effect = if (line == currentLine) wordStyle else null, ink = textColor,
                     style = MaterialTheme.typography.headlineSmall.copy(
+                        textAlign = TextAlign.Center,
                         fontSize = (28f * fontScale).sp,
                         lineHeight = (36f * fontScale).sp,
                         fontWeight = FontWeight.Bold,
                     ),
-                    color = textColor,
-                    textAlign = TextAlign.Center,
                 )
                 if (!support.isNullOrBlank()) {
                     Text(
@@ -2885,7 +2802,7 @@ private fun KaraokeQuickOffsetBar(
 
 @Composable
 private fun PhraseStage(
-    track: LibraryTrack?, lyrics: TrackLyrics, active: Int, position: Long, scale: Float,
+    track: LibraryTrack?, lyrics: TrackLyrics, active: Int, position: Long, wordPosition: State<Long>, scale: Float,
     mode: LyricsAnimationStyle, window: LyricsWindowStyle, romanize: Boolean, swap: Boolean,
     readings: Map<String, String>, animate: Boolean, single: Boolean, seek: (Long) -> Unit,
 ) {
@@ -2933,51 +2850,30 @@ private fun PhraseStage(
                     val next = lyrics.lines.getOrNull(index + 1)
                     val (lead, support) = lyricPair(line.text, if (romanize) readings[line.text] else null, swap)
                     val progress = LyricsResolver.lineProgressFraction(line, next?.timeMs, position).coerceIn(0f, 1f)
-                    val ranges = remember(line, lead) {
-                        var cursor = 0
-                        val timed = if (lead == line.text) line.words.mapNotNull { word ->
-                            val part = word.text.trim()
-                            val start = lead.indexOf(part, cursor)
-                            if (start < 0 || part.isEmpty()) null else {
-                                cursor = start + part.length
-                                start until cursor
-                            }
-                        } else emptyList()
-                        if (timed.isNotEmpty() && timed.size == line.words.size) timed to true
-                        else Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]|[^\s\p{IsHan}\p{IsHiragana}\p{IsKatakana}]+""")
-                            .findAll(lead).map { it.range }.toList() to false
-                    }
-                    val parts = ranges.first
-                    val current = when {
-                        position < (line.timeMs ?: 0L) -> -1
-                        ranges.second -> line.words.indexOfLast { it.timeMs <= position }
-                        else -> (progress * parts.size).toInt().coerceAtMost(parts.lastIndex)
-                    }
-                    val cutoff = (if (typed && animate) progress * lead.length else 0f).toInt().let {
-                        if (lead.getOrNull(it)?.isLowSurrogate() == true) it + 1 else it
-                    }
-                    val phrase = remember(lead, parts, current, if (typed && animate) cutoff else 0, ink, size, animate, mode) {
-                        buildAnnotatedString {
-                            append(lead)
-                            if (typed && animate) {
-                                addStyle(SpanStyle(color = Color.Transparent), cutoff, lead.length)
-                            } else if (spotlight) {
-                                parts.forEachIndexed { i, span ->
-                                    val focus = i == current && animate
-                                    addStyle(SpanStyle(
-                                        color = if (i <= current) ink else ink.copy(alpha = 0.44f),
-                                        fontSize = (size * if (focus) 1.36f else 1f).sp,
-                                        fontWeight = if (focus) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    ), span.first, span.last + 1)
-                                }
-                            }
-                        }
-                    }
                     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(phrase, Modifier.clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }, color = ink,
-                            fontFamily = if (typed) androidx.compose.ui.text.font.FontFamily.Monospace else null,
-                            fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size * 1.45f).sp)
+                        val seekLine = Modifier.clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }
+                        val type = androidx.compose.material3.LocalTextStyle.current.copy(
+                            fontSize = size.sp, fontWeight = FontWeight.Bold, lineHeight = (size * 1.45f).sp,
+                        )
+                        if (spotlight) {
+                            LyricWordText(
+                                line = line, text = lead, nextTimeMs = next?.timeMs, position = wordPosition,
+                                effect = mode, ink = ink, style = type, modifier = seekLine,
+                            )
+                        } else {
+                            val cutoff = (progress * lead.length).toInt().let {
+                                if (lead.getOrNull(it)?.isLowSurrogate() == true) it + 1 else it
+                            }
+                            val phrase = remember(lead, if (typed && animate) cutoff else lead.length) {
+                                buildAnnotatedString {
+                                    append(lead)
+                                    if (typed && animate) addStyle(SpanStyle(color = Color.Transparent), cutoff, lead.length)
+                                }
+                            }
+                            Text(phrase, seekLine, color = ink, style = type,
+                                fontFamily = if (typed) androidx.compose.ui.text.font.FontFamily.Monospace else null)
+                        }
                         if (support != null) Text(support, color = ink.copy(alpha = 0.8f), fontSize = (15f * scale).sp)
                         if (mode == LyricsAnimationStyle.CUE_CARDS && !single && next != null) {
                             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp))
@@ -2992,4 +2888,188 @@ private fun PhraseStage(
             }
         }
     }
+}
+
+internal data class LyricCue(val range: IntRange, val startMs: Long, val endMs: Long) {
+    fun progress(positionMs: Long): Float =
+        ((positionMs - startMs).toFloat() / (endMs - startMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+
+    // Zero velocity at both ends. A short syllable gets a smaller accent, never a one-frame pop.
+    fun emphasis(positionMs: Long, speed: Float = 1f): Float {
+        val duration = (endMs - startMs).coerceAtLeast(1L).toFloat()
+        val rise = minOf(170f / speed, duration * 0.4f)
+        val settle = minOf(260f / speed, duration * 0.6f)
+        val t = minOf((positionMs - startMs) / rise, (endMs - positionMs) / settle).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t) * (duration / 180f).coerceAtMost(1f)
+    }
+}
+
+private val lyricTokens = Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]\p{M}*|[^\s\p{IsHan}\p{IsHiragana}\p{IsKatakana}]+""")
+
+internal fun lyricCues(line: LyricLine, text: String, nextTimeMs: Long?): List<LyricCue> {
+    val start = line.timeMs ?: return emptyList()
+    val end = listOfNotNull(line.endMs, nextTimeMs).filter { it > start }.minOrNull()
+    // Match against the displayed string so spacing, repeated words and punctuation survive.
+    if (text == line.text && line.words.isNotEmpty()) {
+        var cursor = 0
+        val timed = mutableListOf<LyricCue>()
+        for ((i, word) in line.words.withIndex()) {
+            val token = word.text.trim()
+            if (token.isEmpty()) continue
+            val offset = text.indexOf(token, cursor)
+            if (offset < 0 || word.timeMs < (timed.lastOrNull()?.startMs ?: Long.MIN_VALUE)) break
+            val until = listOfNotNull(word.endMs, line.words.getOrNull(i + 1)?.timeMs, end)
+                .minOrNull() ?: (word.timeMs + 600L)
+            val from = if (text.substring(cursor, offset).isBlank()) offset else cursor
+            cursor = offset + token.length
+            timed += LyricCue(from until cursor, word.timeMs, until.coerceAtLeast(word.timeMs + 1L))
+        }
+        if (timed.isNotEmpty() && timed.size == line.words.count { it.text.isNotBlank() }) {
+            val last = timed.last()
+            timed[timed.lastIndex] = last.copy(range = last.range.first until text.length)
+            return timed
+        }
+    }
+
+    // Line-only sync, unmappable provider text and romanization share the same fallback.
+    // Longer words get more time so the sweep keeps a roughly even speed.
+    val ranges = lyricTokens.findAll(text).map { it.range }.toList()
+    val weights = ranges.map { text.codePointCount(it.first, it.last + 1) }
+    val total = weights.sum().coerceAtLeast(1)
+    val duration = end?.minus(start) ?: 3_200L
+    var elapsed = 0
+    return ranges.mapIndexed { i, range ->
+        val from = start + duration * elapsed / total
+        elapsed += weights[i]
+        LyricCue(range, from, start + duration * elapsed / total)
+    }
+}
+
+/** Shape the complete text once. Changing the playhead only redraws the measured glyphs. */
+@Composable
+internal fun LyricWordText(
+    line: LyricLine,
+    text: String,
+    nextTimeMs: Long?,
+    position: State<Long>,
+    effect: LyricsAnimationStyle?,
+    ink: Color,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    pending: Color = ink.copy(alpha = 0.44f),
+) {
+    if (effect == null || line.timeMs == null || text.isBlank()) {
+        Text(text, modifier, color = ink, style = style)
+        return
+    }
+
+    val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
+    val cues = remember(line, text, nextTimeMs) { lyricCues(line, text, nextTimeMs) }
+    val current by remember(cues, position) {
+        derivedStateOf {
+            val now = position.value
+            cues.indexOfLast { it.startMs <= now }
+        }
+    }
+    if (!animate) {
+        val cutoff = cues.getOrNull(current)?.range?.last?.plus(1) ?: 0
+        val highlighted = remember(text, cutoff, ink) {
+            buildAnnotatedString {
+                append(text)
+                if (cutoff > 0) addStyle(SpanStyle(color = ink), 0, cutoff)
+            }
+        }
+        Text(highlighted, modifier, color = pending, style = style)
+        return
+    }
+    val layoutState = remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+    val glow = effect == LyricsAnimationStyle.RISE_AND_GLOW || effect == LyricsAnimationStyle.APPLE_WORD_GLOW
+    val shimmer = effect == LyricsAnimationStyle.SHIMMER_SWEEP
+    val pop = effect == LyricsAnimationStyle.APPLE_WORD_GLOW || effect == LyricsAnimationStyle.SPOTLIGHT
+    val lift = when {
+        pop -> 0.11f
+        effect == LyricsAnimationStyle.WORD_LIFT -> 0.17f
+        glow -> 0.07f
+        else -> 0f
+    }
+
+    Text(
+        text, color = pending, style = style,
+        onTextLayout = { layoutState.value = it },
+        modifier = modifier.drawWithCache {
+            val layout = layoutState.value
+            val cue = cues.getOrNull(current)
+            if (layout == null || cue == null) return@drawWithCache onDrawWithContent { drawContent() }
+
+            val em = style.fontSize.toPx()
+            val start = cue.range.first
+            val end = cue.range.last + 1
+            val before = if (start > 0) layout.getPathForRange(0, start) else null
+            val after = if (end < text.length) layout.getPathForRange(end, text.length) else null
+            val halo = if (glow) Shadow(ink.copy(alpha = 0.56f), Offset.Zero, em * 0.36f) else null
+
+            // A long word can wrap. Sweep its visible pieces in reading order, even in RTL.
+            val firstLine = layout.getLineForOffset(start)
+            val lastLine = layout.getLineForOffset(end - 1)
+            val pieces = (firstLine..lastLine).mapNotNull { row ->
+                val from = maxOf(start, layout.getLineStart(row))
+                val until = minOf(end, layout.getLineEnd(row, visibleEnd = true))
+                if (until <= from) return@mapNotNull null
+                val path = layout.getPathForRange(from, until)
+                val bounds = path.getBounds()
+                if (bounds.width <= 0f) return@mapNotNull null
+                Triple(path, bounds, layout.getBidiRunDirection(from) == ResolvedTextDirection.Rtl)
+            }
+            val width = pieces.fold(0f) { sum, piece -> sum + piece.second.width }
+
+            onDrawWithContent {
+                if (before != null) clipPath(before) { drawText(layout, color = ink, shadow = halo) }
+                if (after != null) clipPath(after) { drawText(layout, color = pending) }
+                val now = position.value
+                val amount = if (lift > 0f) cue.emphasis(now, motion.clampedSpeed) else 0f
+                var remaining = width * if (effect == LyricsAnimationStyle.SPOTLIGHT) 1f else cue.progress(now)
+                for ((path, bounds, rtl) in pieces) {
+                    val filled = remaining.coerceIn(0f, bounds.width)
+                    remaining -= bounds.width
+                    val edge = if (rtl) bounds.right - filled else bounds.left + filled
+                    // Limit growth to a fraction of the inter-word gap, even for very long words.
+                    val zoom = if (pop) 1f + amount * minOf(0.14f, em * 0.18f / bounds.width) else 1f
+                    translate(top = -em * lift * amount) {
+                        scale(zoom, pivot = bounds.center) {
+                            clipPath(path) {
+                                if (filled < bounds.width) {
+                                    clipRect(
+                                        left = if (rtl) bounds.left else edge,
+                                        right = if (rtl) edge else bounds.right,
+                                    ) { drawText(layout, color = pending) }
+                                }
+                                if (filled > 0f) {
+                                    clipRect(
+                                        left = if (rtl) edge else bounds.left,
+                                        right = if (rtl) bounds.right else edge,
+                                    ) { drawText(layout, color = ink, shadow = halo) }
+                                }
+                                if (shimmer && filled > 0f && filled < bounds.width) {
+                                    val radius = em * 0.48f
+                                    val intensity = (minOf(filled, bounds.width - filled) / (radius * 0.5f)).coerceIn(0f, 1f)
+                                    val peak = lerp(ink, Color.White, 0.45f).copy(alpha = intensity)
+                                    clipRect(left = edge - radius, right = edge + radius) {
+                                        drawText(
+                                            layout,
+                                            brush = Brush.horizontalGradient(
+                                                listOf(peak.copy(alpha = 0f), peak, peak.copy(alpha = 0f)),
+                                                startX = edge - radius, endX = edge + radius,
+                                            ),
+                                            shadow = Shadow(ink.copy(alpha = 0.9f * intensity), Offset.Zero, em * 0.20f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    )
 }

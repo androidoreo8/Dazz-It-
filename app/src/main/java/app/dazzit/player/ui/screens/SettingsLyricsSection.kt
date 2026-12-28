@@ -44,6 +44,15 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameNanos
+import app.dazzit.player.hardware.LyricLine
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.LyricWordText
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigType
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -258,7 +267,8 @@ internal fun LyricsCustomizationSection(
                 )
             }
         }
-        SectionHeader("Lyrics Scroll Effect", modifier = Modifier.padding(top = 4.dp))
+        SectionHeader("Lyrics animation", modifier = Modifier.padding(top = HigSpacing.half))
+        var replay by remember { mutableIntStateOf(0) }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -269,9 +279,15 @@ internal fun LyricsCustomizationSection(
                     label = animStyle.title,
                     checked = settings.lyricsAnimationStyle == animStyle,
                     tag = "${tagPrefix}lyrics_anim_${animStyle.name.lowercase(Locale.US)}",
-                    onToggle = { onSetLyricsAnimationStyle(animStyle) },
+                    onToggle = {
+                        if (settings.lyricsAnimationStyle == animStyle) replay++
+                        else onSetLyricsAnimationStyle(animStyle)
+                    },
                 )
             }
+        }
+        if (settings.lyricsAnimationStyle.isWordEffect || settings.lyricsAnimationStyle == LyricsAnimationStyle.SPOTLIGHT) {
+            LyricEffectPreview(settings.lyricsAnimationStyle, replay)
         }
         SettingsSwitchRow(
             icon = Icons.Outlined.AutoAwesome,
@@ -777,4 +793,26 @@ internal fun LyricsCustomizationSection(
             tag = "${tagPrefix}clear_lyrics_cache",
         )
     }
+}
+
+@Composable
+private fun LyricEffectPreview(effect: LyricsAnimationStyle, replay: Int) {
+    val sample = remember { LyricLine(timeMs = 0L, text = "Catch the light", endMs = 2_400L) }
+    val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
+    val position = remember(effect, replay, animate) { mutableLongStateOf(if (animate) 0L else 1_000L) }
+    LaunchedEffect(position, motion.clampedSpeed) {
+        if (!animate) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        while (position.longValue < 2_400L) {
+            withFrameNanos { now ->
+                position.longValue = ((now - start) / 1_000_000f * motion.clampedSpeed).toLong()
+            }
+        }
+    }
+    LyricWordText(
+        line = sample, text = sample.text, nextTimeMs = null,
+        position = position, effect = effect, ink = MaterialTheme.colorScheme.onSurface,
+        style = HigType.title2, modifier = Modifier.padding(vertical = HigSpacing.x1),
+    )
 }

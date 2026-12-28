@@ -224,10 +224,15 @@ enum class UiSoundOutputChannel(
 enum class LyricsAnimationStyle(
     val title: String,
     val badge: String,
+    val isWordEffect: Boolean = false,
 ) {
     SPOTLIGHT("Spotlight", "Main"),
     VINYL_SCROLL("Line by Line", "Default"),
-    APPLE_WORD_GLOW("Dazzle Flow", "Smooth"),
+    APPLE_WORD_GLOW("Dazzle Flow", "Smooth", isWordEffect = true),
+    RISE_AND_GLOW("Rise and glow", "Glow", isWordEffect = true),
+    SHIMMER_SWEEP("Shimmer sweep", "Shimmer", isWordEffect = true),
+    WORD_LIFT("Word lift", "Lift", isWordEffect = true),
+    PLAIN_SWEEP("Plain sweep", "Sweep", isWordEffect = true),
     CUE_CARDS("Cue Cards", "Next"),
     TELETYPE("Teletype", "Type"),
     JAPANESE_KARAOKE("Karaoke", "Ball"),
