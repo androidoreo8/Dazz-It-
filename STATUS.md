@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.15-nightly.9 (141)
+
+Release target for the design audit and initial MixxIt! changes below. DESIGN.md now includes Open UI as an interaction reference.
+
 ## Design fixes and P0 progress on 81e8e44
 
 Follow-up on e9baab2. See docs/DESIGN-COMPLIANCE-AUDIT.md for UI coverage. Added local cue caching with revision checks, native silence edge analysis, phrase snapping, stateful Rust tempo stretching, rate policy and mix fidelity reporting. Android still coordinates local deck playback. Progressive stream playback now warms up to 512 KiB for the queue preview at 75% or 35 seconds remaining, whichever comes first. Reuse requires the same stream URL. Full-download mode is unchanged. Rust now scans the warmed prefix for the first audible window with a 60 ms lead-in. Queue advances can use this cue when silence skipping is on and no resume position exists. Unsupported or incomplete prefixes fall back to normal playback. Verified with synthetic PCM only. Real AAC and WebM/Opus streams, live overlap, manual Next emergency fade and full native deck handoff remain open. Do not mark P0 complete or advance to lockscreen work yet.

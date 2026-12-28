@@ -9,6 +9,10 @@
 | **Apple HIG** (Primary) | Chrome, tactile controls, motion, hierarchy, dark OLED surfaces | 8 dp spacing grid (4 dp half-step), `44–48 dp` min touch targets, concentric squircle radii, optical tracking, `1px` hairlines, translucent materials, spring physics. |
 | **Material Design 3** (Adaptive Layout) | Multi-device responsive layout from tiny DAPs to tablets | Window size classes, canonical list/detail/feed panes, bottom nav bar vs. navigation rail, adaptive max content width. |
 | **Fluent 2 / Carbon / Atlassian** (Reference Only) | Dense audiophile telemetry & DSP panels | Strict `4 dp` micro-spacing discipline for `PEQ`, `Speaker EQ`, `Probe`, `Audio Pipeline`, and `Leaderboard` tables — **never** mixing competing color/radius systems. |
+| [Open UI](https://github.com/21ar/open-ui) (Interaction reference) | Gestures, menus, player transitions and feedback | Study how input starts, what stays anchored, and how motion settles or reverses. |
+
+For new interactions, use the [Open UI guide](https://github.com/21ar/open-ui/blob/main/AI.md) and [index](https://github.com/21ar/open-ui/blob/main/guides/index.json) to compare two relevant recordings and their design notes. Pick one close match and one that tests a constraint such as a small screen or interrupted drag. Link the examples in the review. Adapt the behavior with existing Compose primitives and Dazz It! tokens. Keep assets original and preserve protected player layouts. Check touch, wheel and keyboard focus, reduced motion and performance mode in both shells.
+
 
 **Hard constraints (`AGENTS.md`):** Pure **Kotlin + Jetpack Compose** only. Never introduce web/CSS code, DOM patterns, or proprietary Apple fonts/assets (`InterFontFamily` is our clean-room stand-in). Keep **both** `AppUiShell` variants (`Daxx` & `Obby`) in parity.
 
