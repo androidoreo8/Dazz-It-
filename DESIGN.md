@@ -197,3 +197,54 @@ After modifying any UI screen or shared component:
 - **Zero-overhead fallback:** On API `< 33`, `LocalDeepPerformanceMode`, or weak DAPs (e.g. Surfans F20 Pro+), degrade gracefully to a translucent tinted surface + directional gradient hairline border with no runtime shader pass.
 - **Expressive liquid spring spec:** Use `spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)` for interactive overlays, bottom pill bars, and multi-page Control Center / Quick-Settings drawers (no linear/fixed tweens).
 - **Velocity-coupled squash & stretch:** During drag/overscroll, deform via `graphicsLayer` anchored to drag origin (`TransformOrigin`) up to `1.06f` along the swipe axis and `0.97f` perpendicular. On release, settle `translation`, `scaleX`, and `scaleY` independently back to `1.0f` with the underdamped spring, passing drag velocity `(vx, vy)` into the shader's light-angle uniform for coupled specular shimmer.
+
+---
+
+## 13. Reviewed Design Skills: What Applies
+> Reviewed 29 Dec 2026. These are reading references, not installed tools. Rules below are rewritten for Compose; no code, text or assets were copied. `AGENTS.md` and sections 1–12 win any conflict.
+
+| Reference | Use here | Leave out |
+| :--- | :--- | :--- |
+| [impeccable](https://github.com/pbakaus/impeccable) | Self-review, Android device checks | Material-only controls and Roboto; both shells use the Hig primitives |
+| [emilkowalski/skills](https://github.com/emilkowalski/skills) | Gestures, motion restraint, worst-case content. Already the base of `.agents/skills/apple-design` | CSS, React and web libraries |
+| [ui-ux-pro-max](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) | Its Jetpack Compose list: state, stable list keys, recomposition | Web palettes, landing styles, Hilt and module restructuring |
+| [no-slop-ui](https://github.com/LeoStehlik/no-slop-ui) | Dense panels only: PEQ, Probe, Audio Pipeline, tables | Its bans on glass, pills and springs, which are Dazz It!'s identity |
+| [thinkui](https://github.com/Dionisselami/thinkui) | One main element per screen, designing every state | Its paid reference server. No licence file, so ideas only |
+| [design-anti-slop](https://github.com/prathameshagrawal/design-anti-slop) | Rank review findings by impact, structure before color | SaaS page patterns. No licence file, so ideas only |
+| [hallmark](https://github.com/Nutlope/hallmark), [taste-skill](https://github.com/Leonxlnx/taste-skill) | Future website or release page, plus button and error wording | App screens |
+| [anthropics/skills](https://github.com/anthropics/skills) (`frontend-design`) | Future website art direction | App screens |
+| [animatix](https://github.com/Dionisselami/animatix-skill) | Nothing in the app | Web-only output that needs an account and key |
+
+**Before building**
+- Name the listener's task, the one element that should win, and every state: loading, empty, error, offline, Local mode, long content.
+- Loading keeps the final layout. Empty offers a first action. An error says what failed and how to retry.
+
+**Gestures**
+- While the finger is down, position follows it 1:1 with no spring. On release, one spring takes over with the finger's speed.
+- Dismiss on distance or on a flick in that direction. A flick back cancels, and a finger that rested before lifting has no speed. A cancelled gesture always returns to rest.
+- Dim and scale the background from the drag progress itself, not from a second animation.
+- Bounce only after a throw. The same sheet closed by a button does not bounce.
+
+**Motion**
+- The more often an action is used, the less it moves. Play, skip, volume, wheel and hardware keys respond at once; save flourishes for rare moments.
+- Exits are slightly quicker than entrances. Nothing grows from zero size; start near `0.95f` with a fade.
+- Reduced motion keeps short fades that explain a change and drops movement.
+
+**Compose**
+- Give every lazy list stable keys. Collect state with `collectAsStateWithLifecycle`. Pass immutable lists, and read fast-changing values such as progress inside `graphicsLayer` or draw blocks.
+- Keep file, network and heavy work out of composables. Avoid scrolling containers nested in the same direction.
+
+**Dense audio panels**
+- Line up numbers with tabular figures, keep units visible, and put each control beside the reading it changes. Never add a meter or number that isn't measured.
+- A vertical swipe that starts on a slider still scrolls the page.
+
+**Wording**
+- Buttons name the action. Never report success before it is confirmed; if the result is unknown, say so.
+
+**Self-review, in this order**
+1. Does it work: main action, recovery path, Back gesture, keyboard and system bars not covering content.
+2. Does it survive real music: 60-character titles, Japanese, Korean and Arabic names, missing artwork, 0, 1 and 5,000 tracks, a changing number that must not shift its row.
+3. Does it fit: `480×640`, phone, landscape and tablet, at 1.3× font size, with TalkBack labels.
+4. Does it look right: spacing, radius, contrast over bright artwork, both shells.
+
+Report the few findings that matter most, with where and why. Say which checks used an emulator and which used hardware. Gestures, frame rate and sound need hardware.

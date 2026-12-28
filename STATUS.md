@@ -2,6 +2,8 @@
 
 ## v1.0.16-nightly.9 (150) — candidate
 
+Verified 29 Dec 2026: Rust checks, Android tests and both APK builds passed on `next/150` (bba9806). The ARMv8 APK from that run installed and cold-started to shell selection on the Android 17 emulator with no crash. ARMv7 startup and everything on hardware remain untested. DESIGN.md section 13 lists which of ten reviewed design skills apply; documentation only.
+
 Owner approved the Android volume correction and completion of the remaining Android backlog before beta. Managed PCM, single-deck playback and DSD converted to PCM now leave media volume to Android. Player sliders use confirmed system steps. Direct USB app gain, fixed-volume devices, ducking and fades keep their gain controls. Start low: the same Android step may sound louder. Check hardware volume keys, speaker/headphone changes, Direct USB and fallback on device.
 
 Lyrics animation settings include replayable Rise and glow, Shimmer sweep, Word lift and Plain sweep previews. Dazzle Flow and Spotlight animate words within fixed line breaks. Check word timing, line-only timing, reduced motion and playback on hardware.
@@ -20,7 +22,7 @@ Backlog completed in this build:
 
 Not tested on hardware: Direct USB blends and seeking after one, a Chromecast, real servers, and tag writes on real files.
 
-Seven audit fixes: retained tag recovery on failed restore, confirmed speaker volume, Local mode cancellation for imports and casts, exact USB mute, explicit skipped repeat counts for unique playlists, and reset wall selection on reorder. One full-size silk wallpaper, landscape navigation island with a dedicated glass source, compact landscape miniplayer and expanding Home search. Verify GitHub CI and startup before release.
+Seven audit fixes: retained tag recovery on failed restore, confirmed speaker volume, Local mode cancellation for imports and casts, exact USB mute, explicit skipped repeat counts for unique playlists, and reset wall selection on reorder. One full-size silk wallpaper, landscape navigation island with a dedicated glass source, compact landscape miniplayer and expanding Home search.
 
 ## v1.0.16-nightly.8 (149) — published prerelease
 
