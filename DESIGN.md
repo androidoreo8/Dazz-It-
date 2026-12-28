@@ -2,6 +2,16 @@
 
 > Single source of truth for all Jetpack Compose UI work in Dazz It!. Read this file **before** creating or modifying any screen, sheet, dialog, tab, or component.
 
+## Review checklist for both shells
+
+Adapted from the supplied *UI Craft* and *Living Page Kit* references.
+
+- Start with the listener’s task. Group the most used controls near the result they change. Keep advanced options one step away and show the current choice when collapsed.
+- Keep the point of interaction stable. Open menus from their trigger, move the selected segment between labels, and keep loading artwork the same size as the final cover. Let a second touch interrupt motion.
+- For a long action such as saving album tags, show progress where the action began. On completion, say how many files changed and which need attention. Offer accessible confirmation for destructive actions.
+- Check busy artwork, long titles, large text, offline and empty states on a small player. Remove decorative badges, repeated headings and nested cards that compete with the track or controls. Verify that feedback remains clear with motion and blur off.
+- For a walkthrough or release page, give each section one job. Show a real action and its result with a verified example. Label hardware requirements and limitations beside the claim. Keep the kit’s web engine, example assets and scroll effects outside the Android app.
+
 ## 1. Chosen Design Systems (and Why)
 
 | System | Role in Dazz It! | What We Extract |

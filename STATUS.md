@@ -1,12 +1,16 @@
 # Status
 
-## v1.0.16-nightly.7 (148) — last nightly with new features (resume here)
+## v1.0.16-nightly.8 (149) — resume here
+
+148 passed CI but crashed on Android 17 with a VerifyError in LocalAudioEngine.playUri. Do not publish .7. Build 149 protects this class from R8 optimization. Verify the GitHub APK on the emulator before publishing .8. DESIGN.md includes the UI Craft and Living Page review guidance.
+
+## v1.0.16-nightly.7 (148) — rejected draft, historical notes
 
 **State on 28 Dec 2026.** All work is on `next/148`. What was built and every known limit is in docs/AUDIT.md. What to check on hardware and what is left is in docs/NEXT-PHASE-HANDOFF.md. Nothing in this build has been tried on a device yet. Report to the owner only for failures, decisions, questions and completion.
 
 Built: Apple-style sliders, drag-to-reorder lists, tag editor, easier seek bars, pipeline volume, faster glass popups, MixxIt! status line, navigation lens, card transparency, translucent vinyl, Discs style of Flow, 3D wall fly-home and faster covers, playlist link import, quick add, Speed Dial, lyric posters, live widgets, Secure DNS, casting to UPnP speakers, app volume per USB DAC.
 
-Release steps still to do, in order (skip any already done, check `git tag` and `gh release list` first):
+Release checklist (1–3 complete, startup and publication pending):
 
 1. CI must pass on `next/148`: `gh workflow run CI --ref next/148` (about 15 minutes). Do not build on the owner's PC, it is short on memory.
 2. Fast-forward `main` to `next/148` and push.

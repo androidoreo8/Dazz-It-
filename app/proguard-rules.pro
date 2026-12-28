@@ -1,4 +1,6 @@
 # --- General ---
+# Android 17 rejected R8's optimized playUri lambda at startup in build 148.
+-keep class app.dazzit.player.hardware.LocalAudioEngine { *; }
 # Keep attributes needed by kotlinx.serialization, Navigation Compose, reflection, and readable stack traces.
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*,Exceptions,SourceFile,LineNumberTable
 # Keep readable method/class names for beta crash reports:

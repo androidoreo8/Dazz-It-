@@ -1,5 +1,7 @@
 # Shrink unused code without changing serialized class names or reflection keys.
 -dontobfuscate
+# Android 17 rejected R8's optimized playUri lambda at startup in build 148.
+-keep class app.dazzit.player.hardware.LocalAudioEngine { *; }
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 -keep class uniffi.dazzit_core.** { *; }
 -keep class com.sun.jna.** { *; }
