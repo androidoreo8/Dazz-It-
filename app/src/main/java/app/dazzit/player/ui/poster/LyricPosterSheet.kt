@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.lyricPair
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigCheckmark
