@@ -70,6 +70,12 @@ class SongCache(
 
     fun saved() = entries().mapNotNull { runCatching { read(it) }.getOrNull() }
 
+    internal fun checkMatch(videoId: String, options: StreamSettings, session: InnerTubeSession?) {
+        require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
+        if (runCatching { read(File(root, videoId)) }.isSuccess) return
+        options.resolve { resolver -> resolveStream(videoId, resolver, session) }
+    }
+
     private fun read(dir: File): LibraryTrack {
         val info = JSONObject(File(dir, "track.json").readText())
         val audio = File(dir, "audio")

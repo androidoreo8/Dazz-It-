@@ -1,5 +1,21 @@
 # Status
 
+## v1.0.16-nightly.4 (145) — playlist recovery and discovery
+
+Added ranked YouTube Music matching with fallback candidates, manual saved matches, bulk retry, direct Spotify additions, bounded parallel imports and editable local playlist copies keyed by source ID. Reordering and removal affect Dazz It! copies; reimport can restore removed tracks. Added an opt-in title/album label filter and artist allowlist, battery settings shortcut, local feed cleanup, multi-artist indexing, genre search and diagnostic warnings for UI stalls, decoder jumps and USB underruns.
+
+Before the version bump, local debug and compact builds, 502 Android tests and scripts/check.sh passed. Opened Advanced through search on the API 37 emulator and shortened the clipped filter description afterward. The AI filter uses explicit labels and may miss unlabeled uploads.
+
+Release checklist: cold-start the signed build, verify saved matches after restart, check Spotify writes with an editable playlist, and test local mode during streaming. Remote reorder/removal, complete offline isolation, portrait artwork and lyrics stability, real-network MixxIt! timing, native deck handoff, USB relock, internal DAC routing and popup frame measurements remain open.
+
+## Playlist and feature comparison after build 144
+
+Static review against the supplied ReChord 1.32.8 notes. Custom playlist edits and Spotify export exist, but direct synced Spotify edits and saved manual YouTube Music matches remain gaps. Playback tries one online candidate after local lookup. Check unavailable downloads separately on device. No playback benchmarks or app changes in this review.
+
+## Handoff review after build 144
+
+Static review only. P0 still needs native deck handoff, real stream and USB checks, and popup frame measurements. The build 134 P1 foundations still need app integration for lockscreen launch, per-DAC settings, library date sorting, artist indexing and spectrum layout selection. Check notification actions and expand Subsonic beyond the settings preview.
+
 ## v1.0.16-nightly.3 (144)
 
 Fixes the v1.0.16-nightly.2 startup crashes. `LocalAudioEngine` no longer carries a captured nullable `MediaDataSource` across the MixxIt! preload path, avoiding an R8 register-allocation bug that emitted invalid DEX verified by ART 15, and stream-deck fields now initialize before `DazzitViewModel` starts its init collectors. Surface effects now defaults to off. Verified with 499 Android tests, 163 Rust tests, both CI APK builds, and startup of the final CI armv8 APK on the Lenovo TB321FU tablet (Android 15), with the Surface effects toggle confirmed off in Settings.

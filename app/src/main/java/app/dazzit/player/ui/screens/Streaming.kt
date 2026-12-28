@@ -444,7 +444,7 @@ internal fun MusicHomeFeedList(
                 emptyList()
             } else {
                 uiState.queue.filter { t ->
-                    !t.isReferenceTone && (
+                    !t.isReferenceTone && (mode != HomeFeedMode.LOCAL || (t.videoId == null && !t.id.startsWith("spotify:"))) && (
                         t.title.contains(queryTrim, ignoreCase = true) ||
                             t.artist.contains(queryTrim, ignoreCase = true) ||
                             t.album.contains(queryTrim, ignoreCase = true)
@@ -457,7 +457,10 @@ internal fun MusicHomeFeedList(
             RecommendationEngine.buildHomeSongFeed(
                 mode = mode,
                 streamingTracks = feedState.results,
-                localQueue = uiState.queue,
+                localQueue = uiState.queue.filter {
+                    app.dazzit.player.stream.DiscoveryFilter.visible(it) &&
+                        (mode != HomeFeedMode.LOCAL || (it.videoId == null && !it.id.startsWith("spotify:")))
+                },
                 topArtistHints = topArtistHints,
                 localLimit = uiState.settings.localRecentlyAddedLimit,
                 streamingLimit = uiState.settings.streamingRecentlyAddedLimit,
@@ -475,7 +478,7 @@ internal fun MusicHomeFeedList(
         when (activeVibe) {
             HomeVibeFilter.ALL -> displayedSongs
             HomeVibeFilter.UNPLAYED_CLOUD -> {
-                val localOnly = uiState.queue.filter { !it.isReferenceTone && it.videoId.isNullOrBlank() }
+                val localOnly = uiState.queue.filter { !it.isReferenceTone && it.videoId.isNullOrBlank() && !it.id.startsWith("spotify:") }
                 val unplayed = localOnly.reversed()
                 if (unplayed.isNotEmpty()) unplayed else displayedSongs
             }
@@ -756,7 +759,7 @@ internal fun MusicHomeFeedList(
                     )
                 }
             }
-            item(key = "home_ref_quick_nav") {
+            if (mode != HomeFeedMode.LOCAL) item(key = "home_ref_quick_nav") {
                 HomeQuickNavRows(
                     horizontalPadding = horizontalPadding,
                     onExploreClick = { onNavigateLibrary() },
@@ -766,7 +769,7 @@ internal fun MusicHomeFeedList(
                     },
                 )
             }
-            item(key = "home_ref_moods") {
+            if (mode != HomeFeedMode.LOCAL) item(key = "home_ref_moods") {
                 HomeFindYourMoodShelf(
                     horizontalPadding = horizontalPadding,
                     onSelectMood = { title, query ->

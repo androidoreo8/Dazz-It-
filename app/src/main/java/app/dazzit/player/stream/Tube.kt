@@ -353,13 +353,13 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
             result = result.copy(tracks = ytVideos)
         }
     }
-    return result
+    return result.copy(tracks = result.tracks.filter(DiscoveryFilter::visible))
 }
 
 internal fun catalogue(query: String, session: InnerTubeSession? = null): List<LibraryTrack> {
     return if (query.isBlank()) {
         val data = request("browse", JSONObject().put("browseId", "FEmusic_home"), session)
-        parseTrackNodes(data)
+        parseTrackNodes(data).filter(DiscoveryFilter::visible)
     } else {
         searchCatalogueRanked(query, session).tracks
     }
@@ -392,7 +392,7 @@ internal fun fetchYouTubeHomeShelves(
             ?.takeIf { it.isNotBlank() }
             ?: shelf.optJSONObject("title")?.runs()?.takeIf { it.isNotBlank() }
             ?: "YouTube Mix"
-        val tracks = parseTrackNodes(shelf)
+        val tracks = parseTrackNodes(shelf).filter(DiscoveryFilter::visible)
         if (tracks.isNotEmpty()) {
             val cover = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty()
             val isRecap = headerTitle.contains("recap", ignoreCase = true) ||

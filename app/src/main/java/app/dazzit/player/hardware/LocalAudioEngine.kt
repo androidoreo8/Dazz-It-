@@ -52,6 +52,7 @@ data class LoadedTrackInfo(
     val durationMs: Long,
     val bitrateKbps: Int,
     val audioDetected: Boolean = false,
+    val genre: String? = null,
 )
 
 data class GaplessTrackCandidate(
@@ -150,6 +151,7 @@ class LocalAudioEngine(
         var artist = "Unknown Artist"
         var album = "Local Storage"
         var albumArtist = ""
+        var genre: String? = null
         var durationMs = 0L
         var bitrateKbps = 0
         var audioDetected = false
@@ -222,6 +224,7 @@ class LocalAudioEngine(
                     mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
                     mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
                     mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
+                    genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
                     durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     bitrateKbps = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0) / 1000
                 } catch (_: Exception) {
@@ -283,6 +286,7 @@ class LocalAudioEngine(
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
+                genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
                 durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                 bitrateKbps = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0) / 1000
             } catch (_: Exception) {
@@ -295,6 +299,7 @@ class LocalAudioEngine(
         }
 
         val finalInfo = LoadedTrackInfo(
+            genre = genre,
             uri = uri,
             title = title,
             artist = artist,
@@ -814,6 +819,7 @@ class LocalAudioEngine(
                 var nextQueueCheck = 0L
                 var nextStreamCheck = 0L
                 var lastPosReport = 0L
+                val decoderTiming = DecoderTiming()
                 var lastStatsReport = 0L
                 var lastAutomixReport = 0L
                 var activeMixConfig: app.dazzit.player.data.DixxitMixConfig? = null
@@ -1276,6 +1282,7 @@ class LocalAudioEngine(
                             setReplayGain(ready.candidate.replayGainDb != null, ready.candidate.replayGainDb ?: 0f)
                             activeSourceFormat = ready.candidate.format
                             activeCueStart = newCueStart
+                            decoderTiming.reset()
                             activeCueEnd = if (ready.candidate.cueEndMs > activeCueStart) ready.candidate.cueEndMs else 0L
                             durationMs = ready.durationMs
                             sampleRate = ready.sampleRate
@@ -1326,6 +1333,7 @@ class LocalAudioEngine(
                         preloadAttempted = false
                         val targetAbsMs = (activeCueStart + seekTo).coerceAtLeast(activeCueStart)
                         ext.seekTo(targetAbsMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                        decoderTiming.reset()
                         mc.flush()
                         seekHeadBaseFrames = track?.let { it.playbackHeadPosition.toLong() and 0xFFFFFFFFL } ?: 0L
                         playedFrames = 0L
@@ -1778,6 +1786,7 @@ class LocalAudioEngine(
                             mc.releaseOutputBuffer(outIdx, false)
 
                             val absPosMs = bufferInfo.presentationTimeUs / 1000L
+                            decoderTiming.observe(absPosMs)
                             val rawRelPosMs = (absPosMs - activeCueStart).coerceAtLeast(0L)
                             val latencyMs = track?.let { outTrack ->
                                 val headFrames = outTrack.playbackHeadPosition.toLong() and 0xFFFFFFFFL

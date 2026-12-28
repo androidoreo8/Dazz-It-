@@ -277,7 +277,9 @@ internal class SpotifyManager(
                             }
                         }
                         if (resolvedIds.isEmpty()) continue
-                        val existing = remoteByName[YoutubeMusicPlaylistSync.normalizePlaylistKey(pl.name)]
+                        val existing = if (pl.id.startsWith("spotify_")) {
+                            remoteList.firstOrNull { !it.isLikedSongs && it.id == pl.id.removePrefix("spotify_") } ?: continue
+                        } else remoteByName[YoutubeMusicPlaylistSync.normalizePlaylistKey(pl.name)]
                         val targetPlaylistId = existing?.id
                             ?: SpotifyClient.createPlaylist(access, authed.clientToken, userId, pl.name)
                             ?: continue

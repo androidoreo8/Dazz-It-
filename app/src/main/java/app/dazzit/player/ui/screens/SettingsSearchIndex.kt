@@ -95,6 +95,9 @@ object SettingsSearchEngine {
         IndexedSetting("surface_theme", "Theme Colors", "App shell, dark surfaces, accents and backgrounds", SettingsCategory.ADVANCED, listOf("theme", "color", "accent", "daxx", "obby", "oled", "dark", "shell", "gradient", "background")),
         IndexedSetting("backup", "Backup & Restore", "Export or import settings, playlists, EQ & themes", SettingsCategory.ADVANCED, listOf("backup", "restore", "export", "import", "json", "save")),
         IndexedSetting("updates", "App Updates & Release Channel", "Check GitHub Releases (Nightly / Beta / Stable)", SettingsCategory.ADVANCED, listOf("update", "updater", "release", "nightly", "beta", "stable", "version", "download")),
+        IndexedSetting("content_and_background", "Filter AI music", "Manage the artist allowlist", SettingsCategory.ADVANCED, listOf("ai", "artist", "allowlist", "content")),
+        IndexedSetting("repair_tracks", "Repair unavailable tracks", "Find YouTube Music matches", SettingsCategory.ADVANCED, listOf("spotify", "match", "retry")),
+        IndexedSetting("background_playback", "Keep playing in the background", "Check battery limits", SettingsCategory.ADVANCED, listOf("battery", "unrestricted", "screen off")),
         IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
         IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),
     )

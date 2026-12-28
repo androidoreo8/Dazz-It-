@@ -18,6 +18,29 @@ object PlaybackDiagnosticsLog {
 
     @Volatile
     private var appFilesDir: File? = null
+    private val worker by lazy {
+        java.util.concurrent.Executors.newSingleThreadScheduledExecutor { task ->
+            Thread(task, "Playback diagnostics").apply { isDaemon = true }
+        }
+    }
+    fun report(event: String, detail: String) {
+        worker.execute { record(event, detail) }
+    }
+
+    fun watchForeground(): java.util.concurrent.ScheduledFuture<*> {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val pending = java.util.concurrent.atomic.AtomicBoolean()
+        var warned = false
+        return worker.scheduleWithFixedDelay({
+            if (pending.compareAndSet(false, true)) {
+                warned = false
+                main.post { pending.set(false) }
+            } else if (!warned) {
+                warned = true
+                record("Possible UI freeze", "Main thread did not respond for 5 seconds")
+            }
+        }, 0, 5, java.util.concurrent.TimeUnit.SECONDS)
+    }
 
     fun init(context: Context) {
         appFilesDir = context.applicationContext.filesDir

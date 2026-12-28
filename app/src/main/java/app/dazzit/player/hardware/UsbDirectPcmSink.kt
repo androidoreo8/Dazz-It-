@@ -120,10 +120,18 @@ internal class UsbDirectPcmSink private constructor(
         return offset >= sampleList.size
     }
 
+    private var lastUnderruns = 0
+    private var lastReportMs = -10_000L
     override fun health(): UsbStreamHealth {
         if (closed.get()) return UsbStreamHealth(0, 0, 0, 0L)
         val ms = runCatching { stream.bufferedMs().toInt() }.getOrDefault(0)
         val underruns = runCatching { stream.underruns().toInt() }.getOrDefault(0)
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (underruns > lastUnderruns && now - lastReportMs >= 10_000L) {
+            PlaybackDiagnosticsLog.report("USB underruns", "$underruns total")
+            lastReportMs = now
+            lastUnderruns = underruns
+        }
         return UsbStreamHealth(
             bufferMs = ms,
             underruns = underruns,

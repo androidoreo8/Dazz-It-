@@ -45,6 +45,7 @@ data class PersistedLibraryTrack(
     val replayGainAlbumDb: Float? = null,
     val replayGainAlbumPeak: Float? = null,
     val needsTagFix: Boolean = false,
+    val genres: List<String> = emptyList(),
 ) {
     fun toLibraryTrack(): LibraryTrack {
         val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.FLAC
@@ -68,6 +69,7 @@ data class PersistedLibraryTrack(
             replayGainAlbumDb = replayGainAlbumDb,
             replayGainAlbumPeak = replayGainAlbumPeak,
             needsTagFix = needsTagFix,
+            genres = genres,
         )
     }
 
@@ -101,6 +103,7 @@ data class PersistedLibraryTrack(
                 replayGainAlbumDb = track.replayGainAlbumDb,
                 replayGainAlbumPeak = track.replayGainAlbumPeak,
                 needsTagFix = track.needsTagFix,
+                genres = track.genres,
             )
         }
     }

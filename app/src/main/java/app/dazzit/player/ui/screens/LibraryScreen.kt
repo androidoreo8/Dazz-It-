@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+
 import app.dazzit.player.ui.components.navMorphElement
 
 import android.os.SystemClock
@@ -439,8 +441,12 @@ fun LibraryScreen(
                     onClearRepairSearchResults()
                     editingRepairTrack = t
                 },
-                onRemove = onRemoveTrackFromLibrary,
-            ),
+                onRemove = if (activeDrillDownItem?.customPlaylistId == null) onRemoveTrackFromLibrary else null,
+            ) + listOfNotNull(activeDrillDownItem?.customPlaylistId?.let { playlistId ->
+                app.dazzit.player.ui.components.SpotlightMenuAction(
+                    "remove_from_playlist", "Remove from playlist", Icons.Outlined.DeleteOutline, true,
+                ) { onRemoveTrackFromPlaylist(playlistId, track.id) }
+            }),
         )
     }
 
@@ -781,7 +787,10 @@ fun LibraryScreen(
                             },
                             onMoveTrack = { fromIdx, toIdx ->
                                 drillItem.customPlaylistId?.let { plId ->
-                                    onMoveTrackInPlaylist(plId, fromIdx, toIdx)
+                                    val ids = uiState.customPlaylists.firstOrNull { it.id == plId }?.trackIds.orEmpty()
+                                    val from = ids.indexOf(drillItem.tracks.getOrNull(fromIdx)?.id)
+                                    val to = ids.indexOf(drillItem.tracks.getOrNull(toIdx)?.id)
+                                    if (from >= 0 && to >= 0) onMoveTrackInPlaylist(plId, from, to)
                                 }
                             },
                             onMoreTrack = { track ->
@@ -1831,6 +1840,8 @@ private fun LibraryDrillDownOverlay(
 ) {
     val tracks = groupItem.tracks
     val isCustomPlaylist = groupItem.customPlaylistId != null
+    val recovery = LocalAudioTools.current
+    val unavailable by app.dazzit.player.core.UnavailableTracksStore.ids.collectAsStateWithLifecycle()
 
     Column(
         modifier = Modifier
@@ -2039,7 +2050,12 @@ private fun LibraryDrillDownOverlay(
                                     shape = RoundedCornerShape(12.dp),
                                 )
                                 .combinedClickable(
-                                    onClick = { onPlayTrackAt(actualIdx) },
+                                    onClick = {
+                                        if (recovery != null && recovery.uiState.value.settings.homeFeedMode != app.dazzit.player.data.HomeFeedMode.LOCAL &&
+                                            (track.videoId != null || track.id.startsWith("spotify:")) &&
+                                            (track.streamUnavailable || track.id in unavailable || track.videoId in unavailable)
+                                        ) recovery.matchTarget.value = track else onPlayTrackAt(actualIdx)
+                                    },
                                     onLongClick = { onMoreTrack(track) },
                                 )
                                 .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
@@ -2072,7 +2088,7 @@ private fun LibraryDrillDownOverlay(
                                 )
                                 Text(
                                     text = if (isMissingStream) {
-                                        "Missing from all fetched sources"
+                                        "Unavailable · Tap to find a match"
                                     } else {
                                         "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
                                     },

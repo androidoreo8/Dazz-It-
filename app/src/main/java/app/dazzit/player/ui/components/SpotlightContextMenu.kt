@@ -422,7 +422,32 @@ fun SpotlightContextMenuHost(
         label = "appleSpotlightProgress",
     )
 
-    val activeTarget = retainedTarget
+    val recovery = app.dazzit.player.ui.screens.LocalAudioTools.current
+    val activeTarget = retainedTarget?.let { menu ->
+        val track = menu.track
+        if (recovery == null || track.isReferenceTone) menu
+        else if (recovery.uiState.value.settings.homeFeedMode == app.dazzit.player.data.HomeFeedMode.LOCAL) {
+            menu.copy(actions = menu.actions.filterNot { it.id == "start_radio" || it.id == "download_stream" })
+        } else menu.copy(actions = buildList {
+            if (track.videoId != null || track.id.startsWith("spotify:")) {
+                add(SpotlightMenuAction("match", "Find YouTube Music match", Icons.AutoMirrored.Outlined.QueueMusic) {
+                    recovery.matchTarget.value = track
+                })
+            }
+            if (recovery.uiState.value.spotifyPlaylists.any { !it.isLikedSongs }) {
+                add(SpotlightMenuAction("spotify_add", "Add to Spotify playlist", Icons.AutoMirrored.Outlined.PlaylistAdd) {
+                    recovery.spotifyTarget.value = track
+                })
+            }
+            if (track.videoId != null && track.artist.isNotBlank()) {
+                add(SpotlightMenuAction("allow_artist", "Not AI · Allow artist", Icons.AutoMirrored.Outlined.PlaylistAdd) {
+                    app.dazzit.player.stream.DiscoveryFilter.allow(track.artist)
+                    recovery.setTransientStatus("Allowed ${track.artist}")
+                })
+            }
+            addAll(menu.actions)
+        })
+    }
     val showOverlay = activeTarget != null && (visibleState || progress > 0.01f)
     val blurDp = (22f * progress.coerceIn(0f, 1f)).dp
 

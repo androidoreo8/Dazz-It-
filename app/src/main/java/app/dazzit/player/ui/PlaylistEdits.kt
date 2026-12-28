@@ -58,7 +58,7 @@ internal class PlaylistEdits(
                 } else pl
             }
             val plName = updated.firstOrNull { it.id == playlistId }?.name ?: "Playlist"
-            state.copy(customPlaylists = updated, transientStatus = "Added to $plName")
+            state.copy(queue = mergeTracks(state.queue, sequenceOf(track)), customPlaylists = updated, transientStatus = "Added to $plName")
         }
     }
 
@@ -124,7 +124,8 @@ internal class PlaylistEdits(
                 if (name.isBlank() || tracks.isEmpty()) continue
                 val key = YoutubeMusicPlaylistSync.normalizePlaylistKey(name)
                 val incomingIds = tracks.asSequence().map { it.id }
-                val idx = positions[key]
+                val idx = updatedList.indexOfFirst { it.id == stableId }.takeIf { it >= 0 }
+                    ?: positions[key]?.takeUnless { stableId.startsWith("spotify_") || stableId.startsWith("ytm_") }
                 if (idx != null) {
                     val existing = updatedList[idx]
                     val ids = (existing.trackIds.asSequence() + incomingIds).distinct().toList()

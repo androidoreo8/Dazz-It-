@@ -213,6 +213,7 @@ fun buildCategoryItems(
             t.title.lowercase(Locale.US).contains(cleanQuery) ||
             t.artist.lowercase(Locale.US).contains(cleanQuery) ||
             t.album.lowercase(Locale.US).contains(cleanQuery) ||
+            t.genres.any { it.contains(cleanQuery, ignoreCase = true) } ||
             t.codec.name.lowercase(Locale.US).contains(cleanQuery)
     }
 
@@ -224,7 +225,7 @@ fun buildCategoryItems(
     val effectiveQueue = when (sourceFilter) {
         app.dazzit.player.data.LibrarySourceFilter.LOCAL -> queue.filter { track ->
             val scheme = track.uri?.scheme?.lowercase(Locale.US)
-            (track.videoId == null && !track.id.startsWith("sp_")) || scheme == "file" || scheme == "content"
+            (track.videoId == null && !track.id.startsWith("sp_") && !track.id.startsWith("spotify:")) || scheme == "file" || scheme == "content"
         }
         app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> (
             queue.filter { it.videoId != null } +
@@ -233,13 +234,13 @@ fun buildCategoryItems(
                 youtubeMusicPlaylists.flatMap { it.tracks }
             ).distinctBy { it.videoId ?: it.id }
         app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> (
-            queue.filter { it.id.startsWith("sp_") } +
+            queue.filter { it.id.startsWith("sp_") || it.id.startsWith("spotify:") } +
                 spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } }
             ).distinctBy { it.id }
         app.dazzit.player.data.LibrarySourceFilter.ALL -> when (homeFeedMode) {
             app.dazzit.player.data.HomeFeedMode.LOCAL -> queue.filter { track ->
                 val scheme = track.uri?.scheme?.lowercase(Locale.US)
-                track.videoId == null || scheme == "file" || scheme == "content"
+                (track.videoId == null && !track.id.startsWith("spotify:")) || scheme == "file" || scheme == "content"
             }
             app.dazzit.player.data.HomeFeedMode.ONLINE -> {
                 val onlineFromQueue = queue.filter { it.videoId != null }
@@ -329,7 +330,14 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.ARTISTS -> {
-            val grouped = effectiveQueue.groupBy { it.artist.ifBlank { "Unknown Artist" } }
+            val grouped = linkedMapOf<String, MutableList<LibraryTrack>>()
+            for (track in effectiveQueue) {
+                val artists = if (track.uri != null && track.videoId == null)
+                    app.dazzit.player.core.ArtistSplitter.split(track.artist) else listOf(track.artist)
+                for (artist in artists.ifEmpty { listOf("Unknown Artist") }) {
+                    grouped.getOrPut(artist.ifBlank { "Unknown Artist" }) { mutableListOf() }.add(track)
+                }
+            }
             grouped.entries.mapNotNull { (artist, tracks) ->
                 if (cleanQuery.isNotEmpty() &&
                     !artist.lowercase(Locale.US).contains(cleanQuery) &&
@@ -354,7 +362,9 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.PLAYLISTS -> {
-            val trackById = queue.associateBy { it.id }
+            val trackById = (spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } } +
+                youtubeMusicPlaylists.flatMap { it.tracks } + queue).associateBy { it.id }
+            val editableIds = customPlaylists.mapTo(hashSetOf()) { it.id }
             // Saved playlists belong to the Library. Filter by sourceTag below, independently
             // of the Home feed, even when the current playback queue omits their tracks.
             val customItems = customPlaylists.mapNotNull { pl ->
@@ -370,7 +380,7 @@ fun buildCategoryItems(
                     .let { if (!overrideCover.isNullOrBlank()) it.copy(coverUrl = overrideCover) else it }
                 val sourceTag = when {
                     pl.id.startsWith("ytm_") -> app.dazzit.player.data.LibrarySourceFilter.YOUTUBE
-                    pl.id.startsWith("sp_") -> app.dazzit.player.data.LibrarySourceFilter.SPOTIFY
+                    pl.id.startsWith("sp_") || pl.id.startsWith("spotify_") -> app.dazzit.player.data.LibrarySourceFilter.SPOTIFY
                     else -> app.dazzit.player.data.LibrarySourceFilter.LOCAL
                 }
                 LibraryBrowserItem(
@@ -435,6 +445,7 @@ fun buildCategoryItems(
                 emptyList()
             } else {
                 youtubeMusicPlaylists.mapNotNull { ytPl ->
+                    if ("ytm_${ytPl.id}" in editableIds) return@mapNotNull null
                     val plTracks = ytPl.tracks
                     if (cleanQuery.isNotEmpty() &&
                         !ytPl.name.lowercase(Locale.US).contains(cleanQuery) &&
@@ -467,6 +478,7 @@ fun buildCategoryItems(
                 emptyList()
             } else {
                 spotifyPlaylists.mapNotNull { spPl ->
+                    if ("spotify_${spPl.id}" in editableIds) return@mapNotNull null
                     val plTracks = spPl.tracks.map { it.toLibraryTrack() }
                     if (cleanQuery.isNotEmpty() &&
                         !spPl.name.lowercase(Locale.US).contains(cleanQuery) &&

@@ -34,6 +34,7 @@ data class DiscoveredAudioCandidate(
     val artistHint: String?,
     val albumHint: String?,
     val albumArtistHint: String? = null,
+    val genreHint: String? = null,
     val durationMsHint: Long,
     val sizeBytes: Long,
     val lastModifiedMs: Long,
@@ -352,6 +353,7 @@ object LibraryScanner {
                                     artist = repaired.artist,
                                     album = repaired.album,
                                     albumArtist = repaired.albumArtist,
+                                    genres = splitGenres(info.genre ?: cand.genreHint),
                                     codec = info.codec,
                                     format = info.format,
                                     durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,
@@ -515,6 +517,7 @@ object LibraryScanner {
             artist = repaired.artist,
             album = repaired.album,
             albumArtist = repaired.albumArtist,
+            genres = splitGenres(cand.genreHint),
             codec = codec,
             format = AudioFormat(sampleRate = 44_100, bitDepth = defaultBitDepth, channels = 2),
             durationMs = cand.durationMsHint,
@@ -658,6 +661,7 @@ object LibraryScanner {
         )
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             projectionList += MediaStore.Audio.Media.ALBUM_ARTIST
+            projectionList += MediaStore.Audio.Media.GENRE
         }
         @Suppress("DEPRECATION")
         val dataColumnName = MediaStore.Audio.Media.DATA
@@ -695,6 +699,7 @@ object LibraryScanner {
                         val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
                         val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
                         val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
+                        val genreCol = if (Build.VERSION.SDK_INT >= 30) cursor.getColumnIndex(MediaStore.Audio.Media.GENRE) else -1
                         val albumCol = cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM)
                         val albumArtistCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                             cursor.getColumnIndex(MediaStore.Audio.Media.ALBUM_ARTIST)
@@ -722,6 +727,7 @@ object LibraryScanner {
                                     mimeType = mime,
                                     titleHint = if (titleCol >= 0) cursor.getString(titleCol) else null,
                                     artistHint = if (artistCol >= 0) cursor.getString(artistCol) else null,
+                                    genreHint = if (genreCol >= 0) cursor.getString(genreCol) else null,
                                     albumHint = if (albumCol >= 0) cursor.getString(albumCol) else null,
                                     albumArtistHint = if (albumArtistCol >= 0) cursor.getString(albumArtistCol) else null,
                                     durationMsHint = if (durCol >= 0 && !cursor.isNull(durCol)) cursor.getLong(durCol) else 0L,

@@ -275,8 +275,10 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private var freezeMonitor: java.util.concurrent.ScheduledFuture<*>? = null
     override fun onStart() {
         super.onStart()
+        freezeMonitor = app.dazzit.player.hardware.PlaybackDiagnosticsLog.watchForeground()
         player.setAppVisible(true)
     }
 
@@ -289,6 +291,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        freezeMonitor?.cancel(false)
         if (!isChangingConfigurations) player.setAppVisible(false)
         super.onStop()
     }
@@ -631,6 +634,7 @@ class MainActivity : ComponentActivity() {
                     app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
                     app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
                 ) {
+                app.dazzit.player.ui.screens.TrackRecoverySheets(vm)
                 if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
                     HigSimpleAlertDialog(

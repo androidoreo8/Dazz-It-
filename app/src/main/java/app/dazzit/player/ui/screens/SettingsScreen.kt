@@ -2011,6 +2011,9 @@ fun SettingsScreen(
                                     tag = "settings_import_custom_theme",
                                 )
                             }
+                            item(key = "content_and_background") {
+                                ContentAndBackgroundSettings()
+                            }
                             item(key = "adv_perf_and_fps") {
                                 app.dazzit.player.ui.components.PerformanceAndFpsSettingsCard(
                                     deepPerformanceMode = settings.deepPerformanceMode,

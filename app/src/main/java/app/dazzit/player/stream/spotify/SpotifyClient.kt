@@ -433,18 +433,21 @@ internal object SpotifyClient {
             parseWebApiPlaylistsJson(webJson)
         }
 
-        rawHeaders.take(maxPlaylists).forEach { stub ->
-            val hydratedTracks = fetchPlaylistTracks(
-                accessToken = accessToken,
-                clientToken = clientToken,
-                playlistId = stub.id,
-                limit = maxTracksPerPlaylist,
-            )
-            results += stub.copy(
-                tracks = hydratedTracks,
-                totalTracks = maxOf(stub.totalTracks, hydratedTracks.size),
-                coverUrl = stub.coverUrl.ifBlank { hydratedTracks.firstOrNull()?.coverUrl.orEmpty() },
-            )
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(3)
+        try {
+            val jobs = rawHeaders.distinctBy { it.id }.take(maxPlaylists).map { stub ->
+                pool.submit<SpotifySyncedPlaylist> {
+                    val tracks = fetchPlaylistTracks(accessToken, clientToken, stub.id, maxTracksPerPlaylist)
+                    stub.copy(
+                        tracks = tracks,
+                        totalTracks = maxOf(stub.totalTracks, tracks.size),
+                        coverUrl = stub.coverUrl.ifBlank { tracks.firstOrNull()?.coverUrl.orEmpty() },
+                    )
+                }
+            }
+            jobs.forEach { results += it.get() }
+        } finally {
+            pool.shutdownNow()
         }
         return results
     }

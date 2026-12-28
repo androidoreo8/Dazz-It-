@@ -167,7 +167,7 @@ abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(
         viewModelScope.launch { settingsRepo.setFirstTapInstaPlay(enabled) }
     }
 
-    fun setHomeFeedMode(mode: HomeFeedMode) {
+    open fun setHomeFeedMode(mode: HomeFeedMode) {
         viewModelScope.launch { settingsRepo.setHomeFeedMode(mode) }
     }
 
