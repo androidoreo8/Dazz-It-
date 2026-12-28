@@ -116,6 +116,8 @@ internal class CastController(
         if (host.localOnly) return report(LOCAL_MODE)
         if (RendererDiscovery.lanAddress(app) == null) return report("Connect to Wi-Fi first")
         if (session?.renderer?.udn == renderer.udn) return
+        // Moving between speakers keeps the music going.
+        val wasPlaying = session?.wantPlaying == true
         if (session != null) stop(null)
         val start = host.castBegin() ?: return
         val next = Session(renderer)
@@ -124,7 +126,7 @@ internal class CastController(
         mutableState.update { it.copy(target = renderer, volume = null, message = null) }
         val track = start.track
         if (track != null) {
-            if (start.playing) {
+            if (start.playing || wasPlaying) {
                 load(track, start.positionMs, true)
             } else {
                 next.track = track
@@ -326,8 +328,8 @@ internal class CastController(
     }
 
     private fun silence(current: Session) {
-        if (current.url == null) return
-        command(current) { current.control.stop() }
+        // Checked on the command lane, so a load still in flight is stopped too.
+        command(current) { if (current.url != null) current.control.stop() }
     }
 
     private fun command(current: Session, block: () -> Unit): Job = scope.launch {
@@ -433,6 +435,8 @@ internal class CastController(
         val duration = position?.durationMs ?: 0L
         if (current.durationMs <= 0 && duration > 0) current.durationMs = duration
         val at = position?.positionMs ?: return
+        // Some renderers report zero as a track ends, which would hide that it finished.
+        if (at == 0L && current.sawPosition) return
         if (at > 0) current.sawPosition = true
         current.positionMs = if (current.durationMs > 0) at.coerceAtMost(current.durationMs) else at
     }

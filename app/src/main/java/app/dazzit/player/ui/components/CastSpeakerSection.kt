@@ -8,7 +8,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Speaker
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigListRow
 import app.dazzit.player.ui.hig.HigListSection
 import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.localOnly
 
@@ -63,7 +63,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
             )
             cast.volume?.let { volume ->
                 var dragged by remember { mutableStateOf<Float?>(null) }
-                Slider(
+                HigSlider(
                     value = dragged ?: volume.toFloat(),
                     onValueChange = {
                         dragged = it
