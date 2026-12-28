@@ -91,10 +91,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.data.AppleMusicPlayerConfig
 import app.dazzit.player.data.AttachFrameMetricsTelemetry
 import app.dazzit.player.ui.hig.HigSimpleAlertDialog
-import app.dazzit.player.ui.hig.LayerDepth
-import app.dazzit.player.ui.hig.LocalLayerDepth
-import app.dazzit.player.ui.hig.focusBehind
-import app.dazzit.player.ui.hig.popupSource
+import app.dazzit.player.ui.hig.LocalPopupHost
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
@@ -876,9 +873,8 @@ class MainActivity : ComponentActivity() {
 
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
-                val layerDepth = remember { LayerDepth() }
                 SharedTransitionLayout {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize().focusBehind(6f, layerDepth::amount).popupSource(layerDepth)) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,
@@ -1024,7 +1020,7 @@ class MainActivity : ComponentActivity() {
                     CompositionLocalProvider(
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
-                        LocalLayerDepth provides layerDepth,
+                        LocalPopupHost provides androidx.compose.ui.platform.LocalView.current,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,

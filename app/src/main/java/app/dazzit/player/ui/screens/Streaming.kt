@@ -1313,7 +1313,6 @@ internal fun MusicHomeFeedList(
     }
 
     if (showIzDazzItGame || showIzDazzItSplash) {
-        app.dazzit.player.ui.hig.TrackOverlay()
         androidx.compose.ui.window.Dialog(
             onDismissRequest = {
                 showIzDazzItSplash = false

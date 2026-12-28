@@ -22,7 +22,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -30,42 +29,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 
-@Composable
-internal fun PopupGlass(
-    modifier: Modifier,
-    shape: Shape,
-    motionState: LiquidGlassMotionState? = null,
-    content: @Composable () -> Unit,
-) {
-    if (liquidSurfaceActive()) {
-        val host = LocalLayerDepth.current
-        if (host != null && !rememberHigSurfacePolicy().skipBlur) {
-            DisposableEffect(host) {
-                val token = Any()
-                host.addReader(token)
-                onDispose { host.removeReader(token) }
-            }
-        }
-        NavigationGlass(
-            modifier = modifier,
-            shape = shape,
-            style = LiquidGlassStyle.Overlay,
-            hazeState = host?.backdrop,
-            lightVelocity = motionState?.lightVelocity ?: { androidx.compose.ui.geometry.Offset.Zero },
-        ) { content() }
-    } else {
-        Box(modifier.higMaterial(HigMaterial.Thick, shape)) { content() }
-    }
-}
-
 /**
  * Apple HIG bottom sheet wrapper using continuous top corners, Regular material tint,
- * a 36×5dp capsule grabber, and unified interruptible backdrop depth tracking.
+ * and a 36×5dp capsule grabber.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,29 +59,26 @@ fun HigSheet(
     }
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
-    val liquid = liquidSurfaceActive()
+    val glass = popupGlassActive()
     val scope = rememberCoroutineScope()
-    val childDepth = remember { LayerDepth() }
-    val motionState = if (liquid && policy.animateMotion && !policy.skipBlur) {
+    val motionState = if (glass && policy.animateMotion && !policy.skipBlur) {
         remember { LiquidGlassMotionState() }
     } else null
-    // PopupGlass registers its own backdrop. Do not start a window blur before it mounts.
-    if (!liquid) TrackOverlay()
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        modifier = modifier.focusBehind(5f, childDepth::amount).popupSource(childDepth),
+        modifier = modifier,
         sheetState = sheetState,
         shape = shape,
-        containerColor = if (liquid) Color.Transparent else sheetContainerColor,
+        containerColor = if (glass) Color.Transparent else sheetContainerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = scrimColor,
-        dragHandle = if (liquid) null else ({ HigGrabber() }),
+        dragHandle = if (glass) null else ({ HigGrabber() }),
         content = {
-            if (liquid) {
+            if (glass) {
                 val motionModifier = if (motionState != null) {
                     Modifier.observeLiquidGlassMotion(motionState, applyTranslation = false)
                 } else Modifier
-                PopupGlass(Modifier.fillMaxWidth().then(motionModifier), shape, motionState = motionState) {
+                PopupGlass(Modifier.fillMaxWidth().then(motionModifier), shape) {
                     Column(Modifier.fillMaxWidth()) {
                         val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
                         HigGrabber(
@@ -124,11 +93,11 @@ fun HigSheet(
                                 }
                             },
                         )
-                        CompositionLocalProvider(LocalLayerDepth provides childDepth) { content() }
+                        CompositionLocalProvider(LocalPopupHost provides LocalView.current) { content() }
                     }
                 }
             } else {
-                CompositionLocalProvider(LocalLayerDepth provides childDepth) { content() }
+                CompositionLocalProvider(LocalPopupHost provides LocalView.current) { content() }
             }
         },
     )
@@ -146,8 +115,7 @@ fun HigGrabber(modifier: Modifier = Modifier) {
 }
 
 /**
- * Shared spring-materialized dialog shell that tracks backdrop depth via [LocalLayerDepth]
- * and honors reduced motion, deep performance mode, and opaque surface finishes.
+ * Shared spring-materialized dialog shell that honors reduced motion, deep performance mode, and opaque surface finishes.
  */
 @Composable
 fun HigOverlayDialog(
@@ -178,7 +146,6 @@ fun HigOverlayDialog(
         }
     }
 
-    if (!liquid) TrackOverlay()
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = properties,

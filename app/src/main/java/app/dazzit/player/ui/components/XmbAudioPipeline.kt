@@ -137,7 +137,10 @@ object XmbAudioPipelineTelemetry {
      * Clean 4-stage minimalist signal path matching the reference pipeline flow:
      * Source -> Decoder -> Processing -> Output.
      */
-    fun buildFlowStages(uiState: DazzitUiState): List<AudioPipelineFlowStage> {
+    fun buildFlowStages(
+        uiState: DazzitUiState,
+        es9018HwVol: Int? = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume(),
+    ): List<AudioPipelineFlowStage> {
         val track = uiState.activeTrack
         val facts = uiState.outputFacts
         val isPeer = track?.id?.startsWith("peer:") == true
@@ -221,15 +224,16 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.r2rDac.enabled) add("R2R On")
             if (uiState.settings.ditherSettings.enabled) add("Dither On")
         }.joinToString(" · ")
-        val es9018HwVol = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
         val besLoudnessOn = es9018HwVol != null && app.dazzit.player.hardware.DapDirectOutput.isBesLoudnessEnabled()
         val hasHardwareVol = facts?.volumeMode == VolumeMode.HARDWARE || es9018HwVol != null
         val volPct = (uiState.volume * 100f).roundToInt().coerceIn(0, 100)
         val volumeSummary = when {
             facts?.volumeMode == VolumeMode.HARDWARE && uiState.usbHardwareVolumeRange != null ->
-                "HW Vol ${String.format(Locale.US, "%+.1f", uiState.usbHardwareVolumeDb)} dB"
+                "HW Vol ${String.format(Locale.US, "%+.1f", uiState.usbHardwareVolumeDb)} dB" +
+                    if (uiState.usbHardwareMuted) " (Muted)" else ""
+            // The DAC chip's own number uses the maker's scale, so the volume you set always comes first.
             es9018HwVol != null ->
-                if (besLoudnessOn) "ES9018 HW vol $es9018HwVol · BesLoudness ON" else "ES9018 HW vol $es9018HwVol"
+                "Volume $volPct% · ES9018 $es9018HwVol" + if (besLoudnessOn) " · BesLoudness ON" else ""
             else ->
                 "Volume $volPct%"
         }
@@ -277,7 +281,7 @@ object XmbAudioPipelineTelemetry {
         val outQualification = when {
             track == null -> "standby"
             es9018HwVol != null && facts?.volumeMode != app.dazzit.player.core.VolumeMode.HARDWARE ->
-                "ES9018 HW vol $es9018HwVol"
+                "hardware volume $volPct%"
             swVolumeAttenuating -> "SW vol ${(uiState.volume * 100f).toInt()}% (not bit-perfect)"
             uiState.outputStatus == OutputStatus.BIT_PERFECT -> "bit-perfect"
             uiState.outputStatus == OutputStatus.LOSSY || isBluetooth -> "lossy codec"
@@ -528,6 +532,17 @@ fun XmbAudioPipelineSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     val motion = LocalDazzitMotion.current
     var showFullAnalysis by remember { mutableStateOf(false) }
+    // The DAC chip changes its own volume without telling Android, so keep checking while this is open.
+    val es9018Volume by androidx.compose.runtime.produceState(
+        app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume(),
+    ) {
+        while (value != null) {
+            kotlinx.coroutines.delay(400)
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
+            }
+        }
+    }
     val stages = remember(
         uiState.activeTrack?.id,
         uiState.eqEnabled,
@@ -556,8 +571,9 @@ fun XmbAudioPipelineSheet(
         uiState.directDsdPath,
         uiState.settings.tierBUsbExclusiveEnabled,
         uiState.activeOutputDeviceName,
+        es9018Volume,
     ) {
-        XmbAudioPipelineTelemetry.buildFlowStages(uiState)
+        XmbAudioPipelineTelemetry.buildFlowStages(uiState, es9018Volume)
     }
 
     val fidelityScore = remember(
@@ -599,7 +615,19 @@ fun XmbAudioPipelineSheet(
     }
 
     val perfMode = LocalDeepPerformanceMode.current
-    val shouldAnimateFlow = motion.enabled && !perfMode && uiState.isPlaying && uiState.volume > 0.001f
+    val audibleVolume = when {
+        uiState.usbHardwareMuted -> 0f
+        uiState.outputFacts?.volumeMode == VolumeMode.HARDWARE -> hardwareVolumeFraction(
+            uiState.usbHardwareVolumeDb, uiState.usbHardwareVolumeRange, uiState.volume,
+        )
+        else -> uiState.volume.coerceIn(0f, 1f)
+    }
+    val pulseStrength = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = audibleVolume,
+        animationSpec = motion.smoothSpringSpec(),
+        label = "pipelinePulseVolume",
+    )
+    val shouldAnimateFlow = motion.enabled && !perfMode && uiState.isPlaying && audibleVolume > 0.001f
     val flowPhase = if (shouldAnimateFlow) {
         val flowTransition = rememberInfiniteTransition(label = "pipelineSignalFlow")
         flowTransition.animateFloat(
@@ -688,7 +716,7 @@ fun XmbAudioPipelineSheet(
                             stageIndex = index,
                             stageCount = stages.size,
                             flowPhase = flowPhase,
-                            pulseStrength = uiState.volume.coerceIn(0f, 1f),
+                            pulseStrength = { pulseStrength.value },
                         )
                     }
                 }
@@ -906,6 +934,12 @@ fun XmbAudioPipelineSheet(
     }
 }
 
+/** Where a DAC's own volume sits in its range. Falls back to the app volume when the DAC reports no range. */
+internal fun hardwareVolumeFraction(db: Float, range: app.dazzit.player.core.Uac2VolumeRange?, fallback: Float): Float {
+    if (range == null || range.maxDb <= range.minDb) return fallback.coerceIn(0f, 1f)
+    return ((db - range.minDb) / (range.maxDb - range.minDb)).coerceIn(0f, 1f)
+}
+
 @Composable
 private fun PipelineFlowStageRow(
     stage: AudioPipelineFlowStage,
@@ -913,7 +947,7 @@ private fun PipelineFlowStageRow(
     stageIndex: Int,
     stageCount: Int,
     flowPhase: State<Float>?,
-    pulseStrength: Float = 1f,
+    pulseStrength: () -> Float,
 ) {
     val dotColor = when (stage.tone) {
         PipelineStageTone.LOSSLESS_GREEN -> PipelineGreenDot
@@ -980,12 +1014,12 @@ private fun PipelineFlowStageRow(
                             val pulseHalfSpan = (segHeight * 0.34f).coerceAtLeast(10.dp.toPx())
                             val pTop = (pulseCenterY - pulseHalfSpan).coerceIn(lineStartY, lineEndY)
                             val pBottom = (pulseCenterY + pulseHalfSpan).coerceIn(lineStartY, lineEndY)
-                            if (pBottom > pTop + 1f && pulseStrength > 0.001f) {
-                                // Keep the pulse tinted strictly with the color of the top node dot it originates from
-                                // Scale strength smoothly with volume: none at 0%, whisper at 1%, full vivid glow at 100%.
-                                val strengthScale = (0.08f + 0.92f * pulseStrength.coerceIn(0f, 1f))
-                                val haloWidth = 5.5.dp.toPx()
-                                val coreWidth = 2.2.dp.toPx()
+                            val strength = pulseStrength().coerceIn(0f, 1f)
+                            if (pBottom > pTop + 1f && strength > 0.001f) {
+                                // Volume sets both brightness and thickness: a faint thread when quiet, a wide glow at full.
+                                val strengthScale = 0.15f + 0.85f * strength
+                                val haloWidth = (2f + 9f * strength).dp.toPx()
+                                val coreWidth = (0.9f + 2.6f * strength).dp.toPx()
                                 withTransform({
                                     translate(centerX, pTop)
                                     scale(1f, pBottom - pTop, Offset.Zero)

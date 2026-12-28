@@ -43,19 +43,6 @@ class SurfaceMaterialTest {
     }
 
     @Test
-    fun closingOnePopupKeepsOtherPopupInFocus() {
-        val depth = app.dazzit.player.ui.hig.LayerDepth()
-        val first = Any()
-        val second = Any()
-        depth.attach(first)
-        depth.attach(second)
-        depth.detach(first)
-        assertEquals(1f, depth.amount(), 0f)
-        depth.detach(second)
-        assertEquals(0f, depth.amount(), 0f)
-    }
-
-    @Test
     fun surfaceFinishRoundTripsAndIncludesNewMaterials() {
         assertEquals(SurfaceFinish.LIQUID, SurfaceFinish.fromName(null))
         assertEquals(SurfaceFinish.LIQUID, SurfaceFinish.fromName("NO_SUCH_FINISH"))

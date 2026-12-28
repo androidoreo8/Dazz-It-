@@ -294,7 +294,6 @@ fun FirstLaunchShellPickerDialog(
     )
     val selected = remember { androidx.compose.runtime.mutableStateOf(currentShell) }
 
-    app.dazzit.player.ui.hig.TrackOverlay()
     Dialog(
         onDismissRequest = { onConfirm(selected.value) },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
