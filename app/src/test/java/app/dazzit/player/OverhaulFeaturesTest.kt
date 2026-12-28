@@ -49,7 +49,7 @@ class OverhaulFeaturesTest {
 
     @Test
     fun playerUiStylesContainAppleMusicAndMigrateLegacyVinylEdge() {
-        assertEquals(9, PlayerUiStyle.entries.size)
+        assertEquals(10, PlayerUiStyle.entries.size)
         assertTrue(PlayerUiStyle.entries.contains(PlayerUiStyle.APPLE_MUSIC))
         assertEquals(PlayerUiStyle.VINYL, PlayerUiStyle.fromStoredName("VINYL_EDGE"))
         assertTrue(VinylDeckVariation.entries.contains(VinylDeckVariation.STANDARD))
