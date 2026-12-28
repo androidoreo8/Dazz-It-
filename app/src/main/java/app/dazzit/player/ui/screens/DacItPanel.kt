@@ -121,9 +121,10 @@ internal fun DacItPanel(
                 if ((state.dacItSending && !state.senderIdle) || (status != null && !status.startsWith("Visible") && !status.endsWith("Connected") && state.activeTrack?.id?.startsWith("peer:") == true)) {
                     Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
                     if (state.durationMs > 0) {
-                        var scrub by remember(state.activeTrack?.id) { mutableStateOf<Float?>(null) }
+                        val live = (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                        val scrub = app.dazzit.player.ui.components.rememberSeekScrub(live, state.durationMs)
                         val halfway = rememberSliderDetent(0.5f, minOf(0.01f, 500f / state.durationMs))
-                        val elapsed = scrub?.let { (it * state.durationMs).toLong() } ?: state.positionMs
+                        val elapsed = scrub.target?.let { (it * state.durationMs).toLong() } ?: state.positionMs
                         val seconds = elapsed.coerceIn(0L, state.durationMs) / 1000L
                         NumericReadout(
                             text = remember(seconds, state.durationMs) {
@@ -132,12 +133,15 @@ internal fun DacItPanel(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        HigSlider(value = scrub ?: (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f),
-                            onValueChange = { scrub = halfway.snap(it) },
+                        HigSlider(value = scrub.shown(live),
+                            onValueChange = {
+                                scrub.held = true
+                                scrub.target = halfway.snap(it)
+                            },
                             onValueChangeFinished = {
                                 halfway.release()
-                                scrub?.let { seek((it * state.durationMs).toLong()) }
-                                scrub = null
+                                scrub.target?.let { seek((it * state.durationMs).toLong()) }
+                                scrub.held = false
                             })
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState())) {

@@ -231,7 +231,25 @@ class MainActivity : ComponentActivity() {
     private val dapControls by lazy { DapControls(this) }
     private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
 
+    /** While a speaker is playing, the volume keys belong to it. */
+    private fun speakerVolumeKey(event: android.view.KeyEvent): Boolean {
+        val step = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> 4
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -4
+            else -> return false
+        }
+        if (dapControls.isNavMode() || !player.cast.active) return false
+        val level = player.cast.state.value.volume ?: return false
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            val next = (level + step).coerceIn(0, 100)
+            player.cast.setVolume(next)
+            app.dazzit.player.ui.components.CustomVolumeHudBus.show(next / 100f)
+        }
+        return true
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (speakerVolumeKey(event)) return true
         if (!dapControls.isNavMode() &&
             (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&

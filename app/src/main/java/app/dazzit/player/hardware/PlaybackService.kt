@@ -15,6 +15,7 @@ import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaMetadata
+import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState as AndroidPlaybackState
 import android.os.Build
@@ -188,6 +189,10 @@ class PlaybackService : Service() {
     private lateinit var audioManager: AudioManager
     private lateinit var notificationManager: NotificationManager
     private lateinit var mediaSession: MediaSession
+    private val mediaAudio: AudioAttributes by lazy {
+        AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+    }
     private var playbackWakeLock: android.os.PowerManager.WakeLock? = null
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
@@ -284,8 +289,7 @@ class PlaybackService : Service() {
             setSessionActivity(PendingIntent.getActivity(this@PlaybackService, 1,
                 Intent(this@PlaybackService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            setPlaybackToLocal(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+            setPlaybackToLocal(mediaAudio)
             setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
             setCallback(systemControls, android.os.Handler(android.os.Looper.getMainLooper()))
             isActive = true
@@ -375,6 +379,7 @@ class PlaybackService : Service() {
             serviceScope.launch { applySnapshot(PlaybackSessionBridge.currentSnapshot()) }
             return
         }
+        followSpeakerVolume(snapshot.route)
         val track = snapshot.track
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             clearArtwork()
@@ -411,6 +416,37 @@ class PlaybackService : Service() {
             else if (snapshot.route == "Casting") abandonAudioFocus()
         } else {
             releasePlaybackWakeLock()
+        }
+    }
+
+    private var speakerVolume: VolumeProvider? = null
+
+    /** Hands the volume keys to a cast speaker, also with the screen off, and takes them back afterwards. */
+    private fun followSpeakerVolume(route: String?) {
+        val cast = if (route == "Casting") PlaybackOwner.player(application).cast else null
+        val level = cast?.state?.value?.volume
+        val current = speakerVolume
+        when {
+            cast == null || level == null -> if (current != null) {
+                speakerVolume = null
+                mediaSession.setPlaybackToLocal(mediaAudio)
+            }
+            current != null -> if (current.currentVolume != level) current.currentVolume = level
+            else -> {
+                val provider = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, 100, level) {
+                    override fun onSetVolumeTo(volume: Int) {
+                        val next = volume.coerceIn(0, 100)
+                        cast.setVolume(next)
+                        currentVolume = next
+                    }
+
+                    override fun onAdjustVolume(direction: Int) {
+                        if (direction != 0) onSetVolumeTo(currentVolume + direction * 4)
+                    }
+                }
+                speakerVolume = provider
+                mediaSession.setPlaybackToRemote(provider)
+            }
         }
     }
 
