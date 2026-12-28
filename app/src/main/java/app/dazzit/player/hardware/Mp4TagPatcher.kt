@@ -2,6 +2,7 @@ package app.dazzit.player.hardware
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.io.OutputStream
 import java.io.RandomAccessFile
 
@@ -12,11 +13,59 @@ import java.io.RandomAccessFile
 internal object Mp4TagPatcher {
     private const val MAX_MOOV_BYTES = 64L * 1024 * 1024
     private const val TEXT = 1
+    private const val COMMENT = "\u00A9cmt"
     private const val JPEG = 13
     private const val PNG = 14
 
     private class TopBox(val type: String, val start: Long, val headerSize: Int, val end: Long)
     private class Box(val type: String, val start: Int, val body: Int, val end: Int)
+
+    /** Skip media data, even when moov is at the end of the file. */
+    fun readComment(input: InputStream): String {
+        repeat(65_536) {
+            val head = input.tagBytes(8)
+            val type = String(head, 4, 4, Charsets.ISO_8859_1)
+            var size = readInt32Be(head, 0).toLong() and 0xFFFFFFFFL
+            var header = 8
+            if (size == 1L) {
+                size = readInt64(input.tagBytes(8), 0)
+                header = 16
+            }
+            if (size < header || type == "moof" || type == "meta") unsafeTags("Unsupported MP4 layout")
+            if (type != "moov") {
+                input.skipTagBytes(size - header)
+            } else {
+                if (size - header > MAX_MOOV_BYTES) unsafeTags("Tags in this file are too large")
+                val data = input.tagBytes((size - header).toInt())
+                fun List<Box>.child(name: String): Box? {
+                    val found = filter { it.type == name }
+                    if (found.size > 1) unsafeTags("Unusual MP4 layout")
+                    return found.singleOrNull()
+                }
+                val udta = boxes(data, 0, data.size).child("udta") ?: return ""
+                val meta = boxes(data, udta.body, udta.end).child("meta") ?: return ""
+                val items = metaChildren(data, meta.body, meta.end).second.child("ilst") ?: return ""
+                return userComment(data, boxes(data, items.body, items.end))
+            }
+        }
+        unsafeTags("Unusual MP4 layout")
+    }
+
+    private fun userComment(data: ByteArray, items: List<Box>): String {
+        val comments = items.filter { it.type == COMMENT }
+        if (comments.isEmpty()) return ""
+        val item = comments.singleOrNull() ?: unsafeTags("This song has several comments")
+        val value = boxes(data, item.body, item.end).singleOrNull()
+        if (value == null || value.type != "data" || value.end - value.body < 8 || value.end != item.end) {
+            unsafeTags("Can't read this comment")
+        }
+        val charset = when (readInt32Be(data, value.body)) {
+            TEXT -> Charsets.UTF_8
+            2 -> Charsets.UTF_16
+            else -> unsafeTags("Can't read this comment")
+        }
+        return decodeTagString(data, value.body + 8, value.end - value.body - 8, charset).trimEnd('\u0000')
+    }
 
     fun patch(source: File, dest: File, edit: TagEdit) {
         RandomAccessFile(source, "r").use { input ->
@@ -127,7 +176,7 @@ internal object Mp4TagPatcher {
         return ByteArray(4) + box("hdlr", handler) + box("ilst", rebuildItems(ByteArray(0), 0, 0, edit))
     }
 
-    private fun rebuildMeta(data: ByteArray, from: Int, to: Int, edit: TagEdit): ByteArray {
+    private fun metaChildren(data: ByteArray, from: Int, to: Int): Pair<Int, List<Box>> {
         fun typeAt(offset: Int) =
             if (offset + 4 <= to) String(data, offset, 4, Charsets.ISO_8859_1) else ""
         // MP4 puts 4 version bytes before the first child; older QuickTime files don't.
@@ -137,10 +186,16 @@ internal object Mp4TagPatcher {
             else -> unsafeTags("Tags in this MP4 file use an unknown layout")
         }
         val children = boxes(data, from + prefix, to).filterNot { it.type == "free" }
-        val handler = children.first { it.type == "hdlr" }
+        val handler = children.singleOrNull { it.type == "hdlr" } ?: unsafeTags("Unknown MP4 layout")
+        if (children.count { it.type == "ilst" } > 1) unsafeTags("Unusual MP4 layout")
         if (typeAt(handler.body + 8) != "mdir" || children.any { it.type == "iloc" }) {
             unsafeTags("Tags in this MP4 file use an unknown layout")
         }
+        return prefix to children
+    }
+
+    private fun rebuildMeta(data: ByteArray, from: Int, to: Int, edit: TagEdit): ByteArray {
+        val (prefix, children) = metaChildren(data, from, to)
         val out = ByteArrayOutputStream()
         out.write(data, from, prefix)
         children.filterNot { it.type == "ilst" }.forEach { out.write(data, it.start, it.end - it.start) }
@@ -181,7 +236,8 @@ internal object Mp4TagPatcher {
         text("aART", edit.albumArtist)
         text("\u00A9gen", edit.genre, "gnre")
         text("\u00A9day", edit.year)
-        text("\u00A9cmt", edit.comment)
+        if (edit.comment != null) userComment(data, items)
+        text(COMMENT, edit.comment)
         text("\u00A9lyr", edit.lyrics)
         numbering("trkn", 8, edit.track, edit.trackTotal)
         numbering("disk", 6, edit.disc, edit.discTotal)

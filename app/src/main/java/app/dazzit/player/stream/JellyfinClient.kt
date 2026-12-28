@@ -1,6 +1,5 @@
 package app.dazzit.player.stream
 
-import android.net.Uri
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
@@ -20,13 +19,17 @@ data class JellyfinServerConfig(
     val username: String,
     val accessToken: String = "",
     val userId: String = "",
-)
+) {
+    override fun toString() = "JellyfinServerConfig(id=$id)"
+}
 
 data class JellyfinAuthResult(
     val accessToken: String,
     val userId: String,
     val serverName: String,
-)
+) {
+    override fun toString() = "JellyfinAuthResult(redacted)"
+}
 
 data class JellyfinTrack(
     val id: String,
@@ -52,7 +55,7 @@ data class JellyfinPage(
  * Streams original audio via `/Audio/{id}/stream?static=true` to avoid server transcoding.
  */
 object JellyfinClient {
-    private const val CLIENT_HEADER =
+    internal const val CLIENT_HEADER =
         """MediaBrowser Client="Dazzit", Device="Android", DeviceId="dazzit-android", Version="1.0.1""""
 
     fun buildStreamUrl(config: JellyfinServerConfig, itemId: String): String {
@@ -213,8 +216,6 @@ object JellyfinClient {
             ),
             durationMs = track.durationMs,
             bitrateKbps = track.bitrateKbps,
-            uri = Uri.parse(buildStreamUrl(config, track.id)),
-            coverUrl = if (track.hasPrimaryImage) buildCoverArtUrl(config, track.id) else "",
         )
     }
 }

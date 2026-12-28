@@ -1,5 +1,14 @@
 package app.dazzit.player.net
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DisposableHandle
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
+import okhttp3.Call
 import okhttp3.Headers
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -18,13 +27,46 @@ import java.util.concurrent.TimeUnit
 
 private val secureClient by lazy { OkHttpClient.Builder().dns(SecureDns).build() }
 
+// Synchronous providers may retry deep inside a lookup. Carry cancellation across dispatcher
+// changes without changing the connection policy of callers outside this block.
+private val httpCancellation = ThreadLocal<Job?>()
+
+internal suspend fun <T> withCancellableHttp(block: suspend CoroutineScope.() -> T): T {
+    // A child with no work completes immediately on cancellation, even while the parent is
+    // blocked reading a response. Waiting for the parent's completion would be too late.
+    val signal = Job(currentCoroutineContext().job)
+    return try {
+        withContext(httpCancellation.asContextElement(signal), block)
+    } finally {
+        signal.complete()
+    }
+}
+
+private fun Call.registerCancellation(signal: Job?): DisposableHandle? {
+    signal ?: return null
+    signal.ensureActive()
+    return signal.invokeOnCompletion { cause -> if (cause != null) cancel() }
+}
+
+internal fun <T> Call.useCancellableResponse(read: (Response) -> T): T {
+    val registration = registerCancellation(httpCancellation.get())
+    return try {
+        execute().use(read)
+    } finally {
+        registration?.dispose()
+    }
+}
+
 /**
  * Opens [url] for HTTP. The platform connection cannot use a custom resolver, so names that
  * need Secure DNS get an OkHttp-backed connection instead. Otherwise nothing changes.
  */
-internal fun openHttp(url: URL): HttpURLConnection =
-    if (SecureDns.appliesTo(url.host)) OkHttpUrlConnection(url, secureClient)
+internal fun openHttp(url: URL): HttpURLConnection {
+    val signal = httpCancellation.get()
+    signal?.ensureActive()
+    return if (signal != null || SecureDns.appliesTo(url.host)) OkHttpUrlConnection(url, secureClient)
     else url.openConnection() as HttpURLConnection
+}
 
 /** The parts of [HttpURLConnection] this app uses, carried out by OkHttp. */
 internal class OkHttpUrlConnection(
@@ -36,6 +78,8 @@ internal class OkHttpUrlConnection(
     private var upload: ByteArrayOutputStream? = null
     private var response: Response? = null
     private var failure: IOException? = null
+    private val cancellation = httpCancellation.get()
+    private var registration: DisposableHandle? = null
 
     override fun setRequestMethod(method: String) {
         verb = method
@@ -101,6 +145,8 @@ internal class OkHttpUrlConnection(
     }
 
     override fun disconnect() {
+        registration?.dispose()
+        registration = null
         response?.close()
     }
 
@@ -124,6 +170,7 @@ internal class OkHttpUrlConnection(
                 .followSslRedirects(false)
                 .build()
                 .newCall(request())
+            registration = call.registerCancellation(cancellation)
             return call.execute().also { response = it }
         } catch (e: IOException) {
             failure = e
@@ -132,6 +179,11 @@ internal class OkHttpUrlConnection(
             val wrapped = IOException(e.message, e)
             failure = wrapped
             throw wrapped
+        } finally {
+            if (response == null) {
+                registration?.dispose()
+                registration = null
+            }
         }
     }
 

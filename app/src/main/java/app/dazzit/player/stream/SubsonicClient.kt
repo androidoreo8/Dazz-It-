@@ -1,6 +1,5 @@
 package app.dazzit.player.stream
 
-import android.net.Uri
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
@@ -35,7 +34,7 @@ data class SubsonicServerConfig(
     val allowInsecureHttp: Boolean = false,
 ) {
     override fun toString(): String =
-        "SubsonicServerConfig(id=$id, name=$name, baseUrl=$baseUrl, username=$username, allowInsecureHttp=$allowInsecureHttp)"
+        "SubsonicServerConfig(id=$id)"
 }
 
 data class SubsonicPingStatus(
@@ -398,8 +397,6 @@ object SubsonicClient {
     }
 
     fun toLibraryTrack(config: SubsonicServerConfig, track: SubsonicTrack): LibraryTrack {
-        val streamUrl = buildStreamUrl(config, track.id)
-        val coverUrl = track.coverArtId?.let { buildCoverArtUrl(config, it) }.orEmpty()
         val codec = LocalCodec.fromMimeOrExtension(track.contentType, "track.${track.suffix}")
         return LibraryTrack(
             id = "subsonic:${config.id}:${track.id}",
@@ -414,14 +411,12 @@ object SubsonicClient {
             ),
             durationMs = track.durationSec.toLong() * 1000L,
             bitrateKbps = track.bitRateKbps,
-            uri = Uri.parse(streamUrl),
-            coverUrl = coverUrl,
             replayGainTrackDb = track.replayGainTrackDb,
             replayGainAlbumDb = track.replayGainAlbumDb,
         )
     }
 
-    private fun parseSongObject(obj: JsonObject): SubsonicTrack? {
+    internal fun parseSongObject(obj: JsonObject): SubsonicTrack? {
         val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val rg = obj["replayGain"] as? JsonObject
         return SubsonicTrack(

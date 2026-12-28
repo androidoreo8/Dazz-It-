@@ -534,7 +534,8 @@ class LocalAudioEngine(
         tierASampleRate: Int = 0,
         tierAChannels: Int = 0,
         usbDirectSink: UsbDirectStreamSink? = null,
-        usbDirectOpener: (() -> UsbDirectStreamSink?)? = null,
+        usbDirectOpener: ((AudioFormat) -> UsbDirectStreamSink?)? = null,
+        onUsbOutput: (trackId: String, facts: app.dazzit.player.core.OutputFacts) -> Unit = { _, _ -> },
         onUsbFallback: (String) -> Unit = {},
         gaplessBridge: GaplessQueueBridge? = null,
         automixBridge: AutomixBridge? = null,
@@ -598,12 +599,10 @@ class LocalAudioEngine(
             var activeStream = streamSource
             var stopDeckOnExit: (() -> Unit)? = null
             var track: AudioTrack? = null
-            var resolvedUsbSink: UsbDirectStreamSink? = usbDirectSink
+            val usbRoute = UsbMixRoute(usbDirectSink, usbDirectOpener, onUsbOutput)
             try {
-                if (resolvedUsbSink == null && usbDirectOpener != null) {
-                    resolvedUsbSink = usbDirectOpener.invoke()
-                }
-                val effFadeInMs = if (resolvedUsbSink?.isNativeTransportActive == true) 0L else fadeInMs
+                usbRoute.start(sourceFormat)
+                val effFadeInMs = if (usbRoute.active) 0L else fadeInMs
                 // P1b Tier C unified Rust Symphonia decoding path for local lossless FLAC/WAV/ALAC.
                 // Tier B direct USB, streams, remote PCM, and CUE sub-ranges stay on their specialized paths.
                 val tierABitPerfectConfigured = tierABitPerfectEncoding != null
@@ -611,7 +610,7 @@ class LocalAudioEngine(
                     gaplessBridge?.peekNextCandidate(trackId)?.let {
                         GaplessPolicy.canStreamGaplessly(sourceFormat, it.format)
                     } == true
-                val singleDeckEligible = resolvedUsbSink == null &&
+                val singleDeckEligible = usbRoute.sink == null &&
                     streamSource == null &&
                     remotePcm == null &&
                     endPositionMs <= 0L &&
@@ -774,7 +773,7 @@ class LocalAudioEngine(
                     val strictRelock = automixAllowed && automixBridge?.strictNativeRelock() == true
                     if (!gaplessEnabledRef.get() && !automixAllowed) return
                     val candidate = gaplessBridge?.peekNextCandidate(activeTrackId) ?: return
-                    val exclusiveSink = resolvedUsbSink?.isNativeTransportActive == true || tierABitPerfectEncoding != null
+                    val exclusiveSink = usbRoute.active || tierABitPerfectEncoding != null
                     if (strictRelock && exclusiveSink) {
                         val decision = app.dazzit.player.core.decideMixRatePolicy(
                             policy = app.dazzit.player.core.AutoMixRateMismatchPolicy.STRICT_NATIVE_RELOCK,
@@ -1139,6 +1138,31 @@ class LocalAudioEngine(
                     }
                 }
 
+                fun dropUsb(reason: String) {
+                    if (usbRoute.sink == null) return
+                    usbRoute.close()
+                    // Start Android at the current level, never above it.
+                    currentSmoothedGain = managedGain()
+                    activeBitPerfectReported = null
+                    if (!stopRequested.get()) onUsbFallback(reason)
+                }
+
+                /** Mixed, processed or held-clock PCM. The sink owns gain and mute on USB. */
+                fun writeFloats(samples: FloatArray, effectsActive: Boolean, tuning: Tuning432Settings) {
+                    if (usbRoute.sink != null) {
+                        if (tuning.playbackRateHz(sampleRate) == sampleRate &&
+                            usbRoute.writeMix(activeTrackId, activeSourceFormat, sampleRate, channels, samples)
+                        ) {
+                            LiveAudioTelemetryBus.pushInterleavedFloat(samples, samples.size, sampleRate, channels)
+                            playedFrames += samples.size / channels.coerceAtLeast(1)
+                            return
+                        }
+                        if (stopRequested.get()) return
+                        dropUsb("Direct USB stopped. Using Android output.")
+                    }
+                    writeProcessedFloats(samples, effectsActive, tuning)
+                }
+
                 while (!stopRequested.get()) {
                     if (activeStreamToken != 0L && gaplessBridge?.streamAllowed(activeStreamToken) != true) break
                     val job = opening
@@ -1156,11 +1180,18 @@ class LocalAudioEngine(
                             gaplessBridge?.peekNextCandidate(activeTrackId) == ready.candidate) {
                             // Recheck at commit: policy, decoder format and queue can change after preload.
                             val strictSink = automixBridge?.strictNativeRelock() == true &&
-                                (resolvedUsbSink?.isNativeTransportActive == true || tierABitPerfectEncoding != null)
+                                (usbRoute.active || tierABitPerfectEncoding != null)
                             if (strictSink && (!GaplessPolicy.canStreamGaplessly(activeSourceFormat, ready.candidate.format) ||
                                 ready.sampleRate != sampleRate || ready.channels != channels || ready.pcmEncoding != pcmEncoding ||
                                 ready.candidate.streamed || mixDeck2Started)) break
                             val wasMixing = mixDeck2Started
+                            // Without an overlap there is nothing to hold the old clock for.
+                            // Ending here reopens the DAC at the next song's own rate.
+                            if (!usbRoute.handoff(ready.sampleRate, ready.channels, wasMixing,
+                                    automixBridge?.strictNativeRelock() == true)) {
+                                if (!wasMixing) break
+                                dropUsb("Direct USB can't continue this mix. Using Android output.")
+                            }
                             val producerWasStarted = mixProducerThread != null
                             val handedBpm = activeMixConfig?.song2Bpm
                             val handedKey = automixBridge?.getKeyPairLabels(activeTrackId, ready.candidate.trackId)?.second
@@ -1274,6 +1305,11 @@ class LocalAudioEngine(
                         ext.seekTo(targetAbsMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
                         decoderTiming.reset()
                         mc.flush()
+                        if (!usbRoute.seek(activeSourceFormat)) {
+                            currentSmoothedGain = managedGain()
+                            activeBitPerfectReported = null
+                            onUsbFallback("Direct USB unavailable. Using Android output.")
+                        }
                         seekHeadBaseFrames = track?.let { it.playbackHeadPosition.toLong() and 0xFFFFFFFFL } ?: 0L
                         playedFrames = 0L
                         sawInputEos = false
@@ -1294,7 +1330,7 @@ class LocalAudioEngine(
                             currentTuning,
                         )
                         effects.process(chunk, replayGainProcessor)
-                        writeProcessedFloats(chunk, effectsActive, currentTuning)
+                        writeFloats(chunk, effectsActive, currentTuning)
                         val rawPosMs = (chunkPosition * 1000L) / sampleRate.coerceAtLeast(1)
                         pendingDeck2FramesPos += (chunk.size / ch)
                         if (!hasPendingDeck2()) clearPendingDeck2()
@@ -1365,24 +1401,22 @@ class LocalAudioEngine(
                                 // Strict mode only reuses identical PCM. Other formats must reopen via normal play.
                                 val allowExclusiveSolo = !automixEnabledNow || (strictRelockNow && !mixDeck2Started && !hasPendingDeck2())
 
-                                val canBypassDspForUsb = resolvedUsbSink != null &&
-                                    allowExclusiveSolo &&
-                                    resolvedUsbSink.isNativeTransportActive &&
-                                    resolvedUsbSink.clockLockedRateHz == sampleRate &&
-                                    pcmEncoding != AndroidFormat.ENCODING_PCM_FLOAT &&
+                                val usbInteger = usbRoute.active &&
+                                    usbRoute.sink?.clockLockedRateHz == sampleRate &&
+                                    integerPcmBits(pcmEncoding) != 0 &&
                                     !isAnyAudiophileDspActive() &&
                                     effFadeInMs <= 0L
-                                val wroteUsbDirect = if (canBypassDspForUsb) {
-                                    resolvedUsbSink!!.writeDecodedPcm(outBuf, bufferInfo.size, pcmEncoding)
-                                } else {
-                                    if (resolvedUsbSink != null && resolvedUsbSink.isNativeTransportActive) {
-                                        resolvedUsbSink.closeQuietly()
-                                        // Smoothly reset AudioTrack gain on Direct USB -> Android handoff to avoid volume jumps
-                                        currentSmoothedGain = managedGain()
-                                        onUsbFallback("Direct USB unavailable for decoded format — using AudioTrack")
-                                        activeBitPerfectReported = null
-                                    }
-                                    false
+                                fun writeUsbRaw(): Boolean {
+                                    outBuf.position(bufferInfo.offset)
+                                    return usbRoute.writeRaw(activeTrackId, activeSourceFormat, outBuf, bufferInfo.size, pcmEncoding)
+                                }
+                                val wroteUsbDirect = usbInteger && allowExclusiveSolo && writeUsbRaw()
+                                // Seamless mixing stays on the DAC. A song already resampled to a held
+                                // clock also stays there until a seek or its natural end.
+                                val keepUsb = usbRoute.supports(sampleRate, channels) &&
+                                    (!allowExclusiveSolo || usbRoute.heldRate != 0)
+                                if (!wroteUsbDirect && !keepUsb) {
+                                    dropUsb("Direct USB unavailable for this format. Using Android output.")
                                 }
 
                                 val useTierA = !wroteUsbDirect &&
@@ -1399,6 +1433,7 @@ class LocalAudioEngine(
                                     }
                                     remotePcm(sampleRate, channels, width, ByteArray(bufferInfo.size).also { outBuf.get(it) })
                                 } else if (wroteUsbDirect) {
+                                    outBuf.position(bufferInfo.offset)
                                     LiveAudioTelemetryBus.pushPcmByteBuffer(
                                         buffer = outBuf,
                                         offset = bufferInfo.offset,
@@ -1441,7 +1476,7 @@ class LocalAudioEngine(
                                     val mixPosMs = ((bufferInfo.presentationTimeUs / 1000L) - activeCueStart).coerceAtLeast(0L)
                                     val activeAutomix = automixBridge
                                     val canPrimeEarly = !isLightDapTier && activeAutomix?.allowEarlyDeck() == true &&
-                                        !strictRelockNow && resolvedUsbSink == null && tierABitPerfectEncoding == null
+                                        !strictRelockNow && usbRoute.sink == null && tierABitPerfectEncoding == null
                                     val pending = preloaded
                                     val revoked = pending?.candidate?.let {
                                         it.progressive && gaplessBridge?.streamAllowed(it.streamToken) != true
@@ -1481,7 +1516,7 @@ class LocalAudioEngine(
                                             activeMixConfig = rawCfg
                                         }
                                         // Honor STRICT_NATIVE_RELOCK if an exclusive hardware sink has mismatched format.
-                                        val isExclusiveSinkNow = resolvedUsbSink?.isNativeTransportActive == true ||
+                                        val isExclusiveSinkNow = usbRoute.active ||
                                             tierABitPerfectEncoding != null
                                         val rateDecision = app.dazzit.player.core.decideMixRatePolicy(
                                             policy = if (activeAutomix.strictNativeRelock()) {
@@ -1493,7 +1528,8 @@ class LocalAudioEngine(
                                             deckB = mixReady.candidate.format,
                                             exclusiveHardwareSink = isExclusiveSinkNow,
                                         )
-                                        if (!rateDecision.allowCrossfade) {
+                                        // The DAC can't change its channel count partway through a stream.
+                                        if (!rateDecision.allowCrossfade || (usbRoute.active && !mixDeck2Started && mixReady.channels != channels)) {
                                             if (!mixSkippedNativeRateReported) {
                                                 mixSkippedNativeRateReported = true
                                                 val (k1Label, k2Label) = activeAutomix.getKeyPairLabels(activeTrackId, mixReady.candidate.trackId)
@@ -1597,7 +1633,7 @@ class LocalAudioEngine(
                                                 reportMix(true)
                                                 val p = sample.progress
                                                 // Live underrun circuit-breaker: shed heavy FX if AudioTrack underruns mid-mix
-                                                val currentUnderruns = track?.underrunCount ?: 0
+                                                val currentUnderruns = track?.underrunCount ?: usbRoute.sink?.health()?.underruns ?: 0
                                                 if (mixUnderrunBaseline < 0) {
                                                     mixUnderrunBaseline = currentUnderruns
                                                 } else if (currentUnderruns > mixUnderrunBaseline) {
@@ -1681,7 +1717,13 @@ class LocalAudioEngine(
                                         }
                                     }
 
-                                    writeProcessedFloats(floatSamples, effectsActive, currentTuning)
+                                    // Outside the overlap the original integers go to the DAC untouched.
+                                    if (usbInteger && !mixDeck2Started && !effectsActive && usbRoute.active && writeUsbRaw()) {
+                                        LiveAudioTelemetryBus.pushInterleavedFloat(floatSamples, floatSamples.size, sampleRate, channels)
+                                        playedFrames += floatSamples.size / channels.coerceAtLeast(1)
+                                    } else {
+                                        writeFloats(floatSamples, effectsActive, currentTuning)
+                                    }
                                 }
                             }
                             mc.releaseOutputBuffer(outIdx, false)
@@ -1700,7 +1742,7 @@ class LocalAudioEngine(
                             // Early gapless / Mixxit! pre-buffer (28s early when Mixxit! is enabled so fade-outs can be trimmed)
                             val automixOn = automixBridge?.isEnabled() == true
                             val early = automixOn && !isLightDapTier && automixBridge?.allowEarlyDeck() == true &&
-                                automixBridge.strictNativeRelock().not() && resolvedUsbSink == null && tierABitPerfectEncoding == null
+                                automixBridge.strictNativeRelock().not() && usbRoute.sink == null && tierABitPerfectEncoding == null
                             val normalAt = localPreloadAtMs(durationMs, automixOn, false)
                             // A progressive source may become available after the initial queue peek.
                             if (automixOn && preloaded == null && opening == null && preloadAttempted &&
@@ -1731,7 +1773,7 @@ class LocalAudioEngine(
                             }
                             if (relPosMs - lastStatsReport >= 800L || relPosMs < lastStatsReport) {
                                 lastStatsReport = relPosMs
-                                val activeUsb = resolvedUsbSink?.takeIf { it.isNativeTransportActive }
+                                val activeUsb = usbRoute.sink?.takeIf { it.isNativeTransportActive }
                                 if (activeUsb != null) {
                                     val health = activeUsb.health()
                                     onStreamStats(health.bufferMs, health.underruns)
@@ -1784,9 +1826,8 @@ class LocalAudioEngine(
                 if (!stopRequested.get()) {
                     // The next play request may claim the same interface immediately.
                     // Drain, join and release the old clock before posting completion.
-                    val usb = resolvedUsbSink
-                    if (usb is UsbDirectPcmSink) usb.finishPlayback() else usb?.markEndOfStream()
-                    usb?.closeQuietly()
+                    usbRoute.finish()
+                    usbRoute.close()
                     if (!stopRequested.get()) onCompleted()
                 }
             } catch (e: Exception) {
@@ -1800,7 +1841,7 @@ class LocalAudioEngine(
                 }
                 activeStream?.close()
                 isPlayingFlag.set(false)
-                resolvedUsbSink?.closeQuietly()
+                usbRoute.close()
                 preloaded?.releaseQuietly()
                 try {
                     track?.stop()

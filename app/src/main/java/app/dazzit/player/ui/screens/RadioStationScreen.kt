@@ -36,7 +36,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,10 +49,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.localOnly
 import androidx.compose.ui.graphics.Color
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionCheckBadge
@@ -73,8 +72,6 @@ import app.dazzit.player.ui.theme.MixCardShape
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import coil.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -100,28 +97,19 @@ fun RadioStationScreen(
 
     // 0f = Familiar (Cloud-heavy), 1f = Adventurous (Discovery-heavy)
     var adventureLevel by remember(seedTitle, seedArtist) { mutableFloatStateOf(0.55f) }
-    var discoveryPool by remember(seedTitle, seedArtist) { mutableStateOf<List<LibraryTrack>>(emptyList()) }
-    var isLoading by remember(seedTitle, seedArtist) { mutableStateOf(true) }
-    var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
+    val all = rememberDetailLibrary(uiState)
+    val query = listOf(seedArtist, seedTitle, "radio mix").filter { it.isNotBlank() }.joinToString(" ")
+    val results = rememberDetailCatalogue(vm, uiState.localOnly, query)
+    val discoveryPool = results.orEmpty()
+    val isLoading = results == null
+    var spotlightTarget by remember(uiState.localOnly) { mutableStateOf<SpotlightMenuTarget?>(null) }
 
-    val cloudPool = remember(uiState.queue, uiState.savedTracks, seedArtist, seedTitle) {
-        val all = (uiState.queue + uiState.savedTracks).filter { !it.isReferenceTone }.distinctBy { it.id }
+    val cloudPool = remember(all, seedArtist, seedTitle) {
         val direct = all.filter {
             (seedArtist.isNotBlank() && it.artist.contains(seedArtist, ignoreCase = true)) ||
                 (seedTitle.isNotBlank() && it.title.contains(seedTitle, ignoreCase = true))
         }
         (direct + all.filterNot { it in direct }).take(16)
-    }
-
-    LaunchedEffect(seedTitle, seedArtist) {
-        isLoading = true
-        val query = listOf(seedArtist, seedTitle, "radio mix")
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-        discoveryPool = runCatching {
-            withContext(Dispatchers.IO) { catalogue(query, vm.musicLogin.session) }
-        }.getOrDefault(emptyList())
-        isLoading = false
     }
 
     // Blend cloud vs. discovery transparently according to the Familiar <-> Adventurous slider

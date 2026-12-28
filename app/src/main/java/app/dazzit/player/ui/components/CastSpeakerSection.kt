@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.Speaker
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +36,7 @@ import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.localOnly
 
-/** UPnP/DLNA speaker picker with the current casting state. */
+/** Shared speaker picker and remote controls for both shells. */
 @Composable
 internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false) {
     val cast by vm.cast.state.collectAsStateWithLifecycle()
@@ -44,10 +45,15 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
     val target = cast.target
 
     LaunchedEffect(autoSearch, localOnly) {
-        if (autoSearch && !localOnly && !cast.searched) vm.cast.discover()
+        if (autoSearch && !localOnly) vm.cast.discover()
     }
 
-    HigListSection(header = "Speakers", footer = "UPnP and DLNA devices on this network.") {
+    val footer = when {
+        localOnly -> null
+        cast.googleUnavailable -> "Google Cast unavailable. You can still use UPnP and DLNA."
+        else -> "Google Cast, UPnP and DLNA on this network."
+    }
+    HigListSection(header = "Speakers", footer = footer) {
         if (target != null) {
             HigListRow(
                 title = "Casting to ${target.name}",
@@ -79,9 +85,27 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
             }
         }
         if (!localOnly) {
+            cast.connecting?.let { device ->
+                HigListRow(
+                    title = "Connecting to ${device.name}",
+                    leadingIcon = Icons.Outlined.Cast,
+                    trailing = {
+                        HigButton(text = "Cancel", style = HigButtonStyle.Plain, onClick = vm.cast::cancelConnection)
+                    },
+                )
+            }
+            cast.googleDevices.filter { it != target && it != cast.connecting }.forEach { device ->
+                HigListRow(
+                    title = device.name,
+                    subtitle = "Google Cast",
+                    leadingIcon = Icons.Outlined.Cast,
+                    onClick = { vm.cast.connectGoogle(device) },
+                )
+            }
             cast.renderers.filter { it.udn != target?.udn }.forEach { renderer ->
                 HigListRow(
                     title = renderer.name,
+                    subtitle = "UPnP / DLNA",
                     leadingIcon = Icons.Outlined.Speaker,
                     onClick = { vm.cast.connect(renderer) },
                 )
@@ -93,7 +117,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
                 cast.searching -> "Looking for speakers"
                 else -> cast.message ?: when {
                     !cast.searched -> "Find a speaker"
-                    cast.renderers.isEmpty() -> "No speakers found"
+                    cast.renderers.isEmpty() && cast.googleDevices.isEmpty() -> "No speakers found"
                     else -> "Search again"
                 }
             },

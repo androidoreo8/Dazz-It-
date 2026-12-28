@@ -16,6 +16,7 @@ import app.dazzit.player.data.AddonSourceKind
 import app.dazzit.player.data.ModuleSecurityRepository
 import app.dazzit.player.data.StorageVisibilityMode
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.net.useCancellableResponse
 import app.dazzit.player.sandbox.ModuleNetworkInterceptor
 import app.dazzit.player.stream.InnerTubeSession
 import app.dazzit.player.stream.SongCache
@@ -25,7 +26,10 @@ import app.dazzit.player.stream.connect
 import app.dazzit.player.stream.resolveStream
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import org.json.JSONArray
@@ -33,6 +37,7 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileInputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -214,6 +219,16 @@ object StreamDownloadManager {
         }
     }
 
+    // Optional providers and storage fallbacks may fail independently. A cancelled session
+    // must never be treated as a provider miss, even when a closed socket throws IOException.
+    private inline fun <T> CoroutineScope.downloadAttempt(block: () -> T): Result<T> {
+        ensureActive()
+        val result = runCatching(block)
+        ensureActive()
+        result.exceptionOrNull()?.let { if (it is CancellationException) throw it }
+        return result
+    }
+
     /**
      * Downloads [track] in the highest quality available across enabled Web Modules and
      * YouTube Music, optionally embedding/bundling cover art, metadata tags, and lyrics.
@@ -226,7 +241,7 @@ object StreamDownloadManager {
         innerTubeSession: InnerTubeSession?,
         securityRepository: ModuleSecurityRepository,
     ): DownloadTrackResult = withContext(Dispatchers.IO) {
-        runCatching {
+        downloadAttempt {
             val candidates = collectDownloadCandidates(
                 track = track,
                 settings = settings,
@@ -240,8 +255,7 @@ object StreamDownloadManager {
                     message = "No downloadable stream available for ${track.title}",
                 )
 
-            val tempAudio = File.createTempFile("dazzit_dl_", ".${best.fileExtension}", context.cacheDir)
-            try {
+            withDownloadFile(context.cacheDir, best.fileExtension) { tempAudio ->
                 downloadBytesToFile(
                     candidate = best,
                     destFile = tempAudio,
@@ -249,6 +263,7 @@ object StreamDownloadManager {
                     allowLocalHttp = settings.allowLocalHttpForModules,
                 )
 
+                ensureActive()
                 val probed = probeAudioFile(tempAudio, best)
                 val highResArtUrl = upgradeYouTubeArtworkUrl(track.coverUrl)
                 val coverBytes = if (settings.downloadIncludeArt && highResArtUrl.isNotBlank()) {
@@ -257,7 +272,7 @@ object StreamDownloadManager {
                     null
                 }
                 val lyricsRaw = if (settings.downloadIncludeLyrics) {
-                    runCatching {
+                    downloadAttempt {
                         LyricsResolver.resolveRawAndParsedForTrack(
                             context = context,
                             track = track,
@@ -270,7 +285,7 @@ object StreamDownloadManager {
 
                 // Attempt inline container tag/art/lyrics embedding on staging file before final publish
                 if (settings.downloadIncludeMetadata || coverBytes != null || lyricsRaw != null) {
-                    runCatching {
+                    downloadAttempt {
                         AudioTagWriter.writeEmbeddedAttributes(
                             context = context,
                             audioUri = Uri.fromFile(tempAudio),
@@ -300,7 +315,7 @@ object StreamDownloadManager {
 
                 // Always save sidecar .lrc when lyrics bundling is enabled
                 if (settings.downloadIncludeLyrics && !lyricsRaw.isNullOrBlank()) {
-                    runCatching {
+                    downloadAttempt {
                         AudioTagWriter.writeLrcSidecar(
                             context = context,
                             audioUri = publishedUri,
@@ -334,8 +349,6 @@ object StreamDownloadManager {
                     bundledLyrics = !lyricsRaw.isNullOrBlank(),
                     message = "Downloaded ${track.title} ($qualityBadge) -> $destinationDisplay",
                 )
-            } finally {
-                runCatching { tempAudio.delete() }
             }
         }.getOrElse { err ->
             DownloadTrackResult(
@@ -345,7 +358,17 @@ object StreamDownloadManager {
         }
     }
 
-    private fun collectDownloadCandidates(
+    internal inline fun <T> CoroutineScope.withDownloadFile(dir: File, extension: String, block: (File) -> T): T {
+        ensureActive()
+        val file = File.createTempFile("dazzit_dl_", ".$extension", dir)
+        return try {
+            block(file)
+        } finally {
+            file.delete()
+        }
+    }
+
+    private fun CoroutineScope.collectDownloadCandidates(
         track: LibraryTrack,
         settings: UserSettings,
         streamSettings: StreamSettings,
@@ -359,7 +382,7 @@ object StreamDownloadManager {
             val enabledModules = settings.addonSources.sources.filter { it.enabled }
             for (entry in enabledModules) {
                 if (entry.kind == AddonSourceKind.MUZO_DATA) continue
-                val moduleCandidates = runCatching {
+                val moduleCandidates = downloadAttempt {
                     queryWebModuleDownloadCandidates(
                         entry = entry,
                         track = track,
@@ -373,15 +396,16 @@ object StreamDownloadManager {
 
         // 2. Resolve highest-bitrate YouTube Music stream (resolving videoId if needed for Spotify/catalog tracks)
         val resolvedVideoId = track.videoId?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
-            ?: runCatching {
+            ?: downloadAttempt {
                 val query = listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" ")
                 if (query.isBlank()) null
                 else catalogue(query, innerTubeSession).firstOrNull()?.videoId
             }.getOrNull()
 
         if (!resolvedVideoId.isNullOrBlank()) {
-            runCatching {
+            downloadAttempt {
                 val stream = streamSettings.resolve { resolver ->
+                    ensureActive()
                     resolveStream(resolvedVideoId, resolver, innerTubeSession)
                 }
                 val isOpus = stream.codec == LocalCodec.OPUS
@@ -445,9 +469,8 @@ object StreamDownloadManager {
             .header("Accept", "application/json")
             .header("User-Agent", "DazzIt/1.0")
             .build()
-        val bodyText = client.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyList()
-            resp.body?.string().orEmpty()
+        val bodyText = client.newCall(req).useCancellableResponse { resp ->
+            if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
         }
         if (bodyText.isBlank()) return emptyList()
         return parseModuleStreamCandidates(
@@ -514,12 +537,13 @@ object StreamDownloadManager {
         return out.distinctBy { it.url }
     }
 
-    private fun downloadBytesToFile(
+    private fun CoroutineScope.downloadBytesToFile(
         candidate: StreamDownloadCandidate,
         destFile: File,
         securityRepository: ModuleSecurityRepository,
         allowLocalHttp: Boolean,
     ) {
+        ensureActive()
         if (candidate.moduleId != null) {
             val client = ModuleNetworkInterceptor.buildSandboxedClient(
                 policyProvider = {
@@ -534,7 +558,7 @@ object StreamDownloadManager {
                 .url(candidate.url)
                 .header("User-Agent", "DazzIt/1.0")
             candidate.headers.forEach { (k, v) -> reqBuilder.header(k, v) }
-            client.newCall(reqBuilder.build()).execute().use { resp ->
+            client.newCall(reqBuilder.build()).useCancellableResponse { resp ->
                 if (!resp.isSuccessful) throw IOException("Module download HTTP ${resp.code}")
                 val body = resp.body ?: throw IOException("Empty download body")
                 body.byteStream().use { src ->
@@ -542,6 +566,7 @@ object StreamDownloadManager {
                         val buf = ByteArray(65536)
                         var total = 0L
                         while (true) {
+                            ensureActive()
                             val n = src.read(buf)
                             if (n == -1) break
                             total += n
@@ -561,6 +586,7 @@ object StreamDownloadManager {
                         val buf = ByteArray(65536)
                         var total = 0L
                         while (true) {
+                            ensureActive()
                             val n = src.read(buf)
                             if (n == -1) break
                             total += n
@@ -627,7 +653,20 @@ object StreamDownloadManager {
         )
     }
 
-    private fun publishDownloadedFile(
+    private fun CoroutineScope.copyDownload(file: File, out: OutputStream) {
+        FileInputStream(file).use { input ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                ensureActive()
+                val n = input.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
+            }
+        }
+        ensureActive()
+    }
+
+    private fun CoroutineScope.publishDownloadedFile(
         context: Context,
         tempAudio: File,
         safeBaseName: String,
@@ -639,11 +678,12 @@ object StreamDownloadManager {
         lyricsRaw: String?,
         settings: UserSettings,
     ): Pair<Uri, String> {
+        ensureActive()
         if (settings.storageVisibilityMode == StorageVisibilityMode.PUBLIC_STORAGE) {
             // 1. User-picked SAF folder (if configured)
             val safTreeStr = settings.customDownloadFolderUri?.takeIf { it.isNotBlank() }
             if (safTreeStr != null) {
-                val safUri = runCatching {
+                val safUri = downloadAttempt {
                     val treeUri = Uri.parse(safTreeStr)
                     val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
                         treeUri,
@@ -655,9 +695,14 @@ object StreamDownloadManager {
                         mimeType,
                         fileName,
                     ) ?: throw IOException("Cannot create SAF file")
-                    context.contentResolver.openOutputStream(created, "wt")?.use { out ->
-                        FileInputStream(tempAudio).use { it.copyTo(out) }
-                    } ?: throw IOException("Cannot open SAF output stream")
+                    try {
+                        context.contentResolver.openOutputStream(created, "wt")?.use { out ->
+                            copyDownload(tempAudio, out)
+                        } ?: throw IOException("Cannot open SAF output stream")
+                    } catch (failure: Exception) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, created) }
+                        throw failure
+                    }
                     created
                 }.getOrNull()
                 if (safUri != null) {
@@ -667,7 +712,7 @@ object StreamDownloadManager {
 
             // 2. Scoped-storage MediaStore -> Music/Dazzit (Android 10+ zero-permission public storage)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val mediaUri = runCatching {
+                val mediaUri = downloadAttempt {
                     val values = ContentValues().apply {
                         put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
                         put(MediaStore.Audio.Media.MIME_TYPE, mimeType)
@@ -680,13 +725,19 @@ object StreamDownloadManager {
                     val resolver = context.contentResolver
                     val inserted = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
                         ?: throw IOException("MediaStore insert returned null")
-                    resolver.openOutputStream(inserted)?.use { out ->
-                        FileInputStream(tempAudio).use { it.copyTo(out) }
-                    } ?: throw IOException("MediaStore openOutputStream failed")
-                    val doneValues = ContentValues().apply {
-                        put(MediaStore.Audio.Media.IS_PENDING, 0)
+                    try {
+                        resolver.openOutputStream(inserted)?.use { out ->
+                            copyDownload(tempAudio, out)
+                        } ?: throw IOException("MediaStore openOutputStream failed")
+                        ensureActive()
+                        val doneValues = ContentValues().apply {
+                            put(MediaStore.Audio.Media.IS_PENDING, 0)
+                        }
+                        check(resolver.update(inserted, doneValues, null, null) > 0)
+                    } catch (failure: Exception) {
+                        runCatching { resolver.delete(inserted, null, null) }
+                        throw failure
                     }
-                    resolver.update(inserted, doneValues, null, null)
                     inserted
                 }.getOrNull()
                 if (mediaUri != null) {
@@ -698,8 +749,10 @@ object StreamDownloadManager {
         // Default: Hidden App Data (`filesDir/downloads`)
         val dir = hiddenDownloadsDir(context)
         val outFile = File(dir, fileName)
-        FileInputStream(tempAudio).use { src ->
-            outFile.outputStream().use { dst -> src.copyTo(dst) }
+        withDownloadFile(dir, "part") { pending ->
+            pending.outputStream().use { dst -> copyDownload(tempAudio, dst) }
+            ensureActive()
+            if (!pending.renameTo(outFile)) throw IOException("Cannot publish download")
         }
         if (settings.downloadIncludeArt && coverBytes != null) {
             runCatching { File(dir, "$safeBaseName.jpg").writeBytes(coverBytes) }
@@ -727,8 +780,8 @@ object StreamDownloadManager {
         return Uri.fromFile(outFile) to "App Data (Hidden)"
     }
 
-    private fun fetchCoverBytesBestEffort(coverUrl: String): ByteArray? {
-        return runCatching {
+    private fun CoroutineScope.fetchCoverBytesBestEffort(coverUrl: String): ByteArray? {
+        return downloadAttempt {
             val conn = connect(coverUrl)
             try {
                 if (conn.responseCode !in 200..299) return null

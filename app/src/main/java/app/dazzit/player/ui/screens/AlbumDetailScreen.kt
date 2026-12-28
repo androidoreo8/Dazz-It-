@@ -62,11 +62,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.data.AlbumGrouping
 import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hasEditableTags
+import app.dazzit.player.ui.localCandidates
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.AudioCodecLogoBadge
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionCheckBadge
@@ -91,8 +95,80 @@ import app.dazzit.player.ui.theme.MixCardShape
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import coil.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runInterruptible
+
+internal fun DazzitUiState.detailLibraryTracks(): List<LibraryTrack> {
+    val candidates = if (localOnly) localCandidates().map { track ->
+        val url = track.coverUrl
+        if (url.startsWith("https:", true) || url.startsWith("http:", true) || url.startsWith("//")) {
+            track.copy(coverUrl = "")
+        } else track
+    } else (queue.asSequence() + savedTracks.asSequence()).distinctBy { it.id }
+    return candidates.filterNot { it.isReferenceTone }.toList()
+}
+
+@Composable
+internal fun rememberDetailLibrary(uiState: DazzitUiState) =
+    remember(uiState.localOnly, uiState.queue, uiState.savedTracks, uiState.youtubeLikedTracks) {
+        uiState.detailLibraryTracks()
+    }
+
+internal suspend fun loadDetailCatalogue(
+    localOnly: () -> Boolean,
+    search: () -> List<LibraryTrack>,
+): List<LibraryTrack> {
+    val results = try {
+        app.dazzit.player.net.withCancellableHttp {
+            runInterruptible(Dispatchers.IO) { if (localOnly()) emptyList() else search() }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
+    }
+    return if (localOnly()) emptyList() else results
+}
+
+/** Null means loading. Leaving this branch disposes the search and its results together. */
+@Composable
+internal fun rememberDetailCatalogue(
+    vm: DazzitViewModel,
+    localOnly: Boolean,
+    query: String,
+): List<LibraryTrack>? {
+    if (localOnly || query.isBlank()) return emptyList()
+    var results by remember(vm, query) { mutableStateOf<List<LibraryTrack>?>(null) }
+    LaunchedEffect(vm, query) {
+        results = loadDetailCatalogue({ vm.uiState.value.localOnly }) {
+            catalogue(query, vm.musicLogin.session)
+        }
+    }
+    return results
+}
+
+internal fun selectedAlbumTracks(
+    library: List<LibraryTrack>,
+    albumTitle: String,
+    artistName: String,
+): List<LibraryTrack> {
+    val title = albumTitle.trim()
+    val artist = artistName.trim()
+    if (title.isEmpty() || artist.isEmpty()) return emptyList()
+    fun artistKey(name: String) = if (AlbumGrouping.isExplicitVariousArtists(name)) {
+        AlbumGrouping.VARIOUS_ARTISTS
+    } else name.trim().lowercase()
+
+    // A track menu passes the performer, which may be a guest on a compilation.
+    // Resolve that credit to one album artist before including the other performers.
+    val releases = library.filter { it.album.trim().equals(title, ignoreCase = true) }
+        .groupBy { artistKey(it.albumArtist.ifBlank { it.artist }) }
+    val key = artistKey(artist)
+    return releases[key] ?: releases.values.singleOrNull { tracks ->
+        tracks.any { it.artist.trim().equals(artist, ignoreCase = true) }
+    }.orEmpty()
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -118,9 +194,12 @@ fun AlbumDetailScreen(
     val hPad = adaptive.horizontalPadding
     val extraActions = LocalPlayerExtraActions.current
 
-    var remoteTracks by remember(albumTitle, artistName) { mutableStateOf<List<LibraryTrack>>(emptyList()) }
-    var isLoading by remember(albumTitle, artistName) { mutableStateOf(true) }
-    var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
+    val library = rememberDetailLibrary(uiState)
+    val query = listOf(albumTitle, artistName).filter { it.isNotBlank() }.joinToString(" ")
+    val results = rememberDetailCatalogue(vm, uiState.localOnly, query)
+    val remoteTracks = results.orEmpty()
+    val isLoading = results == null
+    var spotlightTarget by remember(uiState.localOnly) { mutableStateOf<SpotlightMenuTarget?>(null) }
 
     val listState = rememberLazyListState()
     val batchSelection = rememberBatchTrackSelectionState()
@@ -129,24 +208,11 @@ fun AlbumDetailScreen(
         batchSelection.clear()
     }
 
-    val localTracks = remember(albumTitle, artistName, uiState.queue, uiState.savedTracks) {
-        (uiState.queue + uiState.savedTracks)
-            .filter {
-                !it.isReferenceTone &&
-                    (it.album.equals(albumTitle, ignoreCase = true) ||
-                        (albumTitle.isNotBlank() && it.title.equals(albumTitle, ignoreCase = true)))
-            }
-            .distinctBy { it.id }
+    val localTracks = remember(albumTitle, artistName, library) {
+        selectedAlbumTracks(library, albumTitle, artistName)
     }
-
-    LaunchedEffect(albumTitle, artistName) {
-        isLoading = true
-        val query = listOf(albumTitle, artistName).filter { it.isNotBlank() }.joinToString(" ")
-        val fetched = runCatching {
-            withContext(Dispatchers.IO) { catalogue(query, vm.musicLogin.session) }
-        }.getOrDefault(emptyList())
-        remoteTracks = fetched
-        isLoading = false
+    val editableTracks = remember(localTracks) {
+        localTracks.filter { it.hasEditableTags() }
     }
 
     var sortOption by remember { mutableStateOf(uiState.settings.detailSortOption) }
@@ -162,8 +228,8 @@ fun AlbumDetailScreen(
         )
     }
     // Renaming the album moves its songs to a page of their own, so this one has nothing left to show.
-    var hadTracks by remember { mutableStateOf(false) }
-    LaunchedEffect(tracks.isEmpty()) {
+    var hadTracks by remember(albumTitle, artistName, uiState.localOnly) { mutableStateOf(false) }
+    LaunchedEffect(albumTitle, artistName, uiState.localOnly, tracks.isEmpty()) {
         if (tracks.isNotEmpty()) hadTracks = true else if (hadTracks) onBack()
     }
     val lead = tracks.firstOrNull()
@@ -323,7 +389,6 @@ fun AlbumDetailScreen(
                                     color = MaterialTheme.colorScheme.primary,
                                 )
                                 val editTags = LocalPlayerExtraActions.current.onEditTags
-                                val canEditTags = remember(tracks) { tracks.any { it.hasEditableTags() } }
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
@@ -334,8 +399,8 @@ fun AlbumDetailScreen(
                                     ),
                                 ) {
                                     IconButton(
-                                        onClick = { editTags(tracks) },
-                                        enabled = canEditTags,
+                                        onClick = { editTags(editableTracks) },
+                                        enabled = editableTracks.isNotEmpty(),
                                         modifier = Modifier.testTag("album_edit_tags_btn"),
                                     ) {
                                         Icon(

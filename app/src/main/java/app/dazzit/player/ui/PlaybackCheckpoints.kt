@@ -5,6 +5,7 @@ import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.PersistedPlaybackCheckpoint
 import app.dazzit.player.stream.*
+import app.dazzit.player.stream.server.ServerLinks
 
 internal fun boundedPosition(position: Long, duration: Long): Long =
     if (duration > 0) position.coerceIn(0L, duration) else position.coerceAtLeast(0L)
@@ -17,7 +18,8 @@ internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoin
         if (!force && lastWrite?.let { now - it < 4500L } == true) return
         val track = st.activeTrack ?: return
         if (track.isReferenceTone || track.id.startsWith("peer:")) return
-        if (track.uri == null && track.videoId.isNullOrBlank()) return
+        val server = ServerLinks.isServerTrack(track.id)
+        if (!server && track.uri == null && track.videoId.isNullOrBlank()) return
         val safePos = boundedPosition(st.positionMs, maxOf(st.durationMs, track.durationMs))
         val checkpoint = PersistedPlaybackCheckpoint(
             id = track.id,
@@ -30,9 +32,9 @@ internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoin
             channels = track.format.channels,
             durationMs = st.durationMs.coerceAtLeast(track.durationMs),
             bitrateKbps = track.bitrateKbps,
-            uriString = track.uri?.toString(),
-            videoId = track.videoId,
-            coverUrl = track.coverUrl,
+            uriString = if (server) track.id else track.uri?.toString(),
+            videoId = if (server) null else track.videoId,
+            coverUrl = if (server) "" else track.coverUrl,
             albumArtist = track.albumArtist,
             cueStartMs = track.cueStartMs,
             cueEndMs = track.cueEndMs,
@@ -49,7 +51,9 @@ internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoin
 
     fun restore(saved: PersistedPlaybackCheckpoint): Pair<LibraryTrack, Long>? {
         val codec = runCatching { LocalCodec.valueOf(saved.codecName) }.getOrDefault(LocalCodec.FLAC)
-        val uri = saved.uriString?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        val server = ServerLinks.isServerTrack(saved.id)
+        val location = if (server) saved.id else saved.uriString
+        val uri = location?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
         if (uri == null && saved.videoId.isNullOrBlank()) return null
         val restoredTrack = LibraryTrack(
             id = saved.id,
@@ -65,8 +69,8 @@ internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoin
             durationMs = saved.durationMs.coerceAtLeast(0L),
             bitrateKbps = saved.bitrateKbps,
             uri = uri,
-            videoId = saved.videoId,
-            coverUrl = upgradeYouTubeArtworkUrl(saved.coverUrl),
+            videoId = if (server) null else saved.videoId,
+            coverUrl = if (server) "" else upgradeYouTubeArtworkUrl(saved.coverUrl),
             albumArtist = saved.albumArtist,
             cueStartMs = saved.cueStartMs,
             cueEndMs = saved.cueEndMs,

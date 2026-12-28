@@ -19,8 +19,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class SpeakerLevel(val actual: Int?, val confirmed: Boolean)
+
+// Network exceptions may contain full signed URLs. Only a fixed message may reach the host.
+internal fun prepareCastItem(prepare: () -> CastItem): CastItem = try {
+    prepare()
+} catch (e: CancellationException) {
+    throw e
+} catch (_: Exception) {
+    throw IOException(CastSources.NOT_CASTABLE)
+}
 
 internal fun updateSpeakerLevel(
     read: () -> Int?,
@@ -43,14 +53,17 @@ internal data class CastUiState(
     val searching: Boolean = false,
     val searched: Boolean = false,
     val renderers: List<MediaRenderer> = emptyList(),
-    val target: MediaRenderer? = null,
+    val googleDevices: List<CastTarget> = emptyList(),
+    val googleUnavailable: Boolean = false,
+    val connecting: CastTarget? = null,
+    val target: CastTarget? = null,
     val volume: Int? = null,
     val message: String? = null,
 )
 
 /**
- * Plays the app's queue on a UPnP renderer. Call every method on the main thread;
- * network work happens on a single background lane so commands stay in order.
+ * Plays the app's queue on a UPnP or Google Cast receiver. Call on the main thread.
+ * Blocking UPnP commands run on a single background lane.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 internal class CastController(
@@ -67,6 +80,9 @@ internal class CastController(
         /** A copy of the track stored on this phone, if there is one. */
         fun localCopy(track: LibraryTrack): LibraryTrack?
 
+        /** Resolve personal server credentials only for the upstream request, on IO. */
+        fun resolveCastTrack(track: LibraryTrack): LibraryTrack = track
+
         fun castShow(track: LibraryTrack, positionMs: Long, durationMs: Long, playing: Boolean, buffering: Boolean)
         fun castTrackEnded()
 
@@ -77,8 +93,9 @@ internal class CastController(
 
     class Start(val track: LibraryTrack?, val positionMs: Long, val playing: Boolean)
 
-    private class Session(val renderer: MediaRenderer) {
-        val control = RendererControl(renderer)
+    private class Session(val renderer: CastTarget, upnp: MediaRenderer?, val google: GoogleCastLink?) {
+        private val upnpControl = upnp?.let { RendererControl(it) }
+        val control get() = checkNotNull(upnpControl)
 
         @Volatile var server: CastMediaServer? = null
         @Volatile var url: String? = null
@@ -110,10 +127,12 @@ internal class CastController(
     private var session: Session? = null
     private var wifiLock: WifiManager.WifiLock? = null
     private var discovery: Job? = null
+    private var connection: Job? = null
 
     fun enterLocalMode() {
         discovery?.cancel()
-        mutableState.update { it.copy(searching = false, searched = false, renderers = emptyList()) }
+        mutableState.update { it.copy(searching = false, searched = false, renderers = emptyList(),
+            googleDevices = emptyList(), googleUnavailable = false) }
         stop(LOCAL_MODE)
     }
 
@@ -127,30 +146,84 @@ internal class CastController(
             else -> null
         }
         if (problem != null) {
-            mutableState.update { it.copy(searched = true, renderers = emptyList(), message = problem) }
+            mutableState.update { it.copy(searched = true, renderers = emptyList(), googleDevices = emptyList(), message = problem) }
             return
         }
-        mutableState.update { it.copy(searching = true, message = null) }
+        mutableState.update { it.copy(searching = true, message = null, googleUnavailable = false) }
         discovery = scope.launch {
+            val scan = launch {
+                try {
+                    val available = withTimeoutOrNull(12_000) {
+                        GoogleCastRoutes.discover(app) { devices ->
+                            if (isActive && !host.localOnly) mutableState.update { it.copy(googleDevices = devices) }
+                        }
+                        true
+                    }
+                    check(available == true)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    mutableState.update { it.copy(googleUnavailable = true, googleDevices = emptyList()) }
+                }
+            }
             val found = withContext(Dispatchers.IO) {
                 runCatching { RendererDiscovery.discover(app) { isActive && !host.localOnly } }.getOrDefault(emptyList())
             }
-            mutableState.update { it.copy(searching = false, searched = true, renderers = found) }
+            mutableState.update { it.copy(renderers = found) }
+            scan.join()
+            mutableState.update { it.copy(searching = false, searched = true) }
+        }
+    }
+
+    fun cancelConnection() {
+        connection?.cancel()
+        connection = null
+        mutableState.update { it.copy(connecting = null) }
+    }
+
+    fun connectGoogle(target: CastTarget) {
+        if (host.localOnly) return report(LOCAL_MODE)
+        if (RendererDiscovery.lanAddress(app) == null) return report("Connect to Wi-Fi first")
+        if (session?.renderer == target || mutableState.value.connecting == target) return
+        cancelConnection()
+        val wasPlaying = session?.wantPlaying == true
+        if (session?.google != null) stop()
+        mutableState.update { it.copy(connecting = target, message = null) }
+        connection = scope.launch {
+            val link = try {
+                GoogleCastRoutes.connect(app, target) { lost ->
+                    if (session?.google === lost) stop("Disconnected from ${target.name}", stopRenderer = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                mutableState.update { it.copy(connecting = null) }
+                return@launch report("Couldn't connect to ${target.name}")
+            }
+            connection = null
+            mutableState.update { it.copy(connecting = null) }
+            if (host.localOnly) return@launch link.close(false)
+            begin(Session(target, null, link), wasPlaying)
         }
     }
 
     fun connect(renderer: MediaRenderer) {
+        cancelConnection()
         if (host.localOnly) return report(LOCAL_MODE)
         if (RendererDiscovery.lanAddress(app) == null) return report("Connect to Wi-Fi first")
         if (session?.renderer?.udn == renderer.udn) return
-        // Moving between speakers keeps the music going.
-        val wasPlaying = session?.wantPlaying == true
+        begin(Session(CastTarget(renderer.udn, renderer.name), renderer, null), session?.wantPlaying == true)
+    }
+
+    private fun begin(next: Session, wasPlaying: Boolean) {
         if (session != null) stop(null)
-        val start = host.castBegin() ?: return
-        val next = Session(renderer)
+        val start = host.castBegin() ?: run {
+            next.google?.close(false)
+            return
+        }
         session = next
         holdWifi()
-        mutableState.update { it.copy(target = renderer, volume = null, message = null) }
+        mutableState.update { it.copy(target = next.renderer, volume = null, message = null) }
         val track = start.track
         if (track != null) {
             if (start.playing || wasPlaying) {
@@ -161,6 +234,10 @@ internal class CastController(
                 next.durationMs = track.durationMs
                 show(next)
             }
+        }
+        if (next.google != null) {
+            next.pollJob = scope.launch { pollGoogle(next, next.google) }
+            return
         }
         scope.launch {
             val volume = runCatching { withContext(commands) { if (next.closed) null else next.control.volume() } }.getOrNull()
@@ -175,6 +252,7 @@ internal class CastController(
         if (host.localOnly) return stop(LOCAL_MODE)
         current.loadJob?.cancel()
         current.seekJob?.cancel()
+        if (current.google != null) silence(current)
         current.stamp++
         current.track = track
         current.positionMs = positionMs
@@ -191,20 +269,41 @@ internal class CastController(
         current.loadJob = scope.launch {
             val item = try {
                 withContext(Dispatchers.IO) {
-                    val localOnly = host.localOnly
-                    val playable = if (CastSources.route(track, localOnly) == CastRoute.NONE) {
-                        host.localCopy(track) ?: track
-                    } else track
-                    CastSources.prepare(app, playable, localOnly)
+                    prepareCastItem {
+                        check(!host.localOnly && !current.closed)
+                        val google = current.google != null
+                        if (google) check(track.videoId == null && !track.id.startsWith("yt:"))
+                        val resolved = host.resolveCastTrack(track)
+                        val playable = if (!google && CastSources.route(resolved, false) == CastRoute.NONE) {
+                            host.localCopy(track) ?: resolved
+                        } else resolved
+                        CastSources.prepare(app, playable, host.localOnly, google)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 silence(current)
-                giveUp(current, (e as? IOException)?.message ?: CastSources.NOT_CASTABLE)
+                giveUp(current, CastSources.NOT_CASTABLE)
                 return@launch
             }
             try {
+                if (host.localOnly) return@launch stop(LOCAL_MODE)
+                val google = current.google
+                if (google != null) {
+                    val url = withContext(commands) {
+                        server(current).publish(requireNotNull(item.source))
+                    }
+                    current.url = url
+                    if (!google.load(url, item.metadata, positionMs)) {
+                        silence(current)
+                        giveUp(current, "${current.renderer.name} can't play this track")
+                        return@launch
+                    }
+                    current.loaded = true
+                    current.quietUntil = 0L
+                    return@launch
+                }
                 val cannotSeek = withContext(commands) { send(current, item, positionMs) }
                 current.loaded = true
                 current.quietUntil = SystemClock.elapsedRealtime() + SETTLE_MS
@@ -240,6 +339,12 @@ internal class CastController(
         current.wantPlaying = play
         current.quietUntil = SystemClock.elapsedRealtime() + SETTLE_MS
         show(current)
+        current.google?.let { google ->
+            val stamp = current.stamp
+            return google.playPause(play) {
+                if (session === current && current.stamp == stamp) report("Couldn't change playback")
+            }
+        }
         command(current) {
             if (play) {
                 current.control.play()
@@ -268,6 +373,12 @@ internal class CastController(
         show(current)
         if (current.loaded) {
             current.seekJob?.cancel()
+            current.google?.let { google ->
+                val stamp = current.stamp
+                return google.seek(target) {
+                    if (session === current && current.stamp == stamp) report("Couldn't seek on this speaker")
+                }
+            }
             current.seekJob = command(current) { current.control.seek(target) }
         }
     }
@@ -292,6 +403,23 @@ internal class CastController(
 
     // Read, change and confirm on the same serial lane. Never base a key press on cached volume.
     private suspend fun changeVolume(current: Session, target: (Int) -> Int, confirmed: (Int) -> Unit) {
+        current.google?.let { google ->
+            if (session !== current) return
+            val desired = runCatching { target(checkNotNull(google.volume())).coerceIn(0, 100) }.getOrNull()
+            if (desired != null && runCatching { google.setVolume(desired) }.isSuccess) {
+                // CastSession.setVolume is asynchronous. Confirm a receiver reading, never the request.
+                repeat(10) {
+                    delay(100)
+                    if (session !== current) return
+                    val actual = runCatching { google.volume() }.getOrNull()
+                    if (actual == desired) {
+                        mutableState.update { it.copy(volume = actual) }
+                        return confirmed(actual)
+                    }
+                }
+            }
+            return host.castMessage("Couldn't confirm speaker volume")
+        }
         val (actual, accepted) = withContext(commands) {
             updateSpeakerLevel(current.control::volume, current.control::setVolume, { current.closed }, target)
         }
@@ -305,6 +433,7 @@ internal class CastController(
 
     /** Ends casting and hands playback back to the phone, paused. */
     fun stop(message: String? = null, stopRenderer: Boolean = true) {
+        cancelConnection()
         val current = session ?: return
         session = null
         close(current, stopRenderer)
@@ -314,6 +443,9 @@ internal class CastController(
 
     /** Ends casting without touching the player, for app shutdown and full stops. */
     fun release() {
+        cancelConnection()
+        discovery?.cancel()
+        mutableState.update { it.copy(searching = false) }
         val current = session ?: return
         session = null
         close(current, true)
@@ -328,6 +460,10 @@ internal class CastController(
         old.volumeJob?.cancel()
         old.server?.close()
         runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        if (old.google != null) {
+            old.google.close(stopRenderer)
+            return
+        }
         cleanup.launch {
             // Only stop a renderer that was given something to play.
             if (stopRenderer && old.url != null) runCatching { old.control.stop() }
@@ -378,6 +514,13 @@ internal class CastController(
     }
 
     private fun silence(current: Session) {
+        current.google?.let { google ->
+            current.url?.let { url -> runCatching { google.stopMedia(url) } }
+            current.url = null
+            current.server?.close()
+            current.server = null
+            return
+        }
         // Checked on the command lane, so a load still in flight is stopped too.
         command(current) { if (current.url != null) current.control.stop() }
     }
@@ -403,6 +546,46 @@ internal class CastController(
     private fun report(message: String) {
         mutableState.update { it.copy(message = message) }
         host.castMessage(message)
+    }
+
+    private suspend fun pollGoogle(current: Session, google: GoogleCastLink) {
+        while (session === current) {
+            if (host.localOnly) return stop(LOCAL_MODE)
+            try {
+                val level = google.volume()
+                mutableState.update { it.copy(volume = level) }
+                val url = current.url
+                if (url != null && current.loaded && SystemClock.elapsedRealtime() >= current.quietUntil) {
+                    when (val state = google.playback(url)) {
+                        GooglePlayback.BUFFERING -> show(current, buffering = true)
+                        GooglePlayback.PLAYING, GooglePlayback.PAUSED -> {
+                            current.wantPlaying = state == GooglePlayback.PLAYING
+                            current.positionMs = google.positionMs.coerceAtLeast(0)
+                            if (google.durationMs > 0) current.durationMs = google.durationMs
+                            show(current)
+                        }
+                        GooglePlayback.REPLACED ->
+                            return stop("Another app took over ${current.renderer.name}", stopRenderer = false)
+                        GooglePlayback.FAILED, GooglePlayback.STOPPED, GooglePlayback.FINISHED -> {
+                            current.loaded = false
+                            current.wantPlaying = false
+                            silence(current)
+                            when (state) {
+                                GooglePlayback.FINISHED -> {
+                                    current.positionMs = 0
+                                    host.castTrackEnded()
+                                }
+                                GooglePlayback.FAILED -> giveUp(current, "${current.renderer.name} can't play this track")
+                                else -> show(current)
+                            }
+                        }
+                    }
+                }
+            } catch (_: IllegalStateException) {
+                return stop("Lost ${current.renderer.name}", stopRenderer = false)
+            }
+            delay(750)
+        }
     }
 
     private suspend fun poll(current: Session) {

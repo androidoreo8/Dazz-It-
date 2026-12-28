@@ -42,6 +42,8 @@ internal class UsbDirectPcmSink private constructor(
 
     private val closed = AtomicBoolean(false)
     private val softwareVolume = softwareGain?.let { UsbSoftwareVolume(activeAltSetting?.bitResolution ?: 24) }
+    /** The app's level control sits in this path, so it is never reported as untouched. */
+    val usesAppVolume get() = softwareVolume != null
     @Volatile
     private var transportHealthy = true
 

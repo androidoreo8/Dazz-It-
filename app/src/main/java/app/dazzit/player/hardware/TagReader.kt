@@ -5,7 +5,7 @@ import android.media.MediaMetadataRetriever
 import app.dazzit.player.core.TagField
 import app.dazzit.player.ui.LibraryTrack
 
-/** Reads what Android can see in a song's tags. Comments aren't readable this way, so they start empty. */
+/** Missing COMMENT means unavailable. An absent comment on a readable file is the empty string. */
 internal object TagReader {
     fun read(context: Context, track: LibraryTrack): Map<TagField, String> {
         val tags = linkedMapOf(
@@ -43,6 +43,12 @@ internal object TagReader {
         } finally {
             runCatching { reader.release() }
         }
+        val comment = try {
+            context.contentResolver.openInputStream(uri)?.use(::readUserComment)
+        } catch (_: Exception) {
+            null
+        }
+        if (comment != null) tags[TagField.COMMENT] = comment
         return tags
     }
 }

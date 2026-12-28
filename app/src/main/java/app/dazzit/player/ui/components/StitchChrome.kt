@@ -98,6 +98,7 @@ import androidx.compose.ui.graphics.luminance
 import app.dazzit.player.ui.hig.GlassTextShadow
 import app.dazzit.player.ui.hig.LiquidGlassStyle
 import app.dazzit.player.ui.hig.glassIconShadow
+import app.dazzit.player.ui.hig.higIconMorph
 import app.dazzit.player.ui.hig.higLiquidGlass
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -1919,11 +1920,6 @@ fun StitchPrimaryNavBar(
                             animationSpec = motion.springSpec(0.90f, 520f),
                             label = "navTint_${tab.name}",
                         )
-                        val iconScale by animateFloatAsState(
-                            targetValue = if (selected && !disablePlayerTrigger) 1.06f else 1f,
-                            animationSpec = motion.springSpec(0.90f, 520f),
-                            label = "navScale_${tab.name}",
-                        )
                         val tabAlpha = if (!collapsedMiniplayerVisible || isCollapsedAnchor) {
                             1f
                         } else {
@@ -1980,10 +1976,7 @@ fun StitchPrimaryNavBar(
                                 strokeWidthDp = if (selected || (disablePlayerTrigger && isCollapsedAnchor)) 1.85f else 1.6f,
                                 morphToPlayer = morphProgress.value,
                                 modifier = Modifier
-                                    .graphicsLayer {
-                                        scaleX = iconScale
-                                        scaleY = iconScale
-                                    }
+                                    .higIconMorph(selected && !disablePlayerTrigger, 1.06f, interactionSource)
                                     .glassIconShadow(),
                             )
                         }
@@ -2375,11 +2368,6 @@ fun StitchPrimaryNavRail(
                 animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railBg_${tab.name}",
             )
-            val iconScale by animateFloatAsState(
-                targetValue = if (selected) 1.08f else 1f,
-                animationSpec = motion.springSpec(0.90f, 520f),
-                label = "railScale_${tab.name}",
-            )
             val interactionSource = remember { MutableInteractionSource() }
             Column(
                 modifier = Modifier
@@ -2408,10 +2396,7 @@ fun StitchPrimaryNavRail(
                     strokeWidthDp = if (selected) 1.85f else 1.6f,
                     morphToPlayer = morphProgress.value,
                     modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = iconScale
-                            scaleY = iconScale
-                        }
+                        .higIconMorph(selected, 1.08f, interactionSource)
                         .glassIconShadow(),
                 )
                 if (!landscape) Text(

@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.sound.LocalInterfaceSound
+import app.dazzit.player.sound.toggleSound
 
 internal object HigSwitchMetrics {
     const val TrackWidthDp = 51f
@@ -56,6 +58,7 @@ fun HigSwitch(
 ) {
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
+    val sound = LocalInterfaceSound.current
     val direction = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
     val stretch = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val down = remember { mutableStateOf(false) }
@@ -90,6 +93,7 @@ fun HigSwitch(
                 onValueChange = { next ->
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onCheckedChange(next)
+                    sound(toggleSound(next))
                 },
             )
             .minimumInteractiveComponentSize()

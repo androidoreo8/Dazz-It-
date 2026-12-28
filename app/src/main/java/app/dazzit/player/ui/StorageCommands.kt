@@ -9,19 +9,25 @@ import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.hardware.StreamDownloadManager
 import app.dazzit.player.hardware.DownloadTrackResult
 import app.dazzit.player.core.UnavailableTracksStore
+import app.dazzit.player.net.withCancellableHttp
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun OnlineSessionScope.launchDownload(block: suspend CoroutineScope.() -> Unit) =
+    launch(Dispatchers.IO) { withCancellableHttp(block) }
+
 internal class StorageCommands(
     private val _uiState: MutableStateFlow<DazzitUiState>,
     private val viewModelScope: CoroutineScope,
+    private val onlineScope: OnlineSessionScope,
     private val settingsRepo: SettingsRepository,
     private val application: Application,
     private val songs: SongCache,
@@ -125,12 +131,18 @@ internal class StorageCommands(
         }.getOrDefault(false)
     }
 
-    private fun matchForDownload(track: LibraryTrack): LibraryTrack? {
+    private fun CoroutineScope.checkDownloadActive() {
+        ensureActive()
+        if (_uiState.value.localOnly) throw CancellationException("Stopped downloads in Local mode")
+    }
+
+    private fun CoroutineScope.matchForDownload(track: LibraryTrack): LibraryTrack? {
+        checkDownloadActive()
         if (!app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) || !track.videoId.isNullOrBlank()) return track
         val session = musicLogin.session
         val candidates = catalogue("${track.title} ${track.artist}".trim(), session)
         for (candidate in rankedMatches(track, candidates).take(3)) {
-            if (_uiState.value.localOnly) return null
+            checkDownloadActive()
             try {
                 songs.checkMatch(requireNotNull(candidate.videoId), songs.settings, session)
                 return recoveryDownloadTarget(track, candidate.videoId)
@@ -149,8 +161,9 @@ internal class StorageCommands(
 
     fun batchDownloadTracks(tracks: List<LibraryTrack>) {
         val targets = tracks.asSequence().filterNot { it.isReferenceTone }.distinctBy { it.videoId ?: it.id }.toList()
-        if (targets.isEmpty()) return
-        viewModelScope.launch(Dispatchers.IO) {
+        if (targets.isEmpty() || _uiState.value.localOnly) return
+        onlineScope.launchDownload {
+            checkDownloadActive()
             val alreadyDownloaded = runCatching {
                 StreamDownloadManager.loadHiddenDownloadedTracks(application)
             }.getOrDefault(emptyList())
@@ -165,13 +178,14 @@ internal class StorageCommands(
             var failedCount = 0
             var lastMessage = ""
             for ((idx, track) in targets.withIndex()) {
-                if (_uiState.value.localOnly) break
+                checkDownloadActive()
                 val dup = app.dazzit.player.hardware.DuplicateDownloadGuard.findDuplicate(
                     candidate = track,
                     downloadedTracks = downloadedPool,
                     libraryTracks = libraryPool,
                 )
                 if (dup != null && readableDownload(dup.existingTrack)) {
+                    checkDownloadActive()
                     failures.update { updateFailedDownloads(it, track, failed = false) }
                     duplicateCount++
                     lastMessage = "Already Downloaded: ${track.title}"
@@ -180,6 +194,7 @@ internal class StorageCommands(
 
                 withContext(Dispatchers.Main) {
                     _uiState.update {
+                        checkDownloadActive()
                         it.copy(
                             activeDownloadLabel = if (targets.size == 1) {
                                 "Downloading ${track.title}…"
@@ -192,7 +207,7 @@ internal class StorageCommands(
                 }
                 val result = try {
                     val matched = matchForDownload(track)
-                    if (_uiState.value.localOnly) break
+                    checkDownloadActive()
                     if (matched == null) DownloadTrackResult(false, message = "No verified match for ${track.title}")
                     else StreamDownloadManager.downloadTrack(
                         context = application,
@@ -207,6 +222,7 @@ internal class StorageCommands(
                 } catch (_: Exception) {
                     DownloadTrackResult(false, message = "Download failed for ${track.title}")
                 }
+                checkDownloadActive()
                 lastMessage = result.message
                 if (result.succeeded && result.savedTrack != null) {
                     failures.update { updateFailedDownloads(it, track, failed = false) }
@@ -214,6 +230,7 @@ internal class StorageCommands(
                     okCount++
                     val saved = result.savedTrack.copy(streamUnavailable = false)
                     _uiState.update { state ->
+                        checkDownloadActive()
                         val updatedQueue = uniqueTracks(listOf(saved), state.queue, byVideo = false)
                         val updatedSaved = uniqueTracks(listOf(saved), state.savedTracks)
                         state.copy(
@@ -227,9 +244,9 @@ internal class StorageCommands(
                     failures.update { updateFailedDownloads(it, track, failed = true) }
                 }
             }
+            checkDownloadActive()
             refreshStorageSummary()
             val summaryMessage = when {
-                _uiState.value.localOnly -> "Stopped downloads in Local mode"
                 failedCount > 0 -> (if (targets.size == 1) lastMessage else "$failedCount downloads failed") +
                     " · Retry in Settings"
                 targets.size == 1 -> lastMessage
@@ -239,6 +256,7 @@ internal class StorageCommands(
             }
             withContext(Dispatchers.Main) {
                 _uiState.update {
+                    checkDownloadActive()
                     it.copy(
                         activeDownloadLabel = null,
                         transientStatus = summaryMessage,

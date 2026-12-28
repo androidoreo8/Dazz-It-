@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 
 data class TagEditorState(
     val tracks: List<LibraryTrack>,
@@ -57,8 +58,38 @@ data class TagEditorState(
     val hidden: Boolean = false,
 ) {
     val single: Boolean get() = tracks.size == 1
+    val changes: Map<TagField, String>
+        get() = changedTags(original, typed).filterKeys { it in original && (single || !it.perSong) }
     val hasChanges: Boolean
-        get() = cover != null || coverUrl != null || naming != FileNaming.KEEP || changedTags(original, typed).isNotEmpty()
+        get() = cover != null || coverUrl != null || naming != FileNaming.KEEP || changes.isNotEmpty()
+}
+
+/** Unknown is different from mixed. Never offer to replace a comment we couldn't read. */
+internal fun editorTags(songs: List<Map<TagField, String>>): Map<TagField, SharedTag> {
+    val shared = sharedTags(songs)
+    return if (songs.any { TagField.COMMENT !in it }) shared - TagField.COMMENT else shared
+}
+
+/** A failed cover request must stop the whole save before the first file changes. */
+internal suspend fun TagEditorState.resolveCover(
+    localOnly: () -> Boolean,
+    fetch: suspend (String) -> ByteArray?,
+): ByteArray? {
+    cover?.let { return it }
+    val url = coverUrl ?: return null
+    fun requireOnline() {
+        if (localOnly()) throw IOException("Online covers are off in Local mode. Choose a picture on this device.")
+    }
+    requireOnline()
+    val downloaded = try {
+        fetch(url)
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+    requireOnline()
+    return downloaded?.takeIf { it.isNotEmpty() } ?: throw IOException("Can't load the cover. Try again or choose another picture.")
 }
 
 /** Only a real file on this phone can be edited. Songs cut from a CUE sheet share one file, so they can't. */
@@ -83,6 +114,10 @@ class TagEditorSession internal constructor(
     private var savedSoFar = 0
 
     fun open(tracks: List<LibraryTrack>) {
+        if (_state.value?.saving == true) {
+            onFinished("Wait for the current save to finish")
+            return
+        }
         val editable = tracks.filter { it.hasEditableTags() }.distinctBy { it.uri }
         if (editable.isEmpty()) {
             onFinished("Only songs stored on this phone can be edited")
@@ -92,16 +127,18 @@ class TagEditorSession internal constructor(
         searchJob?.cancel()
         savedSoFar = 0
         waiting = emptyList()
-        // Android can rename a song in place only when the phone's own music index knows it.
+        // SAF providers may invalidate the document URI on rename. Only MediaStore keeps the library link.
         val canRename = Build.VERSION.SDK_INT >= 29 && editable.all { it.uri?.authority == MediaStore.AUTHORITY }
         _state.value = TagEditorState(editable, canRename = canRename)
-        job = scope.launch(Dispatchers.IO) {
-            val read = editable.associate { track ->
-                ensureActive()
-                track.id to TagReader.read(app, track)
+        job = scope.launch {
+            val read = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                editable.associate { track ->
+                    ensureActive()
+                    track.id to TagReader.read(app, track)
+                }
             }
             songTags = read
-            val shared = sharedTags(read.values.toList())
+            val shared = editorTags(read.values.toList())
             _state.update { it?.copy(loading = false, original = shared, typed = shared.mapValues { (_, tag) -> tag.value }) }
         }
     }
@@ -154,6 +191,7 @@ class TagEditorSession internal constructor(
 
     fun search() {
         val now = _state.value ?: return
+        if (library().localOnly || now.saving) return
         searchJob?.cancel()
         _state.update { it?.copy(searching = true, matches = null) }
         searchJob = scope.launch(Dispatchers.IO) {
@@ -167,7 +205,7 @@ class TagEditorSession internal constructor(
                 )
             }.getOrDefault(emptyList())
             ensureActive()
-            _state.update { it?.copy(searching = false, matches = found) }
+            _state.update { it?.copy(searching = false, matches = found.takeUnless { library().localOnly }) }
         }
     }
 
@@ -180,6 +218,7 @@ class TagEditorSession internal constructor(
     fun use(match: OnlineMetadataCandidate) {
         _state.update { now ->
             now ?: return@update null
+            if (now.saving || library().localOnly) return@update now
             val filled = buildMap {
                 if (match.album.isNotBlank()) put(TagField.ALBUM, match.album)
                 if (now.single) {
@@ -193,7 +232,7 @@ class TagEditorSession internal constructor(
 
     fun save() {
         val now = _state.value ?: return
-        if (now.saving || now.loading) return
+        if (now.saving || now.loading || now.recoveryPath != null) return
         if (!now.hasChanges) {
             close()
             return
@@ -217,36 +256,44 @@ class TagEditorSession internal constructor(
 
     private fun write(targets: List<LibraryTrack>) {
         val now = _state.value ?: return
-        val changes = changedTags(now.original, now.typed)
+        val changes = now.changes
         _state.update { it?.copy(saving = true, done = 0, total = targets.size, message = null) }
         job = scope.launch(Dispatchers.IO) {
-            val cover = now.cover ?: now.coverUrl?.takeUnless { library().localOnly }?.let { url ->
-                runCatching { MetadataAndArtResolver.downloadArtworkBytes(url)?.let(::normalCover) }.getOrNull()
+            val cover = try {
+                now.resolveCover({ library().localOnly }) { url ->
+                    MetadataAndArtResolver.downloadArtworkBytes(url)?.let(::normalCover)
+                }
+            } catch (failure: IOException) {
+                _state.update { it?.copy(saving = false, hidden = false, message = failure.message) }
+                return@launch
             }
+            ensureActive()
             val edit = tagEditOf(changes, cover)
             val saved = LinkedHashMap<String, (LibraryTrack) -> LibraryTrack>()
             val blocked = mutableListOf<LibraryTrack>()
             var recoverable: IntentSender? = null
             var problem: String? = null
             for (track in targets) {
+                ensureActive()
                 val uri = track.uri ?: continue
-                val live = library()
-                if (live.activeTrack?.uri == uri && uri.scheme != "file") {
+                if (isLoaded(track)) {
                     problem = "“${track.title}” is loaded in the player. Play something else, then save again."
                 } else {
-                    val result = AudioTagWriter.writeTags(app, uri, edit)
-                    if (result.recoveryPath != null) {
+                    // A rename can be requested without any embedded tag changes.
+                    val result = if (edit.isEmpty && now.naming != FileNaming.KEEP) null
+                        else AudioTagWriter.writeTags(app, uri, edit) { !isLoaded(track) }
+                    if (result?.recoveryPath != null) {
                         blocked.clear()
                         _state.update { it?.copy(recoveryPath = result.recoveryPath) }
                         problem = "${track.title}: ${result.message}"
                         break
                     }
                     when {
-                        result.needsPermission -> {
+                        result?.needsPermission == true -> {
                             blocked += track
                             if (recoverable == null) recoverable = result.recoverableIntent
                         }
-                        !result.succeeded -> problem = "${track.title}: ${result.message}"
+                        result != null && !result.succeeded -> problem = "${track.title}: ${result.message}"
                         else -> {
                             if (cover != null) {
                                 MetadataAndArtResolver.writeArtworkOverride(app, uri, cover)
@@ -255,10 +302,11 @@ class TagEditorSession internal constructor(
                             }
                             when (rename(track, songTags[track.id].orEmpty() + changes, now.naming)) {
                                 Renamed.NEEDS_PERMISSION -> blocked += track
-                                Renamed.FAILED -> problem = "Tags saved, but “${track.title}” couldn't be renamed"
+                                Renamed.FAILED -> problem = (if (result != null) "Tags saved, but " else "") + "“${track.title}” couldn't be renamed"
                                 Renamed.OK -> Unit
                             }
-                            saved[track.id] = { it.withTags(changes) }
+                            if (result != null) saved[track.id] = { it.withTags(changes) }
+                            else if (track !in blocked && problem == null) savedSoFar++
                         }
                     }
                 }
@@ -296,6 +344,11 @@ class TagEditorSession internal constructor(
         }
     }
 
+    private fun isLoaded(track: LibraryTrack): Boolean {
+        val active = library().activeTrack ?: return false
+        return active.id == track.id || active.uri == track.uri
+    }
+
     private enum class Renamed { OK, NEEDS_PERMISSION, FAILED }
 
     private fun rename(track: LibraryTrack, tags: Map<TagField, String>, naming: FileNaming): Renamed {
@@ -307,7 +360,7 @@ class TagEditorSession internal constructor(
                 ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return Renamed.FAILED
             val name = fileNameFor(naming, tags, current) ?: return Renamed.OK
             val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }
-            if (resolver.update(uri, values, null, null) > 0) Renamed.OK else Renamed.FAILED
+            if (!isLoaded(track) && resolver.update(uri, values, null, null) > 0) Renamed.OK else Renamed.FAILED
         } catch (_: SecurityException) {
             Renamed.NEEDS_PERMISSION
         } catch (_: Exception) {

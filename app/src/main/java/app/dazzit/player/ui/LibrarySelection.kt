@@ -8,6 +8,7 @@ internal val DazzitUiState.localOnly: Boolean
 // Downloads retain provider IDs for fidelity and listening history. A partial stream
 // can also have a file URI, but still needs a live network reader.
 internal fun LibraryTrack.canPlayOffline(): Boolean {
+    if (app.dazzit.player.stream.server.ServerLinks.isServerTrack(id)) return false
     if (isReferenceTone) return true
     if (id.startsWith("peer:")) return false // This URI is the peer's cover.
     val source = uri ?: return false

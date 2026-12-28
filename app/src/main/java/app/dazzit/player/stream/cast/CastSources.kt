@@ -2,6 +2,7 @@ package app.dazzit.player.stream.cast
 
 import android.content.Context
 import android.net.Uri
+import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.net.LanHosts
 import app.dazzit.player.net.openHttp
 import app.dazzit.player.ui.LibraryTrack
@@ -11,6 +12,7 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
+import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Locale
 
@@ -64,12 +66,22 @@ internal object CastSources {
     fun route(track: LibraryTrack, localOnly: Boolean): CastRoute {
         val uri = track.uri
         if (uri == null || track.isReferenceTone) return CastRoute.NONE
-        return route(track.id, uri.scheme, uri.host, track.videoId, track.cueStartMs, track.cueEndMs, localOnly)
+        val route = route(track.id, uri.scheme, uri.host, track.videoId, track.cueStartMs, track.cueEndMs, localOnly)
+        if (route == CastRoute.HANDOVER && (uri.userInfo != null || uri.query != null)) return CastRoute.PROXY
+        return route
+    }
+
+    // Google receives only an opaque LAN URL, never a server URL, cover URL or YouTube item.
+    fun googleRoute(route: CastRoute, id: String, videoId: String?, localOnly: Boolean): CastRoute = when {
+        localOnly || videoId != null || id.startsWith("yt:") -> CastRoute.NONE
+        route == CastRoute.HANDOVER -> CastRoute.PROXY
+        else -> route
     }
 
     /** Blocking. Throws [IOException] with a short message when the track cannot be cast. */
-    fun prepare(context: Context, track: LibraryTrack, localOnly: Boolean): CastItem {
-        val route = route(track, localOnly)
+    fun prepare(context: Context, track: LibraryTrack, localOnly: Boolean, google: Boolean = false): CastItem {
+        val base = route(track, localOnly)
+        val route = if (google) googleRoute(base, track.id, track.videoId, localOnly) else base
         val uri = track.uri
         if (route == CastRoute.NONE || uri == null) throw IOException(NOT_CASTABLE)
         val source = try {
@@ -85,6 +97,8 @@ internal object CastSources {
             throw IOException(NOT_CASTABLE, e)
         }
         val mime = source?.mime ?: UpnpProtocol.mimeType(uri.lastPathSegment.orEmpty(), codecMime(track))
+        if (google && (track.codec.isDsd() || track.codec == LocalCodec.ALAC ||
+                !mime.startsWith("audio/"))) throw IOException(NOT_CASTABLE)
         return CastItem(
             source = source,
             directUrl = if (source == null) uri.toString() else null,
@@ -156,16 +170,25 @@ internal object CastSources {
 
     private class Upstream(val status: Int, val contentRange: String?, val type: String?, val body: InputStream)
 
+    internal fun configureUpstream(connection: HttpURLConnection, offset: Long) {
+        connection.instanceFollowRedirects = false
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 20_000
+        connection.setRequestProperty("Range", "bytes=$offset-")
+        connection.setRequestProperty("Accept-Encoding", "identity")
+    }
+
     /** Fetches [url] from [offset]. https goes through the app's stack, http only to local devices. */
     private fun fetch(url: URL, offset: Long): Upstream {
         if (url.protocol.equals("https", true)) {
             val connection = openHttp(url)
-            connection.connectTimeout = 8_000
-            connection.readTimeout = 20_000
-            connection.setRequestProperty("Range", "bytes=$offset-")
-            connection.setRequestProperty("Accept-Encoding", "identity")
-            val status = connection.responseCode
-            val body = if (status in 200..299) connection.inputStream else {
+            configureUpstream(connection, offset)
+            val status: Int
+            val body = try {
+                status = connection.responseCode
+                if (status !in 200..299) throw IOException(NOT_CASTABLE)
+                connection.inputStream
+            } catch (_: Exception) {
                 connection.disconnect()
                 throw IOException(NOT_CASTABLE)
             }

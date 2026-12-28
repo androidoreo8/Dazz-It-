@@ -41,7 +41,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,10 +59,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.AudioCodecLogoBadge
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionCheckBadge
@@ -89,8 +88,6 @@ import app.dazzit.player.ui.theme.MixCardShape
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import coil.compose.AsyncImage
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 private enum class ArtistDiscogSegment(val label: String) {
     ALBUMS("Albums"),
@@ -121,10 +118,12 @@ fun ArtistDetailScreen(
     val hPad = adaptive.horizontalPadding
     val extraActions = LocalPlayerExtraActions.current
 
-    var remoteTracks by remember(artistName) { mutableStateOf<List<LibraryTrack>>(emptyList()) }
-    var isLoading by remember(artistName) { mutableStateOf(true) }
+    val library = rememberDetailLibrary(uiState)
+    val results = rememberDetailCatalogue(vm, uiState.localOnly, artistName)
+    val remoteTracks = results.orEmpty()
+    val isLoading = results == null
     var selectedSegment by remember(artistName) { mutableIntStateOf(0) }
-    var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
+    var spotlightTarget by remember(uiState.localOnly) { mutableStateOf<SpotlightMenuTarget?>(null) }
 
     val listState = rememberLazyListState()
     val batchSelection = rememberBatchTrackSelectionState()
@@ -133,19 +132,8 @@ fun ArtistDetailScreen(
         batchSelection.clear()
     }
 
-    val cloudTracks = remember(artistName, uiState.queue, uiState.savedTracks) {
-        (uiState.queue + uiState.savedTracks)
-            .filter { !it.isReferenceTone && it.artist.contains(artistName, ignoreCase = true) }
-            .distinctBy { it.id }
-    }
-
-    LaunchedEffect(artistName) {
-        isLoading = true
-        val fetched = runCatching {
-            withContext(Dispatchers.IO) { catalogue(artistName, vm.musicLogin.session) }
-        }.getOrDefault(emptyList())
-        remoteTracks = fetched
-        isLoading = false
+    val cloudTracks = remember(artistName, library) {
+        library.filter { it.artist.contains(artistName, ignoreCase = true) }
     }
 
     var sortOption by remember { mutableStateOf(uiState.settings.detailSortOption) }
@@ -180,8 +168,8 @@ fun ArtistDetailScreen(
         val multi = albums.filter { it.second.size > 2 }
         multi.ifEmpty { albums }
     }
-    val similarArtists = remember(remoteTracks, uiState.queue, artistName) {
-        (remoteTracks + uiState.queue)
+    val similarArtists = remember(remoteTracks, library, artistName) {
+        (remoteTracks + library)
             .map { it.artist.trim() }
             .filter { it.isNotBlank() && !it.equals(artistName, ignoreCase = true) }
             .distinct()
@@ -468,7 +456,7 @@ fun ArtistDetailScreen(
                                     if (showDiscographySheet) {
                                         app.dazzit.player.ui.components.ArtistDiscographySheet(
                                             artistName = artistName,
-                                            allTracks = uiState.queue,
+                                            allTracks = library,
                                             onPlayTrack = { t -> onSelectTrack(t) },
                                             onDismiss = { showDiscographySheet = false },
                                         )
@@ -758,7 +746,7 @@ fun ArtistDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(14.dp),
                                 ) {
                                     items(similarArtists, key = { "sim_$it" }) { other ->
-                                        val sample = (remoteTracks + uiState.queue).firstOrNull {
+                                        val sample = (remoteTracks + library).firstOrNull {
                                             it.artist.equals(other, ignoreCase = true)
                                         }
                                         Column(

@@ -127,6 +127,9 @@ dependencies {
     implementation("net.crizin:korean-romanizer:2.0.1")
     implementation("io.github.biezhi:TinyPinyin:2.0.3.RELEASE")
     implementation("com.google.android.gms:play-services-auth:21.3.0")
+    // Cast 23 requires compileSdk 37 through MediaRouter.
+    implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
+    implementation("androidx.mediarouter:mediarouter:1.8.1")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation(libs.androidx.core.ktx)

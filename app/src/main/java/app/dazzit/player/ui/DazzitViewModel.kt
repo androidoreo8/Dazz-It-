@@ -81,6 +81,10 @@ import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.UserSettings
+import app.dazzit.player.stream.server.ServerBytes
+import app.dazzit.player.stream.server.ServerKind
+import app.dazzit.player.stream.server.ServerLinks
+import app.dazzit.player.stream.server.resolveServer
 import app.dazzit.player.data.computeDazzWazzItSummary
 import app.dazzit.player.data.folderLabelFromTreeUri
 import app.dazzit.player.data.rescanIntervalMillis
@@ -105,6 +109,11 @@ import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.hardware.SmartDjVoice
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.hardware.UiSoundEngine
+import app.dazzit.player.sound.InterfaceSound
+import app.dazzit.player.sound.InterfaceSoundLimiter
+import app.dazzit.player.sound.blocksUiSounds
+import app.dazzit.player.sound.interfaceSoundAllowed
+import app.dazzit.player.sound.interfaceSoundsBlockedByOutput
 import app.dazzit.player.hardware.UsbDirectPcmSink
 import app.dazzit.player.hardware.UsbProbe
 import app.dazzit.player.ui.components.EmbeddedArtCache
@@ -661,19 +670,21 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun sendToSpotify(track: LibraryTrack, playlist: app.dazzit.player.stream.spotify.SpotifySyncedPlaylist) {
         if (_uiState.value.localOnly || spotify.isSyncing) return
         spotifyTarget.value = null
-        viewModelScope.launch {
+        onlineScope.launch {
             try {
                 val added = withContext(Dispatchers.IO) {
+                    ensureActive()
                     val session = spotify.ensureValidTokens() ?: error("Sign in")
                     val token = session.accessToken ?: error("Sign in")
                     val client = app.dazzit.player.stream.spotify.SpotifyClient
+                    ensureActive()
+                    if (_uiState.value.localOnly || spotify.isSyncing) return@withContext null
                     val id = if (track.id.startsWith("spotify:")) track.id.removePrefix("spotify:")
                         else client.searchTrackId(token, session.clientToken, track.title, track.artist)
                             ?: error("No match")
-                    if (playlist.tracks.any { it.spotifyId == id }) return@withContext false
-                    if (_uiState.value.localOnly || spotify.isSyncing) return@withContext null
-                    check(client.addTracksToPlaylist(token, session.clientToken, playlist.id, listOf("spotify:track:$id")) > 0)
-                    true
+                    client.addTracksToPlaylist(token, session.clientToken, playlist.id, listOf("spotify:track:$id")) {
+                        !_uiState.value.localOnly && !spotify.isSyncing
+                    } > 0
                 }
                 if (added == null || _uiState.value.localOnly) return@launch
                 setTransientStatus(if (added) "Added to ${playlist.name}" else "Already in ${playlist.name}")
@@ -769,6 +780,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     private var songReader: ReadAhead? = null
+    private var serverBytes: ServerBytes? = null
     private val catalogs by lazy {
         app.dazzit.player.stream.CatalogAudio(moduleSecurityRepo, getApplication<Application>().cacheDir) { entry ->
             val settings = _uiState.value.settings
@@ -1363,6 +1375,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     override fun onCleared() {
+        serverBytes?.close()
         app.dazzit.player.net.SecureDns.failureListener = null
         cast.release()
         cancelStreamDeck()
@@ -2069,6 +2082,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         // Bypass saved online replacements and stream resolution for local copies.
         if (state.localOnly) return play(track)
+        if (ServerLinks.isServerTrack(track.id)) {
+            val ref = ServerLinks.parse(track.id)
+            if (ref == null || state.settings.resolveServer(ref) == null) {
+                return setTransientStatus("Reconnect your music server in Settings")
+            }
+            if (track.codec.isDsd()) return setTransientStatus("Open DSD files from local storage")
+            // The player sees a stable identifier. Only ServerBytes opens authenticated requests.
+            return play(track.copy(uri = Uri.parse(track.id), coverUrl = "", videoId = null))
+        }
         val replacement = replacements.getString(track.id, null)
         if (replacement != null || (app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) &&
                 track.uri == null && track.videoId == null)) {
@@ -2242,6 +2264,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             !track.isReferenceTone
         val plan = GaplessPolicy.planTransition(prevTrack?.format, track.format)
 
+        serverBytes?.close()
+        serverBytes = null
         songReader?.close()
         songReader = null
         localEngine.stop()
@@ -2408,6 +2432,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         bypassMechanicalGate: Boolean = false,
     ) {
         if (outgoing.get() != null) return
+        val serverSource = ServerLinks.parse(track.id)?.let { ref ->
+            val server = _uiState.value.settings.resolveServer(ref)
+                ?: return setTransientStatus("Reconnect your music server in Settings")
+            val request = runCatching { server.streamRequest(ref.songId) }.getOrNull()
+                ?: return setTransientStatus("Check your music server settings")
+            val session = onlineScope.coroutineContext[Job]
+            ServerBytes(request) { session?.isActive == true && !_uiState.value.localOnly }
+                .also { serverBytes = it }
+        }
         smartMemory = smartMemory.recordPlay(track)
         listening.begin(track)
         val playHour = LocalTime.now().hour
@@ -2519,13 +2552,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 tierASampleRate = tierA?.negotiatedFormat?.sampleRate ?: 0,
                 tierAChannels = tierA?.negotiatedFormat?.channels ?: 0,
                 usbDirectOpener = if (wantsTierBDirectPcm) {
-                    {
+                    { usbFormat ->
                         when (
                             val opened = UsbDirectPcmSink.open(
                                 context = getApplication(),
-                                sampleRateHz = track.format.sampleRate,
-                                bitDepth = track.format.bitDepth,
-                                channels = track.format.channels,
+                                sampleRateHz = usbFormat.sampleRate,
+                                bitDepth = usbFormat.bitDepth,
+                                channels = usbFormat.channels,
                                 useFeedback = true,
                                 softwareGain = if (dacAppVolume) localEngine::softwareGain else null,
                             )
@@ -2536,19 +2569,19 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                     deviceId = sink.deviceId,
                                     deviceType = OutputDeviceType.USB_DAC,
                                     mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
-                                    actualFormat = track.format,
+                                    actualFormat = usbFormat,
                                     effectsActive = false,
                                     volumeMode = if (dacAppVolume) app.dazzit.player.core.VolumeMode.SOFTWARE
                                     else app.dazzit.player.core.VolumeMode.HARDWARE,
                                     verification = app.dazzit.player.core.Verification.VERIFIED,
                                 )
                                 mainHandler.post {
-                                    appendProbeLog("Tier B USB PCM · ${track.format.formatted()} · alt ${sink.activeAltSetting?.altSetting ?: "-"}")
+                                    appendProbeLog("Tier B USB PCM · ${usbFormat.formatted()} · alt ${sink.activeAltSetting?.altSetting ?: "-"}")
                                     corePlayer.reportOutputFacts(directFacts)
                                     _uiState.update {
-                                        if (it.activeTrack?.id == track.id) {
+                                        if (it.activeTrack?.format == usbFormat) {
                                             it.copy(
-                                                usbLockedRateHz = track.format.sampleRate,
+                                                usbLockedRateHz = usbFormat.sampleRate,
                                                 outputFacts = directFacts,
                                                 outputStatus = corePlayer.currentStatus(),
                                             )
@@ -2563,7 +2596,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                     mainHandler.post {
                                         appendProbeLog("Tier B PCM fallback · ${opened.reason}")
                                         _uiState.update {
-                                            if (it.activeTrack?.id == track.id) {
+                                            if (it.activeTrack?.format == usbFormat) {
                                                 it.copy(transientStatus = "Direct USB unavailable (${opened.reason}) — AudioTrack")
                                             } else it
                                         }
@@ -2574,19 +2607,34 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         }
                     }
                 } else null,
+                onUsbOutput = { id, facts ->
+                    mainHandler.post {
+                        if (_uiState.value.activeTrack?.id != id || outgoing.get() != null || cast.active) return@post
+                        corePlayer.reportOutputFacts(facts)
+                        _uiState.update {
+                            it.copy(
+                                usbLockedRateHz = facts.actualFormat?.sampleRate,
+                                outputFacts = facts,
+                                outputStatus = corePlayer.currentStatus(),
+                            )
+                        }
+                        syncMediaSession(force = true)
+                    }
+                },
                 onUsbFallback = { reason ->
                     mainHandler.post {
                         appendProbeLog("Tier B PCM fallback · $reason")
-                        val audioFacts = audioProbe.observeActiveOutputFacts(track.format)
+                        // A mix may have moved on from the song that opened the DAC.
+                        val playing = _uiState.value.activeTrack ?: return@post
+                        val audioFacts = audioProbe.observeActiveOutputFacts(playing.format)
                         corePlayer.reportOutputFacts(audioFacts)
                         _uiState.update {
-                            if (it.activeTrack?.id == track.id) {
-                                it.copy(
-                                    outputFacts = audioFacts,
-                                    outputStatus = corePlayer.currentStatus(),
-                                    transientStatus = reason,
-                                )
-                            } else it
+                            it.copy(
+                                usbLockedRateHz = null,
+                                outputFacts = audioFacts,
+                                outputStatus = corePlayer.currentStatus(),
+                                transientStatus = reason,
+                            )
                         }
                     }
                 },
@@ -2597,7 +2645,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 automixBridge = if (!currentSettings.playerUiStyle.isMechanicalGateStyle &&
                     track.uri != null && !track.id.startsWith("byos:")
                 ) automixBridge else null,
-                streamSource = songReader?.let { RangeSource(it, true) },
+                streamSource = serverSource ?: songReader?.let { RangeSource(it, true) },
                 startPositionMs = track.cueStartMs,
                 endPositionMs = track.cueEndMs,
                 onOpusDecoded = { rate ->
@@ -4171,6 +4219,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun stopAndReset() {
+        serverBytes?.close()
+        serverBytes = null
         cast.release()
         stopDacIt()
         stopStreamSender()
@@ -4822,7 +4872,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private fun applyFeedSettings(settings: UserSettings) {
         val wasLocal = _uiState.value.localOnly
         val local = settings.homeFeedMode == HomeFeedMode.LOCAL
-        _uiState.update { it.copy(settings = settings) }
+        _uiState.update {
+            if (local && it.activeDownloadLabel != null) {
+                it.copy(settings = settings, activeDownloadLabel = null, transientStatus = "Stopped downloads in Local mode")
+            } else it.copy(settings = settings)
+        }
         onlineScope.setEnabled(!local)
         runCatching { scrobbleManager.updateConfig(if (local) ScrobbleConfig() else settings.scrobbleConfig) }
         runCatching {
@@ -4905,9 +4959,23 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch { settingsRepo.setWebModulesEnabled(enabled) }
     }
 
-    fun saveSubsonicServersJson(json: String) {
-        _uiState.update { it.copy(settings = it.settings.copy(subsonicServersJson = json)) }
-        viewModelScope.launch { settingsRepo.setSubsonicServersJson(json) }
+    internal fun launchServerRequest(block: suspend () -> Unit): Job = onlineScope.launch {
+        if (!_uiState.value.localOnly) block()
+    }
+
+    internal fun saveMusicServer(kind: ServerKind, json: String) {
+        if (_uiState.value.localOnly) return
+        if (_uiState.value.activeTrack?.id?.startsWith("${kind.prefix}:") == true) stopAndReset()
+        when (kind) {
+            ServerKind.SUBSONIC -> {
+                _uiState.update { it.copy(settings = it.settings.copy(subsonicServersJson = json)) }
+                viewModelScope.launch { settingsRepo.setSubsonicServersJson(json) }
+            }
+            ServerKind.JELLYFIN -> {
+                _uiState.update { it.copy(settings = it.settings.copy(jellyfinServersJson = json)) }
+                viewModelScope.launch { settingsRepo.setJellyfinServersJson(json) }
+            }
+        }
     }
 
     fun saveNetworkSharesJson(json: String) {
@@ -4937,9 +5005,39 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch { settingsRepo.setAutoRomanizeLyrics(enabled) }
     }
 
+    private val interfaceSoundLimiter = InterfaceSoundLimiter()
+
+    // Consult the session owners on each event, including callbacks held by a player animation.
+    private fun uiSoundsBlocked(state: DazzitUiState = _uiState.value) = interfaceSoundsBlockedByOutput(
+        state = state,
+        casting = cast.active || cast.state.value.blocksUiSounds(),
+        peerSession = outgoing.get() != null || dacItRx.get() != null || widditController.state.value.room != null,
+        dapDirect = app.dazzit.player.hardware.DapDirectOutput.loadConfig(getApplication()).enabled,
+        usbConnected = connectedDac != null || approvedDac != null,
+    )
+
+    fun setInterfaceSoundsEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(interfaceSoundsEnabled = enabled)) }
+        viewModelScope.launch { settingsRepo.setInterfaceSoundsEnabled(enabled) }
+    }
+
+    internal fun playInterfaceSound(sound: InterfaceSound) {
+        val state = _uiState.value
+        if (!interfaceSoundAllowed(state) { uiSoundsBlocked(state) }) return
+        if (!interfaceSoundLimiter.tryAcquire(android.os.SystemClock.elapsedRealtime())) return
+        UiSoundEngine.playPlayerSfx(
+            context = getApplication(),
+            sfx = PlayerUiSfx.UI_TICK,
+            enabled = true,
+            channel = state.settings.libraryUiSoundChannel,
+            volume = state.settings.uiSoundVolume * 0.25f,
+            rate = sound.rate,
+        )
+    }
+
     fun playUiNavigationTick() {
-        if (outgoing.get()?.playerRoute == true) return
         val s = _uiState.value.settings
+        if (!s.libraryUiSoundsEnabled || uiSoundsBlocked()) return
         UiSoundEngine.playScrollTick(
             context = getApplication(),
             enabled = s.libraryUiSoundsEnabled,
@@ -4952,8 +5050,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun playPlayerUiSfx(sfx: PlayerUiSfx) {
-        if (outgoing.get()?.playerRoute == true) return
         val s = _uiState.value.settings
+        if (!s.playerUiSoundsEnabled || uiSoundsBlocked()) return
         UiSoundEngine.playPlayerSfx(
             context = getApplication(),
             sfx = sfx,
@@ -4984,6 +5082,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             it.copy(settings = it.settings.copy(libraryUiSoundChannel = channel))
         }
         viewModelScope.launch { settingsRepo.setLibraryUiSoundChannel(channel) }
+        if (uiSoundsBlocked()) return
         UiSoundEngine.previewPreset(
             context = getApplication(),
             preset = _uiState.value.settings.uiSoundPreset,
@@ -4997,7 +5096,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             it.copy(settings = it.settings.copy(playerUiSoundsEnabled = enabled))
         }
         viewModelScope.launch { settingsRepo.setPlayerUiSoundsEnabled(enabled) }
-        if (enabled) {
+        if (enabled && !uiSoundsBlocked()) {
             UiSoundEngine.playPlayerSfx(
                 context = getApplication(),
                 sfx = PlayerUiSfx.UI_TICK,
@@ -5013,6 +5112,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             it.copy(settings = it.settings.copy(playerUiSoundChannel = channel))
         }
         viewModelScope.launch { settingsRepo.setPlayerUiSoundChannel(channel) }
+        if (uiSoundsBlocked()) return
         UiSoundEngine.playPlayerSfx(
             context = getApplication(),
             sfx = PlayerUiSfx.UI_TICK,
@@ -5024,6 +5124,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     fun setUiSoundPreset(preset: UiSoundPreset) {
         viewModelScope.launch { settingsRepo.setUiSoundPreset(preset) }
+        if (uiSoundsBlocked()) return
         UiSoundEngine.previewPreset(
             context = getApplication(),
             preset = preset,
@@ -5040,7 +5141,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 settingsRepo.setCustomUiSoundName(label)
                 settingsRepo.setUiSoundPreset(UiSoundPreset.CUSTOM)
                 settingsRepo.setLibraryUiSoundsEnabled(true)
-                UiSoundEngine.previewPreset(
+                if (!uiSoundsBlocked()) UiSoundEngine.previewPreset(
                     context = getApplication(),
                     preset = UiSoundPreset.CUSTOM,
                     volume = _uiState.value.settings.uiSoundVolume,
@@ -5491,7 +5592,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private fun appendProbeLog(line: String) {
         _uiState.update { state ->
             val prefix = if (state.probeLog.isBlank()) "" else state.probeLog + "\n\n"
-            state.copy(probeLog = prefix + line.trimEnd())
+            state.copy(probeLog = prefix + ServerLinks.redact(line.trimEnd()))
         }
     }
 
@@ -6509,6 +6610,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private fun castHost() = object : app.dazzit.player.stream.cast.CastController.Host {
         override val localOnly: Boolean get() = _uiState.value.localOnly
 
+        override fun resolveCastTrack(track: LibraryTrack): LibraryTrack {
+            if (!ServerLinks.isServerTrack(track.id)) return track
+            val ref = ServerLinks.parse(track.id)
+            val server = ref?.let { _uiState.value.settings.resolveServer(it) }
+            val url = if (ref == null || server == null) null else
+                runCatching { server.relayUrl(ref.songId) }.getOrNull()
+            if (url == null || localOnly) throw java.io.IOException("Music server unavailable")
+            return track.copy(uri = Uri.parse(url), coverUrl = "", videoId = null)
+        }
+
         override fun castBegin(): app.dazzit.player.stream.cast.CastController.Start? {
             val before = _uiState.value
             if (dacItRx.get() != null || outgoing.get() != null || before.receiverSnapshot.listening) {
@@ -7483,7 +7594,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     private val storageCommands: StorageCommands by lazy {
-        StorageCommands(_uiState, viewModelScope, settingsRepo, getApplication<Application>(),
+        StorageCommands(_uiState, viewModelScope, onlineScope, settingsRepo, getApplication<Application>(),
             songs, musicLogin, moduleSecurityRepo, ::takePersistablePermission, ::setTransientStatus)
     }
 

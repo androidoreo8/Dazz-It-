@@ -1905,6 +1905,41 @@ impl AutomixDualDeck {
     }
 }
 
+/// One continuous PCM stream at the DAC's existing clock. Keep interpolation
+/// history across the unread portion of deck B and subsequent decoder blocks.
+#[derive(uniffi::Object)]
+pub struct MixUsbConverter {
+    inner: Mutex<(crate::automix::DualDeckResampler, u32)>,
+    bits: u16,
+}
+
+#[uniffi::export]
+impl MixUsbConverter {
+    #[uniffi::constructor]
+    pub fn new(source: AudioFormat, output: AudioFormat) -> Self {
+        Self {
+            inner: Mutex::new((
+                crate::automix::DualDeckResampler::new(
+                    source.sample_rate,
+                    output.sample_rate,
+                    source.channels,
+                    output.channels,
+                    true,
+                ),
+                0x9E37_79B9,
+            )),
+            bits: output.bit_depth,
+        }
+    }
+
+    /// Little-endian float PCM in, MSB-aligned signed 32-bit PCM out.
+    pub fn convert(&self, pcm: Vec<u8>, finish: bool) -> Vec<u8> {
+        let mut inner = self.inner.lock().unwrap();
+        let (deck, seed) = &mut *inner;
+        deck.usb_pcm(&pcm, finish, self.bits, seed)
+    }
+}
+
 /// One transition, one decoder producer and one playback worker. PCM crosses
 /// UniFFI as little-endian floats in bulk, never as a boxed sequence of samples.
 #[derive(uniffi::Object)]

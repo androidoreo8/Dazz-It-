@@ -10,6 +10,16 @@ Split landscape players use equal halves, center mini lyrics over the left stage
 
 Vinyl and Flow have separate Match artwork color toggles for translucent discs, default on. Both Vinyl deck variations share the Vinyl setting. Cluster uses thumbnail-first loading, a separate prefetch ring and a single transform per cover. Check cold-cache swipes and frame timing with a real library; no measured FPS claim.
 
+Backlog completed in this build:
+
+- Navidrome / Subsonic and Jellyfin browsing by artist, album, playlist, starred and search. Playlists and logs hold only an opaque song reference, never an address or sign-in. HTTPS only.
+- Google Cast for local files and server songs, relayed by the phone. YouTube songs are not cast. Cast SDK stays at 22.3.1 because 23 needs a newer compile SDK.
+- Small control animations and optional interface sounds, off by default and silent during Direct USB, Bit-Perfect and casting.
+- Seven further audit gaps: album edits stay within one release, Local mode stops detail-page searches and running downloads, YouTube export reads the whole library before writing and reports refused writes, Spotify checks every page before adding, artwork-only saves report failure, and tag comments read back.
+- MixxIt! over Direct USB keeps one DAC connection through an overlap. Only the blend, processed audio or a held clock goes through the Rust converter. Without an overlap, a different rate reopens the DAC at its native rate. Strict mode never holds another clock. Status is reported from the actual route.
+
+Not tested on hardware: Direct USB blends and seeking after one, a Chromecast, real servers, and tag writes on real files.
+
 Seven audit fixes: retained tag recovery on failed restore, confirmed speaker volume, Local mode cancellation for imports and casts, exact USB mute, explicit skipped repeat counts for unique playlists, and reset wall selection on reorder. One full-size silk wallpaper, landscape navigation island with a dedicated glass source, compact landscape miniplayer and expanding Home search. Verify GitHub CI and startup before release.
 
 ## v1.0.16-nightly.8 (149) — published prerelease

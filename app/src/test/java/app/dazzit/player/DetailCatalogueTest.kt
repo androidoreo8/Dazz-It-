@@ -1,0 +1,78 @@
+package app.dazzit.player
+
+import android.net.Uri
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.screens.detailLibraryTracks
+import app.dazzit.player.ui.screens.loadDetailCatalogue
+import app.dazzit.player.ui.screens.selectedAlbumTracks
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.IOException
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class DetailCatalogueTest {
+    private fun track(id: String, artist: String, album: String, albumArtist: String = "") = LibraryTrack(
+        id, "Song $id", artist, album, LocalCodec.FLAC, AudioFormat(44_100, 16, 2), 60_000L, 800,
+        uri = Uri.parse("file:///music/$id.flac"), albumArtist = albumArtist,
+    )
+
+    @Test
+    fun albumEditsStayInsideTheChosenRelease() {
+        val library = listOf(
+            track("1", "Queen", "Greatest Hits"),
+            track("2", "ABBA", "Greatest Hits"),
+            track("3", "Queen", "Jazz"),
+            track("4", "Queen Tribute", "Greatest Hits Live"),
+        )
+        fun ids(title: String, artist: String) = selectedAlbumTracks(library, title, artist).map { it.id }
+        assertEquals(listOf("1"), ids(" greatest hits ", "queen"))
+        assertEquals(listOf("2"), ids("Greatest Hits", "ABBA"))
+        assertTrue(ids("Greatest Hits", "").isEmpty())
+        assertTrue(ids("", "Queen").isEmpty())
+        assertTrue(ids("Greatest Hits", "Nobody").isEmpty())
+    }
+
+    @Test
+    fun aGuestCreditFindsTheWholeCompilationOnlyWhenItIsUnambiguous() {
+        val mix = listOf(
+            track("1", "Alice", "Mix", "Various Artists"),
+            track("2", "Bob", "Mix", "Various Artists"),
+        )
+        assertEquals(listOf("1", "2"), selectedAlbumTracks(mix, "Mix", "Bob").map { it.id })
+        val other = track("3", "Bob", "Mix", "DJ Carol")
+        assertTrue(selectedAlbumTracks(mix + other, "Mix", "Bob").isEmpty())
+    }
+
+    @Test
+    fun localModeNeverSearchesAndDropsALateReply() = runBlocking {
+        var searched = false
+        assertTrue(loadDetailCatalogue({ true }) { searched = true; listOf(track("1", "A", "B")) }.isEmpty())
+        assertFalse(searched)
+
+        var local = false
+        assertTrue(loadDetailCatalogue({ local }) { local = true; listOf(track("1", "A", "B")) }.isEmpty())
+        assertTrue(loadDetailCatalogue({ false }) { throw IOException("offline") }.isEmpty())
+        assertEquals(1, loadDetailCatalogue({ false }) { listOf(track("1", "A", "B")) }.size)
+    }
+
+    @Test
+    fun localModeShowsFilesWithoutWebArtwork() {
+        val file = track("1", "A", "B").copy(coverUrl = "https://example.org/cover.jpg")
+        val online = file.copy(id = "yt:abc", uri = null, videoId = "abc")
+        val state = DazzitUiState(queue = listOf(file, online))
+        val local = state.copy(settings = state.settings.copy(homeFeedMode = HomeFeedMode.LOCAL))
+        assertEquals(listOf("1" to ""), local.detailLibraryTracks().map { it.id to it.coverUrl })
+        assertEquals(2, state.detailLibraryTracks().size)
+    }
+}

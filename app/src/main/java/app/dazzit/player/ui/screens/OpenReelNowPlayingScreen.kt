@@ -72,7 +72,6 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -83,7 +82,7 @@ import app.dazzit.player.data.TapeMagneticColor
 import app.dazzit.player.data.TapeReelColorMode
 import app.dazzit.player.data.TapeReelFinish
 import app.dazzit.player.hardware.PlayerUiSfx
-import app.dazzit.player.hardware.UiSoundEngine
+import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.TrackTransitionReason
@@ -176,7 +175,6 @@ internal fun OpenReelDeckStage(
     onPauseForSwap: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val track = uiState.activeTrack
@@ -228,17 +226,7 @@ internal fun OpenReelDeckStage(
 
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
     val deckLight = rememberDeckLight(uiState.activeTrack)
-    val playSfx: (PlayerUiSfx) -> Unit = { sfx ->
-        if (config.uiSoundsEnabled) {
-            UiSoundEngine.playPlayerSfx(
-                context = context,
-                sfx = sfx,
-                enabled = uiState.settings.playerUiSoundsEnabled && config.uiSoundsEnabled,
-                channel = uiState.settings.playerUiSoundChannel,
-                volume = uiState.settings.uiSoundVolume,
-            )
-        }
-    }
+    val playSfx = LocalPlayerUiSfx.current
 
     // Chronological mount -> thread -> engage -> spinup sequence before starting audio playback.
     suspend fun runChronologicalPrepareAndPlay() {

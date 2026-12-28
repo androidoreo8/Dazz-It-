@@ -3,6 +3,7 @@ package app.dazzit.player.data
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.stream.isCatalogOnlyTrackId
+import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -28,6 +29,12 @@ data class LinkedTrack(
     val videoId: String? = null,
     val coverUrl: String = "",
     val codecName: String = "OPUS",
+    val sampleRate: Int? = null,
+    val bitDepth: Int? = null,
+    val channels: Int? = null,
+    val bitrateKbps: Int = 0,
+    val replayGainTrackDb: Float? = null,
+    val replayGainAlbumDb: Float? = null,
 ) {
     fun toLibraryTrack(): LibraryTrack {
         val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.OPUS
@@ -37,11 +44,14 @@ data class LinkedTrack(
             artist = artist,
             album = album,
             codec = codec,
-            format = AudioFormat(if (codec == LocalCodec.OPUS) 48_000 else 44_100, 16, 2),
+            format = AudioFormat(sampleRate ?: if (codec == LocalCodec.OPUS) 48_000 else 44_100,
+                bitDepth ?: 16, channels ?: 2),
             durationMs = durationMs,
-            bitrateKbps = 0,
-            videoId = videoId,
-            coverUrl = coverUrl,
+            bitrateKbps = bitrateKbps,
+            videoId = videoId.takeUnless { ServerLinks.isServerTrack(id) },
+            coverUrl = if (ServerLinks.isServerTrack(id)) "" else coverUrl,
+            replayGainTrackDb = replayGainTrackDb,
+            replayGainAlbumDb = replayGainAlbumDb,
         )
     }
 }
@@ -52,9 +62,20 @@ internal object LinkedTracks {
 
     /** Only songs that can be found again without a file. */
     fun isRememberable(track: LibraryTrack): Boolean =
-        !track.isReferenceTone && (!track.videoId.isNullOrBlank() || isCatalogOnlyTrackId(track.id))
+        !track.isReferenceTone && (!track.videoId.isNullOrBlank() || isCatalogOnlyTrackId(track.id) ||
+            ServerLinks.parse(track.id) != null)
 
-    fun from(track: LibraryTrack) = LinkedTrack(
+    fun from(track: LibraryTrack): LinkedTrack {
+        if (ServerLinks.isServerTrack(track.id)) {
+            return LinkedTrack(
+                id = track.id, title = track.title, artist = track.artist, album = track.album,
+                durationMs = track.durationMs, codecName = track.codec.name,
+                sampleRate = track.format.sampleRate, bitDepth = track.format.bitDepth,
+                channels = track.format.channels, bitrateKbps = track.bitrateKbps,
+                replayGainTrackDb = track.replayGainTrackDb, replayGainAlbumDb = track.replayGainAlbumDb,
+            )
+        }
+        return LinkedTrack(
         id = track.id,
         title = track.title,
         artist = track.artist,
@@ -63,7 +84,8 @@ internal object LinkedTracks {
         videoId = track.videoId,
         coverUrl = track.coverUrl,
         codecName = track.codec.name,
-    )
+        )
+    }
 
     /** Newest wins; the oldest entries fall off past the limit. */
     fun merge(existing: List<LinkedTrack>, incoming: List<LinkedTrack>): List<LinkedTrack> {

@@ -74,13 +74,22 @@ internal class VorbisComments(
         set("ALBUMARTIST", edit.albumArtist, "ALBUM ARTIST", "ALBUM_ARTIST")
         set("GENRE", edit.genre)
         set("DATE", edit.year, "YEAR")
-        set("COMMENT", edit.comment)
+        if (edit.comment != null) {
+            userComment() // Don't collapse multiple comments into one.
+            set("COMMENT", edit.comment)
+        }
         setNumbering("TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS", edit.track, edit.trackTotal)
         setNumbering("DISCNUMBER", "DISCTOTAL", "TOTALDISCS", edit.disc, edit.discTotal)
         edit.lyrics?.let { lyrics ->
             listOf("LYRICS", "SYNCEDLYRICS", "UNSYNCEDLYRICS").forEach(fields::remove)
             set(if (SYNCED_LINE.containsMatchIn(lyrics)) "SYNCEDLYRICS" else "LYRICS", lyrics)
         }
+    }
+
+    fun userComment(): String {
+        val values = fields["COMMENT"].orEmpty()
+        if (values.size > 1) unsafeTags("This song has several comments")
+        return values.singleOrNull().orEmpty()
     }
 
     private fun set(key: String, value: String?, vararg aliases: String) {
@@ -129,19 +138,18 @@ internal class VorbisComments(
             fun text(): String {
                 val size = length()
                 if (size < 0 || size > data.size - pos) unsafeTags("Tags in this file are damaged")
-                return String(data, pos, size, Charsets.UTF_8).also { pos += size }
+                return decodeTagString(data, pos, size, Charsets.UTF_8).also { pos += size }
             }
             val vendor = text()
             val fields = linkedMapOf<String, MutableList<String>>()
             val count = length()
-            if (count < 0) unsafeTags("Tags in this file are damaged")
+            if (count !in 0..65_536) unsafeTags("Tags in this file are damaged")
             repeat(count) {
                 val entry = text()
                 val split = entry.indexOf('=')
-                if (split > 0) {
-                    fields.getOrPut(entry.substring(0, split).uppercase()) { mutableListOf() }
-                        .add(entry.substring(split + 1))
-                }
+                if (split <= 0) unsafeTags("Tags in this file are damaged")
+                fields.getOrPut(entry.substring(0, split).uppercase()) { mutableListOf() }
+                    .add(entry.substring(split + 1))
             }
             return VorbisComments(vendor, fields, pos)
         }

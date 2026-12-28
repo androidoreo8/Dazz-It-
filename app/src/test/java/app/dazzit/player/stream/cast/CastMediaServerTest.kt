@@ -78,6 +78,21 @@ class CastMediaServerTest {
     }
 
     @Test
+    fun castReceiverCanPreflightOnlyThePublishedPathAndReadRangeHeaders() {
+        val url = URL(server.publish(source))
+        val preflight = request(url, "OPTIONS")
+        assertTrue(preflight.startsWith("HTTP/1.1 204 "))
+        assertTrue("Access-Control-Allow-Origin: *\r\n" in preflight)
+        assertTrue("Access-Control-Allow-Headers: Range\r\n" in preflight)
+        assertEquals("", body(preflight))
+        assertTrue(request(url, "OPTIONS", "/").startsWith("HTTP/1.1 404 "))
+        val part = request(url, range = "bytes=2-4")
+        assertTrue("Access-Control-Allow-Origin: *\r\n" in part)
+        assertTrue("Access-Control-Expose-Headers: Accept-Ranges, Content-Length, Content-Range\r\n" in part)
+        assertEquals("234", body(part))
+    }
+
+    @Test
     fun headSendsNoBodyAndWritesAreRefused() {
         val url = URL(server.publish(source))
         val head = request(url, "HEAD")

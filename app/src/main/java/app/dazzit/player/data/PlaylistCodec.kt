@@ -363,7 +363,7 @@ object PlaylistCodec {
     private fun unescapeXml(text: String): String = XML_ENTITIES.asReversed().fold(text) { acc, (raw, ent) -> acc.replace(ent, raw) }
 
     private fun trackLocation(t: LibraryTrack): String =
-        t.uri?.toString()
+        if (app.dazzit.player.stream.server.ServerLinks.isServerTrack(t.id)) t.id else t.uri?.toString()
             ?: t.videoId?.let { "https://music.youtube.com/watch?v=$it" }
             ?: "${t.artist} - ${t.title}.${t.codec.name.lowercase(Locale.US)}"
 

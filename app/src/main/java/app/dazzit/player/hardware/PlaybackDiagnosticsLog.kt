@@ -54,7 +54,7 @@ object PlaybackDiagnosticsLog {
             runCatching {
                 val file = File(dir, FILE_NAME)
                 val existing = if (file.exists()) file.readLines() else emptyList()
-                val updated = (existing + line).takeLast(MAX_LINES)
+                val updated = (existing + app.dazzit.player.stream.server.ServerLinks.redact(line)).takeLast(MAX_LINES)
                 file.writeText(updated.joinToString("\n"))
             }
         }

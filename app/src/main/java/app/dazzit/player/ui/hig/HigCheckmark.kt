@@ -28,6 +28,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.sound.LocalInterfaceSound
+import app.dazzit.player.sound.toggleSound
 
 /**
  * Normalized stroke control points for the SF-style checkmark.
@@ -101,6 +103,7 @@ fun HigCheckbox(
 ) {
     val colors = rememberHigColors()
     val haptics = LocalHapticFeedback.current
+    val sound = LocalInterfaceSound.current
     val fillColor by animateColorAsState(
         targetValue = if (checked) colors.accent else Color.Transparent,
         animationSpec = higSnappySpring(),
@@ -128,6 +131,7 @@ fun HigCheckbox(
             ) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(!checked)
+                sound(toggleSound(!checked))
             },
         contentAlignment = Alignment.Center,
     ) {

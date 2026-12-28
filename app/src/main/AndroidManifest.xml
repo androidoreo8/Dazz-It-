@@ -52,6 +52,9 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Dazzit">
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="app.dazzit.player.stream.cast.DazzitCastOptionsProvider" />
         <provider
             android:name=".net.NetworkInitProvider"
             android:authorities="${applicationId}.networkinit"

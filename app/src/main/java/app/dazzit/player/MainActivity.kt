@@ -569,6 +569,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            val selectTab: (PrimaryNavTab) -> Unit = { tab ->
+                val before = navController.currentBackStackEntry
+                navigateTopLevel(tab)
+                if (before !== navController.currentBackStackEntry) {
+                    vm.playInterfaceSound(app.dazzit.player.sound.InterfaceSound.SELECT)
+                }
+            }
+
             val handleViewLocalMetadata: (LibraryCategory, String) -> Unit = { category, query ->
                 pendingLibraryJump = category to query
                 isPlayerExpanded = false
@@ -661,6 +669,7 @@ class MainActivity : ComponentActivity() {
                             uiState.settings.lyricLanguage,
                         ),
                     app.dazzit.player.ui.screens.LocalAudioTools provides vm,
+                    app.dazzit.player.sound.LocalInterfaceSound provides remember(vm) { vm::playInterfaceSound },
                     app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
                     app.dazzit.player.ui.hig.LocalSurfaceFinish provides uiState.settings.surfaceFinish,
                     app.dazzit.player.ui.hig.LocalWoodFinish provides app.dazzit.player.data.WoodFinishConfig(
@@ -1089,7 +1098,7 @@ class MainActivity : ComponentActivity() {
                                     uiState = uiState,
                                     vm = vm,
                                     navController = navController,
-                                    onNavigateTab = ::navigateTopLevel,
+                                    onNavigateTab = selectTab,
                                     onOpenNowPlaying = { isPlayerExpanded = true },
                                     onShareRecap = ::shareDazzWazzItSummary,
                                 )
@@ -1154,7 +1163,7 @@ class MainActivity : ComponentActivity() {
                                     uiState = uiState,
                                     vm = vm,
                                     navController = navController,
-                                    onNavigateTab = ::navigateTopLevel,
+                                    onNavigateTab = selectTab,
                                     onOpenNowPlaying = {
                                         if (motion.enabled && !uiState.settings.deepPerformanceMode) clusterLaunch.open()
                                         isPlayerExpanded = true
@@ -1182,7 +1191,7 @@ class MainActivity : ComponentActivity() {
                                     uiState = uiState,
                                     vm = vm,
                                     navController = navController,
-                                    onNavigateTab = ::navigateTopLevel,
+                                    onNavigateTab = selectTab,
                                     onOpenNowPlaying = { isPlayerExpanded = true },
                                     onAddFiles = { pickMultipleAudio.launch(arrayOf("audio/*")) },
                                     onAddFolder = ::launchAddFolder,
@@ -1426,6 +1435,7 @@ class MainActivity : ComponentActivity() {
                                 onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
                                 onResetCoverFlowConfig = vm::resetCoverFlowConfig,
                                 onSetLibraryUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
+                                onSetInterfaceSoundsEnabled = vm::setInterfaceSoundsEnabled,
                                 onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
                                 onSetUiSoundPreset = vm::setUiSoundPreset,
                                 onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
@@ -2255,6 +2265,7 @@ private fun renderSettingsScreen(
         onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
         onResetCoverFlowConfig = vm::resetCoverFlowConfig,
         onSetUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
+        onSetInterfaceSoundsEnabled = vm::setInterfaceSoundsEnabled,
         onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
         onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
         onSetPlayerUiSoundChannel = vm::setPlayerUiSoundChannel,

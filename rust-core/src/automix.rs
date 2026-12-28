@@ -490,6 +490,62 @@ impl DualDeckResampler {
         self.consumed_src_frames
     }
 
+    /// Mix blocks already use the output clock. After handoff only the
+    /// incoming deck needs conversion, including the decoder's unread tail.
+    pub(crate) fn usb_pcm(
+        &mut self,
+        pcm: &[u8],
+        finish: bool,
+        bits: u16,
+        seed: &mut u32,
+    ) -> Vec<u8> {
+        let mut input: Vec<_> = pcm
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect();
+        if self.needs_resample() {
+            let frames = (self.history.len() + input.len()) / self.src_ch;
+            if finish && frames > 0 {
+                // Replicate the last frame solely as interpolation lookahead.
+                // process() holds three frames back, so no padding is emitted.
+                let last = if input.is_empty() {
+                    &self.history
+                } else {
+                    &input
+                };
+                let tail = last[last.len() - self.src_ch..].to_vec();
+                input.extend(tail.repeat(3));
+            }
+            let limit = (frames as f64 / self.step).ceil() as usize + 1;
+            input = self.process(&input, limit);
+        }
+        if finish {
+            self.reset();
+        }
+        // A mix has more precision than a 16-bit DAC format. TPDF dither keeps
+        // the fade tail from turning into truncation distortion.
+        let step = if bits < 24 {
+            (1u64 << (32 - bits.max(8))) as f64
+        } else {
+            0.0
+        };
+        input
+            .into_iter()
+            .flat_map(|x| {
+                let mut value = x as f64 * 2_147_483_648.0;
+                if step > 0.0 {
+                    value += (unit_noise(seed) + unit_noise(seed) - 1.0) * step;
+                    value = (value / step).round() * step;
+                    value = value.min(2_147_483_648.0 - step);
+                }
+                (value.round() as i32).to_le_bytes()
+            })
+            .collect()
+    }
+
     pub fn reset(&mut self) {
         self.phase = 0.0;
         self.history.clear();
@@ -558,6 +614,14 @@ impl DualDeckResampler {
         }
         out
     }
+}
+
+/// Uniform noise in 0..1 from a xorshift generator.
+fn unit_noise(seed: &mut u32) -> f64 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    *seed as f64 / 4_294_967_296.0
 }
 
 #[inline]
@@ -882,6 +946,69 @@ impl DeckPlayback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn usb_samples(bytes: &[u8]) -> Vec<i32> {
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(i32::from_le_bytes)
+            .collect()
+    }
+
+    fn float_bytes(samples: &[f32]) -> Vec<u8> {
+        samples.iter().flat_map(|x| x.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn usb_same_rate_mix_keeps_every_24_bit_sample() {
+        let source = [0, 256, -256, 0x7FFF_FF00, i32::MIN, 0x1234_5600];
+        let floats: Vec<f32> = source
+            .iter()
+            .map(|x| (*x as f64 / 2_147_483_648.0) as f32)
+            .collect();
+        let mut deck = DualDeckResampler::new(48_000, 48_000, 2, 2, true);
+        let out = deck.usb_pcm(&float_bytes(&floats), false, 24, &mut 1);
+        assert_eq!(usb_samples(&out), source);
+        assert!(deck.usb_pcm(&[], true, 24, &mut 1).is_empty());
+    }
+
+    #[test]
+    fn usb_held_clock_is_seamless_across_blocks_and_flushes_the_tail() {
+        let tone: Vec<f32> = (0..9_600)
+            .flat_map(|i| {
+                let x = (i as f32 * 0.03).sin() * 0.5;
+                [x, -x]
+            })
+            .collect();
+        let mut whole = DualDeckResampler::new(48_000, 44_100, 2, 2, true);
+        let expected = whole.usb_pcm(&float_bytes(&tone), true, 24, &mut 1);
+        let mut parts = DualDeckResampler::new(48_000, 44_100, 2, 2, true);
+        let mut actual = Vec::new();
+        for block in tone.chunks(1_154) {
+            actual.extend(parts.usb_pcm(&float_bytes(block), false, 24, &mut 1));
+        }
+        actual.extend(parts.usb_pcm(&[], true, 24, &mut 1));
+        let (expected, actual) = (usb_samples(&expected), usb_samples(&actual));
+        assert!((actual.len() / 2).abs_diff(8_820) <= 1);
+        assert!(actual.len().abs_diff(expected.len()) <= 2);
+        for (a, b) in actual.iter().zip(&expected) {
+            assert!((*a as i64 - *b as i64).abs() < 1 << 12);
+        }
+    }
+
+    #[test]
+    fn usb_16_bit_mix_is_dithered_onto_the_dac_grid_without_wrapping() {
+        let quiet = vec![0.3f32 / 32_768.0; 20_000];
+        let mut deck = DualDeckResampler::new(44_100, 44_100, 2, 2, true);
+        let out = usb_samples(&deck.usb_pcm(&float_bytes(&quiet), false, 16, &mut 7));
+        assert!(out.iter().all(|x| x & 0xFFFF == 0));
+        let mean = out.iter().map(|x| (*x >> 16) as f64).sum::<f64>() / out.len() as f64;
+        assert!((mean - 0.3).abs() < 0.05, "{mean}");
+        let loud = usb_samples(&deck.usb_pcm(&float_bytes(&[1.0, -1.0]), false, 16, &mut 7));
+        assert!(loud[0] > 0 && loud[1] < 0);
+    }
 
     fn pcm(rate: u32, bits: u16, ch: u8) -> AudioFormat {
         AudioFormat {

@@ -14,7 +14,25 @@ internal object OggTagPatcher {
     private const val MAX_HEADER_BYTES = 32 * 1024 * 1024
     private const val PICTURE = "METADATA_BLOCK_PICTURE"
 
-    fun patch(input: InputStream, out: OutputStream, edit: TagEdit) {
+    private class Headers(
+        val first: OggPage,
+        val packets: MutableList<ByteArray>,
+        val pages: Int,
+        val opus: Boolean,
+    ) {
+        val prefix = (if (opus) "OpusTags" else "\u0003vorbis").toByteArray(Charsets.ISO_8859_1)
+        val comments: VorbisComments
+
+        init {
+            val packet = packets.first()
+            if (!packet.copyOf(prefix.size).contentEquals(prefix)) unsafeTags("Tags in this file are damaged")
+            comments = VorbisComments.parse(packet, prefix.size)
+        }
+    }
+
+    fun readComment(input: InputStream) = readHeaders(input).comments.userComment()
+
+    private fun readHeaders(input: InputStream): Headers {
         val first = readPage(input) ?: unsafeTags("This file is empty")
         val opus = first.startsWith("OpusHead")
         val vorbis = first.startsWith("\u0001vorbis")
@@ -45,12 +63,19 @@ internal object OggTagPatcher {
             }
         }
 
-        packets[0] = patchComments(packets[0], if (opus) "OpusTags" else "\u0003vorbis", opus, edit)
+        return Headers(first, packets, headerPages, opus)
+    }
+
+    fun patch(input: InputStream, out: OutputStream, edit: TagEdit) {
+        val headers = readHeaders(input)
+        val first = headers.first
+        val packets = headers.packets
+        packets[0] = headers.patchComments(edit)
         val newPages = paginate(packets, first.serial, first.sequence + 1)
         out.write(first.raw)
         newPages.forEach { out.write(it) }
 
-        val shift = newPages.size - headerPages
+        val shift = newPages.size - headers.pages
         var ended = first.isEnd
         while (true) {
             val page = readPage(input) ?: break
@@ -63,12 +88,8 @@ internal object OggTagPatcher {
         }
     }
 
-    private fun patchComments(packet: ByteArray, magic: String, opus: Boolean, edit: TagEdit): ByteArray {
-        val prefix = magic.toByteArray(Charsets.ISO_8859_1)
-        if (packet.size < prefix.size || !packet.copyOf(prefix.size).contentEquals(prefix)) {
-            unsafeTags("Tags in this file are damaged")
-        }
-        val comments = VorbisComments.parse(packet, prefix.size)
+    private fun Headers.patchComments(edit: TagEdit): ByteArray {
+        val packet = packets.first()
         comments.apply(edit)
         edit.cover?.let { cover ->
             comments.fields.remove("COVERART")

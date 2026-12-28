@@ -24,6 +24,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.sound.InterfaceSound
+import app.dazzit.player.sound.LocalInterfaceSound
 
 enum class HigButtonStyle {
     Filled,
@@ -53,6 +55,7 @@ fun HigButton(
     leadingIcon: ImageVector? = null,
 ) {
     val colors = rememberHigColors()
+    val sound = LocalInterfaceSound.current
     val tint = if (destructive) colors.systemRed else colors.accent
     val minTargetPx = with(LocalDensity.current) { HigSpacing.minTouch.roundToPx() }
 
@@ -92,7 +95,10 @@ fun HigButton(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.4f)
             .higPressable(
-                onClick = onClick,
+                onClick = {
+                    onClick()
+                    if (style == HigButtonStyle.Filled) sound(InterfaceSound.CONFIRM)
+                },
                 enabled = enabled,
                 role = Role.Button,
             )

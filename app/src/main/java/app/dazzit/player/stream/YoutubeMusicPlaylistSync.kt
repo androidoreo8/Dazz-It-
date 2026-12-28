@@ -2,6 +2,9 @@ package app.dazzit.player.stream
 
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -55,14 +58,15 @@ object YoutubeMusicPlaylistSync {
     /**
      * Imports the signed-in user's YouTube Music playlists and Liked Songs.
      */
-    internal fun importPlaylists(
+    internal suspend fun importPlaylists(
         session: InnerTubeSession,
         maxPlaylists: Int = 20,
     ): List<YoutubeMusicSyncedPlaylist> {
         val out = mutableListOf<YoutubeMusicSyncedPlaylist>()
 
         // 1. Liked Songs
-        runCatching {
+        currentCoroutineContext().ensureActive()
+        try {
             val likedTracks = likedMusic(session)
             if (likedTracks.isNotEmpty()) {
                 out += YoutubeMusicSyncedPlaylist(
@@ -73,6 +77,10 @@ object YoutubeMusicPlaylistSync {
                     tracks = likedTracks,
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Likes are optional and never used to decide whether to create a playlist.
         }
 
         // 2. User playlists from Library -> Playlists (with automatic browseId fallbacks on HTTP 400)
@@ -84,6 +92,7 @@ object YoutubeMusicPlaylistSync {
         var headers: List<YoutubeMusicSyncedPlaylist> = emptyList()
         var lastError: Exception? = null
         for (browseId in browseCandidates) {
+            currentCoroutineContext().ensureActive()
             try {
                 val libraryData = request(
                     endpoint = "browse",
@@ -96,22 +105,25 @@ object YoutubeMusicPlaylistSync {
                     lastError = null
                     break
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 lastError = e
             }
         }
-        if (headers.isEmpty() && out.isEmpty() && lastError != null) {
+        if (headers.isEmpty() && lastError != null) {
             throw lastError
         }
         for (header in headers) {
-            val tracks = runCatching {
-                val detail = request(
-                    endpoint = "browse",
-                    args = JSONObject().put("browseId", header.browseId),
-                    session = session,
-                )
-                parseTrackNodes(detail)
-            }.getOrDefault(emptyList())
+            currentCoroutineContext().ensureActive()
+            val detail = request(
+                endpoint = "browse",
+                args = JSONObject().put("browseId", header.browseId),
+                session = session,
+            )
+            val tracks = parseTrackNodes(checkNotNull(YoutubeMusicLinkPlaylist.shelf(detail)) {
+                "Couldn’t read a YouTube Music playlist."
+            })
             out += header.copy(
                 tracks = tracks,
                 coverUrl = header.coverUrl.ifBlank { tracks.firstOrNull()?.coverUrl.orEmpty() },
@@ -121,89 +133,153 @@ object YoutubeMusicPlaylistSync {
     }
 
     /**
-     * Exports local [playlists] to the signed-in YouTube Music account, creating missing
-     * playlists and appending only tracks not already present remotely.
+     * Only a complete library listing can establish that a playlist is missing.
+     * The limited import preview and its fallback landing pages are unsafe for this.
      */
-    internal fun exportPlaylists(
+    private suspend fun readPlaylistRows(
+        browseId: String,
+        call: (String, JSONObject) -> JSONObject,
+        consume: (JSONObject) -> Unit,
+    ) {
+        val library = browseId == "FEmusic_liked_playlists"
+        val seen = mutableSetOf<String>()
+        var args = JSONObject().put("browseId", browseId)
+        val unreadable = "Couldn’t verify YouTube Music playlists. Nothing exported."
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val data = call("browse", args)
+            currentCoroutineContext().ensureActive()
+            check(!data.has("error") && data.optJSONObject("responseContext")?.optBoolean("loggedOut") != true) { unreadable }
+            val page = when {
+                seen.isNotEmpty() -> YoutubeMusicLinkPlaylist.continuationRows(data)
+                    ?: objects(data).firstNotNullOfOrNull { it.optJSONObject("gridContinuation") }
+                library -> objects(data).firstNotNullOfOrNull { it.optJSONObject("gridRenderer") }
+                else -> YoutubeMusicLinkPlaylist.shelf(data)
+            }
+            checkNotNull(page) { unreadable }
+            val rows = checkNotNull(page.optJSONArray("items") ?: page.optJSONArray("contents")) { unreadable }
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i)
+                if (!row.has("continuationItemRenderer")) consume(row)
+            }
+            val next = YoutubeMusicLinkPlaylist.continuationToken(page)
+            if (next == null) {
+                check((page.optJSONArray("continuations")?.length() ?: 0) == 0 &&
+                    objects(page).none { it.has("continuationItemRenderer") }) { unreadable }
+                return
+            }
+            check(seen.size < 100 && seen.add(next)) { unreadable }
+            args = JSONObject().put("continuation", next)
+        }
+    }
+
+    internal suspend fun exportPlaylists(
         session: InnerTubeSession,
         playlists: List<CustomPlaylist>,
         trackLookup: Map<String, LibraryTrack>,
+        call: (String, JSONObject) -> JSONObject = { endpoint, args -> request(endpoint, args, session) },
     ): PlaylistSyncReport {
         if (playlists.isEmpty()) {
-            return PlaylistSyncReport(
-                provider = "YouTube Music",
-                summary = "No local playlists to export.",
-            )
+            return PlaylistSyncReport(provider = "YouTube Music", summary = "No local playlists to export.")
         }
-        val existingRemote = runCatching { importPlaylists(session, maxPlaylists = 30) }
-            .getOrDefault(emptyList())
-        val remoteByName = existingRemote.associateBy { normalizePlaylistKey(it.name) }
+        check(session.hasValidAuth) { "Sign into YouTube Music first." }
+        val targets = playlists.groupBy { normalizePlaylistKey(it.name) }
+        val remoteByName = mutableMapOf<String, YoutubeMusicSyncedPlaylist>()
+        readPlaylistRows("FEmusic_liked_playlists", call) { row ->
+            if (row.has("musicNewPlaylistButtonRenderer")) return@readPlaylistRows
+            val browseId = row.optJSONObject("musicTwoRowItemRenderer")?.optJSONObject("navigationEndpoint")
+                ?.optJSONObject("browseEndpoint")?.optString("browseId")
+            if (browseId == "VLLM") return@readPlaylistRows
+            val header = checkNotNull(parsePlaylistHeaders(row).singleOrNull()) {
+                "Couldn’t verify the YouTube Music library. Nothing exported."
+            }
+            val key = normalizePlaylistKey(header.name)
+            if (key in targets) {
+                val previous = remoteByName.put(key, header)
+                check(previous == null || previous.id == header.id) {
+                    "Multiple YouTube Music playlists have the same name. Nothing exported."
+                }
+            }
+        }
 
+        // Finish every destination read before the first write, including continuation pages.
+        val existingIds = remoteByName.mapValues { (_, header) ->
+            val ids = mutableSetOf<String>()
+            readPlaylistRows(header.browseId, call) { row ->
+                ids += checkNotNull(parseTrackNodes(row).singleOrNull()?.videoId) {
+                    "Couldn’t verify all YouTube Music tracks. Nothing exported."
+                }
+            }
+            ids
+        }
         var exportedPlaylists = 0
         var exportedTracks = 0
-
-        for (pl in playlists) {
-            val localTracks = pl.trackIds.mapNotNull { trackLookup[it] }
-            if (localTracks.isEmpty()) continue
-
-            val resolvedIds = localTracks.mapNotNull { t ->
-                t.videoId?.takeIf { it.matches(VIDEO_ID_REGEX) }
-                    ?: runCatching {
-                        val query = listOf(t.title, t.artist).filter { it.isNotBlank() }.joinToString(" ")
-                        if (query.isBlank()) null else catalogue(query, session).firstOrNull()?.videoId
-                    }.getOrNull()
-            }
-            if (resolvedIds.isEmpty()) continue
-
-            val existing = remoteByName[normalizePlaylistKey(pl.name)]
-            if (existing != null && existing.id.isNotBlank() && existing.id != "ytm_liked") {
-                val existingIds = existing.tracks.mapNotNull { it.videoId }.toSet()
-                val toAdd = planExportVideoIds(resolvedIds, existingIds)
-                if (toAdd.isNotEmpty()) {
-                    val actions = JSONArray()
-                    toAdd.forEach { vid ->
-                        actions.put(
-                            JSONObject()
-                                .put("action", "ACTION_ADD_VIDEO")
-                                .put("addedVideoId", vid),
-                        )
-                    }
-                    runCatching {
-                        request(
-                            endpoint = "browse/edit_playlist",
-                            args = JSONObject()
-                                .put("playlistId", existing.id)
-                                .put("actions", actions),
-                            session = session,
-                        )
-                        exportedPlaylists++
-                        exportedTracks += toAdd.size
+        var unmatched = 0
+        for ((key, group) in targets) {
+            val resolvedIds = group.flatMap { it.trackIds }.distinct().mapNotNull { id ->
+                currentCoroutineContext().ensureActive()
+                val track = trackLookup[id]
+                val videoId = track?.videoId?.takeIf { it.matches(VIDEO_ID_REGEX) } ?: track?.let {
+                    val query = listOf(it.title, it.artist).filter(String::isNotBlank).joinToString(" ")
+                    if (query.isBlank()) null else try {
+                        currentCoroutineContext().ensureActive()
+                        catalogue(query, session).firstOrNull()?.videoId
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
                     }
                 }
+                if (videoId == null) unmatched++
+                videoId
+            }
+            val toAdd = planExportVideoIds(resolvedIds, existingIds[key].orEmpty())
+            if (toAdd.isEmpty()) continue
+            val existing = remoteByName[key]
+            val endpoint: String
+            val args = JSONObject()
+            if (existing == null) {
+                endpoint = "playlist/create"
+                args.put("title", group.first().name)
+                    .put("privacyStatus", "PRIVATE")
+                    .put("videoIds", JSONArray(toAdd))
             } else {
-                val toCreate = planExportVideoIds(resolvedIds, emptySet())
-                if (toCreate.isNotEmpty()) {
-                    val idArr = JSONArray().apply { toCreate.forEach { put(it) } }
-                    runCatching {
-                        request(
-                            endpoint = "playlist/create",
-                            args = JSONObject()
-                                .put("title", pl.name)
-                                .put("privacyStatus", "PRIVATE")
-                                .put("videoIds", idArr),
-                            session = session,
-                        )
-                        exportedPlaylists++
-                        exportedTracks += toCreate.size
+                endpoint = "browse/edit_playlist"
+                val actions = JSONArray()
+                toAdd.forEach { id ->
+                    actions.put(JSONObject().put("action", "ACTION_ADD_VIDEO").put("addedVideoId", id))
+                }
+                args.put("playlistId", existing.id).put("actions", actions)
+            }
+            currentCoroutineContext().ensureActive()
+            try {
+                val reply = call(endpoint, args)
+                currentCoroutineContext().ensureActive()
+                check(!reply.has("error"))
+                if (existing == null) {
+                    check(!reply.isNull("playlistId") && reply.getString("playlistId").isNotBlank())
+                    check(!reply.has("status") || reply.optString("status") == "STATUS_SUCCEEDED")
+                } else {
+                    check(reply.optString("status") == "STATUS_SUCCEEDED")
+                    if (reply.has("playlistEditResults")) {
+                        check(reply.getJSONArray("playlistEditResults").length() == toAdd.size)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                throw IllegalStateException(
+                    "Confirmed $exportedTracks tracks before an unconfirmed write. Check YouTube Music.", e,
+                )
             }
+            exportedPlaylists++
+            exportedTracks += toAdd.size
         }
-
-        val summary = if (exportedTracks > 0) {
-            "Exported $exportedTracks track(s) across $exportedPlaylists YouTube Music playlist(s)."
-        } else {
-            "YouTube Music playlists are already up to date."
+        val summary = when {
+            unmatched > 0 -> "Exported $exportedTracks tracks to YouTube Music. Skipped $unmatched unmatched tracks."
+            exportedTracks > 0 -> "Exported $exportedTracks track(s) across $exportedPlaylists YouTube Music playlist(s)."
+            else -> "YouTube Music playlists are already up to date."
         }
         return PlaylistSyncReport(
             provider = "YouTube Music",

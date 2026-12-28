@@ -2,6 +2,18 @@
 
 **Recommendation: hold beta.** This is a targeted source review of the published nightly and its test coverage. The only device result carried forward is ARMv8 cold start to shell selection on Android 17. The failure paths below were traced in code, not reproduced on hardware. Paths below are relative to `app/src/main/java/app/dazzit/player/`.
 
+## Build 150 follow-up checks
+
+These additional findings came from source review and now have fixes on `next/150`, with unit tests for all but the live USB transport. The list is the device checklist. Use disposable media and playlists for write tests.
+
+- Open two albums with the same title by different artists. Verify the editor lists only the selected album's members, including guest artists on compilations.
+- Switch to Local with an artist, album or radio search in progress. Remote results should disappear and later visits must make no YouTube requests.
+- Switch to Local during a download. Confirm the transfer stops, temporary files are cleaned up, and no artwork, lyrics or publication follows.
+- Simulate failed YouTube playlist reads and writes. An uncertain read must never cause creation of a duplicate; failed writes must be visible.
+- Add a Spotify track already present past the first 100 entries. The service must receive no duplicate write.
+- Fail an artwork-only save. The editor should stay open with a clear failure.
+- Start playback through Direct USB with seamless MixxIt! enabled. Check the route before, during and after the blend, including mismatched rates and the strict native setting. Verify the DAC clock and processing status independently.
+
 ## Fix first
 
 Build 150 candidate: fixes for all seven findings are on `next/150`. The checks below remain the device verification list.

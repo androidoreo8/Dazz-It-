@@ -1474,6 +1474,9 @@ class ExperienceOverhaulTests {
                                     libraryUiSoundsEnabled = enabled,
                                 )
                             },
+                            onSetInterfaceSoundsEnabled = { enabled ->
+                                currentSettings = currentSettings.copy(interfaceSoundsEnabled = enabled)
+                            },
                             onSetLibraryUiSoundChannel = { ch ->
                                 currentSettings = currentSettings.copy(libraryUiSoundChannel = ch)
                             },
@@ -1502,10 +1505,14 @@ class ExperienceOverhaulTests {
             assertTrue(clickByTag(composeView, "settings_group_ui_sounds"))
             assertTrue(clickByTag(composeView, "settings_group_ui_sounds"))
             assertNotNull(findByTag(composeView, "settings_ui_sounds_toggle"))
+            assertFalse(getSettings().interfaceSoundsEnabled)
+            assertTrue(clickByTag(composeView, "settings_interface_sounds_toggle"))
+            assertTrue(getSettings().interfaceSoundsEnabled)
             assertTrue(clickByTag(composeView, "settings_library_ui_sound_channel_media"))
             assertEquals(UiSoundOutputChannel.MEDIA, getSettings().libraryUiSoundChannel)
             assertTrue(clickByTag(composeView, "settings_ui_sounds_toggle"))
             assertFalse(getSettings().libraryUiSoundsEnabled)
+            assertTrue(getSettings().interfaceSoundsEnabled)
         }
 
         // 2. Player UI category: expand Player UI Sounds & verify toggle + channel chips

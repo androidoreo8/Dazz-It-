@@ -8,6 +8,9 @@ import app.dazzit.player.ui.hig.HigCheckmark
 import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigSwitch
+import app.dazzit.player.ui.hig.higIconMorph
+import app.dazzit.player.sound.LocalInterfaceSound
+import app.dazzit.player.sound.toggleSound
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
@@ -417,6 +420,7 @@ fun SettingsScreen(
     },
     onImportThemePackJson: (String) -> Boolean = { false },
     smartLyricStates: Map<String, app.dazzit.player.core.SmartLyricDownloadState> = emptyMap(),
+    onSetInterfaceSoundsEnabled: (Boolean) -> Unit = {},
 ) {
     var editingSlot by remember { mutableStateOf<GestureSlot?>(null) }
     var editingFadeSlot by remember { mutableStateOf<FadeTimerSlot?>(null) }
@@ -1519,6 +1523,8 @@ fun SettingsScreen(
                                     title = "Library UI Sounds",
                                     valueBadge = if (settings.libraryUiSoundsEnabled) {
                                         "${settings.uiSoundPreset.title} · ${settings.libraryUiSoundChannel.badge}"
+                                    } else if (settings.interfaceSoundsEnabled) {
+                                        "Controls only"
                                     } else {
                                         "Off"
                                     },
@@ -1528,6 +1534,13 @@ fun SettingsScreen(
                                     tag = "settings_group_ui_sounds",
                                     onClick = { handleSubmenuTap("ui_sounds") },
                                 ) {
+                                    SettingsSwitchRow(
+                                        icon = Icons.Outlined.VolumeUp,
+                                        title = "Soft control sounds",
+                                        checked = settings.interfaceSoundsEnabled,
+                                        tag = "settings_interface_sounds_toggle",
+                                        onToggle = onSetInterfaceSoundsEnabled,
+                                    )
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.VolumeUp,
                                         title = "Library UI Sounds",
@@ -1568,13 +1581,13 @@ fun SettingsScreen(
                                         tag = "settings_ui_sound_import",
                                     )
                                     UiSoundVolumeSliderCard(
-                                        enabled = settings.libraryUiSoundsEnabled,
+                                        enabled = settings.libraryUiSoundsEnabled || settings.interfaceSoundsEnabled,
                                         volume = settings.uiSoundVolume,
                                         onVolumeChange = onSetUiSoundVolume,
                                     )
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.VolumeOff,
-                                        title = "Mute Playback",
+                                        title = "Mute while music plays",
                                         checked = settings.muteUiSoundsWhilePlaying,
                                         tag = "settings_ui_sounds_mute_playing",
                                         onToggle = onSetMuteUiSoundsWhilePlaying,
@@ -3325,12 +3338,16 @@ internal fun SettingsSwitchRow(
     onToggle: (Boolean) -> Unit,
 ) {
     val higColors = rememberHigColors()
+    val sound = LocalInterfaceSound.current
     val rowShape = remember { ContinuousRoundedShape(HigRadius.group) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
-            .higPressable(onClick = { onToggle(!checked) }, pressedScale = 0.99f)
+            .higPressable(onClick = {
+                onToggle(!checked)
+                sound(toggleSound(!checked))
+            }, pressedScale = 0.99f)
             .clip(rowShape)
             .background(higColors.secondaryGroupedBackground, rowShape)
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -3338,7 +3355,7 @@ internal fun SettingsSwitchRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = higColors.accent, modifier = Modifier.size(22.dp))
+        Icon(imageVector = icon, contentDescription = null, tint = higColors.accent, modifier = Modifier.size(22.dp).higIconMorph(checked))
         Text(
             text = title,
             style = HigType.body,

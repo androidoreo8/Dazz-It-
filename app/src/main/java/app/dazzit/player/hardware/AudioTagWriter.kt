@@ -151,8 +151,13 @@ object AudioTagWriter {
     )
 
     /** Builds and checks an edited copy first, so the song file is only replaced once the new one is complete. */
-    suspend fun writeTags(context: Context, audioUri: Uri, edit: TagEdit): TagWriteResult = withContext(Dispatchers.IO) {
-        if (edit.isEmpty) return@withContext TagWriteResult(succeeded = true, message = "No tag changes requested")
+    suspend fun writeTags(
+        context: Context,
+        audioUri: Uri,
+        edit: TagEdit,
+        canReplace: () -> Boolean = { true },
+    ): TagWriteResult = withContext(Dispatchers.IO) {
+        if (edit.isEmpty) return@withContext TagWriteResult(succeeded = false, message = "No tag changes requested")
         val localFile = audioUri.takeIf { it.scheme.equals("file", ignoreCase = true) }?.path?.let(::File)
         val scratch = mutableListOf<File>()
         fun backupFile(): File {
@@ -168,9 +173,13 @@ object AudioTagWriter {
             }
             val patched = File.createTempFile("dazzit_tag_", ".tmp", context.cacheDir).also(scratch::add)
             patchFile(original, patched, edit)
+            fun checkTarget() {
+                if (!canReplace()) throw IOException("This song is loaded in the player")
+            }
             if (localFile != null) {
-                replaceLocalFile(localFile, patched, ::backupFile)
+                replaceLocalFile(localFile, patched, ::backupFile, ::checkTarget)
             } else {
+                checkTarget()
                 overwrite(patched, original, {
                     context.contentResolver.openInputStream(audioUri) ?: throw IOException("Can't verify the saved file")
                 }) {
@@ -205,11 +214,12 @@ object AudioTagWriter {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R || uris.isEmpty()) null
         else runCatching { MediaStore.createWriteRequest(context.contentResolver, uris).intentSender }.getOrNull()
 
-    private fun replaceLocalFile(target: File, patched: File, scratchFile: () -> File) {
+    private fun replaceLocalFile(target: File, patched: File, scratchFile: () -> File, checkTarget: () -> Unit) {
         val sibling = runCatching { File.createTempFile(".dazzit_swap_", ".tmp", target.parentFile) }.getOrNull()
         if (sibling != null) {
             try {
                 patched.copyTo(sibling, overwrite = true)
+                checkTarget()
                 if (sibling.renameTo(target)) return
             } finally {
                 sibling.delete()
@@ -217,6 +227,7 @@ object AudioTagWriter {
         }
         val backup = scratchFile()
         target.inputStream().use { input -> backup.outputStream().use { input.copyTo(it) } }
+        checkTarget()
         overwrite(patched, backup, { target.inputStream() }) { target.outputStream() }
     }
 
@@ -272,7 +283,10 @@ object AudioTagWriter {
                     has(0, "OggS") -> OggTagPatcher.patch(input, out, edit)
                     has(0, "ID3") || isMpegFrame(head) -> {
                         val frames = readId3(input, has(0, "ID3"))
+                        val audio = input.readUpTo(4)
+                        if (!isMpegFrame(audio)) unsafeTags("This file has no supported MPEG audio")
                         out.write(buildEditedId3(frames, edit))
+                        out.write(audio)
                         input.copyTo(out)
                     }
                     else -> unsafeTags("This file type can't hold tags")
@@ -313,7 +327,8 @@ object AudioTagWriter {
     private fun patchFlac(input: InputStream, out: OutputStream, edit: TagEdit) {
         input.readUpTo(4)
         val blocks = mutableListOf<Pair<Int, ByteArray>>()
-        var comments = VorbisComments.empty()
+        var comments: VorbisComments? = null
+        var metadataBytes = 0
         val pictures = mutableListOf<ByteArray>()
         var last = false
         while (!last) {
@@ -321,22 +336,28 @@ object AudioTagWriter {
             if (header.size < 4) unsafeTags("This FLAC file is damaged")
             last = (header[0].toInt() and 0x80) != 0
             val size = readInt32Be(header, 0) and 0xFFFFFF
+            metadataBytes += size + 4
+            if (metadataBytes > MAX_METADATA_BLOCK_BYTES) unsafeTags("Tags in this file are too large")
             val body = input.readUpTo(size)
             if (body.size < size) unsafeTags("This FLAC file is damaged")
             when (val type = header[0].toInt() and 0x7F) {
                 1 -> Unit // Old padding; fresh padding is added below.
-                4 -> comments = VorbisComments.parse(body, 0)
+                4 -> {
+                    if (comments != null) unsafeTags("Duplicate FLAC comment blocks")
+                    comments = VorbisComments.parse(body, 0)
+                }
                 6 -> pictures += body
                 else -> blocks += type to body
             }
         }
         if (blocks.firstOrNull()?.first != 0) unsafeTags("This FLAC file is damaged")
-        comments.apply(edit)
+        val edited = comments ?: VorbisComments.empty()
+        edited.apply(edit)
         edit.cover?.let { cover ->
             pictures.removeAll(::isMainCover)
             pictures.add(0, encodePictureBlock(cover))
         }
-        blocks += 4 to comments.encode()
+        blocks += 4 to edited.encode()
         pictures.forEach { blocks += 6 to it }
         blocks += 1 to ByteArray(256)
         if (blocks.any { it.second.size > 0xFFFFFF }) unsafeTags("That cover is too large for a FLAC file")
@@ -351,7 +372,7 @@ object AudioTagWriter {
     // ---- WAV and DSF, which carry an ID3v2 tag ----
 
     private fun patchWav(source: File, dest: File, edit: TagEdit) {
-        var frames = emptyList<Pair<String, ByteArray>>()
+        var frames: Id3Tag? = null
         source.inputStream().buffered(64 * 1024).use { input ->
             dest.outputStream().buffered(64 * 1024).use { out ->
                 out.write(input.readUpTo(12))
@@ -365,9 +386,11 @@ object AudioTagWriter {
                     chunks++
                     if (String(header, 0, 4, Charsets.ISO_8859_1).equals("id3 ", ignoreCase = true)) {
                         if (size > MAX_METADATA_BLOCK_BYTES) unsafeTags("Tags in this file are too large")
-                        val body = input.readUpTo(size.toInt())
-                        input.readUpTo(padding)
-                        frames = readId3(body.inputStream(), hasTag = true)
+                        if (frames != null) unsafeTags("Duplicate WAV tags")
+                        val body = input.tagBytes(size.toInt()).inputStream()
+                        input.tagBytes(padding)
+                        frames = readId3(body, hasTag = true)
+                        if (body.readBytes().any { it != 0.toByte() }) unsafeTags("Unusual WAV tag layout")
                     } else {
                         out.write(header)
                         if (!copyExactBytes(input, out, size)) unsafeTags("This WAV file is cut short")
@@ -376,7 +399,7 @@ object AudioTagWriter {
                     }
                 }
                 if (chunks == 0) unsafeTags("This WAV file is damaged")
-                val tag = buildEditedId3(frames, edit)
+                val tag = buildEditedId3(frames ?: Id3Tag(), edit)
                 out.write("id3 ".toByteArray(Charsets.ISO_8859_1))
                 out.write(int32Le(tag.size))
                 out.write(tag)
@@ -408,7 +431,8 @@ object AudioTagWriter {
             dest.outputStream().buffered(64 * 1024).use { out ->
                 out.write(header)
                 if (!copyExactBytes(input, out, audioEnd - 28)) unsafeTags("This DSF file is cut short")
-                val frames = if (oldTag == 0L) emptyList() else readId3(input, hasTag = true)
+                val frames = readId3(input, hasTag = oldTag != 0L)
+                if (input.read() != -1) unsafeTags("Unusual DSF tag layout")
                 val tag = buildEditedId3(frames, edit)
                 out.write(tag)
                 putInt64(12, audioEnd + tag.size)
@@ -420,12 +444,30 @@ object AudioTagWriter {
 
     // ---- ID3v2 ----
 
-    private fun isMpegFrame(head: ByteArray): Boolean =
-        head.size >= 2 && head[0] == 0xFF.toByte() && (head[1].toInt() and 0xE0) == 0xE0
+    internal fun isMpegFrame(head: ByteArray): Boolean =
+        head.size >= 4 && head[0] == 0xFF.toByte() && (head[1].toInt() and 0xE0) == 0xE0 &&
+            (head[1].toInt() and 0x18) != 0x08 && (head[1].toInt() and 6) != 0 &&
+            (head[2].toInt() and 0xF0) != 0xF0 && (head[2].toInt() and 12) != 12
+
+    private class Id3Tag(val version: Int = 3, val frames: List<Pair<String, ByteArray>> = emptyList())
+
+    internal fun readId3Comment(input: InputStream): String =
+        plainComment(readId3(input, true).frames)?.second.orEmpty()
+
+    private fun plainComment(frames: List<Pair<String, ByteArray>>): Pair<ByteArray, String>? {
+        var found: Pair<ByteArray, String>? = null
+        for ((id, body) in frames) {
+            if (id != "COMM") continue
+            val text = decodePlainComment(body) ?: continue
+            if (found != null) unsafeTags("This song has several comments")
+            found = body to text
+        }
+        return found
+    }
 
     /** Reads the leading tag and leaves [input] at the first byte after it. */
-    private fun readId3(input: InputStream, hasTag: Boolean): List<Pair<String, ByteArray>> {
-        if (!hasTag) return emptyList()
+    private fun readId3(input: InputStream, hasTag: Boolean): Id3Tag {
+        if (!hasTag) return Id3Tag()
         val header = input.readUpTo(10)
         if (header.size < 10 || String(header, 0, 3, Charsets.ISO_8859_1) != "ID3") unsafeTags("Tags in this file are damaged")
         val version = header[3].toInt() and 0xFF
@@ -436,9 +478,13 @@ object AudioTagWriter {
         if (size > MAX_METADATA_BLOCK_BYTES) unsafeTags("Tags in this file are too large")
         val raw = input.readUpTo(size)
         if (raw.size < size) unsafeTags("This file is cut short")
-        if (version == 4 && (flags and 0x10) != 0) input.readUpTo(10) // Footer
+        if (version == 4 && (flags and 0x10) != 0) {
+            val footer = input.tagBytes(10)
+            if (String(footer, 0, 3, Charsets.ISO_8859_1) != "3DI" ||
+                !(3..9).all { footer[it] == header[it] }) unsafeTags("Damaged ID3 footer")
+        }
         val body = if (version == 3 && (flags and 0x80) != 0) undoUnsync(raw) else raw
-        return parseId3v2Frames(body, 0, body.size, version, flags)
+        return Id3Tag(version, parseId3v2Frames(body, 0, body.size, version, flags))
     }
 
     /** Removes the zero byte that unsynchronised tags add after every 0xFF. */
@@ -452,7 +498,8 @@ object AudioTagWriter {
         return out.toByteArray()
     }
 
-    private fun buildEditedId3(existing: List<Pair<String, ByteArray>>, edit: TagEdit): ByteArray {
+    private fun buildEditedId3(tag: Id3Tag, edit: TagEdit): ByteArray {
+        val existing = tag.frames
         val replaced = mutableSetOf<String>()
         val added = mutableListOf<Pair<String, ByteArray>>()
         fun text(id: String, value: String?, vararg aliases: String) {
@@ -471,27 +518,27 @@ object AudioTagWriter {
         text("TALB", edit.album)
         text("TPE2", edit.albumArtist)
         text("TCON", edit.genre)
-        text("TYER", edit.year, "TDRC", "TDAT", "TIME")
+        if (tag.version == 4) text("TDRC", edit.year, "TYER", "TDAT", "TIME")
+        else text("TYER", edit.year, "TDRC", "TDAT", "TIME")
         numbering("TRCK", edit.track, edit.trackTotal)
         numbering("TPOS", edit.disc, edit.discTotal)
         if (edit.lyrics != null) {
             replaced += listOf("USLT", "SYLT")
             if (edit.lyrics.isNotBlank()) added += "USLT" to encodeId3UsltPayload(edit.lyrics)
         }
-        if (edit.comment?.isNotBlank() == true) added += "COMM" to encodeId3UsltPayload(edit.comment)
+        val replacedComment = if (edit.comment != null) plainComment(existing)?.first else null
+        if (edit.comment?.isNotBlank() == true) {
+            val body = encodeId3UsltPayload(edit.comment)
+            replacedComment?.copyInto(body, 1, 1, 4) // Keep the original language.
+            added += "COMM" to body
+        }
         if (edit.cover != null) added += "APIC" to encodeId3ApicPayload(edit.cover)
         val kept = existing.filterNot { (id, body) ->
             id in replaced ||
-                (id == "COMM" && edit.comment != null && isPlainComment(body)) ||
+                (id == "COMM" && body === replacedComment) ||
                 (id == "APIC" && edit.cover != null && isMainId3Picture(body))
         }
-        return buildId3v23Tag(kept + added)
-    }
-
-    /** Named comments hold player data such as gapless info, so only the unnamed one is the user's comment. */
-    private fun isPlainComment(body: ByteArray): Boolean {
-        val text = if (body.size > 4 && body[0] == 1.toByte()) 6 else 4
-        return body.size <= text || body[text] == 0.toByte()
+        return buildId3Tag(kept + added, tag.version)
     }
 
     private fun isMainId3Picture(body: ByteArray): Boolean {
@@ -523,47 +570,51 @@ object AudioTagWriter {
         // Skip optional extended header
         if ((hasTagFlagsByte and 0x40) != 0 && pos + 4 <= end) {
             val extSize = if (majorVersion == 4) syncSafeToInt(data, pos) else readInt32Be(data, pos)
-            val skip = if (majorVersion == 4) extSize.coerceAtLeast(4) else (4 + extSize).coerceAtLeast(4)
+            val skip = if (majorVersion == 4) extSize else 4 + extSize
+            if (skip !in 6..(end - pos)) unsafeTags("Damaged ID3 header")
             pos += skip
         }
         while (pos + 10 <= end) {
             val b0 = data[pos].toInt() and 0xFF
             if (b0 == 0) break // padding
             val id = String(data, pos, 4, Charsets.ISO_8859_1)
-            if (!id.all { it in 'A'..'Z' || it in '0'..'9' }) break
+            if (!id.all { it in 'A'..'Z' || it in '0'..'9' }) unsafeTags("Damaged ID3 frame")
             val frameSize = if (majorVersion == 4) syncSafeToInt(data, pos + 4) else readInt32Be(data, pos + 4)
             val flags2 = data[pos + 9].toInt() and 0xFF
-            if (frameSize <= 0 || pos + 10 + frameSize > end) break
+            if (frameSize !in 1..(end - pos - 10)) unsafeTags("Damaged ID3 frame")
             var payloadStart = pos + 10
-            var payloadEnd = pos + 10 + frameSize
+            val payloadEnd = pos + 10 + frameSize
             pos = payloadEnd
 
-            // Skip compressed or encrypted frames we cannot safely re-emit raw into v2.3
-            if (majorVersion == 4 && (flags2 and 0x0C) != 0) continue
-            if (majorVersion == 3 && (flags2 and 0xC0) != 0) continue
+            // Never silently discard protected, compressed, encrypted or grouped frames.
+            val supported = if (majorVersion == 4) 0x03 else 0
+            if (data[payloadStart - 2] != 0.toByte() || (flags2 and supported.inv()) != 0) {
+                unsafeTags("This song uses unsupported ID3 flags")
+            }
             // Strip v2.4 Data Length Indicator (4-byte syncsafe integer) when present
             if (majorVersion == 4 && (flags2 and 0x01) != 0) {
-                if (payloadEnd - payloadStart < 4) continue
+                if (payloadEnd - payloadStart < 4) unsafeTags("Damaged ID3 frame")
                 payloadStart += 4
             }
             var payload = data.copyOfRange(payloadStart, payloadEnd)
-            if (majorVersion == 4 && (flags2 and 0x02) != 0) payload = undoUnsync(payload)
-            // Normalize ID3v2.4 UTF-8 (0x03) text frames to UTF-16LE (0x01 + BOM) for ID3v2.3
+            if (majorVersion == 4 && ((flags2 and 0x02) != 0 || (hasTagFlagsByte and 0x80) != 0)) payload = undoUnsync(payload)
+            // Keep the existing UTF-16 text normalization for Android readers.
             if (majorVersion == 4 && id.startsWith("T") && id != "TXXX" && payload.isNotEmpty() && payload[0] == 0x03.toByte()) {
-                val utf8Text = String(payload, 1, payload.size - 1, Charsets.UTF_8).trimEnd('\u0000')
+                val utf8Text = decodeTagString(payload, 1, payload.size - 1, Charsets.UTF_8).trimEnd('\u0000')
                 payload = encodeId3TextPayload(utf8Text)
             }
             frames += id to payload
         }
+        if ((pos until end).any { data[it] != 0.toByte() }) unsafeTags("Damaged ID3 padding")
         return frames
     }
 
-    private fun buildId3v23Tag(frames: List<Pair<String, ByteArray>>): ByteArray {
+    private fun buildId3Tag(frames: List<Pair<String, ByteArray>>, version: Int): ByteArray {
         val body = ByteArrayOutputStream()
         for ((id, payload) in frames) {
             val fixedId = id.padEnd(4, ' ').take(4).toByteArray(Charsets.ISO_8859_1)
             body.write(fixedId)
-            body.write(int32Be(payload.size))
+            body.write(if (version == 4) ByteArray(4).also { writeSyncSafeInt(it, 0, payload.size) } else int32Be(payload.size))
             body.write(0)
             body.write(0)
             body.write(payload)
@@ -575,7 +626,7 @@ object AudioTagWriter {
         header[0] = 'I'.code.toByte()
         header[1] = 'D'.code.toByte()
         header[2] = '3'.code.toByte()
-        header[3] = 3 // v2.3
+        header[3] = version.toByte()
         header[4] = 0
         header[5] = 0
         writeSyncSafeInt(header, 6, bodyBytes.size)
@@ -617,6 +668,7 @@ object AudioTagWriter {
     }
 
     private fun syncSafeToInt(buf: ByteArray, offset: Int): Int {
+        if ((offset until offset + 4).any { buf[it] < 0 }) unsafeTags("Invalid ID3 size")
         return ((buf[offset].toInt() and 0x7F) shl 21) or
             ((buf[offset + 1].toInt() and 0x7F) shl 14) or
             ((buf[offset + 2].toInt() and 0x7F) shl 7) or

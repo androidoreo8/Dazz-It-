@@ -83,7 +83,9 @@ data class PersistedLibraryTrack(
         ): PersistedLibraryTrack {
             return PersistedLibraryTrack(
                 id = track.id,
-                uriString = track.uri?.toString(),
+                uriString = track.uri?.takeUnless {
+                    app.dazzit.player.stream.server.ServerLinks.isServerTrack(track.id)
+                }?.toString(),
                 title = track.title,
                 artist = track.artist,
                 album = track.album,

@@ -112,7 +112,7 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HigSpacing.x2),
             ) {
-                CoverPreview(state)
+                CoverPreview(state, online)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
                     Text(
                         if (state.single) "Edit tags" else "Edit ${state.tracks.size} songs",
@@ -133,7 +133,7 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
                 }
             }
 
-            state.matches?.let { Matches(state, session) }
+            if (online && editable) state.matches?.let { Matches(state, session) }
 
             HigListSection(footer = if (state.single) null else "“Mixed” fields stay as they are unless you type something.") {
                 val single = listOf(TagField.TITLE, TagField.ARTIST, TagField.ALBUM, TagField.ALBUM_ARTIST, TagField.GENRE)
@@ -151,7 +151,11 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
                 Line()
                 NumberRow(TagField.DISC, TagField.DISC_TOTAL, "Disc", state, session, editable)
                 Line()
-                TagRow(TagField.COMMENT, state, session, editable, hint = "Leave empty to keep")
+                val readable = TagField.COMMENT in state.original
+                TagRow(
+                    TagField.COMMENT, state, session, editable && readable,
+                    hint = if (!state.loading && !readable) "Unavailable" else "",
+                )
             }
 
             if (state.canRename) {
@@ -201,7 +205,7 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
 }
 
 @Composable
-private fun CoverPreview(state: TagEditorState) {
+private fun CoverPreview(state: TagEditorState, online: Boolean) {
     val shape = remember { ContinuousRoundedShape(HigRadius.control) }
     val modifier = Modifier.size(84.dp).clip(shape).background(rememberHigColors().fill)
     val picked = remember(state.cover) {
@@ -209,7 +213,7 @@ private fun CoverPreview(state: TagEditorState) {
     }
     when {
         picked != null -> Image(picked, "New cover", modifier, contentScale = ContentScale.Crop)
-        state.coverUrl != null -> RemoteArtworkPreview(state.coverUrl, "New cover", modifier)
+        online && state.coverUrl != null -> RemoteArtworkPreview(state.coverUrl, "New cover", modifier)
         else -> StitchTrackArtwork(
             uri = state.tracks.first().uri, contentDescription = "Current cover", modifier = modifier, maxDimPx = 280,
         )

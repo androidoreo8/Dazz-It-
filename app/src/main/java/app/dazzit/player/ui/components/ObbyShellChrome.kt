@@ -2,7 +2,7 @@ package app.dazzit.player.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -81,6 +81,7 @@ import app.dazzit.player.ui.hig.higLiquidGlass
 import app.dazzit.player.ui.hig.higMaterial
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.higIconMorph
 import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -208,11 +209,7 @@ fun ObbyFloatingIconNavBar(
                         animationSpec = motion.springSpec(0.9f, 520f),
                         label = "obbyNavTint_$label",
                     )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (isSelected) 1.08f else 1f,
-                        animationSpec = motion.springSpec(0.90f, 520f),
-                        label = "obbyNavScale_$label",
-                    )
+                    val interactionSource = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .size(width = itemWidthDp, height = HigSpacing.minTouch)
@@ -228,6 +225,7 @@ fun ObbyFloatingIconNavBar(
                                 },
                                 role = Role.Tab,
                                 pressedScale = 0.97f,
+                                interactionSource = interactionSource,
                             )
                             .testTag("obby_nav_${label.lowercase()}"),
                         contentAlignment = Alignment.Center,
@@ -238,10 +236,7 @@ fun ObbyFloatingIconNavBar(
                             tint = tint,
                             modifier = Modifier
                                 .size(22.dp)
-                                .graphicsLayer {
-                                    scaleX = iconScale
-                                    scaleY = iconScale
-                                }
+                                .higIconMorph(isSelected, 1.08f, interactionSource)
                                 .glassIconShadow(),
                         )
                     }

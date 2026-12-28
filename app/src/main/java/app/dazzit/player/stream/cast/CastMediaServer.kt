@@ -150,11 +150,17 @@ internal class CastMediaServer(address: InetAddress) : Closeable {
         val out = socket.getOutputStream()
         val method = request.getOrNull(0)
         val item = published
-        if (method != "GET" && method != "HEAD") {
-            return respond(out, "405 Method Not Allowed", listOf("Allow: GET, HEAD", "Content-Length: 0"))
-        }
         if (item == null || request.getOrNull(1) != item.path) {
             return respond(out, "404 Not Found", listOf("Content-Length: 0"))
+        }
+        // A Cast web receiver can preflight range requests to the current token only.
+        if (method == "OPTIONS") return respond(out, "204 No Content", listOf(
+            "Access-Control-Allow-Origin: *",
+            "Access-Control-Allow-Methods: GET, HEAD, OPTIONS",
+            "Access-Control-Allow-Headers: Range",
+        ))
+        if (method != "GET" && method != "HEAD") {
+            return respond(out, "405 Method Not Allowed", listOf("Allow: GET, HEAD, OPTIONS", "Content-Length: 0"))
         }
         val source = item.source
         val total = source.length
@@ -169,6 +175,8 @@ internal class CastMediaServer(address: InetAddress) : Closeable {
             "Content-Type: ${source.mime}",
             "Content-Length: $count",
             "Accept-Ranges: bytes",
+            "Access-Control-Allow-Origin: *",
+            "Access-Control-Expose-Headers: Accept-Ranges, Content-Length, Content-Range",
             "transferMode.dlna.org: Streaming",
             "contentFeatures.dlna.org: ${UpnpProtocol.DLNA_FEATURES}",
         )

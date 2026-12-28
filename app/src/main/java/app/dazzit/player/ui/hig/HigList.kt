@@ -31,6 +31,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
+import app.dazzit.player.sound.InterfaceSound
+import app.dazzit.player.sound.LocalInterfaceSound
+import app.dazzit.player.sound.toggleSound
 
 /**
  * iOS inset-grouped list section with optional uppercase header and footer captions.
@@ -182,6 +185,7 @@ fun HigToggleRow(
 ) {
     val source = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
+    val sound = LocalInterfaceSound.current
     HigListRow(
         title = title,
         subtitle = subtitle,
@@ -197,6 +201,7 @@ fun HigToggleRow(
             onValueChange = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onCheckedChange(it)
+                sound(toggleSound(it))
             },
         ),
         trailing = {
@@ -222,6 +227,7 @@ fun HigSelectRow(
 ) {
     val source = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
+    val sound = LocalInterfaceSound.current
     HigListRow(
         title = title,
         subtitle = subtitle,
@@ -236,6 +242,7 @@ fun HigSelectRow(
             onClick = {
                 if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
+                if (!selected) sound(InterfaceSound.SELECT)
             },
         ),
         trailing = {

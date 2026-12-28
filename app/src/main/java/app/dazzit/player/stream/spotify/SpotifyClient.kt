@@ -3,6 +3,8 @@ package app.dazzit.player.stream.spotify
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import org.json.JSONArray
 import org.json.JSONObject
@@ -783,11 +785,7 @@ internal object SpotifyClient {
         }
         return edit.execute(
             snapshot = { read("?fields=snapshot_id").getString("snapshot_id") },
-            readIds = {
-                spotifyPlaylistIds { offset ->
-                    read("/items?offset=$offset&limit=100&fields=offset,total,items(is_local,item(uri,is_local,linked_from))")
-                }
-            },
+            readIds = { spotifyPlaylistIds { offset -> read(playlistItemsPath(offset)) } },
             write = { method, body ->
                 check(canEdit())
                 openJsonWrite("$url/items", body.toString(), headers, method).getString("snapshot_id")
@@ -795,21 +793,51 @@ internal object SpotifyClient {
         )
     }
 
-    fun addTracksToPlaylist(
+    private fun playlistItemsPath(offset: Int) =
+        "/items?offset=$offset&limit=100&fields=offset,total,items(is_local,item(uri,is_local,linked_from))"
+
+    suspend fun addTracksToPlaylist(
         accessToken: String,
         clientToken: String?,
         playlistId: String,
         trackUris: List<String>,
+        canAdd: () -> Boolean = { true },
     ): Int {
-        if (!playlistId.matches(Regex("[A-Za-z0-9]{22}")) || trackUris.isEmpty()) return 0
-        var added = 0
-        trackUris.chunked(100).forEach { chunk ->
-            val arr = JSONArray().apply { chunk.forEach { put(it) } }
+        require(playlistId.matches(Regex("[A-Za-z0-9]{22}")))
+        val url = "https://api.spotify.com/v1/playlists/$playlistId"
+        val headers = buildSpotifyAuthHeaders(accessToken, clientToken)
+        return addMissingTracks(trackUris, canAdd, page = { offset ->
+            openJsonGet(url + playlistItemsPath(offset), headers)
+        }) { chunk ->
             openJsonWrite(
-                rawUrl = "https://api.spotify.com/v1/playlists/$playlistId/items",
-                body = JSONObject().put("uris", arr).toString(),
-                headers = buildSpotifyAuthHeaders(accessToken, clientToken),
+                rawUrl = "$url/items",
+                body = JSONObject().put("uris", JSONArray(chunk)).toString(),
+                headers = headers,
             )
+        }
+    }
+
+    // Both direct adds and bulk exports can have only a preview of the playlist.
+    internal suspend fun addMissingTracks(
+        trackUris: List<String>,
+        canAdd: () -> Boolean,
+        page: (Int) -> JSONObject,
+        write: (List<String>) -> Unit,
+    ): Int {
+        if (trackUris.isEmpty()) return 0
+        val context = currentCoroutineContext()
+        fun beforeRequest() {
+            context.ensureActive()
+            check(canAdd()) { "Spotify export stopped." }
+        }
+        val existing = spotifyPlaylistIds { offset ->
+            beforeRequest()
+            page(offset)
+        }
+        var added = 0
+        planExportSpotifyUris(trackUris, existing.toSet()).chunked(100).forEach { chunk ->
+            beforeRequest()
+            write(chunk)
             added += chunk.size
         }
         return added

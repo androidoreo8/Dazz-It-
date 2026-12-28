@@ -10,11 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.CastConnected
 import androidx.compose.material.icons.outlined.FolderShared
 import androidx.compose.material.icons.outlined.GraphicEq
-import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
@@ -47,8 +45,7 @@ import app.dazzit.player.stream.NetworkShareClient
 import app.dazzit.player.stream.NetworkShareConfig
 import app.dazzit.player.stream.NetworkShareEntry
 import app.dazzit.player.stream.NetworkShareProtocol
-import app.dazzit.player.stream.SubsonicClient
-import app.dazzit.player.stream.SubsonicServerConfig
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.stream.UpnpDlnaClient
 import app.dazzit.player.stream.UpnpMediaServer
 import app.dazzit.player.ui.DazzitViewModel
@@ -214,7 +211,7 @@ fun GaplessAndReplayGainCard(
 
 /**
  * Self-hosted & LAN Lossless Music Servers:
- * - Subsonic / Navidrome OpenSubsonic API (salted MD5 token auth, raw bit-perfect stream)
+ * - Subsonic / Navidrome and Jellyfin
  * - UPnP / DLNA MediaServer discovery & ContentDirectory browse (Plex, Jellyfin, MinimServer)
  * - SMB / NFS / WebDAV home NAS browse & direct streaming
  */
@@ -226,20 +223,7 @@ fun AudiophileNetworkServersCard(
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
 
-    // Subsonic / Navidrome state
-    val savedSubsonic = remember(uiState.settings.subsonicServersJson) {
-        runCatching {
-            networkServersJson.decodeFromString<List<SubsonicServerConfig>>(uiState.settings.subsonicServersJson)
-        }.getOrDefault(emptyList()).firstOrNull()
-    }
-    var subsonicUrl by rememberSaveable(savedSubsonic?.baseUrl) { mutableStateOf(savedSubsonic?.baseUrl.orEmpty()) }
-    var subsonicUser by rememberSaveable(savedSubsonic?.username) { mutableStateOf(savedSubsonic?.username.orEmpty()) }
-    var subsonicPass by rememberSaveable(savedSubsonic?.password) { mutableStateOf(savedSubsonic?.password.orEmpty()) }
-    var subsonicStatus by remember { mutableStateOf<String?>(null) }
-    var subsonicBusy by remember { mutableStateOf(false) }
-    var subsonicTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
-    var subsonicAlbums by remember { mutableStateOf<List<app.dazzit.player.stream.SubsonicAlbum>>(emptyList()) }
-    var subsonicSession by remember { mutableStateOf<SubsonicServerConfig?>(null) }
+    if (uiState.localOnly) return
 
     // UPnP / DLNA state
     var upnpBusy by remember { mutableStateOf(false) }
@@ -284,134 +268,18 @@ fun AudiophileNetworkServersCard(
                 )
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "NAS, Subsonic & UPnP / DLNA",
+                        text = "Music servers",
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Bit-perfect streaming from Navidrome, Plex, Jellyfin, SMB, NFS, or WebDAV",
+                        text = "Browse your music library over the network.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
 
-            // ---- 1. Subsonic / Navidrome ----
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Icon(Icons.Outlined.Album, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("Subsonic / Navidrome Server", style = MaterialTheme.typography.titleSmall)
-            }
-            OutlinedTextField(
-                value = subsonicUrl,
-                onValueChange = { subsonicUrl = it },
-                label = { Text("Server URL") },
-                placeholder = { Text("https://music.example.com") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("subsonic_url_input"),
-            )
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = subsonicUser,
-                    onValueChange = { subsonicUser = it },
-                    label = { Text("Username") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("subsonic_user_input"),
-                )
-                OutlinedTextField(
-                    value = subsonicPass,
-                    onValueChange = { subsonicPass = it },
-                    label = { Text("Password") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("subsonic_pass_input"),
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        val cfg = SubsonicServerConfig(
-                            id = savedSubsonic?.id ?: "subsonic_primary",
-                            name = "Navidrome / Subsonic",
-                            baseUrl = subsonicUrl.trim(),
-                            username = subsonicUser.trim(),
-                            password = subsonicPass,
-                        )
-                        vm.saveSubsonicServersJson(networkServersJson.encodeToString(listOf(cfg)))
-                        subsonicBusy = true
-                        subsonicStatus = "Connecting…"
-                        scope.launch {
-                            val ping = withContext(Dispatchers.IO) { SubsonicClient.ping(cfg) }
-                            ping.onSuccess { ver ->
-                                subsonicStatus = "Connected (Subsonic API $ver) · loading albums…"
-                                val albums = withContext(Dispatchers.IO) { SubsonicClient.getRecentAlbums(cfg, size = 100) }
-                                    .getOrDefault(emptyList())
-                                subsonicSession = cfg
-                                subsonicTracks = emptyList()
-                                subsonicAlbums = albums
-                                subsonicStatus = if (albums.isEmpty()) "Connected ($ver) · no albums returned"
-                                    else "Connected ($ver) · tap an album"
-                            }.onFailure { err ->
-                                subsonicStatus = err.message ?: "Connection failed"
-                            }
-                            subsonicBusy = false
-                        }
-                    },
-                    enabled = !subsonicBusy && subsonicUrl.isNotBlank() && subsonicUser.isNotBlank(),
-                    modifier = Modifier.testTag("subsonic_connect_button"),
-                ) {
-                    if (subsonicBusy) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text("Connect & Browse")
-                    }
-                }
-            }
-            subsonicStatus?.let { status ->
-                Text(status, style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
-            }
-            if (subsonicTracks.isEmpty()) {
-                subsonicAlbums.forEach { album ->
-                    app.dazzit.player.ui.hig.HigListRow(
-                        title = album.title,
-                        subtitle = album.artist,
-                        showChevron = true,
-                        onClick = {
-                            val cfg = subsonicSession ?: return@HigListRow
-                            scope.launch {
-                                val songs = withContext(Dispatchers.IO) { SubsonicClient.getAlbumTracks(cfg, album.id) }
-                                    .getOrDefault(emptyList())
-                                subsonicTracks = songs.map { SubsonicClient.toLibraryTrack(cfg, it) }
-                                subsonicStatus = if (songs.isEmpty()) "Couldn’t load ${album.title}"
-                                    else "${album.title} · ${songs.size} tracks"
-                            }
-                        },
-                    )
-                }
-            } else if (subsonicAlbums.isNotEmpty()) {
-                OutlinedButton(onClick = { subsonicTracks = emptyList() }) { Text("Back to albums") }
-            }
-            subsonicTracks.forEach { track ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                        Text("${track.artist} · ${track.codec.name}", maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    OutlinedButton(onClick = { vm.playNetworkStreamTrack(track) }) {
-                        Icon(Icons.Outlined.PlayArrow, contentDescription = "Play ${track.title}", modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("Play")
-                    }
-                }
-            }
+            MusicServerSettings(vm, uiState.settings, uiState.customPlaylists)
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 

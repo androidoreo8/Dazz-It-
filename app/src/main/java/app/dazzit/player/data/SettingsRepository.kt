@@ -718,6 +718,7 @@ data class UserSettings(
     val dazuVisualizerConfig: DazuVisualizerConfig = DazuVisualizerConfig(),
     val dazhuVisualizerConfig: DazhuVisualizerConfig = DazhuVisualizerConfig(),
     val uiSoundsEnabled: Boolean = true,
+    val interfaceSoundsEnabled: Boolean = false,
     val libraryUiSoundsEnabled: Boolean = uiSoundsEnabled,
     val libraryUiSoundChannel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,
     val playerUiSoundsEnabled: Boolean = true,
@@ -805,6 +806,7 @@ data class UserSettings(
     val spotifyUnofficialEnabled: Boolean = false,
     val webModulesEnabled: Boolean = false,
     val subsonicServersJson: String = "[]",
+    val jellyfinServersJson: String = "[]",
     val networkSharesJson: String = "[]",
     val appleMusicPlayerConfig: AppleMusicPlayerConfig = AppleMusicPlayerConfig(),
     val playerElementColorStyle: PlayerElementColorStyle = PlayerElementColorStyle.DEFAULT,
@@ -835,7 +837,10 @@ data class UserSettings(
     val githubUpdaterRepoSlug: String = "androidoreo8/Dazz-It-",
     val updaterNeverRemindVersion: String = "",
     val updaterSnoozedUntilMs: Long = 0L,
-)
+) {
+    // Server settings contain sign-in data. State dumps must never expand them.
+    override fun toString() = "UserSettings(homeFeedMode=$homeFeedMode)"
+}
 
 private val ConfigJson = Json {
     ignoreUnknownKeys = true
@@ -910,6 +915,7 @@ class SettingsRepository(private val context: Context) {
         val CD_PLAYER_CONFIG_JSON = stringPreferencesKey("cd_player_config_json")
         val CD_TRAY_PLAYER_CONFIG_JSON = stringPreferencesKey("cd_tray_player_config_json")
         val UI_SOUNDS_ENABLED = booleanPreferencesKey("ui_sounds_enabled")
+        val INTERFACE_SOUNDS_ENABLED = booleanPreferencesKey("interface_sounds_enabled")
         val LIBRARY_UI_SOUNDS_ENABLED = booleanPreferencesKey("library_ui_sounds_enabled")
         val LIBRARY_UI_SOUND_CHANNEL = stringPreferencesKey("library_ui_sound_channel")
         val PLAYER_UI_SOUNDS_ENABLED = booleanPreferencesKey("player_ui_sounds_enabled")
@@ -1003,6 +1009,7 @@ class SettingsRepository(private val context: Context) {
         val SPOTIFY_UNOFFICIAL_ENABLED = booleanPreferencesKey("spotify_unofficial_enabled")
         val WEB_MODULES_ENABLED = booleanPreferencesKey("web_modules_enabled")
         val SUBSONIC_SERVERS_JSON = stringPreferencesKey("subsonic_servers_json")
+        val JELLYFIN_SERVERS_JSON = stringPreferencesKey("jellyfin_servers_json")
         val NETWORK_SHARES_JSON = stringPreferencesKey("network_shares_json")
         val APPLE_MUSIC_PLAYER_CONFIG_JSON = stringPreferencesKey("apple_music_player_config_json")
         val PLAYER_ELEMENT_COLOR_STYLE = stringPreferencesKey("player_element_color_style")
@@ -1134,6 +1141,7 @@ class SettingsRepository(private val context: Context) {
             miniplayerTransitionStyle = MiniplayerTransitionStyle.fromStoredName(prefs[Keys.MINIPLAYER_TRANSITION_STYLE]),
             miniplayerManualToggleEnabled = prefs[Keys.MINIPLAYER_MANUAL_TOGGLE_ENABLED] ?: false,
             uiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
+            interfaceSoundsEnabled = prefs[Keys.INTERFACE_SOUNDS_ENABLED] ?: false,
             libraryUiSoundsEnabled = prefs[Keys.LIBRARY_UI_SOUNDS_ENABLED] ?: prefs[Keys.UI_SOUNDS_ENABLED] ?: true,
             libraryUiSoundChannel = UiSoundOutputChannel.fromLibraryStoredName(prefs[Keys.LIBRARY_UI_SOUND_CHANNEL]),
             playerUiSoundsEnabled = prefs[Keys.PLAYER_UI_SOUNDS_ENABLED] ?: true,
@@ -1260,6 +1268,7 @@ class SettingsRepository(private val context: Context) {
             spotifyUnofficialEnabled = prefs[Keys.SPOTIFY_UNOFFICIAL_ENABLED] ?: false,
             webModulesEnabled = prefs[Keys.WEB_MODULES_ENABLED] ?: false,
             subsonicServersJson = prefs[Keys.SUBSONIC_SERVERS_JSON] ?: "[]",
+            jellyfinServersJson = prefs[Keys.JELLYFIN_SERVERS_JSON] ?: "[]",
             networkSharesJson = prefs[Keys.NETWORK_SHARES_JSON] ?: "[]",
             appleMusicPlayerConfig = decodeOrDefault(prefs[Keys.APPLE_MUSIC_PLAYER_CONFIG_JSON]) { AppleMusicPlayerConfig() }.clamped(),
             playerElementColorStyle = PlayerElementColorStyle.fromStoredName(prefs[Keys.PLAYER_ELEMENT_COLOR_STYLE]),
@@ -1601,6 +1610,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setUiSoundsEnabled(enabled: Boolean) {
         setLibraryUiSoundsEnabled(enabled)
+    }
+
+    suspend fun setInterfaceSoundsEnabled(enabled: Boolean) {
+        context.dazzitDataStore.edit { it[Keys.INTERFACE_SOUNDS_ENABLED] = enabled }
     }
 
     suspend fun setLibraryUiSoundsEnabled(enabled: Boolean) {
@@ -2084,6 +2097,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setSubsonicServersJson(json: String) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.SUBSONIC_SERVERS_JSON] = json }
+    }
+
+    suspend fun setJellyfinServersJson(json: String) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.JELLYFIN_SERVERS_JSON] = json }
     }
 
     suspend fun setNetworkSharesJson(json: String) {
