@@ -215,6 +215,11 @@ fun NowPlayingDeckHost(
             onSheetDragDelta = onSheetDragDelta,
             onSheetDragEnd = onSheetDragEnd,
             onSheetDragCancel = onSheetDragCancel,
+            onLoadLrcFile = onLoadLrcFile,
+            onRefreshLyrics = vm::refreshLyricsForActiveTrack,
+            onSearchLyricsWithMetadata = vm::searchLyricsWithMetadata,
+            onAdjustLyricsOffsetMs = vm::setActiveTrackLyricsOffsetMs,
+            onToggleAutoRomanize = toggleAutoRomanize,
         )
 
         PlayerUiStyle.CD_PLAYER -> CdPlayerNowPlayingScreen(

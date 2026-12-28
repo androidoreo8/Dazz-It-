@@ -288,6 +288,19 @@ data class Wall3DConfig(
     }
 }
 
+/** Looks of the Flow library theme (stored as `COVER_FLOW`). */
+@Serializable
+enum class FlowVariant(val title: String) {
+    COVERS("Covers"),
+    DISCS("Discs"),
+}
+
+@Serializable
+enum class FlowDiscFinish(val title: String) {
+    OPAQUE("Solid"),
+    TRANSLUCENT("Tinted"),
+}
+
 @Serializable
 data class CoverFlowConfig(
     val coverSizeDp: Float = 244f,
@@ -300,6 +313,8 @@ data class CoverFlowConfig(
     val gradientStyle: CardGradientStyle = CardGradientStyle.DEFAULT,
     val artResolution: ArtResolution = ArtResolution.FULL,
     val showGlow: Boolean = true,
+    val variant: FlowVariant = FlowVariant.COVERS,
+    val discFinish: FlowDiscFinish = FlowDiscFinish.OPAQUE,
 ) {
     fun clamped(): CoverFlowConfig = copy(
         coverSizeDp = coverSizeDp.coerceIn(120f, 340f),

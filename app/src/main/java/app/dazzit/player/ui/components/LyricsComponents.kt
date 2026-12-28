@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -55,6 +56,7 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.StopCircle
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
@@ -447,6 +449,8 @@ fun CanvasLyricsStage(
     headerLeading: @Composable (() -> Unit)? = null,
     headerTrailing: @Composable (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    /** Off when the caller already animates the stage into place. */
+    animateEntrance: Boolean = true,
 ) {
     if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
         val msg = remember(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed) {
@@ -528,6 +532,19 @@ fun CanvasLyricsStage(
     }
 
     val lyricsListState = key(track?.id) { rememberLazyListState() }
+    var posterRequest by remember { mutableStateOf<app.dazzit.player.ui.poster.LyricPosterRequest?>(null) }
+    val openPoster: (Int) -> Unit = { focus ->
+        if (track != null && lyrics != null && lyrics.lines.isNotEmpty()) {
+            posterRequest = app.dazzit.player.ui.poster.LyricPosterRequest(
+                track = track,
+                lines = lyrics.lines.map { it.text },
+                romanized = romanizedLinesMap,
+                showRomanized = autoRomanize,
+                swapRomanized = swapRomanizationAsMain,
+                focusIndex = focus,
+            )
+        }
+    }
     val isSmartSynced = lyrics?.sourceLabel?.startsWith("Smart Sync", ignoreCase = true) == true
     var autoScrollLockedOff by remember(track?.id) { mutableStateOf(false) }
     var autoScrollFollowing by remember(track?.id) { mutableStateOf(true) }
@@ -618,9 +635,10 @@ fun CanvasLyricsStage(
 
     val showChrome by remember(chromeAlpha) { derivedStateOf { chromeAlpha.value > 0.02f } }
     val animateEntry = motion.enabled && !deepMode
-    val reveal = remember { androidx.compose.animation.core.Animatable(if (animateEntry) 0f else 1f) }
-    LaunchedEffect(animateEntry) {
-        if (animateEntry) reveal.animateTo(1f, motion.smoothSpringSpec()) else reveal.snapTo(1f)
+    val animateReveal = animateEntry && animateEntrance
+    val reveal = remember { androidx.compose.animation.core.Animatable(if (animateReveal) 0f else 1f) }
+    LaunchedEffect(animateReveal) {
+        if (animateReveal) reveal.animateTo(1f, motion.smoothSpringSpec()) else reveal.snapTo(1f)
     }
     val spotifyDominantBg = lerp(MaterialTheme.colorScheme.primary, Color(0xFF1A2230), 0.56f)
 
@@ -871,6 +889,7 @@ fun CanvasLyricsStage(
                                                         onSeekTo = { targetMs ->
                                                             onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                                         },
+                                                        onLongPressLine = openPoster,
                                                     )
                                                 }
                                             }
@@ -941,6 +960,7 @@ fun CanvasLyricsStage(
                                             onSeekTo = { targetMs ->
                                                 onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                             },
+                                            onLongPressLine = openPoster,
                                         )
                                     }
                                 }
@@ -981,6 +1001,16 @@ fun CanvasLyricsStage(
                     onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                     onLoadLrcFile = onLoadLrcFile,
                     onRefreshLyrics = onRefreshLyrics,
+                    onSharePoster = if (track != null && !track.isReferenceTone) {
+                        {
+                            openPoster(
+                                if (displayActiveLineIdx >= 0) displayActiveLineIdx
+                                else lyricsListState.firstVisibleItemIndex,
+                            )
+                        }
+                    } else {
+                        null
+                    },
                     onOpenEditTags = if (onSearchLyricsWithMetadata != null && track != null) {
                         {
                             editTitle = track.title
@@ -993,6 +1023,10 @@ fun CanvasLyricsStage(
                     },
                 )
             }
+        }
+
+        posterRequest?.let { request ->
+            app.dazzit.player.ui.poster.LyricPosterSheet(request) { posterRequest = null }
         }
 
         if (showMetadataRetryDialog && track != null && onSearchLyricsWithMetadata != null) {
@@ -1299,6 +1333,7 @@ private fun MultiLineLyricsListViewport(
     romanizedLinesMap: Map<String, String>,
     songLanguageContext: CjkLanguageContext,
     onSeekTo: (Long) -> Unit,
+    onLongPressLine: ((Int) -> Unit)? = null,
 ) {
     // Apple Music & Spotify default strongly left-aligned unless user overrides explicitly via centered mode
     val stylePrefersStart = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
@@ -1412,6 +1447,7 @@ private fun MultiLineLyricsListViewport(
                     onClick = {
                         line.timeMs?.let(onSeekTo)
                     },
+                    onLongPress = onLongPressLine?.let { open -> { open(idx) } },
                 )
             }
         }
@@ -1436,6 +1472,7 @@ private fun StyledLyricRow(
     isSynced: Boolean = true,
     hasActiveLock: Boolean = true,
     onClick: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val motion = LocalDazzitMotion.current
     val canSeek = line.timeMs != null
@@ -1675,12 +1712,29 @@ private fun StyledLyricRow(
         TransformOrigin(0f, 0.5f)
     }
 
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val press = if (onLongPress != null) {
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        Modifier.combinedClickable(
+            onClick = { if (canSeek) onClick() },
+            onLongClickLabel = "Share lyrics",
+            onLongClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                onLongPress()
+            },
+        )
+    } else if (canSeek) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
+
     val rowModifier = Modifier
         .fillMaxWidth()
         .defaultMinSize(minHeight = 48.dp)
         .clip(RoundedCornerShape(if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 14.dp else 12.dp))
         .background(rowBg)
-        .then(if (canSeek) Modifier.clickable(onClick = onClick) else Modifier)
+        .then(press)
         .graphicsLayer {
             alpha = targetAlpha
             scaleX = activeScale
@@ -2303,6 +2357,7 @@ private fun LyricsBottomActionBar(
     onLoadLrcFile: () -> Unit,
     onRefreshLyrics: () -> Unit,
     onOpenEditTags: (() -> Unit)?,
+    onSharePoster: (() -> Unit)? = null,
 ) {
     var showWhyLyricsDetail by remember(lyrics) { mutableStateOf(false) }
 
@@ -2368,6 +2423,27 @@ private fun LyricsBottomActionBar(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // First in the row, so a long pill label can never squeeze it off a narrow screen.
+                if (onSharePoster != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .applePressScale(0.90f)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                            .clickable(onClick = onSharePoster)
+                            .testTag("lyrics_share_poster_button"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Share,
+                            contentDescription = "Share lyrics",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 if (unsyncedHoldingIntro && !autoScrollLockedOff) {
                     Text(
                         text = "Holding intro",

@@ -247,8 +247,8 @@ enum class LibraryTheme(
         subtitle = "Album wall",
     ),
     COVER_FLOW(
-        title = "Cover Flow",
-        subtitle = "Album carousel",
+        title = "Flow",
+        subtitle = "Covers or discs",
     );
 
     companion object {

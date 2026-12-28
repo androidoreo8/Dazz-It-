@@ -1,72 +1,52 @@
 package app.dazzit.player.widget
 
-import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.Context
-import android.content.Intent
 import android.widget.RemoteViews
-import app.dazzit.player.MainActivity
 import app.dazzit.player.R
-import app.dazzit.player.hardware.PlaybackService
-import app.dazzit.player.hardware.PlaybackSessionBridge
 import java.util.Locale
 
 /**
  * Trip Playlist home-screen widget displaying live time remaining, progress bar,
- * current track info, and quick Play/Pause + Skip controls.
+ * current track info, and quick Play/Pause + Generate controls.
  */
-class DazzitTripWidgetProvider : AppWidgetProvider() {
+class DazzitTripWidgetProvider : PlaybackWidget() {
 
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val snap = PlaybackSessionBridge.currentSnapshot()
-        val duration = snap.durationMs.coerceAtLeast(0L)
-        val pos = snap.positionMs.coerceIn(0L, duration)
-        val remaining = (duration - pos).coerceAtLeast(0L)
-        val progress = if (duration > 0L) ((pos * 100L) / duration).toInt().coerceIn(0, 100) else 0
+    override fun render(context: Context, manager: AppWidgetManager, widgetId: Int) {
+        val state = WidgetUpdater.current(context)
+        val duration = state.durationMs.coerceAtLeast(0L)
+        val pos = state.positionMs.coerceIn(0L, duration)
+        val remaining = duration - pos
         val remainingText = if (duration > 0L) "${formatMmSs(remaining)} left" else "--:-- left"
-        val title = snap.track?.title?.takeIf { it.isNotBlank() } ?: "No active rive"
-        val artistName = snap.track?.artist?.takeIf { it.isNotBlank() }
-        val subtitle = if (artistName != null) "$artistName • ${formatMmSs(pos)} / ${formatMmSs(duration)}"
-        else "Tap to generate a Rive playlist"
+        val title = state.title.ifBlank { "No active rive" }
+        val subtitle = if (state.artist.isNotBlank()) {
+            "${state.artist} • ${formatMmSs(pos)} / ${formatMmSs(duration)}"
+        } else {
+            "Tap to generate a Rive playlist"
+        }
 
-        val openApp = PendingIntent.getActivity(
-            context,
-            501,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val playPauseIntent = PendingIntent.getService(
-            context,
-            502,
-            Intent(context, PlaybackService::class.java).apply { action = PlaybackService.ACTION_PLAY_PAUSE },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val generateRiveIntent = PendingIntent.getActivity(
-            context,
-            503,
-            Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("open_rive_generator", true)
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        ids.forEach { widgetId ->
-            val views = RemoteViews(context.packageName, R.layout.widget_dazzit_trip).apply {
+        val views = responsiveViews(manager, widgetId, WidgetSizeDp(180, 110)) { size ->
+            val layout = if (size.height < 130) R.layout.widget_dazzit_trip_compact else R.layout.widget_dazzit_trip
+            RemoteViews(context.packageName, layout).apply {
                 setTextViewText(R.id.widget_trip_title, title)
                 setTextViewText(R.id.widget_trip_subtitle, subtitle)
                 setTextViewText(R.id.widget_trip_remaining, remainingText)
-                setProgressBar(R.id.widget_trip_progress, 100, progress, false)
-                setTextViewText(R.id.widget_trip_play_pause, if (snap.isPlaying) "Pause" else "Play")
-                setOnClickPendingIntent(R.id.widget_trip_root, openApp)
-                setOnClickPendingIntent(R.id.widget_trip_play_pause, playPauseIntent)
-                setOnClickPendingIntent(R.id.widget_trip_next, generateRiveIntent)
+                setProgressBar(R.id.widget_trip_progress, 100, state.progressPercent, false)
+                setTextViewText(R.id.widget_trip_play_pause, if (state.isPlaying) "Pause" else "Play")
+                setOnClickPendingIntent(R.id.widget_trip_root, openAppIntent(context, 501))
+                setOnClickPendingIntent(
+                    R.id.widget_trip_play_pause,
+                    WidgetCommands.intent(
+                        context,
+                        DazzitTripWidgetProvider::class.java,
+                        if (state.isPlaying) WidgetCommands.PAUSE else WidgetCommands.PLAY,
+                    ),
+                )
+                // The generator button lives on the Library's Playlists tab.
+                setOnClickPendingIntent(R.id.widget_trip_next, openAppIntent(context, 503, "library:PLAYLISTS"))
             }
-            manager.updateAppWidget(widgetId, views)
         }
+        manager.updateAppWidget(widgetId, views)
     }
 
     private fun formatMmSs(ms: Long): String {

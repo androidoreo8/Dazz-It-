@@ -728,6 +728,31 @@ internal fun CoverFlowCustomizationPanel(
     onUpdateConfig: (CoverFlowConfig) -> Unit,
     onReset: () -> Unit,
 ) {
+    PanelSubLabel("Style")
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        app.dazzit.player.data.FlowVariant.entries.forEach { variant ->
+            CompactChoiceChip(
+                label = variant.title,
+                selected = config.variant == variant,
+                tag = "flow_variant_${variant.name.lowercase()}",
+                onClick = { onUpdateConfig(config.copy(variant = variant)) },
+            )
+        }
+    }
+    val discs = config.variant == app.dazzit.player.data.FlowVariant.DISCS
+    if (discs) {
+        PanelSubLabel("Disc finish")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            app.dazzit.player.data.FlowDiscFinish.entries.forEach { finish ->
+                CompactChoiceChip(
+                    label = finish.title,
+                    selected = config.discFinish == finish,
+                    tag = "flow_finish_${finish.name.lowercase()}",
+                    onClick = { onUpdateConfig(config.copy(discFinish = finish)) },
+                )
+            }
+        }
+    }
     ConfigFloatSlider(
         label = "Cover Size",
         valueText = "${config.coverSizeDp.roundToInt()}dp",
@@ -793,11 +818,13 @@ internal fun CoverFlowCustomizationPanel(
         tag = "coverflow_glow_toggle",
         onToggle = { onUpdateConfig(config.copy(showGlow = it)) },
     )
-    GradientPickerSection(
-        selected = config.gradientStyle,
-        prefixTag = "coverflow_grad",
-        onSelect = { onUpdateConfig(config.copy(gradientStyle = it)) },
-    )
+    if (!discs) {
+        GradientPickerSection(
+            selected = config.gradientStyle,
+            prefixTag = "coverflow_grad",
+            onSelect = { onUpdateConfig(config.copy(gradientStyle = it)) },
+        )
+    }
     ArtResolutionPickerSection(
         selected = config.artResolution,
         prefixTag = "coverflow_res",

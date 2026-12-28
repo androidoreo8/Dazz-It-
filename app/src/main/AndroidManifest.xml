@@ -34,7 +34,7 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
-    <!-- Only for saving tags into songs on Android 8 and 9. Later versions ask for each edit instead. -->
+    <!-- Android 8 and 9 only: saving tags into songs, and lyric posters to Pictures. -->
     <uses-permission
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />

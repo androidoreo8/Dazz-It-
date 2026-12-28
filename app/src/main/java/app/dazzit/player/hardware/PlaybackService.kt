@@ -97,6 +97,7 @@ object PlaybackSessionBridge {
 
     fun updateSnapshot(context: Context, snapshot: MediaSessionSnapshot) {
         latestSnapshot = snapshot
+        runCatching { app.dazzit.player.widget.WidgetUpdater.publish(context, snapshot) }
         val service = activeService
         if (service != null) {
             service.applySnapshot(snapshot)
@@ -114,6 +115,7 @@ object PlaybackSessionBridge {
 
     fun stopService(context: Context) {
         latestSnapshot = latestSnapshot.copy(isPlaying = false, isPaused = false, buffering = false)
+        runCatching { app.dazzit.player.widget.WidgetUpdater.publish(context, latestSnapshot) }
         activeService?.stopPlaybackForeground()
             ?: runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
     }

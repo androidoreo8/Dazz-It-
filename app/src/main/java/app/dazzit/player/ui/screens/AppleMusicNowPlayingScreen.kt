@@ -76,16 +76,26 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.hardware.LyricsResolver
+import app.dazzit.player.hardware.LyricsRomanizer
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
+import app.dazzit.player.ui.components.CanvasLyricsStage
+import app.dazzit.player.ui.components.LocalLyricTranslation
+import app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs
+import app.dazzit.player.ui.components.LyricMeaning
 import app.dazzit.player.ui.components.FreeformEditableModule
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.StitchTrackArtwork
@@ -126,6 +136,11 @@ fun AppleMusicNowPlayingScreen(
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
+    onLoadLrcFile: () -> Unit = {},
+    onRefreshLyrics: () -> Unit = {},
+    onSearchLyricsWithMetadata: ((title: String, artist: String, album: String) -> Unit)? = null,
+    onAdjustLyricsOffsetMs: ((Int) -> Unit)? = null,
+    onToggleAutoRomanize: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val adaptive = LocalDazzitAdaptive.current
@@ -156,17 +171,13 @@ fun AppleMusicNowPlayingScreen(
     val motion = LocalDazzitMotion.current
     val lyrics = uiState.activeLyrics
     val isLyricsUnsynced = lyrics != null && !lyrics.isSynced && lyrics.lines.isNotEmpty()
-    val effectiveLyricsPosMs = (uiState.positionMs + uiState.settings.lyricsOffsetMs).coerceAtLeast(0L)
+    val effectiveLyricsPosMs = (
+        uiState.positionMs + uiState.settings.lyricsOffsetMs + (LocalPerTrackLyricsOffsetMs.current ?: 0)
+        ).coerceAtLeast(0L)
 
     // Compute active + upcoming lyric lines, auto-scrolling unsynced lyrics proportionally by progress.
-    data class DazzleLyricSnapshot(val primary: String, val secondary: String?, val nextLine: String?)
-    val lyricSnapshot: DazzleLyricSnapshot? = remember(
-        lyrics,
-        effectiveLyricsPosMs,
-        durationMs,
-        uiState.settings.swapRomanizationAsMain,
-        uiState.settings.autoRomanizeLyrics,
-    ) {
+    data class DazzleLyricSnapshot(val original: String, val primary: String, val secondary: String?, val nextLine: String?)
+    val currentLines: Pair<String, String?>? = remember(lyrics, effectiveLyricsPosMs, durationMs) {
         val lines = lyrics?.lines.orEmpty()
         if (lines.isEmpty()) return@remember null
         val activeIdx = when {
@@ -199,21 +210,57 @@ fun AppleMusicNowPlayingScreen(
             ?: lines.firstOrNull { it.text.isNotBlank() }?.text?.trim()
             ?: return@remember null
         val nextText = lines.drop(safeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
-        val rom = if (uiState.settings.autoRomanizeLyrics) {
-            app.dazzit.player.hardware.LyricsRomanizer.getCached(activeLine)?.takeIf { it.isNotBlank() && it != activeLine }
-        } else null
-        if (uiState.settings.swapRomanizationAsMain && rom != null) {
-            DazzleLyricSnapshot(primary = rom, secondary = activeLine, nextLine = nextText)
+        activeLine to nextText
+    }
+
+    // Romanised exactly as the full lyrics and the caption strip do it, with whole-song context.
+    val songContext = remember(lyrics, track?.title, track?.artist, track?.album) {
+        LyricsRomanizer.detectSongLanguageContext(
+            lines = lyrics?.lines?.map { it.text }.orEmpty(),
+            title = track?.title.orEmpty(),
+            artist = track?.artist.orEmpty(),
+            album = track?.album.orEmpty(),
+        )
+    }
+    val autoRomanize = uiState.settings.autoRomanizeLyrics
+    val activeLine = currentLines?.first
+    val cachedRomanized = remember(activeLine, songContext, autoRomanize) {
+        if (autoRomanize && activeLine != null) LyricsRomanizer.getCached(activeLine, songContext) else null
+    }
+    val convertedRomanized by produceState<Pair<String, String>?>(null, activeLine, songContext, autoRomanize) {
+        value = if (autoRomanize && activeLine != null && LyricsRomanizer.needsRomanization(activeLine)) {
+            activeLine to LyricsRomanizer.romanizeLine(activeLine, songContext)
         } else {
-            DazzleLyricSnapshot(primary = activeLine, secondary = rom, nextLine = nextText)
+            null
+        }
+    }
+    val lyricSnapshot: DazzleLyricSnapshot? = currentLines?.let { (line, next) ->
+        val romanized = if (!autoRomanize) {
+            null
+        } else {
+            (convertedRomanized?.takeIf { it.first == line }?.second ?: cachedRomanized)
+                ?.takeIf { it.isNotBlank() && it != line }
+        }
+        if (uiState.settings.swapRomanizationAsMain && romanized != null) {
+            DazzleLyricSnapshot(original = line, primary = romanized, secondary = line, nextLine = next)
+        } else {
+            DazzleLyricSnapshot(original = line, primary = line, secondary = romanized, nextLine = next)
         }
     }
 
     val isPerformance = PlayerControls.performance(context).value || LocalDeepPerformanceMode.current
 
+    // Where the full lyrics grow from: the mini line, or the Lyrics button when that was used.
+    var screenBounds by remember { mutableStateOf(Rect.Zero) }
+    var miniLineBounds by remember { mutableStateOf(Rect.Zero) }
+    var lyricsButtonBounds by remember { mutableStateOf(Rect.Zero) }
+    var openedFromButton by remember { mutableStateOf(false) }
+    val lyricsOpen by androidx.compose.runtime.rememberUpdatedState(uiState.showLyrics)
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
+            .onGloballyPositioned { screenBounds = it.boundsInRoot() }
             // Solid opaque base guarantees underlying page can never show through
             .background(Color(0xFF07080C))
             .horizontalTrackSkipSwipe(
@@ -249,7 +296,7 @@ fun AppleMusicNowPlayingScreen(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
-                        if (onSheetDragDelta != null) {
+                        if (onSheetDragDelta != null && !lyricsOpen) {
                             if (!sheetDragging && dragAmount > 2f) {
                                 sheetDragging = true
                             }
@@ -378,8 +425,12 @@ fun AppleMusicNowPlayingScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = pillMinH)
+                        .onGloballyPositioned { miniLineBounds = it.boundsInRoot() }
                         .then(pillModifier)
-                        .clickable(onClick = onOpenLyrics)
+                        .clickable {
+                            openedFromButton = false
+                            onOpenLyrics()
+                        }
                         .padding(horizontal = pillHPad, vertical = pillVPad)
                         .testTag("apple_music_mini_lyrics_pill"),
                     contentAlignment = Alignment.CenterStart,
@@ -399,6 +450,8 @@ fun AppleMusicNowPlayingScreen(
                             }
                         },
                         label = "dazzleAppleLyrics",
+                        // A romanisation arriving late must not replay the line change.
+                        contentKey = { it.original },
                     ) { snap ->
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(
@@ -428,7 +481,9 @@ fun AppleMusicNowPlayingScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                            } else if (!snap.nextLine.isNullOrBlank()) {
+                            } else if (!snap.nextLine.isNullOrBlank() &&
+                                LocalLyricTranslation.current.lines[snap.original] == null
+                            ) {
                                 Text(
                                     text = snap.nextLine,
                                     style = MaterialTheme.typography.titleSmall.copy(
@@ -442,6 +497,7 @@ fun AppleMusicNowPlayingScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                            LyricMeaning(snap.original, compact = true, align = TextAlign.Start)
                             if (isLyricsUnsynced) {
                                 Text(
                                     text = "UNSYNCED · AUTO-SCROLL",
@@ -687,8 +743,14 @@ fun AppleMusicNowPlayingScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(
-                    onClick = onOpenLyrics,
-                    modifier = Modifier.size(48.dp).testTag("apple_music_lyrics_btn"),
+                    onClick = {
+                        openedFromButton = true
+                        onOpenLyrics()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .onGloballyPositioned { lyricsButtonBounds = it.boundsInRoot() }
+                        .testTag("apple_music_lyrics_btn"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Lyrics,
@@ -726,6 +788,45 @@ fun AppleMusicNowPlayingScreen(
                 .padding(bottom = 14.dp),
             testTag = "apple_music_back_btn",
         )
+
+        DazzleLyricsExpansion(
+            open = uiState.showLyrics,
+            instant = isPerformance,
+            anchor = {
+                val trigger = if (openedFromButton || miniLineBounds.isEmpty) lyricsButtonBounds else miniLineBounds
+                trigger.translate(-screenBounds.left, -screenBounds.top)
+            },
+            onClose = onOpenLyrics,
+        ) {
+            val settings = uiState.settings
+            CanvasLyricsStage(
+                track = track,
+                lyrics = lyrics,
+                positionMs = uiState.positionMs,
+                isLoading = uiState.isLoadingLyrics,
+                isPlaying = uiState.isPlaying,
+                controlsVisible = true,
+                canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
+                animationStyle = settings.lyricsAnimationStyle,
+                lyricsWindowStyle = settings.lyricsWindowStyle,
+                lyricsBehavior = settings.lyricsBehavior,
+                lyricsOffsetMs = settings.lyricsOffsetMs,
+                fontScale = settings.lyricsFontScale,
+                centerAligned = settings.lyricsCenterAligned,
+                autoRomanize = settings.autoRomanizeLyrics,
+                swapRomanizationAsMain = settings.swapRomanizationAsMain,
+                onSeekTo = onSeekTo,
+                onLoadLrcFile = onLoadLrcFile,
+                onRefreshLyrics = onRefreshLyrics,
+                lyricsLookupFailedToken = uiState.lyricsLookupFailedPromptToken,
+                onSearchLyricsWithMetadata = onSearchLyricsWithMetadata,
+                onCloseLyrics = onOpenLyrics,
+                onToggleAutoRomanize = onToggleAutoRomanize,
+                onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
+                modifier = Modifier.fillMaxSize(),
+                animateEntrance = false,
+            )
+        }
     }
 
     if (showQueueSheet && hasInlineQueueCallbacks) {

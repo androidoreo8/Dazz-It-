@@ -23,15 +23,26 @@ class DazzitVolumeWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        when (intent.action) {
-            ACTION_VOL_UP -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, 0)
-            ACTION_VOL_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, 0)
-            ACTION_VOL_MUTE -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0)
+        val direction = when (intent.action) {
+            ACTION_VOL_UP -> AudioManager.ADJUST_RAISE
+            ACTION_VOL_DOWN -> AudioManager.ADJUST_LOWER
+            ACTION_VOL_MUTE -> AudioManager.ADJUST_TOGGLE_MUTE
             else -> return
         }
+        // Do Not Disturb can refuse volume changes.
+        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0) }
         val manager = AppWidgetManager.getInstance(context)
         val ids = manager.getAppWidgetIds(ComponentName(context, DazzitVolumeWidgetProvider::class.java))
         updateAll(context, manager, ids)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        manager: AppWidgetManager,
+        widgetId: Int,
+        newOptions: android.os.Bundle,
+    ) {
+        updateAll(context, manager, intArrayOf(widgetId))
     }
 
     private fun actionIntent(context: Context, action: String, code: Int): PendingIntent =
@@ -49,13 +60,23 @@ class DazzitVolumeWidgetProvider : AppWidgetProvider() {
         val pct = ((cur * 100f) / max.toFloat()).toInt().coerceIn(0, 100)
         val muted = cur == 0
 
+        val streamMuted = audio.isStreamMute(AudioManager.STREAM_MUSIC)
+
         ids.forEach { widgetId ->
-            val views = RemoteViews(context.packageName, R.layout.widget_dazzit_volume).apply {
-                setTextViewText(R.id.widget_volume_percent, if (muted) "Muted" else "$pct%")
-                setProgressBar(R.id.widget_volume_bar, 100, pct, false)
-                setOnClickPendingIntent(R.id.widget_volume_down, actionIntent(context, ACTION_VOL_DOWN, 401))
-                setOnClickPendingIntent(R.id.widget_volume_mute, actionIntent(context, ACTION_VOL_MUTE, 402))
-                setOnClickPendingIntent(R.id.widget_volume_up, actionIntent(context, ACTION_VOL_UP, 403))
+            val views = responsiveViews(manager, widgetId, WidgetSizeDp(180, 110)) { size ->
+                val layout = if (size.height < 100) {
+                    R.layout.widget_dazzit_volume_compact
+                } else {
+                    R.layout.widget_dazzit_volume
+                }
+                RemoteViews(context.packageName, layout).apply {
+                    setTextViewText(R.id.widget_volume_percent, if (muted) "Muted" else "$pct%")
+                    setProgressBar(R.id.widget_volume_bar, 100, pct, false)
+                    setTextViewText(R.id.widget_volume_mute, if (streamMuted) "Unmute" else "Mute")
+                    setOnClickPendingIntent(R.id.widget_volume_down, actionIntent(context, ACTION_VOL_DOWN, 401))
+                    setOnClickPendingIntent(R.id.widget_volume_mute, actionIntent(context, ACTION_VOL_MUTE, 402))
+                    setOnClickPendingIntent(R.id.widget_volume_up, actionIntent(context, ACTION_VOL_UP, 403))
+                }
             }
             manager.updateAppWidget(widgetId, views)
         }

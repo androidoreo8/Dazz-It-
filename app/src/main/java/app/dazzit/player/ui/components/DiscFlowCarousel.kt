@@ -1,0 +1,404 @@
+package app.dazzit.player.ui.components
+
+import android.net.Uri
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import app.dazzit.player.data.CoverFlowConfig
+import app.dazzit.player.data.FlowDiscFinish
+import app.dazzit.player.data.LibraryScrollMode
+import app.dazzit.player.data.VinylRecordFinish
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.LocalUiSoundTick
+import app.dazzit.player.ui.theme.rememberArtworkPalette
+import app.dazzit.player.ui.theme.rubberBandPx
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private const val LABEL_FRACTION = 0.42f
+private const val LEAN_DEGREES = 16f
+private const val SPIN_DEGREES_PER_SLOT = -48f
+private const val REFLECTION_FRACTION = 0.34f
+
+/**
+ * The Discs variant of the Flow library theme: angled vinyl discs with the album art as their label.
+ * Position and spin are read from the scroll position inside graphics layers only, so scrolling
+ * moves existing layers without recomposing or redrawing them.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun DiscFlowCarousel(
+    items: List<LibraryBrowserItem>,
+    activeIndex: Int,
+    config: CoverFlowConfig,
+    scrollMode: LibraryScrollMode,
+    onActiveIndexChange: (Int) -> Unit,
+    onItemClick: (Int, LibraryBrowserItem) -> Unit,
+    modifier: Modifier = Modifier,
+    onLiveScrollPos: ((Float) -> Unit)? = null,
+    onItemLongPress: ((Int, LibraryBrowserItem) -> Unit)? = null,
+) {
+    if (items.isEmpty()) return
+    val safeConfig = config.clamped()
+    val safeActive = activeIndex.coerceIn(0, items.lastIndex)
+    val motion = LocalDazzitMotion.current
+    val deepPerformance = LocalDeepPerformanceMode.current
+    val animate = motion.enabled && !deepPerformance
+    val tick = LocalUiSoundTick.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+
+    val position = remember { Animatable(safeActive.toFloat()) }
+    // Gesture bookkeeping only; nothing draws from it, so it is deliberately not snapshot state.
+    val gesture = remember { FlowGesture() }
+    val centerIndex by remember(items.size) {
+        derivedStateOf { position.value.roundToInt().coerceIn(0, items.lastIndex) }
+    }
+
+    val latestSize by rememberUpdatedState(items.size)
+    val latestActive by rememberUpdatedState(safeActive)
+    val latestMode by rememberUpdatedState(scrollMode)
+    val latestAnimate by rememberUpdatedState(animate)
+    val latestMotion by rememberUpdatedState(motion)
+    val latestOnChange by rememberUpdatedState(onActiveIndexChange)
+    val latestSensitivity by rememberUpdatedState(safeConfig.swipeSensitivity)
+    val latestScrollReport by rememberUpdatedState(onLiveScrollPos)
+
+    LaunchedEffect(position) {
+        snapshotFlow { position.value }.collect { latestScrollReport?.invoke(it) }
+    }
+    LaunchedEffect(position, items.size) {
+        snapshotFlow { centerIndex }.distinctUntilChanged().drop(1).collect { tick() }
+    }
+    LaunchedEffect(safeActive, animate, items.size) {
+        if (!gesture.dragging && gesture.target != safeActive && abs(position.value - safeActive) > 0.004f) {
+            if (animate) position.animateTo(safeActive.toFloat(), motion.smoothSpringSpec())
+            else position.snapTo(safeActive.toFloat())
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth().clipToBounds().testTag("disc_flow_carousel"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val discDp: Dp = min(
+            safeConfig.coverSizeDp,
+            min(maxWidth.value * 0.60f, maxHeight.value * 0.66f),
+        ).coerceAtLeast(108f).dp
+        val discPx = with(density) { discDp.toPx() }
+        val stepPx = (discPx * 0.54f * safeConfig.sideSpacing).coerceAtLeast(48f)
+        val centerGap = discPx * 0.66f * safeConfig.sideSpacing
+        val outerStep = discPx * 0.32f * safeConfig.sideSpacing
+        val tilt = safeConfig.sideTiltDeg
+        val reflect = safeConfig.showReflection && safeConfig.reflectionAlpha > 0.01f && !deepPerformance
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(items.size, stepPx) {
+                    val tracker = VelocityTracker()
+                    var dragPosition = 0f
+                    var dragPx = 0f
+                    var startIndex = 0f
+
+                    fun settle(target: Int, velocity: Float) {
+                        gesture.target = target
+                        gesture.dragging = false
+                        latestOnChange(target)
+                        scope.launch {
+                            if (latestAnimate) {
+                                position.animateTo(
+                                    targetValue = target.toFloat(),
+                                    animationSpec = latestMotion.momentumSpringSpec(
+                                        dampingRatio = 0.84f,
+                                        responseSeconds = 0.36f,
+                                    ),
+                                    initialVelocity = velocity,
+                                )
+                            } else {
+                                position.snapTo(target.toFloat())
+                            }
+                            if (gesture.target == target) gesture.target = null
+                        }
+                    }
+
+                    detectHorizontalDragGestures(
+                        onDragStart = {
+                            gesture.dragging = true
+                            gesture.target = null
+                            dragPosition = position.value
+                            startIndex = dragPosition
+                            dragPx = 0f
+                            tracker.resetTracking()
+                            scope.launch { position.stop() }
+                        },
+                        onHorizontalDrag = { change, amount ->
+                            change.consume()
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val last = (latestSize - 1).coerceAtLeast(0).toFloat()
+                            val delta = amount * latestSensitivity
+                            dragPx += delta
+                            dragPosition = if (latestMode == LibraryScrollMode.ONE_STEP) {
+                                (startIndex + (-dragPx / (stepPx * 1.4f)).coerceIn(-0.48f, 0.48f)).coerceIn(0f, last)
+                            } else {
+                                dragPosition - delta / stepPx
+                            }
+                            // Resist past either end without losing the finger's true position.
+                            val shown = when {
+                                dragPosition < 0f -> -rubberBandPx(-dragPosition, 1f, 0.55f)
+                                dragPosition > last -> last + rubberBandPx(dragPosition - last, 1f, 0.55f)
+                                else -> dragPosition
+                            }
+                            scope.launch { position.snapTo(shown) }
+                        },
+                        onDragEnd = {
+                            val velocity = tracker.calculateVelocity().x * latestSensitivity
+                            val target = flowFlingTarget(
+                                mode = latestMode,
+                                from = dragPosition,
+                                velocityPx = velocity,
+                                dragPx = dragPx,
+                                stepPx = stepPx,
+                                active = latestActive,
+                                last = (latestSize - 1).coerceAtLeast(0),
+                            )
+                            settle(target, (-velocity / stepPx).coerceIn(-18f, 18f))
+                        },
+                        onDragCancel = {
+                            val last = (latestSize - 1).coerceAtLeast(0)
+                            settle(dragPosition.roundToInt().coerceIn(0, last), 0f)
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            val first = (centerIndex - 4).coerceAtLeast(0)
+            val lastShown = (centerIndex + 4).coerceAtMost(items.lastIndex)
+            for (index in first..lastShown) {
+                val item = items[index]
+                key(index, item.id) {
+                    val distanceSlots = abs(index - centerIndex)
+                    val focused = distanceSlots == 0
+                    Column(
+                        modifier = Modifier
+                            .zIndex(50f - distanceSlots * 5f)
+                            .graphicsLayer {
+                                val rel = index - position.value
+                                val distance = abs(rel)
+                                val scale = flowSlotScale(distance)
+                                translationX = flowSlotOffset(rel, centerGap, outerStep)
+                                scaleX = scale
+                                scaleY = scale
+                                rotationY = -rel.coerceIn(-1f, 1f) * tilt
+                                alpha = (1f - (distance - 2.8f).coerceAtLeast(0f) / 1.2f).coerceIn(0f, 1f)
+                                cameraDistance = 12f * this.density
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val spin: () -> Float = {
+                            if (animate) (index - position.value) * SPIN_DEGREES_PER_SLOT else 0f
+                        }
+                        val maxDim = safeConfig.artResolution.maxDimPx.let { if (it == 0) 480 else min(it, 480) }
+                        FlowDisc(
+                            uri = item.primaryTrack.uri,
+                            coverUrl = item.primaryTrack.coverUrl,
+                            fallbackKey = item.id,
+                            finish = safeConfig.discFinish,
+                            size = discDp,
+                            maxDimPx = maxDim,
+                            glow = focused && safeConfig.showGlow,
+                            spin = spin,
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    rotationX = LEAN_DEGREES
+                                    cameraDistance = 14f * this.density
+                                }
+                                .clip(CircleShape)
+                                .combinedClickable(
+                                    onClick = { onItemClick(index, item) },
+                                    onLongClick = onItemLongPress?.let { open -> { open(index, item) } },
+                                )
+                                .semantics { contentDescription = "${item.title}, ${item.subtitle}" }
+                                .testTag("flow_disc_$index"),
+                        )
+                        if (reflect) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = discDp, height = discDp * REFLECTION_FRACTION)
+                                    .graphicsLayer {
+                                        compositingStrategy = CompositingStrategy.Offscreen
+                                        alpha = safeConfig.reflectionAlpha
+                                    }
+                                    .drawWithCache {
+                                        val fade = Brush.verticalGradient(listOf(Color.Black, Color.Transparent))
+                                        onDrawWithContent {
+                                            drawContent()
+                                            drawRect(fade, blendMode = BlendMode.DstIn)
+                                        }
+                                    }
+                                    .clipToBounds(),
+                            ) {
+                                // Only the discs that can be seen clearly get a reflection.
+                                if (distanceSlots <= 2) {
+                                    FlowDisc(
+                                        uri = item.primaryTrack.uri,
+                                        coverUrl = item.primaryTrack.coverUrl,
+                                        fallbackKey = item.id,
+                                        finish = safeConfig.discFinish,
+                                        size = discDp,
+                                        maxDimPx = 160,
+                                        glow = false,
+                                        spin = spin,
+                                        modifier = Modifier
+                                            .wrapContentSize(Alignment.TopCenter, unbounded = true)
+                                            .graphicsLayer { scaleY = -1f },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private class FlowGesture {
+    var dragging = false
+    var target: Int? = null
+}
+
+/** One record: tinted vinyl, artwork label that turns with it, and a light reflex that stays put. */
+@Composable
+internal fun FlowDisc(
+    uri: Uri?,
+    coverUrl: String,
+    fallbackKey: String,
+    finish: FlowDiscFinish,
+    size: Dp,
+    maxDimPx: Int,
+    glow: Boolean,
+    spin: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    val palette = rememberArtworkPalette(artworkUri = uri, coverUrl = coverUrl, fallbackKey = fallbackKey)
+    val base = lerp(palette.dominant, palette.vibrant, 0.62f)
+    val secondary = palette.secondary
+    val lightMode = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val accent = MaterialTheme.colorScheme.primary
+    val vinyl = when (finish) {
+        FlowDiscFinish.OPAQUE -> VinylRecordFinish.PLAIN
+        FlowDiscFinish.TRANSLUCENT -> VinylRecordFinish.TRANSLUCENT
+    }
+
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = spin() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Spacer(
+                Modifier.fillMaxSize().drawWithCache {
+                    val radius = this.size.minDimension / 2f
+                    onDrawBehind {
+                        drawCustomizedVinylDisc(
+                            center = center,
+                            radius = radius,
+                            labelRadius = radius * LABEL_FRACTION,
+                            finish = vinyl,
+                            baseColor = base,
+                            secondaryAccent = secondary,
+                            platterAngleDeg = 0f,
+                            grooveSheenIntensity = 0f,
+                        )
+                    }
+                },
+            )
+            Box(Modifier.size(size * LABEL_FRACTION).clip(CircleShape)) {
+                StitchTrackArtwork(
+                    uri = uri,
+                    contentDescription = null,
+                    maxDimPx = maxDimPx,
+                    coverUrl = coverUrl,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+        Spacer(
+            Modifier.fillMaxSize().drawWithCache {
+                val radius = this.size.minDimension / 2f
+                val middle = Offset(this.size.width / 2f, this.size.height / 2f)
+                val shine = Color.White.copy(alpha = if (lightMode) 0.30f else 0.18f)
+                val sheen = Brush.sweepGradient(
+                    0.00f to Color.Transparent,
+                    0.12f to shine,
+                    0.24f to Color.Transparent,
+                    0.62f to shine,
+                    0.76f to Color.Transparent,
+                    1.00f to Color.Transparent,
+                    center = middle,
+                )
+                // The sheen lies on the vinyl only, never over the printed label.
+                val band = radius * (1f - LABEL_FRACTION)
+                val sheenStroke = Stroke(width = band)
+                val rimStroke = Stroke(width = 1.dp.toPx())
+                val glowStroke = Stroke(width = 2.dp.toPx())
+                val rim = if (lightMode) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.20f)
+                onDrawBehind {
+                    drawCircle(sheen, radius = radius - band / 2f, center = middle, style = sheenStroke)
+                    drawCircle(rim, radius = radius - rimStroke.width / 2f, center = middle, style = rimStroke)
+                    drawCircle(Color.Black.copy(alpha = 0.55f), radius = radius * LABEL_FRACTION, center = middle, style = rimStroke)
+                    drawCircle(Color.White.copy(alpha = 0.85f), radius = radius * 0.034f, center = middle)
+                    drawCircle(Color(0xFF15171C), radius = radius * 0.022f, center = middle)
+                    if (glow) drawCircle(accent, radius = radius - glowStroke.width / 2f, center = middle, style = glowStroke)
+                }
+            },
+        )
+    }
+}
