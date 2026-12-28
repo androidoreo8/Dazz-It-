@@ -18,6 +18,7 @@ import java.util.concurrent.TimeUnit
 object AnimatedArtworkResolver {
     private const val PREFS = "dazzit_local_canvas"
     private val client = OkHttpClient.Builder()
+        .dns(app.dazzit.player.net.SecureDns)
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(6, TimeUnit.SECONDS)
         .build()

@@ -105,7 +105,7 @@ object NetworkShareClient {
         val scheme = if (config.useHttps) "https" else "http"
         val cleanPath = "/" + path.trim('/')
         val base = "$scheme://${config.host.trim()}:${config.port}$cleanPath"
-        val conn = (URL(base).openConnection() as HttpURLConnection).apply {
+        val conn = app.dazzit.player.net.openHttp(URL(base)).apply {
             requestMethod = "PROPFIND"
             connectTimeout = 6_000
             readTimeout = 8_000

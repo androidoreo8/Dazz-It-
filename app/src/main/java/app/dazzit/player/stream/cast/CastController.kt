@@ -1,0 +1,462 @@
+package app.dazzit.player.stream.cast
+
+import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.SystemClock
+import app.dazzit.player.ui.LibraryTrack
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal data class CastUiState(
+    val searching: Boolean = false,
+    val searched: Boolean = false,
+    val renderers: List<MediaRenderer> = emptyList(),
+    val target: MediaRenderer? = null,
+    val volume: Int? = null,
+    val message: String? = null,
+)
+
+/**
+ * Plays the app's queue on a UPnP renderer. Call every method on the main thread;
+ * network work happens on a single background lane so commands stay in order.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class CastController(
+    context: Context,
+    private val scope: CoroutineScope,
+    private val host: Host,
+) {
+    interface Host {
+        val localOnly: Boolean
+
+        /** Stops local output and reports what was playing, or null if casting can't start now. */
+        fun castBegin(): Start?
+
+        /** A copy of the track stored on this phone, if there is one. */
+        fun localCopy(track: LibraryTrack): LibraryTrack?
+
+        fun castShow(track: LibraryTrack, positionMs: Long, durationMs: Long, playing: Boolean, buffering: Boolean)
+        fun castTrackEnded()
+
+        /** Back to local playback, paused at [positionMs]. */
+        fun castEnd(track: LibraryTrack?, positionMs: Long, message: String?)
+        fun castMessage(message: String)
+    }
+
+    class Start(val track: LibraryTrack?, val positionMs: Long, val playing: Boolean)
+
+    private class Session(val renderer: MediaRenderer) {
+        val control = RendererControl(renderer)
+
+        @Volatile var server: CastMediaServer? = null
+        @Volatile var url: String? = null
+        @Volatile var closed = false
+        var track: LibraryTrack? = null
+        var positionMs = 0L
+        var durationMs = 0L
+        var wantPlaying = false
+        var loaded = false
+        var started = false
+        var sawPosition = false
+        var sawOwnAddress = false
+        var stoppedPolls = 0
+        var foreignPolls = 0
+        var failures = 0
+        var stamp = 0
+        var quietUntil = 0L
+        var loadJob: Job? = null
+        var pollJob: Job? = null
+        var seekJob: Job? = null
+        var volumeJob: Job? = null
+    }
+
+    private val app = context.applicationContext
+    private val commands = Dispatchers.IO.limitedParallelism(1)
+    private val cleanup = CoroutineScope(SupervisorJob() + commands)
+    private val mutableState = MutableStateFlow(CastUiState())
+    val state: StateFlow<CastUiState> = mutableState.asStateFlow()
+    private var session: Session? = null
+    private var wifiLock: WifiManager.WifiLock? = null
+
+    val active: Boolean get() = session != null
+
+    fun discover() {
+        if (mutableState.value.searching) return
+        val problem = when {
+            host.localOnly -> LOCAL_MODE
+            RendererDiscovery.lanAddress(app) == null -> "Connect to Wi-Fi first"
+            else -> null
+        }
+        if (problem != null) {
+            mutableState.update { it.copy(searched = true, renderers = emptyList(), message = problem) }
+            return
+        }
+        mutableState.update { it.copy(searching = true, message = null) }
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching { RendererDiscovery.discover(app) }.getOrDefault(emptyList())
+            }
+            mutableState.update { it.copy(searching = false, searched = true, renderers = found) }
+        }
+    }
+
+    fun connect(renderer: MediaRenderer) {
+        if (host.localOnly) return report(LOCAL_MODE)
+        if (RendererDiscovery.lanAddress(app) == null) return report("Connect to Wi-Fi first")
+        if (session?.renderer?.udn == renderer.udn) return
+        // Moving between speakers keeps the music going.
+        val wasPlaying = session?.wantPlaying == true
+        if (session != null) stop(null)
+        val start = host.castBegin() ?: return
+        val next = Session(renderer)
+        session = next
+        holdWifi()
+        mutableState.update { it.copy(target = renderer, volume = null, message = null) }
+        val track = start.track
+        if (track != null) {
+            if (start.playing || wasPlaying) {
+                load(track, start.positionMs, true)
+            } else {
+                next.track = track
+                next.positionMs = start.positionMs
+                next.durationMs = track.durationMs
+                show(next)
+            }
+        }
+        scope.launch {
+            val volume = runCatching { withContext(commands) { next.control.volume() } }.getOrNull()
+            if (session === next) mutableState.update { it.copy(volume = volume) }
+        }
+        next.pollJob = scope.launch { poll(next) }
+    }
+
+    /** Puts [track] on the renderer. With [autoPlay] off it is only remembered until Play. */
+    fun load(track: LibraryTrack, positionMs: Long, autoPlay: Boolean) {
+        val current = session ?: return
+        if (host.localOnly) return stop(LOCAL_MODE)
+        current.loadJob?.cancel()
+        current.seekJob?.cancel()
+        current.stamp++
+        current.track = track
+        current.positionMs = positionMs
+        current.durationMs = track.durationMs
+        current.wantPlaying = autoPlay
+        current.loaded = false
+        current.started = false
+        current.sawPosition = false
+        current.sawOwnAddress = false
+        current.stoppedPolls = 0
+        current.foreignPolls = 0
+        host.castShow(track, positionMs, track.durationMs, autoPlay, autoPlay)
+        if (!autoPlay) return silence(current)
+        current.loadJob = scope.launch {
+            val item = try {
+                withContext(Dispatchers.IO) {
+                    val localOnly = host.localOnly
+                    val playable = if (CastSources.route(track, localOnly) == CastRoute.NONE) {
+                        host.localCopy(track) ?: track
+                    } else track
+                    CastSources.prepare(app, playable, localOnly)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                silence(current)
+                giveUp(current, (e as? IOException)?.message ?: CastSources.NOT_CASTABLE)
+                return@launch
+            }
+            try {
+                val cannotSeek = withContext(commands) { send(current, item, positionMs) }
+                current.loaded = true
+                current.quietUntil = SystemClock.elapsedRealtime() + SETTLE_MS
+                if (cannotSeek) {
+                    current.positionMs = 0
+                    host.castMessage("${current.renderer.name} can't seek")
+                }
+                show(current)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RendererRefused) {
+                giveUp(current, "${current.renderer.name} can't play this track")
+            } catch (e: Exception) {
+                if (session === current) stop("Couldn't reach ${current.renderer.name}")
+            }
+        }
+    }
+
+    fun togglePlayPause() {
+        val current = session ?: return
+        val track = current.track ?: return
+        current.stamp++
+        if (current.loadJob?.isActive == true) {
+            current.loadJob?.cancel()
+            current.wantPlaying = false
+            current.loaded = false
+            silence(current)
+            show(current)
+            return
+        }
+        if (!current.loaded) return load(track, current.positionMs, true)
+        val play = !current.wantPlaying
+        current.wantPlaying = play
+        current.quietUntil = SystemClock.elapsedRealtime() + SETTLE_MS
+        show(current)
+        command(current) {
+            if (play) {
+                current.control.play()
+            } else {
+                try {
+                    current.control.pause()
+                } catch (e: RendererRefused) {
+                    // Some renderers can't pause; stop and reload on the next Play.
+                    current.control.stop()
+                    current.loaded = false
+                }
+            }
+            Unit
+        }
+    }
+
+    fun seekTo(positionMs: Long) {
+        val current = session ?: return
+        val track = current.track ?: return
+        val limit = if (current.durationMs > 0) current.durationMs else Long.MAX_VALUE
+        val target = positionMs.coerceIn(0L, limit)
+        current.positionMs = target
+        current.stamp++
+        current.quietUntil = SystemClock.elapsedRealtime() + SETTLE_MS
+        if (current.loadJob?.isActive == true) return load(track, target, current.wantPlaying)
+        show(current)
+        if (current.loaded) {
+            current.seekJob?.cancel()
+            current.seekJob = command(current) { current.control.seek(target) }
+        }
+    }
+
+    fun setVolume(percent: Int) {
+        val current = session ?: return
+        val level = percent.coerceIn(0, 100)
+        mutableState.update { it.copy(volume = level) }
+        current.volumeJob?.cancel()
+        current.volumeJob = scope.launch {
+            delay(120)
+            command(current) { current.control.setVolume(level) }.join()
+        }
+    }
+
+    /** Ends casting and hands playback back to the phone, paused. */
+    fun stop(message: String? = null, stopRenderer: Boolean = true) {
+        val current = session ?: return
+        session = null
+        close(current, stopRenderer)
+        mutableState.update { it.copy(target = null, volume = null, message = message) }
+        host.castEnd(current.track, current.positionMs, message)
+    }
+
+    /** Ends casting without touching the player, for app shutdown and full stops. */
+    fun release() {
+        val current = session ?: return
+        session = null
+        close(current, true)
+        mutableState.update { it.copy(target = null, volume = null, message = null) }
+    }
+
+    private fun close(old: Session, stopRenderer: Boolean) {
+        old.closed = true
+        old.loadJob?.cancel()
+        old.pollJob?.cancel()
+        old.seekJob?.cancel()
+        old.volumeJob?.cancel()
+        old.server?.close()
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        cleanup.launch {
+            // Only stop a renderer that was given something to play.
+            if (stopRenderer && old.url != null) runCatching { old.control.stop() }
+            old.server?.close()
+        }
+    }
+
+    /** Runs on the command lane. Returns true when the renderer would not seek. */
+    private suspend fun send(current: Session, item: CastItem, positionMs: Long): Boolean {
+        runCatching { current.control.stop() }
+        val url = item.directUrl ?: server(current).publish(requireNotNull(item.source))
+        current.url = url
+        current.control.setUri(url, item.metadata)
+        current.control.play()
+        if (positionMs <= 2_000) return false
+        var attempts = 0
+        while (attempts++ < 20 && current.control.state() != TransportState.PLAYING) delay(250)
+        return try {
+            current.control.seek(positionMs)
+            false
+        } catch (e: RendererRefused) {
+            true
+        }
+    }
+
+    private fun server(current: Session): CastMediaServer {
+        current.server?.let { return it }
+        val address = RendererDiscovery.lanAddress(app) ?: throw IOException("Connect to Wi-Fi first")
+        val created = CastMediaServer(address)
+        current.server = created
+        if (current.closed) {
+            created.close()
+            throw IOException("Casting stopped")
+        }
+        return created
+    }
+
+    private fun giveUp(current: Session, message: String) {
+        if (session !== current) return
+        current.wantPlaying = false
+        current.loaded = false
+        show(current)
+        mutableState.update { it.copy(message = message) }
+        host.castMessage(message)
+    }
+
+    private fun silence(current: Session) {
+        // Checked on the command lane, so a load still in flight is stopped too.
+        command(current) { if (current.url != null) current.control.stop() }
+    }
+
+    private fun command(current: Session, block: () -> Unit): Job = scope.launch {
+        try {
+            withContext(commands) { block() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: RendererRefused) {
+            if (session === current) host.castMessage("${current.renderer.name} refused that")
+        } catch (e: Exception) {
+            if (session === current) host.castMessage("${current.renderer.name} is not responding")
+        }
+    }
+
+    private fun show(current: Session, buffering: Boolean = false) {
+        if (session !== current) return
+        val track = current.track ?: return
+        host.castShow(track, current.positionMs, current.durationMs, current.wantPlaying, buffering)
+    }
+
+    private fun report(message: String) {
+        mutableState.update { it.copy(message = message) }
+        host.castMessage(message)
+    }
+
+    private suspend fun poll(current: Session) {
+        while (session === current) {
+            delay(1_000)
+            if (session !== current) return
+            if (host.localOnly) return stop(LOCAL_MODE)
+            if (current.loadJob?.isActive == true) continue
+            val stamp = current.stamp
+            val loaded = current.loaded
+            val reading = try {
+                withContext(commands) {
+                    val transport = current.control.state()
+                    val position = if (loaded) runCatching { current.control.position() }.getOrNull() else null
+                    transport to position
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (++current.failures >= MAX_FAILURES) {
+                    return stop("Lost ${current.renderer.name}", stopRenderer = false)
+                }
+                continue
+            }
+            current.failures = 0
+            if (!loaded || stamp != current.stamp || session !== current) continue
+            if (SystemClock.elapsedRealtime() < current.quietUntil) continue
+            follow(current, reading.first, reading.second)
+        }
+    }
+
+    /** Mirrors what the renderer reports and notices the end of a track. */
+    private fun follow(current: Session, transport: TransportState, position: RendererPosition?) {
+        val reported = position?.trackUri.orEmpty()
+        if (reported == current.url) {
+            current.sawOwnAddress = true
+            current.foreignPolls = 0
+        } else if (current.sawOwnAddress && reported.startsWith("http")) {
+            if (++current.foreignPolls >= 3) {
+                stop("Another app took over ${current.renderer.name}", stopRenderer = false)
+            }
+            return
+        }
+        when (transport) {
+            TransportState.BUSY -> if (current.wantPlaying) show(current, buffering = true)
+            TransportState.PLAYING -> {
+                current.started = true
+                current.wantPlaying = true
+                readPosition(current, position)
+                show(current)
+            }
+            TransportState.PAUSED -> if (current.started) {
+                current.wantPlaying = false
+                readPosition(current, position)
+                show(current)
+            }
+            TransportState.STOPPED -> {
+                if (!current.started) {
+                    if (current.wantPlaying && ++current.stoppedPolls >= 8) {
+                        giveUp(current, "${current.renderer.name} can't play this track")
+                    }
+                    return
+                }
+                val ended = current.wantPlaying && (!current.sawPosition || current.durationMs <= 0 ||
+                    current.positionMs >= current.durationMs - END_WINDOW_MS)
+                current.loaded = false
+                current.started = false
+                current.wantPlaying = false
+                if (ended) {
+                    current.positionMs = 0
+                    host.castTrackEnded()
+                } else {
+                    show(current)
+                }
+            }
+        }
+    }
+
+    private fun readPosition(current: Session, position: RendererPosition?) {
+        val duration = position?.durationMs ?: 0L
+        if (current.durationMs <= 0 && duration > 0) current.durationMs = duration
+        val at = position?.positionMs ?: return
+        // Some renderers report zero as a track ends, which would hide that it finished.
+        if (at == 0L && current.sawPosition) return
+        if (at > 0) current.sawPosition = true
+        current.positionMs = if (current.durationMs > 0) at.coerceAtMost(current.durationMs) else at
+    }
+
+    @Suppress("DEPRECATION")
+    private fun holdWifi() {
+        // Keeps Wi-Fi awake with the screen off while the renderer pulls the song.
+        runCatching {
+            val lock = wifiLock ?: app.getSystemService(WifiManager::class.java)
+                ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "dazzit_cast")
+                ?.apply { setReferenceCounted(false) }
+                ?.also { wifiLock = it }
+            lock?.acquire()
+        }
+    }
+
+    private companion object {
+        const val LOCAL_MODE = "Switch to Mixed to cast"
+        const val SETTLE_MS = 1_500L
+        const val END_WINDOW_MS = 4_000L
+        const val MAX_FAILURES = 5
+    }
+}

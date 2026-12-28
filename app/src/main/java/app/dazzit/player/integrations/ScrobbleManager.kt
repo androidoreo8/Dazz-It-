@@ -224,6 +224,7 @@ class EncryptedScrobbleStore(context: Context) {
 class ScrobbleManager(
     context: Context,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(app.dazzit.player.net.SecureDns)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .build(),

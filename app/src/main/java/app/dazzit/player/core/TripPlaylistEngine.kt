@@ -23,6 +23,7 @@ data class TripRouteEstimate(
  */
 object TripPlaylistEngine {
     private val client = OkHttpClient.Builder()
+        .dns(app.dazzit.player.net.SecureDns)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(8, TimeUnit.SECONDS)
         .build()

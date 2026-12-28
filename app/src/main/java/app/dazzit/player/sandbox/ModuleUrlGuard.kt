@@ -54,7 +54,7 @@ object ModuleUrlGuard {
 
     val systemDnsResolver: HostDnsResolver = { host ->
         runCatching {
-            InetAddress.getAllByName(host).mapNotNull { it.hostAddress }
+            app.dazzit.player.net.SecureDns.lookup(host).mapNotNull { it.hostAddress }
         }.getOrElse { emptyList() }
     }
 

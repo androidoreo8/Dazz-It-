@@ -606,7 +606,7 @@ object MetadataAndArtResolver {
         var conn: HttpURLConnection? = null
         try {
             val url = URL(urlString)
-            conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = app.dazzit.player.net.openHttp(url).apply {
                 instanceFollowRedirects = true
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
@@ -759,7 +759,7 @@ object MetadataAndArtResolver {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL(urlString)
-            conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = app.dazzit.player.net.openHttp(url).apply {
                 instanceFollowRedirects = true
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS

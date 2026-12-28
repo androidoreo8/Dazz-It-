@@ -130,6 +130,7 @@ class PlaybackService : Service() {
         const val CHANNEL_ID = "dazzit_playback"
         const val NOTIFICATION_ID = 4107
         const val ACTION_SYNC = "app.dazzit.player.action.SYNC"
+        private val REMOTE_OUTPUTS = setOf("Sending", "Casting")
         const val ACTION_PLAY_PAUSE = "app.dazzit.player.action.PLAY_PAUSE"
         const val ACTION_NEXT = "app.dazzit.player.action.NEXT"
         const val ACTION_PREV = "app.dazzit.player.action.PREV"
@@ -147,7 +148,8 @@ class PlaybackService : Service() {
 
     internal val systemControls = object : MediaSession.Callback() {
         override fun onPlay() {
-            if (PlaybackSessionBridge.currentSnapshot().route != "Sending") requestAudioFocusIfNeeded()
+            // Outputs that play elsewhere leave the phone's audio focus alone.
+            if (PlaybackSessionBridge.currentSnapshot().route !in REMOTE_OUTPUTS) requestAudioFocusIfNeeded()
             commandTarget().onPlayFromSession()
         }
         override fun onPause() {
@@ -405,7 +407,8 @@ class PlaybackService : Service() {
         publishSessionAndNotification(snapshot)
         if (snapshot.isPlaying) {
             acquirePlaybackWakeLock()
-            if (snapshot.route != "Sending") requestAudioFocusIfNeeded()
+            if (snapshot.route !in REMOTE_OUTPUTS) requestAudioFocusIfNeeded()
+            else if (snapshot.route == "Casting") abandonAudioFocus()
         } else {
             releasePlaybackWakeLock()
         }

@@ -363,7 +363,7 @@ class SmartLyricSyncManager(private val context: Context) {
                 require(currentUrl.startsWith("https://", ignoreCase = true)) {
                     "Only HTTPS model downloads are allowed."
                 }
-                val candidate = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                val candidate = app.dazzit.player.net.openHttp(URL(currentUrl)).apply {
                     instanceFollowRedirects = false
                     connectTimeout = 20_000
                     readTimeout = 45_000

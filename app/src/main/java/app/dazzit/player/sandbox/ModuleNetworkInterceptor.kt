@@ -261,7 +261,7 @@ class ModuleNetworkInterceptor(
             val clampedTimeout = timeoutSeconds.coerceIn(1L, ModuleUrlGuard.MAX_MODULE_TIMEOUT_SECONDS)
             val ssrfDns = object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {
-                    val addresses = Dns.SYSTEM.lookup(hostname)
+                    val addresses = app.dazzit.player.net.SecureDns.lookup(hostname)
                     val policy = policyProvider()
                     val normalized = ModuleUrlGuard.normalizeHost(hostname)
                     val isLocalDomain = normalized == "localhost" || normalized.endsWith(".local")

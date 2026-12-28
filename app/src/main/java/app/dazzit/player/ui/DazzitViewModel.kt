@@ -156,6 +156,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val audioProbe = AudioProbe(audioManager)
     private val localEngine = LocalAudioEngine(application, audioManager)
     private val smartDjVoice = SmartDjVoice(application)
+    internal val cast: app.dazzit.player.stream.cast.CastController by lazy {
+        app.dazzit.player.stream.cast.CastController(getApplication<Application>(), viewModelScope, castHost())
+    }
     val initialBootTab: PrimaryNavTab =
         PrimaryNavTab.entries.firstOrNull { it.name == settingsRepo.readInitialBootTabName() } ?: PrimaryNavTab.HOME
     private val statsRepo = ListeningStatsRepository(application)
@@ -426,7 +429,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             refreshActiveOutputDevice(autoApplyEq = true)
             val rules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
             val st = _uiState.value
-            if (!st.isPlaying && st.activeTrack != null) {
+            if (!st.isPlaying && st.activeTrack != null && !cast.active) {
                 val hasBt = addedDevices.any {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                         it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -453,7 +456,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             app.dazzit.player.hardware.DapDirectOutput.refreshRoute(getApplication(), audioManager)
             refreshActiveOutputDevice(autoApplyEq = true)
             val rules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
-            if (_uiState.value.isPlaying) {
+            if (_uiState.value.isPlaying && !cast.active) {
                 val lostBt = removedDevices.any {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                         it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -522,6 +525,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onFocusLost() {
             mainHandler.post {
+                if (cast.active) return@post
                 val state = _uiState.value
                 val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
                 if (state.settings.usbPolicy.release == UsbRelease.FOCUS) {
@@ -546,6 +550,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onBecomingNoisy() {
             mainHandler.post {
+                if (cast.active) return@post
                 val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
                 val allowPause = autoRules.pauseOnBtDisconnect || autoRules.pauseOnDacDisconnect || autoRules.pauseOnWiredDisconnect
                 if (allowPause && _uiState.value.isPlaying) {
@@ -740,7 +745,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
 
         override fun onOutputStatusChanged(status: OutputStatus) {
-            _uiState.update { it.copy(outputStatus = status) }
+            _uiState.update { it.copy(outputStatus = if (cast.active) OutputStatus.IDLE else status) }
             appendProbeLog("Fidelity label: $status")
         }
 
@@ -1121,6 +1126,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     init {
         app.dazzit.player.stream.DiscoveryFilter.load(application)
+        app.dazzit.player.net.SecureDns.failureListener = ::setTransientStatus
         runCatching { corePlayer.setObserver(observer) }
         runCatching { UiSoundEngine.init(application) }
         runCatching { app.dazzit.player.core.EasyEqPrefs.ensureLoaded(application) }
@@ -1357,6 +1363,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     override fun onCleared() {
+        app.dazzit.player.net.SecureDns.failureListener = null
+        cast.release()
         cancelStreamDeck()
         reconnect.close()
         stopDacIt()
@@ -1988,6 +1996,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 it.id == requested.id || (requested.videoId != null && it.videoId == requested.videoId)
             } ?: return setTransientStatus("Switch to Mixed to play online tracks")
         }
+        if (cast.active) return castTrack(track, history, switching)
         val route = outgoing.get()
         if (route?.closed == true) {
             setTransientStatus("Disconnect the offline receiver first.")
@@ -2667,7 +2676,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     }
                 },
                 onCompleted = { mainHandler.post {
-                    if (outgoing.get() != null) return@post
+                    if (outgoing.get() != null || cast.active) return@post
                     if (streamJob?.isActive == true) {
                         corePlayer.updatePlaybackState(PlaybackState.Stopped)
                         _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
@@ -3519,7 +3528,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun syncRecapStoryAudio(topStatId: String?, muted: Boolean, paused: Boolean) {
         val st = _uiState.value
         val existing = recapPreviewSession
-        val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || st.receiverSnapshot.listening
+        val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || cast.active ||
+            st.receiverSnapshot.listening
         val activeStream = streamJob?.isActive == true || songReader != null
         val nativeDsdActive = st.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW &&
             st.activeTrack?.codec?.isDsd() == true
@@ -3638,7 +3648,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         recapPreviewSession = null
         recapPreviewToken++
         val st = _uiState.value
-        val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || st.receiverSnapshot.listening
+        val remoteRouteActive = dacItRx.get() != null || outgoing.get() != null || cast.active ||
+            st.receiverSnapshot.listening
         val activeStream = streamJob?.isActive == true || songReader != null
         if (!remoteRouteActive && !activeStream) {
             localEngine.stop()
@@ -3732,7 +3743,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (!_uiState.value.allowsPlayback(track)) return
         val dur = snapshot.durationMs.coerceAtLeast(track.durationMs)
         val safePos = snapshot.positionMs.coerceIn(0L, dur.coerceAtLeast(snapshot.positionMs).coerceAtLeast(0L))
-        if (dacItRx.get() != null || outgoing.get() != null || _uiState.value.receiverSnapshot.listening) return
+        if (dacItRx.get() != null || outgoing.get() != null || cast.active ||
+            _uiState.value.receiverSnapshot.listening) return
         if (!autoPlay || track.uri == null) {
             restoredCheckpointPendingStartMs = snapshot.pendingRestorePosMs ?: safePos
             listening.begin(track, safePos)
@@ -3826,7 +3838,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             },
             onCompleted = {
                 mainHandler.post {
-                    if (outgoing.get() != null) return@post
+                    if (outgoing.get() != null || cast.active) return@post
                     if (streamJob?.isActive == true) {
                         corePlayer.updatePlaybackState(PlaybackState.Stopped)
                         _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
@@ -3855,6 +3867,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun togglePlayPause(bypassMechanicalGate: Boolean = false) {
         if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
         if (outgoing.get() != null) return toggleSenderPause()
+        if (cast.active && _uiState.value.activeTrack != null) return cast.togglePlayPause()
         if (!_uiState.value.isPlaying && restoreFromRecapForExplicitPlay()) return
         streamJob?.cancel()
         val state = _uiState.value
@@ -3965,7 +3978,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             smartMemory = smartMemory.recordEarlySkip(active, SmartAudioEngine.profileOf(active))
         }
 
-        if (active != null && state.isPlaying && !state.isMechanicalGatePending &&
+        if (active != null && state.isPlaying && !state.isMechanicalGatePending && !cast.active &&
             !state.settings.playerUiStyle.isMechanicalGateStyle && state.automixStatus.enabled &&
             state.playbackMode != PlaybackMode.REPEAT_ONE && !bypassMechanicalGate
         ) {
@@ -4130,6 +4143,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
             return
         }
+        if (cast.active) return cast.seekTo(positionMs)
         listening.flush()
         val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
         if (recapPreviewSession != null) {
@@ -4154,6 +4168,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun stopAndReset() {
+        cast.release()
         stopDacIt()
         stopStreamSender()
         streamJob?.cancel()
@@ -4667,6 +4682,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 route = when {
                     outgoing.get()?.let { it.playerRoute && !it.closed } == true -> "Sending"
                     dacItRx.get() != null -> "Receiving"
+                    cast.active -> "Casting"
                     else -> null
                 },
                 isPlaying = st.isPlaying,
@@ -6441,6 +6457,105 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         syncMediaSession(force = true)
     }
 
+    // ---- Casting to a UPnP speaker ----
+
+    private fun castTrack(track: LibraryTrack, history: Boolean, switching: Boolean) {
+        streamJob?.cancel()
+        cancelMechanicalGate()
+        restoredCheckpointPendingStartMs = null
+        resumeSource = null
+        listening.flush()
+        val before = _uiState.value
+        val previous = before.activeTrack
+        if (previous != null && previous.id != track.id) {
+            if (history) recordPlayHistoryTrack(previous)
+            maybeRememberCassetteSimulationPosition(previous, before.positionMs, before.durationMs)
+        }
+        cast.load(track, if (switching) before.positionMs else 0L, true)
+    }
+
+    private fun castHost() = object : app.dazzit.player.stream.cast.CastController.Host {
+        override val localOnly: Boolean get() = _uiState.value.localOnly
+
+        override fun castBegin(): app.dazzit.player.stream.cast.CastController.Start? {
+            val before = _uiState.value
+            if (dacItRx.get() != null || outgoing.get() != null || before.receiverSnapshot.listening) {
+                setTransientStatus("Disconnect DAC It! first")
+                return null
+            }
+            streamJob?.cancel()
+            renegotiationJob?.cancel()
+            if (corePlayer.currentPlaybackState() is PlaybackState.RenegotiatingHardware) {
+                corePlayer.abortRenegotiation()
+            }
+            cancelMechanicalGate()
+            abandonRecapPreview()
+            cancelStreamDeck()
+            permissionGeneration++
+            awaitingPermission = false
+            pendingNative = null
+            listening.flush()
+            smartDjVoice.stopSpeaking()
+            pcmReceiverOutput.stop()
+            songReader?.close()
+            songReader = null
+            localEngine.stop()
+            corePlayer.clearSource()
+            resumeSource = null
+            restoredCheckpointPendingStartMs = null
+            _uiState.update { it.copy(nativePrompt = false) }
+            return app.dazzit.player.stream.cast.CastController.Start(
+                track = before.activeTrack?.takeUnless { it.id.startsWith("peer:") },
+                positionMs = before.positionMs,
+                playing = before.isPlaying,
+            )
+        }
+
+        override fun localCopy(track: LibraryTrack): LibraryTrack? = localMatch(track)
+
+        override fun castShow(
+            track: LibraryTrack,
+            positionMs: Long,
+            durationMs: Long,
+            playing: Boolean,
+            buffering: Boolean,
+        ) {
+            val playback = when {
+                buffering -> PlaybackState.Buffering
+                playing -> PlaybackState.Playing(positionMs, durationMs)
+                else -> PlaybackState.Paused(positionMs)
+            }
+            val changed = _uiState.value.let { it.isPlaying != playing || it.activeTrack?.id != track.id }
+            corePlayer.updatePlaybackState(playback)
+            _uiState.update { it.copy(
+                activeTrack = track, durationMs = durationMs, positionMs = positionMs,
+                isPlaying = playing, playbackState = playback, isMiniplayerVisible = true,
+                outputStatus = OutputStatus.IDLE, outputFacts = null,
+            ) }
+            if (changed) discordClient.onPlaybackChanged(track, playing = playing, posMs = positionMs, durMs = durationMs)
+            syncMediaSession(force = changed)
+        }
+
+        override fun castTrackEnded() = onTrackFinished()
+
+        override fun castEnd(track: LibraryTrack?, positionMs: Long, message: String?) {
+            message?.let { setTransientStatus(it) }
+            if (track == null) return syncMediaSession(force = true)
+            // Not loaded locally yet: the next Play starts from here.
+            restoredCheckpointPendingStartMs = positionMs
+            listening.begin(track, positionMs)
+            val paused = PlaybackState.Paused(positionMs)
+            corePlayer.updatePlaybackState(paused)
+            _uiState.update { it.copy(
+                activeTrack = track, positionMs = positionMs, isPlaying = false, playbackState = paused,
+            ) }
+            syncMediaSession(force = true)
+            persistPlaybackCheckpoint(force = true)
+        }
+
+        override fun castMessage(message: String) = setTransientStatus(message)
+    }
+
     fun toggleSenderPause() {
         val session = outgoing.get() ?: return
         if (session.closed) return
@@ -6787,7 +6902,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     // ---- P5 BPA1 Streaming Receiver ----
 
     fun startStreamReceiver(controlPort: Int = 0, audioPort: Int = 0): Boolean {
-        if (dacItRx.get() != null || outgoing.get() != null) return false
+        if (dacItRx.get() != null || outgoing.get() != null || cast.active) return false
         val ok = receiverServer.start(controlPort, audioPort)
         if (ok) {
             abandonRecapPreview()

@@ -75,7 +75,7 @@ object JellyfinClient {
     ): Result<JellyfinAuthResult> = withContext(Dispatchers.IO) {
         runCatching {
             val root = baseUrl.trim().trimEnd('/')
-            val conn = (URL("$root/Users/AuthenticateByName").openConnection() as HttpURLConnection).apply {
+            val conn = app.dazzit.player.net.openHttp(URL("$root/Users/AuthenticateByName")).apply {
                 requestMethod = "POST"
                 connectTimeout = 10_000
                 readTimeout = 15_000
@@ -123,7 +123,7 @@ object JellyfinClient {
                 "&Fields=MediaSources,MediaStreams,PrimaryImageAspectRatio" +
                 "&SortBy=SortName&SortOrder=Ascending" +
                 "&StartIndex=${startIndex.coerceAtLeast(0)}&Limit=${limit.coerceIn(1, 500)}"
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val conn = app.dazzit.player.net.openHttp(URL(url)).apply {
                 requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 20_000

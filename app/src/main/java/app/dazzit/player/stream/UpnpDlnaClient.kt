@@ -114,7 +114,7 @@ object UpnpDlnaClient {
     }
 
     private fun fetchDeviceDescription(locationUrl: String, usn: String): UpnpMediaServer? {
-        val conn = (URL(locationUrl).openConnection() as HttpURLConnection).apply {
+        val conn = app.dazzit.player.net.openHttp(URL(locationUrl)).apply {
             requestMethod = "GET"
             connectTimeout = 4_000
             readTimeout = 4_000
@@ -165,7 +165,7 @@ object UpnpDlnaClient {
                 </s:Envelope>
             """.trimIndent()
 
-            val conn = (URL(server.contentDirectoryControlUrl).openConnection() as HttpURLConnection).apply {
+            val conn = app.dazzit.player.net.openHttp(URL(server.contentDirectoryControlUrl)).apply {
                 requestMethod = "POST"
                 doOutput = true
                 connectTimeout = 6_000

@@ -66,7 +66,7 @@ object SandboxedModuleMedia {
                 throw ModuleSecurityException(403, initialCheck.blockCode, initialCheck.reason)
             }
 
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val conn = app.dazzit.player.net.openHttp(URL(currentUrl)).apply {
                 instanceFollowRedirects = false
                 requestMethod = currentMethod
                 connectTimeout = 6_000

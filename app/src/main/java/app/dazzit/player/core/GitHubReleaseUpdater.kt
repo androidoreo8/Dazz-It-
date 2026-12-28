@@ -142,7 +142,7 @@ object GitHubReleaseUpdater {
             } else {
                 "https://api.github.com/repos/$slug/releases?per_page=50"
             }
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            val conn = app.dazzit.player.net.openHttp(URL(url)).apply {
                 requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 12_000

@@ -1011,7 +1011,7 @@ internal object SpotifyClient {
 
     private fun openJsonGet(rawUrl: String, headers: Map<String, String>): JSONObject {
         require(isAllowedSpotifyApiUrl(rawUrl)) { "Blocked non-allowlisted Spotify endpoint" }
-        val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+        val conn = app.dazzit.player.net.openHttp(URL(rawUrl)).apply {
             requestMethod = "GET"
             instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS
@@ -1039,7 +1039,7 @@ internal object SpotifyClient {
     ): JSONObject {
         require(isAllowedSpotifyApiUrl(rawUrl)) { "Blocked non-allowlisted Spotify endpoint" }
         val payloadBytes = body.toByteArray(Charsets.UTF_8)
-        val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+        val conn = app.dazzit.player.net.openHttp(URL(rawUrl)).apply {
             requestMethod = method
             doOutput = true
             instanceFollowRedirects = false
@@ -1070,7 +1070,7 @@ internal object SpotifyClient {
         headers: Map<String, String>,
     ): ByteArray {
         require(isAllowedSpotifyApiUrl(rawUrl)) { "Blocked non-allowlisted Spotify endpoint" }
-        val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+        val conn = app.dazzit.player.net.openHttp(URL(rawUrl)).apply {
             requestMethod = "POST"
             doOutput = true
             instanceFollowRedirects = false

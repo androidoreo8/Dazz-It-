@@ -467,7 +467,7 @@ object SubsonicClient {
     private fun JsonObject.floatVal(key: String): Float? = (this[key] as? JsonPrimitive)?.floatOrNull
 
     private fun getRawJson(urlStr: String): String {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+        val conn = app.dazzit.player.net.openHttp(URL(urlStr)).apply {
             requestMethod = "GET"
             connectTimeout = 8_000
             readTimeout = 10_000

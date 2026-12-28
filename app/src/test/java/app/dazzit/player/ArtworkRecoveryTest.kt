@@ -83,15 +83,17 @@ class ArtworkRecoveryTest {
         assertDominantChannel(rockArt!!.bitmap.getPixel(2, 2), expectedRed = true)
         assertDominantChannel(jazzArt!!.bitmap.getPixel(2, 2), expectedBlue = true)
 
-        val cacheFilesBefore = File(ctx.cacheDir, "artwork_cache").listFiles()?.toSet().orEmpty()
-        assertEquals("Each folder track must get its own disk cache entry", 2, cacheFilesBefore.size)
+        // One track may own several sizes, all sharing its prefix.
+        fun cachedTracks() = File(ctx.cacheDir, "artwork_cache").listFiles().orEmpty()
+            .mapTo(HashSet()) { it.name.substringBefore('_') }
+        val cachedBefore = cachedTracks()
+        assertEquals("Each folder track must get its own disk cache entry", 2, cachedBefore.size)
 
         // Replace Rock cover and invalidate ONLY Rock URI; Jazz cache must stay intact.
         rockCover.writeBytes(solidPng(Color.GREEN))
         ArtworkLoader.invalidateUri(ctx, rockUri)
 
-        val cacheFilesAfterInvalidation = File(ctx.cacheDir, "artwork_cache").listFiles()?.toSet().orEmpty()
-        assertEquals("Invalidating one URI must leave the other folder's cache file intact", 1, cacheFilesAfterInvalidation.size)
+        assertEquals("Invalidating one URI must leave the other folder's cache files intact", 1, cachedTracks().size)
 
         val rockReloaded = ArtworkLoader.loadBitmapWithAccent(ctx, rockUri, 0)
         val jazzReloaded = ArtworkLoader.loadBitmapWithAccent(ctx, jazzUri, 0)

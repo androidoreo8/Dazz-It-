@@ -72,6 +72,7 @@ object SquigLinkCrawler {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(app.dazzit.player.net.SecureDns)
             .connectTimeout(7, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .followRedirects(false)

@@ -61,6 +61,7 @@ object SettingsSearchEngine {
         IndexedSetting("auto_pause_resume", "Auto Pause / Resume", "Respond to wired, Bluetooth & DAC disconnect", SettingsCategory.PLAYER_UI, listOf("auto pause", "auto resume", "bluetooth", "wired", "disconnect", "headphone")),
 
         // AUDIO & DAC
+        IndexedSetting("cast_speakers", "Cast to speaker", "Play on a UPnP or DLNA speaker or receiver", SettingsCategory.AUDIO_DAC, listOf("cast", "upnp", "dlna", "speaker", "receiver", "renderer", "wireless")),
         IndexedSetting("usb_dac_probe", "USB DAC Probe", "Inspect connected USB DAC sample rates & formats", SettingsCategory.AUDIO_DAC, listOf("usb", "dac", "probe", "bit-perfect", "exclusive", "direct", "sample rate"), SettingsSearchAction.OPEN_USB_PROBE),
         IndexedSetting("gapless", "Gapless Playback", "Stream consecutive same-format tracks with zero gap", SettingsCategory.AUDIO_DAC, listOf("gapless", "seamless", "continuous", "zero gap")),
         IndexedSetting("replaygain", "ReplayGain", "Normalize loudness using Track / Album / Auto tags", SettingsCategory.AUDIO_DAC, listOf("replaygain", "loudness", "normalize", "gain", "volume")),
@@ -90,6 +91,7 @@ object SettingsSearchEngine {
         IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),
         IndexedSetting("quality_upgrade", "Seamless Quality Upgrade (Pidazz It!)", "Find lossless or higher-quality addon matches", SettingsCategory.STREAMING, listOf("upgrade", "quality", "pidazz", "lossless", "addon", "flac", "serein", "qobuz", "tidal")),
         IndexedSetting("merge_stats", "Merge Listening Stats", "Combine local and streaming play counts", SettingsCategory.STREAMING, listOf("stats", "merge", "scrobble", "last.fm", "discord", "history")),
+        IndexedSetting("secure_dns", "Secure DNS", "Encrypt DNS lookups", SettingsCategory.STREAMING, listOf("dns", "doh", "https", "privacy", "cloudflare", "quad9", "adguard")),
         IndexedSetting("recent_limit", "Streaming Recently Added Limit", "Cap number of recent online tracks shown", SettingsCategory.STREAMING, listOf("recent", "limit", "streaming", "added")),
 
         // ADVANCED

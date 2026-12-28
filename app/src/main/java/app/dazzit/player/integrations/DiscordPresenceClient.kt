@@ -242,6 +242,7 @@ class EncryptedDiscordTokenStore(context: Context) {
 class DiscordPresenceClient(
     context: Context,
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(app.dazzit.player.net.SecureDns)
         .connectTimeout(10, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)
         .build(),

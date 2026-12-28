@@ -27,6 +27,7 @@ object CloudflareLeaderboardClient {
 
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(app.dazzit.player.net.SecureDns)
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()

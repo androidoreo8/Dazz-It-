@@ -19,6 +19,7 @@ import java.util.concurrent.TimeUnit
  */
 class WidditWebSocketRelay(
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .dns(app.dazzit.player.net.SecureDns)
         .pingInterval(20, TimeUnit.SECONDS)
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS)

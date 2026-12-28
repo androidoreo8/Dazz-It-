@@ -1888,6 +1888,14 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                    // The status message uses the same spot, so the banner steps aside for it.
+                    if (uiState.transientStatus.isNullOrBlank()) app.dazzit.player.ui.components.CastBanner(
+                        vm = vm,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
                     app.dazzit.player.ui.components.CustomVolumeHudOverlay(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -1944,6 +1952,7 @@ class MainActivity : ComponentActivity() {
                         uiState.sendingTrack != null || uiState.receiverSnapshot.listening || uiState.reconnectStatus != null),
                     stopStream = vm::leaveStreamForWiddit,
                     offlineContent = { app.dazzit.player.ui.components.OfflinePanel(uiState, vm) },
+                    speakerContent = { app.dazzit.player.ui.components.CastSpeakerSection(vm, autoSearch = true) },
                             outputStatus = uiState.outputStatus,
                             currentTrack = uiState.activeTrack,
                             widditState = widditState,

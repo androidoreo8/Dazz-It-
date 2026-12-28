@@ -52,6 +52,10 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Dazzit">
+        <provider
+            android:name=".net.NetworkInitProvider"
+            android:authorities="${applicationId}.networkinit"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -217,7 +217,7 @@ internal object DeezerPlaylistApi {
     private suspend fun httpGet(url: String): String = withContext(Dispatchers.IO) {
         val target = URL(url)
         require(target.protocol == "https" && target.host == HOST)
-        val connection = target.openConnection() as HttpURLConnection
+        val connection = app.dazzit.player.net.openHttp(target)
         try {
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
