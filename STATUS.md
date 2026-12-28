@@ -1,6 +1,6 @@
 # Status
 
-## Next build after 141
+## v1.0.16-nightly.1 (142)
 
 Eligible local MixxIt! playback can prepare a second deck after 10 seconds. Weak DAPs, deep performance, strict relock and exclusive outputs retain conservative timing. Pending queue candidates are checked every 500 ms before blending. A failed early open gets one normal outro retry. Local debug assembly and project checks passed. Test queue edits, decoder startup stalls, battery use and Next latency on physical devices before claiming a measured improvement. Streaming overlap remains open.
 
