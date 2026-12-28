@@ -956,7 +956,7 @@ mod tests {
             .collect();
         assert_eq!(&samples[..2], &[0.5, 0.0]);
         assert_eq!(&samples[16..], &[0.0, 0.5]);
-        for pair in samples.chunks_exact(2) {
+        for pair in samples.as_chunks::<2>().0 {
             assert!((pair[0].powi(2) + pair[1].powi(2) - 0.25).abs() < 1e-6);
         }
         assert_eq!(transition.phase(), AutoMixPhase::PostMixHandoff);

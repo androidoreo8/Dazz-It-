@@ -1,6 +1,6 @@
 # Next Phase Backlog (Post-Testing Handoff)
 
-## Test build 146 — unfinished or unverified
+## Test build 147 — unfinished or unverified
 
 - MixxIt!: verify real AAC/Opus and local transitions, manual Next, beat timing, tempo tails, offline switching during a blend, DAC relock and fallback. Confirm which deck operations remain on Android before claiming full Rust ownership.
 - Spotify: test remote reorder, removal and additions on a disposable writable playlist; check refresh, restart and failed download recovery. Duplicate or unverifiable rows are blocked. Failed retries are session-only.

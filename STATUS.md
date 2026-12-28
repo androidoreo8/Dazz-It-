@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.16-nightly.6 (147) — test build
+
+Build 146 failed CI on one new Clippy lint in a MixxIt! test (rustup stable moved to 1.101), so it never got APKs. Fixed it; `scripts/check.sh` passes locally with 167 Rust tests. Build 146 had already passed both APK builds and Android unit tests in CI. Same app code otherwise. Hardware listening, USB relock, live Spotify writes and frame rates remain unverified.
+
 ## v1.0.16-nightly.5 (146) — test build
 
 See docs/NEXT-PHASE-HANDOFF.md for open work. First integration compile flagged the Local search icon lambda; corrected for the release build. CI and hardware validation pending.
