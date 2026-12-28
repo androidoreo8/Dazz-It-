@@ -166,6 +166,8 @@ data class DazzitUiState(
     val rustCoreHello: String = "",
     val savedSongCount: Int = 0,
     val savedTracks: List<LibraryTrack> = emptyList(),
+    /** Online songs that playlists and pins refer to (see LinkedTrackStore). */
+    val linkedTracks: List<LibraryTrack> = emptyList(),
     val youtubeLikedTracks: List<LibraryTrack> = emptyList(),
     val appUpdate: AppUpdateState = AppUpdateState(),
     val metadataConflicts: List<MetadataCoverConflict> = emptyList(),

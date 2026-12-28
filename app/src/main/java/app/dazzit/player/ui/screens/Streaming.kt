@@ -372,6 +372,7 @@ internal fun MusicHomeFeedList(
     batchSelection: BatchTrackSelectionState = rememberBatchTrackSelectionState(),
     onDisplayedSongsChanged: (List<LibraryTrack>) -> Unit = {},
     modifier: Modifier = Modifier,
+    topContent: (@Composable () -> Unit)? = null,
 ) {
     val vm = playerModel()
     val activity = LocalActivity.current as? ComponentActivity
@@ -563,6 +564,14 @@ internal fun MusicHomeFeedList(
     }
 
     val homeListState = rememberLazyListState()
+    // A row added above the hero would otherwise sit just off screen.
+    LaunchedEffect(topContent != null) {
+        if (topContent != null && homeListState.firstVisibleItemIndex <= 1 &&
+            homeListState.firstVisibleItemScrollOffset == 0
+        ) {
+            homeListState.scrollToItem(0)
+        }
+    }
 
     BrowseList(
         state = homeListState,
@@ -581,6 +590,7 @@ internal fun MusicHomeFeedList(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // TOP 65% VIEWPORT: Swipeable Recommendation Card with Progressive Bottom Alpha Fade
+        if (topContent != null) item(key = "home_speed_dial") { topContent() }
         item(key = "home_soundscape_hero") {
             Box(
                 modifier = Modifier

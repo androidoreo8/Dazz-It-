@@ -172,7 +172,7 @@ private fun song(id: String, title: String, artist: String, album: String, ms: L
     )
 }
 
-internal fun parseTrackNodes(data: JSONObject): List<LibraryTrack> {
+internal fun parseTrackNodes(data: JSONObject, limit: Int = 50): List<LibraryTrack> {
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
@@ -195,7 +195,7 @@ internal fun parseTrackNodes(data: JSONObject): List<LibraryTrack> {
             ms = objects(row).map { duration(it.optString("text")) }.firstOrNull { it > 0 } ?: 0,
             art = art,
         )
-    }.distinctBy { it.id }.take(50).toList()
+    }.distinctBy { it.id }.take(limit).toList()
 }
 
 internal fun parsePrimaryArtist(query: String, data: JSONObject): YoutubeArtistResult? {

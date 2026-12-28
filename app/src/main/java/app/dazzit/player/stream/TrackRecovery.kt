@@ -17,7 +17,7 @@ internal fun recoveryDownloadTarget(source: LibraryTrack, savedId: String?): Lib
 }
 
 internal fun LibraryTrack.needsMatch(unavailable: Set<String>, savedId: String?): Boolean =
-    (videoId != null || id.startsWith("spotify:")) && uri == null &&
+    (videoId != null || isCatalogOnlyTrackId(id)) && uri == null &&
         (id in unavailable || if (savedId != null) savedId in unavailable
             else streamUnavailable || videoId in unavailable)
 

@@ -54,6 +54,12 @@ data class SpotifySyncedPlaylist(
     val tracks: List<SpotifyTrackItem> = emptyList(),
 )
 
+internal data class SpotifyImportedPlaylist(
+    val name: String,
+    val tracks: List<SpotifyTrackItem>,
+    val truncated: Boolean,
+)
+
 internal data class SpotifyProfile(
     val userId: String? = null,
     val displayName: String? = null,
@@ -482,6 +488,77 @@ internal object SpotifyClient {
             val webJson = openJsonGet(url, headers = buildSpotifyAuthHeaders(accessToken, clientToken))
             parseWebApiPlaylistTracksJson(webJson)
         }.getOrDefault(emptyList())
+    }
+
+    /**
+     * One playlist by id, all pages, for link import. Unlike account sync this reports failures
+     * instead of returning an empty list.
+     */
+    fun fetchPlaylistForImport(
+        accessToken: String,
+        clientToken: String?,
+        playlistId: String,
+        maxTracks: Int,
+        checkActive: () -> Unit,
+    ): SpotifyImportedPlaylist {
+        require(playlistId.matches(Regex("[A-Za-z0-9]{1,64}"))) { "Bad Spotify playlist id" }
+        var name = ""
+        var total = 0
+        val tracks = mutableListOf<SpotifyTrackItem>()
+        try {
+            var offset = 0
+            while (tracks.size < maxTracks) {
+                checkActive()
+                val playlist = executePathfinderQuery(
+                    accessToken = accessToken,
+                    clientToken = clientToken,
+                    operationName = "fetchPlaylist",
+                    sha256Hash = HASH_FETCH_PLAYLIST,
+                    variables = JSONObject()
+                        .put("uri", "spotify:playlist:$playlistId")
+                        .put("offset", offset)
+                        .put("limit", 100)
+                        .put("enableWatchFeedEntrypoint", false),
+                )
+                val content = playlist.optJSONObject("data")?.optJSONObject("playlistV2")
+                    ?.also { name = name.ifBlank { it.optString("name") } }
+                    ?.optJSONObject("content") ?: break
+                val rows = content.optJSONArray("items")?.length() ?: 0
+                if (rows == 0) break
+                total = content.optInt("totalCount", offset + rows)
+                tracks += parsePathfinderPlaylistTracksJson(playlist)
+                offset += rows
+                if (offset >= total) break
+            }
+        } catch (e: SpotifySessionExpiredException) {
+            throw e
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            tracks.clear()
+        }
+        if (tracks.isEmpty()) {
+            val base = "https://api.spotify.com/v1/playlists/$playlistId"
+            val headers = buildSpotifyAuthHeaders(accessToken, clientToken)
+            checkActive()
+            name = name.ifBlank { openJsonGet("$base?fields=name", headers).optString("name") }
+            var offset = 0
+            while (tracks.size < maxTracks) {
+                checkActive()
+                val page = openJsonGet("$base/items?offset=$offset&limit=100", headers)
+                val rows = page.optJSONArray("items")?.length() ?: 0
+                if (rows == 0) break
+                total = page.optInt("total", offset + rows)
+                tracks += parseWebApiPlaylistTracksJson(page)
+                offset += rows
+                if (offset >= total) break
+            }
+        }
+        return SpotifyImportedPlaylist(
+            name = name,
+            tracks = tracks.distinctBy { it.spotifyId }.take(maxTracks),
+            truncated = total > maxTracks,
+        )
     }
 
     internal fun parseWebApiPlaylistsJson(json: JSONObject): List<SpotifySyncedPlaylist> {

@@ -126,7 +126,7 @@ internal class StorageCommands(
     }
 
     private fun matchForDownload(track: LibraryTrack): LibraryTrack? {
-        if (!track.id.startsWith("spotify:") || !track.videoId.isNullOrBlank()) return track
+        if (!app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) || !track.videoId.isNullOrBlank()) return track
         val session = musicLogin.session
         val candidates = catalogue("${track.title} ${track.artist}".trim(), session)
         for (candidate in rankedMatches(track, candidates).take(3)) {

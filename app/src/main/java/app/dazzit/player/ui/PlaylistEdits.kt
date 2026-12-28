@@ -34,6 +34,25 @@ internal class PlaylistEdits(
         }
     }
 
+    /** A new playlist for ids that are already resolvable; the library queue isn't touched. */
+    fun importPlaylist(name: String, trackIds: List<String>) {
+        val clean = name.trim().ifEmpty { "Imported Playlist" }
+        val imported = CustomPlaylist(
+            id = "pl_${System.currentTimeMillis()}_${clean.hashCode()}",
+            name = clean,
+            trackIds = trackIds.distinct(),
+        )
+        change { it.copy(customPlaylists = listOf(imported) + it.customPlaylists) }
+    }
+
+    fun appendTrackIds(playlistId: String, trackIds: List<String>) {
+        change { state ->
+            state.copy(customPlaylists = state.customPlaylists.map { pl ->
+                if (pl.id == playlistId) pl.copy(trackIds = (pl.trackIds + trackIds).distinct()) else pl
+            })
+        }
+    }
+
     fun renamePlaylist(playlistId: String, newName: String) {
         val clean = newName.trim()
         if (clean.isEmpty()) return

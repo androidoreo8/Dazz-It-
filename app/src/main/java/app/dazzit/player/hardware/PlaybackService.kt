@@ -255,9 +255,18 @@ class PlaybackService : Service() {
         }
     }
 
+    // Choosing or clearing the quick-add playlist changes what that button does.
+    private val quickAddChanged = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == app.dazzit.player.data.SpeedDial.PREF_QUICK_ADD) {
+            publication.reset()
+            applySnapshot(PlaybackSessionBridge.currentSnapshot())
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
         PlaybackDiagnosticsLog.init(this)
+        app.dazzit.player.data.SpeedDial.prefs(this).registerOnSharedPreferenceChangeListener(quickAddChanged)
         PlayerControls.prefs(this).registerOnSharedPreferenceChangeListener(shortcutsChanged)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -339,6 +348,7 @@ class PlaybackService : Service() {
     override fun onDestroy() {
         PlaybackDiagnosticsLog.record("PlaybackService.onDestroy", "fg=$isForegroundStarted")
         PlayerControls.prefs(this).unregisterOnSharedPreferenceChangeListener(shortcutsChanged)
+        app.dazzit.player.data.SpeedDial.prefs(this).unregisterOnSharedPreferenceChangeListener(quickAddChanged)
         PlaybackSessionBridge.attachService(null)
         PlaybackOwner.serviceDestroyed()
         artworkJob?.cancel()
@@ -435,8 +445,10 @@ class PlaybackService : Service() {
             AndroidPlaybackState.Builder()
                 .setActions(actions)
                 .apply {
+                    val hasQuickAdd = app.dazzit.player.data.SpeedDial.load(this@PlaybackService).quickAddId != null
                     PlayerControls.actions(this@PlaybackService).forEach {
-                        addCustomAction("dock." + it.id, it.label, PlaybackNotificationFactory.shortcutIcon(it.id))
+                        addCustomAction("dock." + it.id, PlaybackShortcutRouter.label(it.id, it.label, hasQuickAdd),
+                            PlaybackNotificationFactory.shortcutIcon(it.id))
                     }
                 }
                 .setState(
