@@ -1737,6 +1737,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         switching: Boolean,
         bypassMechanicalGate: Boolean = false,
         remotePosition: Long = 0L,
+        queueAdvance: Boolean = false,
     ) {
         val route = outgoing.get()
         if (route?.closed == true) {
@@ -1799,6 +1800,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     val tail = state.upNextQueue.filter { (it.videoId == null) == (track.videoId == null) }
                     state.copy(upNextQueue = tail, smartDjUpcoming = tail)
                 }
+            }
+            if (queueAdvance && reader != null && chosen.cueStartMs == 0L &&
+                automixBridge.isEnabled() && app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(getApplication()) &&
+                reader.introCueMs in 1L..(chosen.durationMs - 2_000L) && resumeSource == null
+            ) {
+                resumeSource = chosen.id to reader.introCueMs
             }
             playPrepared(chosen, history, reader, bypassMechanicalGate)
         }
@@ -4052,8 +4059,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             direction = 1,
             reason = if (manual) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE,
         )
-        selectTrackAndPlay(next.track, recordInHistory = next.origin != Origin.REPEAT,
-            bypassMechanicalGate = bypassMechanicalGate)
+        choose(next.track, history = next.origin != Origin.REPEAT, switching = false,
+            bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT)
     }
 
     private fun markQueueStopped() {

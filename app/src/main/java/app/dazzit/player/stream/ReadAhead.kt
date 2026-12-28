@@ -44,6 +44,7 @@ internal class ReadAhead(
     private val fetch: (Long, Int) -> ByteArray,
     private val discard: () -> Unit,
 ) : Closeable {
+    var introCueMs: Long = 0L
     private val lock = Object()
     private val disk = RandomAccessFile(file, "rw")
     private val ready = BooleanArray(((length + BLOCK - 1) / BLOCK).toInt())

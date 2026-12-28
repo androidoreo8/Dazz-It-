@@ -2,9 +2,9 @@
 
 ## Design fixes and P0 progress on 81e8e44
 
-Follow-up on e9baab2. See docs/DESIGN-COMPLIANCE-AUDIT.md for UI coverage. Added local cue caching with revision checks, native silence edge analysis, phrase snapping, stateful Rust tempo stretching, rate policy and mix fidelity reporting. Android still coordinates local deck playback. Progressive stream playback now warms up to 512 KiB for the queue preview at 75% or 35 seconds remaining, whichever comes first. Reuse requires the same stream URL. Full-download mode is unchanged. Stream cue analysis, live overlap, manual Next emergency fade and full native deck handoff remain open. Do not mark P0 complete or advance to lockscreen work yet.
+Follow-up on e9baab2. See docs/DESIGN-COMPLIANCE-AUDIT.md for UI coverage. Added local cue caching with revision checks, native silence edge analysis, phrase snapping, stateful Rust tempo stretching, rate policy and mix fidelity reporting. Android still coordinates local deck playback. Progressive stream playback now warms up to 512 KiB for the queue preview at 75% or 35 seconds remaining, whichever comes first. Reuse requires the same stream URL. Full-download mode is unchanged. Rust now scans the warmed prefix for the first audible window with a 60 ms lead-in. Queue advances can use this cue when silence skipping is on and no resume position exists. Unsupported or incomplete prefixes fall back to normal playback. Verified with synthetic PCM only. Real AAC and WebM/Opus streams, live overlap, manual Next emergency fade and full native deck handoff remain open. Do not mark P0 complete or advance to lockscreen work yet.
 
-Verified scripts/check.sh (162 Rust tests), arm64 native build and generated bindings, 493 Android tests and assembleDebug. No device frame measurements, live listening, USB relock or Surfans wheel verification in this pass.
+Verified scripts/check.sh (163 Rust tests), arm64 native build and generated bindings, 493 Android tests and assembleDebug. No device frame measurements, live listening, USB relock or Surfans wheel verification in this pass.
 
 ## Design review at 81e8e44
 

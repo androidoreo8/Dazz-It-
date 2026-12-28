@@ -1910,3 +1910,8 @@ impl AutomixDualDeck {
 pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {
     crate::mix_cues::analyze_mix_edges(fd)
 }
+
+#[uniffi::export]
+pub fn analyze_stream_intro(bytes: Vec<u8>) -> Option<u64> {
+    crate::mix_cues::stream_intro(bytes)
+}

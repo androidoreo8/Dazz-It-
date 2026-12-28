@@ -32,10 +32,13 @@ internal fun streamCueDue(positionMs: Long, durationMs: Long): Boolean =
     durationMs > 0 && positionMs in 1L until durationMs &&
         durationMs - positionMs <= maxOf(35_000L, durationMs / 4)
 
-internal class StreamIntro(val url: String, val length: Long, val bytes: ByteArray)
+internal class StreamIntro(val url: String, val length: Long, val bytes: ByteArray, val cueMs: Long)
 
 internal fun warmIntro(stream: Stream): StreamIntro? =
-    range(stream.url, 0, 8 * BLOCK)?.let { (length, bytes) -> StreamIntro(stream.url, length, bytes) }
+    range(stream.url, 0, 8 * BLOCK)?.let { (length, bytes) ->
+        val cue = runCatching { uniffi.dazzit_core.analyzeStreamIntro(bytes)?.toLong() }.getOrNull()
+        StreamIntro(stream.url, length, bytes, cue ?: 0L)
+    }
 
 internal fun openRanges(
     stream: Stream,
@@ -54,5 +57,5 @@ internal fun openRanges(
         val response = range(stream.url, start, count)
         if (response == null || response.first != length) throw IOException("Range unavailable")
         response.second
-    }, { temp.deleteRecursively() })
+    }, { temp.deleteRecursively() }).also { it.introCueMs = warm?.cueMs ?: 0L }
 }
