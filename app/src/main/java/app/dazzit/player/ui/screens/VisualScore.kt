@@ -12,7 +12,6 @@ import uniffi.dazzit_core.VisualScan
 private data class ScanKey(val id: String, val uri: String, val duration: Long, val density: Float)
 private object LastScore {
     @Volatile var cached: Pair<ScanKey, List<VisualNote>>? = null
-    val worker = Dispatchers.Default.limitedParallelism(1)
 }
 
 @Composable
@@ -28,7 +27,7 @@ private fun localScore(track: LibraryTrack?, density: Float): List<VisualNote> {
     var score by remember(key) { mutableStateOf(LastScore.cached?.takeIf { it.first == key }?.second.orEmpty()) }
     LaunchedEffect(key) {
         if (score.isNotEmpty()) return@LaunchedEffect
-        score = withContext(LastScore.worker) {
+        score = withContext(app.dazzit.player.core.QuietWork) {
             try {
                 resolver.openFileDescriptor(uri, "r")?.use { fd ->
                     val scan = VisualScan(fd.fd)

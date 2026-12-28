@@ -1017,10 +1017,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    val playerSettled = remember { mutableStateOf(false) }
+                    val playerCovers = remember { { isPlayerExpanded && playerSettled.value } }
                     CompositionLocalProvider(
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
                         LocalPopupHost provides androidx.compose.ui.platform.LocalView.current,
+                        app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
@@ -1044,7 +1047,8 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             // Only the foreground player moves. Never scale the destination.
-                            .graphicsLayer { alpha = splashContentAlpha },
+                            // A fully open player hides everything here, so the screen behind it costs nothing.
+                            .graphicsLayer { alpha = if (playerCovers()) 0f else splashContentAlpha },
                     ) {
                     app.dazzit.player.ui.components.PixelWorkspace(xmbPageIndex) {
                     NavHost(
@@ -1608,6 +1612,14 @@ class MainActivity : ComponentActivity() {
                                 sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                             }
                         }
+                        LaunchedEffect(transition) {
+                            androidx.compose.runtime.snapshotFlow {
+                                transition.currentState == androidx.compose.animation.EnterExitState.Visible &&
+                                    transition.targetState == androidx.compose.animation.EnterExitState.Visible &&
+                                    !transition.isRunning && sheetDragOffsetY.value == 0f
+                            }.collect { playerSettled.value = it }
+                        }
+                        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { playerSettled.value = false } }
                         val dismissProgress = (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
                         val sheetShape = app.dazzit.player.ui.hig.ContinuousRoundedShape(sheetRadiusDp)

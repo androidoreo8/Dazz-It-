@@ -87,6 +87,7 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -212,6 +213,7 @@ fun Wall3DLibraryStage(
     val latestFirstTapInstaPlay by rememberUpdatedState(firstTapInstaPlay)
     val latestMotion by rememberUpdatedState(motion)
     val latestConfig by rememberUpdatedState(safeConfig)
+    val playerCovers = app.dazzit.player.ui.components.LocalPlayerCovers.current
 
     LaunchedEffect(selectedIdx, motion.enabled, visibleCount) {
         val target = selectedIdx
@@ -385,6 +387,10 @@ fun Wall3DLibraryStage(
             var prevRotX = rotX
             var prevZoom = motionZoom
             while (true) {
+                if (playerCovers()) {
+                    snapshotFlow { playerCovers() }.first { !it }
+                    lastNanos = 0L
+                }
                 withFrameNanos { nanos ->
                     val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     lastNanos = nanos
@@ -889,48 +895,50 @@ fun Wall3DLibraryStage(
                 val wallY = (r - centerRow) * cellPx + panY
 
                 val lift = pickupAnim.value
-                val cosY = cos(Math.toRadians((baseWallTiltY + rotY).toDouble())).toFloat()
-                val cosX = cos(Math.toRadians((rotX + camShakePitch).toDouble())).toFloat()
-                val shakeXPx = with(density) { camShakeX.dp.toPx() }
-                val shakeYPx = with(density) { camShakeY.dp.toPx() }
-                val startX = wallX * effectiveZoom * cosY + shakeXPx
-                val startY = wallY * effectiveZoom * cosX + shakeYPx
+                // The gentle hover never stops, so it is read while drawing only. Reading it here would
+                // rebuild the whole wall every frame for as long as a cover is lifted.
+                val hoverPose: () -> WallHoverPose = {
+                    val rise = pickupAnim.value
+                    val time = if (deepPerf) null else simTimeSec
+                    val cosY = cos(Math.toRadians((baseWallTiltY + rotY).toDouble())).toFloat()
+                    val cosX = cos(Math.toRadians((rotX + camShakePitch).toDouble())).toFloat()
+                    val dp = density.density
+                    val startX = wallX * effectiveZoom * cosY + camShakeX * dp
+                    val startY = wallY * effectiveZoom * cosX + camShakeY * dp
 
-                val maxHoverScale = ((maxWidthPx * 0.42f) / tilePx).coerceIn(1.22f, 2.05f)
-                val targetHoverScale = max(1.42f, min(effectiveZoom * 1.24f, maxHoverScale)).coerceAtMost(maxHoverScale)
-                val hoveredHalfPx = (tilePx * targetHoverScale) * 0.5f
-                val targetRightX = (maxWidthPx * 0.24f).coerceIn(
-                    0f,
-                    (maxWidthPx * 0.5f - hoveredHalfPx - with(density) { 16.dp.toPx() }).coerceAtLeast(0f),
-                )
-                val targetRightY = -with(density) { 4.dp.toPx() }
-
-                val pluckArcPx = sin(lift * PI.toFloat()) * with(density) { 18.dp.toPx() }
-                val hoverBobYPx = if (!deepPerf) sin(simTimeSec * 2.1f) * with(density) { 4.5.dp.toPx() } * lift else 0f
-                val hoverDriftXPx = if (!deepPerf) cos(simTimeSec * 1.4f) * with(density) { 2.5.dp.toPx() } * lift else 0f
-                val curX = startX + (targetRightX - startX) * lift + hoverDriftXPx
-                val curY = startY + (targetRightY - startY) * lift - pluckArcPx + hoverBobYPx
-
-                val curScale = effectiveZoom + (targetHoverScale - effectiveZoom) * lift +
-                    sin(lift * PI.toFloat()) * 0.10f
-                val hoverPitch = (if (!deepPerf) cos(simTimeSec * 1.9f) * 2.4f * lift else 0f) + sin(lift * PI.toFloat()) * 7.5f
-                val hoverYaw = if (!deepPerf) sin(simTimeSec * 1.25f) * 3.0f * lift else 0f
-                val hoverRoll = (if (!deepPerf) sin(simTimeSec * 1.6f) * 1.8f * lift else 0f) - sin(lift * PI.toFloat()) * 3.2f
+                    val maxHoverScale = ((maxWidthPx * 0.42f) / tilePx).coerceIn(1.22f, 2.05f)
+                    val targetHoverScale = max(1.42f, min(effectiveZoom * 1.24f, maxHoverScale)).coerceAtMost(maxHoverScale)
+                    val hoveredHalfPx = (tilePx * targetHoverScale) * 0.5f
+                    val targetRightX = (maxWidthPx * 0.24f).coerceIn(
+                        0f,
+                        (maxWidthPx * 0.5f - hoveredHalfPx - 16f * dp).coerceAtLeast(0f),
+                    )
+                    val arc = sin(rise * PI.toFloat())
+                    val driftX = if (time != null) cos(time * 1.4f) * 2.5f * dp * rise else 0f
+                    val bobY = if (time != null) sin(time * 2.1f) * 4.5f * dp * rise else 0f
+                    WallHoverPose(
+                        x = startX + (targetRightX - startX) * rise + driftX,
+                        y = startY + (-4f * dp - startY) * rise - arc * 18f * dp + bobY,
+                        scale = effectiveZoom + (targetHoverScale - effectiveZoom) * rise + arc * 0.10f,
+                        pitch = (if (time != null) cos(time * 1.9f) * 2.4f * rise else 0f) + arc * 7.5f,
+                        yaw = if (time != null) sin(time * 1.25f) * 3.0f * rise else 0f,
+                        roll = (if (time != null) sin(time * 1.6f) * 1.8f * rise else 0f) - arc * 3.2f,
+                    )
+                }
 
                 // Detached ambient hover shadow cast onto the wall plane beneath the picked-up tile
                 Box(
                     modifier = Modifier
                         .offset {
-                            IntOffset(
-                                x = curX.roundToInt(),
-                                y = (curY + with(density) { (18f * lift).dp.toPx() }).roundToInt(),
-                            )
+                            val pose = hoverPose()
+                            IntOffset(pose.x.roundToInt(), (pose.y + (18f * lift).dp.toPx()).roundToInt())
                         }
                         .size(effectiveTileDp)
                         .zIndex(79f)
                         .graphicsLayer {
-                            scaleX = curScale * 1.06f
-                            scaleY = curScale * 0.92f
+                            val pose = hoverPose()
+                            scaleX = pose.scale * 1.06f
+                            scaleY = pose.scale * 0.92f
                             alpha = (lift * 0.42f).coerceIn(0f, 0.42f)
                         }
                         .clip(RoundedCornerShape(10.dp))
@@ -946,15 +954,16 @@ fun Wall3DLibraryStage(
                 // Floating picked-up tile itself
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+                        .offset { hoverPose().let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
                         .size(effectiveTileDp)
                         .zIndex(85f)
                         .graphicsLayer {
-                            scaleX = curScale
-                            scaleY = curScale
-                            rotationX = (1f - lift) * (rotX + camShakePitch) + hoverPitch
-                            rotationY = (1f - lift) * (baseWallTiltY + rotY) + hoverYaw
-                            rotationZ = (1f - lift) * camShakeRoll + hoverRoll
+                            val pose = hoverPose()
+                            scaleX = pose.scale
+                            scaleY = pose.scale
+                            rotationX = (1f - lift) * (rotX + camShakePitch) + pose.pitch
+                            rotationY = (1f - lift) * (baseWallTiltY + rotY) + pose.yaw
+                            rotationZ = (1f - lift) * camShakeRoll + pose.roll
                             shadowElevation = (lift * 30f).dp.toPx()
                             cameraDistance = 12f * density.density
                         }
@@ -1043,6 +1052,10 @@ fun Wall3DLibraryStage(
         }
     }
 }
+
+private class WallHoverPose(
+    val x: Float, val y: Float, val scale: Float, val pitch: Float, val yaw: Float, val roll: Float,
+)
 
 @Composable
 private fun Wall3DLeftDetailsPanel(

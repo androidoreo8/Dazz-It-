@@ -852,6 +852,9 @@ data class SharedPlayerTransitionContext(
 @OptIn(ExperimentalSharedTransitionApi::class)
 val LocalSharedPlayerTransition = compositionLocalOf<SharedPlayerTransitionContext?> { null }
 
+/** True while the open player fully hides the screen behind it, so that screen can rest. */
+val LocalPlayerCovers = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
+
 /**
  * Computes the continuously interpolated corner radius (in pixels) for the shared artwork overlay
  * during Apple-style miniplayer <-> player morphing.
