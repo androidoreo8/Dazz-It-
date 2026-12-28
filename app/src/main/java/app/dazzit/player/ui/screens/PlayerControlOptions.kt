@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.background
@@ -30,7 +31,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -377,7 +377,7 @@ internal fun PlayerControlOptions() {
             if (key == "edge" && side == 1) continue
             var margin by remember(key) { mutableIntStateOf(prefs.getInt(key, 0)) }
             Text("${if (key == "edge") "Side" else "Bottom"} · $margin dp")
-            Slider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
+            HigSlider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
 
         Text("Minimize button", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
@@ -399,7 +399,7 @@ internal fun PlayerControlOptions() {
             if (key == "min_edge" && minAnchor == 1) continue
             var margin by remember(key) { mutableIntStateOf(prefs.getInt(key, 0)) }
             Text("$label · $margin dp")
-            Slider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
+            HigSlider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
 
         Text("Notification shortcuts", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))

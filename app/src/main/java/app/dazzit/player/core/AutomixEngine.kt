@@ -9,7 +9,6 @@ import android.net.Uri
 import android.util.LruCache
 import app.dazzit.player.data.DixxitBandMutes
 import app.dazzit.player.data.DixxitPreset
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -569,7 +568,7 @@ object AutomixBpmAnalyzer {
         analyzeProfile(context, uri, durationMs)?.bpm
 
     suspend fun analyzeProfile(context: Context, uri: Uri, durationMs: Long): TrackMixProfile? =
-        withContext(Dispatchers.IO) {
+        withContext(QuietWork) {
             val key = uri.toString()
             app.dazzit.player.core.MixCueCache.load(context, uri, durationMs)?.let { cache.put(key, it); return@withContext it }
             val profile = runCatching { estimateProfileFromAudio(context, uri, durationMs) }.getOrNull()

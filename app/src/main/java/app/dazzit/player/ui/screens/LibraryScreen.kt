@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.core.PlaylistSortOption
 import app.dazzit.player.core.PlaylistSorter
 import androidx.compose.material.icons.automirrored.filled.Sort
@@ -65,8 +66,6 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
@@ -164,6 +163,7 @@ import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
 import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.liquidSurfaceActive
 import app.dazzit.player.ui.hig.GlassTextShadow
+import app.dazzit.player.ui.hig.higReorderRow
 import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -1442,7 +1442,7 @@ fun LibraryScreen(
                                                 "Offline fallback: ${manualMinutes.toInt()} min",
                                                 style = MaterialTheme.typography.labelMedium,
                                             )
-                                            androidx.compose.material3.Slider(
+                                            HigSlider(
                                                 value = manualMinutes,
                                                 onValueChange = { manualMinutes = it },
                                                 valueRange = 10f..180f,
@@ -2061,6 +2061,15 @@ private fun LibraryDrillDownOverlay(
             val displayedDrillTracks = remember(tracks, drillReverseSort) {
                 if (drillReverseSort) tracks.reversed() else tracks
             }
+            val canReorder = isCustomPlaylist && tracks.size > 1 && !drillReverseSort && sortOption == PlaylistSortOption.MANUAL
+            val keyedDrillTracks = remember(displayedDrillTracks) {
+                val seen = HashMap<String, Int>()
+                displayedDrillTracks.map { t ->
+                    val copy = seen.merge(t.id, 1, Int::plus)
+                    ("${t.id}_$copy" as Any) to t
+                }
+            }
+            val drillReorder = app.dazzit.player.ui.hig.rememberHigLazyReorder(keyedDrillTracks, drillListState, onMoveTrack)
             val drillBrowserItems = remember(displayedDrillTracks) {
                 displayedDrillTracks.map { t ->
                     LibraryBrowserItem(
@@ -2103,13 +2112,13 @@ private fun LibraryDrillDownOverlay(
                     contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(displayedDrillTracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
+                    itemsIndexed(drillReorder.items, key = { _, row -> row.first }) { idx, (rowKey, track) ->
                         val isPlayingTrack = track.id == activeTrackId
                         val actualIdx = if (drillReverseSort) (tracks.lastIndex - idx) else idx
                         val isMissingStream = track.needsMatch(unavailable, recovery?.savedMatchId(track))
                         val canRetry = recovery != null && !recovery.uiState.value.localOnly && isMissingStream
                         Row(
-                            modifier = Modifier
+                            modifier = higReorderRow(drillReorder, rowKey)
                                 .fillMaxWidth()
                                 .defaultMinSize(minHeight = 56.dp)
                                 .clip(RoundedCornerShape(12.dp))
@@ -2167,37 +2176,11 @@ private fun LibraryDrillDownOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (isCustomPlaylist && tracks.size > 1 && !drillReverseSort && sortOption == PlaylistSortOption.MANUAL) {
-                                IconButton(
-                                    enabled = idx > 0,
-                                    onClick = { onMoveTrack(idx, idx - 1) },
-                                    modifier = Modifier
-                                        .size(HigSpacing.minTouch)
-                                        .testTag("drilldown_move_up_${track.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ArrowUpward,
-                                        contentDescription = "Move up in local playlist",
-                                        tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant
-                                        else MaterialTheme.colorScheme.outlineVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                                IconButton(
-                                    enabled = idx < tracks.lastIndex,
-                                    onClick = { onMoveTrack(idx, idx + 1) },
-                                    modifier = Modifier
-                                        .size(HigSpacing.minTouch)
-                                        .testTag("drilldown_move_down_${track.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.ArrowDownward,
-                                        contentDescription = "Move down in local playlist",
-                                        tint = if (idx < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
-                                        else MaterialTheme.colorScheme.outlineVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
+                            if (canReorder) {
+                                app.dazzit.player.ui.hig.HigDragHandle(
+                                    app.dazzit.player.ui.hig.higReorderHandle(drillReorder, rowKey, idx, track.title)
+                                        .testTag("drilldown_drag_${track.id}"),
+                                )
                             }
                             IconButton(
                                 onClick = { onMoreTrack(track) },

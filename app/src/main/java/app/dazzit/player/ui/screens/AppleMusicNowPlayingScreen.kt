@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -50,8 +51,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -146,11 +145,10 @@ fun AppleMusicNowPlayingScreen(
     )
 
     val durationMs = uiState.durationMs.coerceAtLeast(1L)
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekFrac by remember { mutableFloatStateOf(0f) }
     var showQueueSheet by remember { mutableStateOf(false) }
     val liveFrac = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    val progress = if (isSeeking) seekFrac else liveFrac
+    val scrub = app.dazzit.player.ui.components.rememberSeekScrub(liveFrac, durationMs)
+    val progress = scrub.shown(liveFrac)
     val isLiked = track != null && track.id in uiState.settings.likedTrackIds
     val hasInlineQueueCallbacks = onPlayFromUpNext != null && onMoveUpNext != null &&
         onRemoveFromUpNext != null && onClearUpNext != null
@@ -542,9 +540,9 @@ fun AppleMusicNowPlayingScreen(
                                         if (axis == 0) {
                                             accumX += dx
                                             accumY += dy
-                                            if (kotlin.math.abs(accumX) >= 10f || kotlin.math.abs(accumY) >= 10f) {
-                                                axis = if (kotlin.math.abs(accumY) > kotlin.math.abs(accumX) * 1.15f) 2 else 1
-                                            }
+                                            axis = app.dazzit.player.ui.components.seekAxis(
+                                                accumX, accumY, 3.dp.toPx(), 16.dp.toPx(), volumeAllowed = true,
+                                            ).ordinal
                                         }
                                         if (axis == 2) {
                                             ch.consume()
@@ -560,21 +558,18 @@ fun AppleMusicNowPlayingScreen(
                             }
                         },
                 ) {
-                    Slider(
+                    HigSlider(
                         value = progress,
                         onValueChange = { frac ->
-                            isSeeking = true
-                            seekFrac = frac
+                            scrub.held = true
+                            scrub.target = frac
                         },
                         onValueChangeFinished = {
-                            isSeeking = false
-                            onSeekTo((seekFrac * durationMs).toLong())
+                            scrub.held = false
+                            scrub.target?.let { onSeekTo((it * durationMs).toLong()) }
                         },
-                        colors = SliderDefaults.colors(
-                            thumbColor = elementColors.primaryAccent,
-                            activeTrackColor = elementColors.primaryAccent,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.24f),
-                        ),
+                        tint = elementColors.primaryAccent,
+                        trackColor = Color.White.copy(alpha = 0.24f),
                         modifier = Modifier.mixCueTick(uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 10).testTag("apple_music_seekbar"),
                     )
                 }
@@ -668,14 +663,11 @@ fun AppleMusicNowPlayingScreen(
                         tint = Color.White.copy(alpha = 0.65f),
                         modifier = Modifier.size(18.dp),
                     )
-                    Slider(
+                    HigSlider(
                         value = uiState.volume.coerceIn(0f, 1f),
                         onValueChange = onVolumeChange,
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = Color.White.copy(alpha = 0.85f),
-                            inactiveTrackColor = Color.White.copy(alpha = 0.20f),
-                        ),
+                        tint = Color.White.copy(alpha = 0.85f),
+                        trackColor = Color.White.copy(alpha = 0.20f),
                         modifier = Modifier.weight(1f),
                     )
                     Icon(

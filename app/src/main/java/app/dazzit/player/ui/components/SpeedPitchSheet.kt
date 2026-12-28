@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -313,7 +313,7 @@ fun SpeedPitchSheet(
                         },
                         testTag = "speed_pitch_speed_minus",
                     )
-                    Slider(
+                    HigSlider(
                         value = displayedSpeed.coerceIn(speedRange.start, speedRange.endInclusive),
                         onValueChange = { raw ->
                             val snapped = roundSpeed(speedDetent.snap(raw)).coerceIn(speedRange.start, speedRange.endInclusive)
@@ -385,7 +385,7 @@ fun SpeedPitchSheet(
                         },
                         testTag = "speed_pitch_pitch_minus",
                     )
-                    Slider(
+                    HigSlider(
                         value = draftSemitones.toFloat().coerceIn(MIN_SEMITONES.toFloat(), MAX_SEMITONES.toFloat()),
                         onValueChange = { raw ->
                             val snapped = snapSemitones(pitchDetent.snap(raw).toDouble())

@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-internal fun artBudget(heap: Long) = (heap / 10).coerceIn(8L shl 20, 40L shl 20).toInt()
+internal fun artBudget(heap: Long) = (heap / 8).coerceIn(8L shl 20, 72L shl 20).toInt()
 
 @Suppress("DEPRECATION")
 internal fun retainedArtBytes(level: Int, budget: Int): Int? {
@@ -58,7 +58,7 @@ object EmbeddedArtCache {
     // Bounded TTL avoids permanently locking tracks to placeholder gradients after a transient decode failure.
     private const val MISS_RETRY_TTL_MS = 15_000L
     private val misses = LruCache<String, Long>(2048)
-    private val locks = Array(32) { Mutex() }
+    private val locks = Array(128) { Mutex() }
 
     private fun isFreshMiss(rawUriKey: String): Boolean {
         val ts = misses.get(rawUriKey) ?: return false
@@ -125,7 +125,7 @@ object EmbeddedArtCache {
         if (isFreshMiss(rawUriKey)) return null
         PerformanceTelemetry.recordArtCacheAccess(hit = false)
 
-        return locks[key.hashCode() and 31].withLock {
+        return locks[key.hashCode() and 127].withLock {
             cache.get(key)?.let { return@withLock it }
             if (isFreshMiss(rawUriKey)) return@withLock null
             val result = app.dazzit.player.hardware.ArtworkLoader.loadBitmapWithAccent(

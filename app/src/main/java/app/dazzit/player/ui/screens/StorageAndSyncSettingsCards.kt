@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -300,7 +301,7 @@ internal fun StorageAndDownloadsSettingsCard(
                         modifier = Modifier.testTag("stream_cache_limit_label"),
                     )
                 }
-                androidx.compose.material3.Slider(
+                HigSlider(
                     value = sliderValue,
                     onValueChange = { raw ->
                         val nextMb = if (raw >= unlimitedNotch - 120f) {

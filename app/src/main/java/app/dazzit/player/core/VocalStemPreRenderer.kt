@@ -7,7 +7,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import app.dazzit.player.data.VocalStemPackStore
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
@@ -75,7 +74,7 @@ object VocalStemPreRenderer {
         context: Context,
         uri: Uri,
         durationMs: Long,
-    ): Result<File> = withContext(Dispatchers.IO) {
+    ): Result<File> = withContext(QuietWork) {
         runCatching {
             val outFile = stemCacheFile(context, uri)
             if (outFile.isFile && outFile.length() > 0L) return@runCatching outFile

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -171,7 +171,7 @@ fun GaplessAndReplayGainCard(
                             color = MaterialTheme.colorScheme.primary,
                         )
                     }
-                    Slider(
+                    HigSlider(
                         value = settings.replayGainPreampDb.coerceIn(-12f, 12f),
                         onValueChange = { v ->
                             val snapped = (v * 2f).roundToInt() / 2f

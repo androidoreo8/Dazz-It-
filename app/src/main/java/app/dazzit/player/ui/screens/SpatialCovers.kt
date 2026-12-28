@@ -18,6 +18,8 @@ internal fun coverPixels(displayPx: Float, limit: Int): Int {
         displayPx <= 138 -> 144
         displayPx <= 216 -> 224
         displayPx <= 320 -> 336
+        displayPx <= 460 -> 480
+        displayPx <= 700 -> 720
         else -> return limit
     }
     return if (limit > 0) min(limit, bucket) else bucket
@@ -59,7 +61,7 @@ internal class HexIndex(private val cells: List<Pair<Int, Int>>) {
 internal fun WarmSpatialCovers(items: List<LibraryBrowserItem>, nearby: Iterable<Int>, pixels: Int) {
     val context = LocalContext.current.applicationContext
     LaunchedEffect(items, nearby, pixels) {
-        if (pixels !in 1..336) return@LaunchedEffect
+        if (pixels !in 1..720) return@LaunchedEffect
         withContext(Dispatchers.IO) {
             val unique = HashSet<android.net.Uri>()
             for (index in nearby) {
@@ -78,6 +80,16 @@ internal fun WarmSpatialCovers(items: List<LibraryBrowserItem>, nearby: Iterable
                     val uri = item.primaryTrack.uri ?: continue
                     if (unique.add(uri)) EmbeddedArtCache.load(context, uri, pixels)
                 }
+            }
+        }
+        // While the view rests, make small copies of covers never seen before, nearest first. Pulling a cover
+        // out of a song is the slow part, so the next fast swipe only has to read a tiny picture.
+        delay(900)
+        val middle = nearby.minOrNull() ?: 0
+        withContext(app.dazzit.player.core.QuietWork) {
+            for (index in items.indices.sortedBy { abs(it - middle) }.take(1500)) {
+                ensureActive()
+                items[index].primaryTrack.uri?.let { app.dazzit.player.hardware.ArtworkLoader.prepareThumbnail(context, it) }
             }
         }
     }

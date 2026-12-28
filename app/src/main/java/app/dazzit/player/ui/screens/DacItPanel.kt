@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.NumericReadout
 import app.dazzit.player.ui.components.rememberSliderDetent
 import app.dazzit.player.ui.components.formatDurationMs
@@ -131,7 +132,7 @@ internal fun DacItPanel(
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Slider(value = scrub ?: (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f),
+                        HigSlider(value = scrub ?: (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f),
                             onValueChange = { scrub = halfway.snap(it) },
                             onValueChangeFinished = {
                                 halfway.release()

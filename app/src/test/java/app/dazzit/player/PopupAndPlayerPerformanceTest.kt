@@ -1,7 +1,9 @@
 package app.dazzit.player
 
 import app.dazzit.player.ui.components.CanvasPhase
-import app.dazzit.player.ui.hig.LayerDepth
+import app.dazzit.player.ui.components.hardwareVolumeFraction
+import app.dazzit.player.ui.hig.popupTint
+import app.dazzit.player.ui.hig.softenPixels
 import app.dazzit.player.ui.screens.PlayerInteraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,40 +12,27 @@ import org.junit.Test
 
 class PopupAndPlayerPerformanceTest {
     @Test
-    fun liveGlassReplacesWindowBlurUntilLastReaderCloses() {
-        val host = LayerDepth()
-        val dialog = Any()
-        val sheet = Any()
-        val menu = Any()
-        host.attach(dialog)
-        assertEquals(1f, host.amount(), 0f)
-        assertFalse(host.needsBackdrop())
+    fun popupBackdropBlurSpreadsDetailAndKeepsFlatColour() {
+        val flat = IntArray(20 * 10) { 0xFF336699.toInt() }
+        softenPixels(flat, 20, 10, 4)
+        assertTrue(flat.all { it == 0xFF336699.toInt() })
 
-        host.addReader(sheet)
-        host.addReader(menu)
-        assertTrue(host.needsBackdrop())
-        assertEquals(0f, host.amount(), 0f)
-        host.removeReader(sheet)
-        assertTrue(host.needsBackdrop())
-        assertEquals(0f, host.amount(), 0f)
-
-        host.removeReader(menu)
-        assertFalse(host.needsBackdrop())
-        assertEquals(1f, host.amount(), 0f)
-        host.detach(dialog)
-        assertEquals(0f, host.amount(), 0f)
+        val dot = IntArray(21 * 21) { 0xFF000000.toInt() }.also { it[10 * 21 + 10] = 0xFFFFFFFF.toInt() }
+        softenPixels(dot, 21, 21, 1)
+        val center = dot[10 * 21 + 10] and 0xFF
+        assertTrue(center in 1..60)
+        assertTrue((dot[10 * 21 + 12] and 0xFF) in 1..center)
+        assertEquals(dot[10 * 21 + 8], dot[10 * 21 + 12])
+        assertEquals(0xFF000000.toInt(), dot[0])
     }
 
     @Test
-    fun nestedGlassOnlySamplesItsOwnHost() {
-        val root = LayerDepth()
-        val child = LayerDepth()
-        val menu = Any()
-        child.addReader(menu)
-        assertFalse(root.needsBackdrop())
-        assertTrue(child.needsBackdrop())
-        child.removeReader(menu)
-        assertFalse(child.needsBackdrop())
+    fun popupTintStaysReadableAtEveryTransparency() {
+        listOf(0.2f, 0.7f, 1f).forEach { transparency ->
+            assertTrue(popupTint(dark = true, transparency).alpha >= 0.45f)
+            assertTrue(popupTint(dark = false, transparency).alpha >= 0.5f)
+        }
+        assertTrue(popupTint(true, 1f).alpha > popupTint(true, 0.2f).alpha)
     }
 
     @Test
@@ -71,5 +60,14 @@ class PopupAndPlayerPerformanceTest {
         assertEquals(2, interaction.revision)
         interaction.update(false, scroll = true)
         assertEquals(3, interaction.revision)
+    }
+
+    @Test
+    fun pipelinePulseFollowsTheDacsOwnVolumeRange() {
+        val range = app.dazzit.player.core.Uac2VolumeRange(-15360, 0, 256, -60f, 0f, 1f)
+        assertEquals(1f, hardwareVolumeFraction(0f, range, 0.3f), 0.001f)
+        assertEquals(0.5f, hardwareVolumeFraction(-30f, range, 0.3f), 0.001f)
+        assertEquals(0f, hardwareVolumeFraction(-90f, range, 0.3f), 0.001f)
+        assertEquals(0.3f, hardwareVolumeFraction(-30f, null, 0.3f), 0.001f)
     }
 }

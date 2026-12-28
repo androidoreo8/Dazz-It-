@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import android.content.SharedPreferences
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -124,7 +125,7 @@ internal fun GraphLineOptions(lines: GraphLines) {
                 drawCircle(Color.Black, 7.dp.toPx(), marker, style = Stroke(3.dp.toPx()))
                 drawCircle(Color.White, 7.dp.toPx(), marker, style = Stroke(1.dp.toPx()))
             }
-            Slider(hsv[2], onValueChange = { setColor(Color.hsv(hsv[0], hsv[1], it)) }, valueRange = 0.05f..1f)
+            HigSlider(hsv[2], onValueChange = { setColor(Color.hsv(hsv[0], hsv[1], it)) }, valueRange = 0.05f..1f)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 app.dazzit.player.ui.hig.HigButton(
                     text = "Reset",

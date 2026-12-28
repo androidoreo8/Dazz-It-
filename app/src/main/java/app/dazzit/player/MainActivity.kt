@@ -91,10 +91,7 @@ import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.data.AppleMusicPlayerConfig
 import app.dazzit.player.data.AttachFrameMetricsTelemetry
 import app.dazzit.player.ui.hig.HigSimpleAlertDialog
-import app.dazzit.player.ui.hig.LayerDepth
-import app.dazzit.player.ui.hig.LocalLayerDepth
-import app.dazzit.player.ui.hig.focusBehind
-import app.dazzit.player.ui.hig.popupSource
+import app.dazzit.player.ui.hig.LocalPopupHost
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
@@ -876,9 +873,8 @@ class MainActivity : ComponentActivity() {
 
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
-                val layerDepth = remember { LayerDepth() }
                 SharedTransitionLayout {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize().focusBehind(6f, layerDepth::amount).popupSource(layerDepth)) {
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,
@@ -1021,10 +1017,13 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    val playerSettled = remember { mutableStateOf(false) }
+                    val playerCovers = remember { { isPlayerExpanded && playerSettled.value } }
                     CompositionLocalProvider(
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
-                        LocalLayerDepth provides layerDepth,
+                        LocalPopupHost provides androidx.compose.ui.platform.LocalView.current,
+                        app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
@@ -1048,7 +1047,8 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             // Only the foreground player moves. Never scale the destination.
-                            .graphicsLayer { alpha = splashContentAlpha },
+                            // A fully open player hides everything here, so the screen behind it costs nothing.
+                            .graphicsLayer { alpha = if (playerCovers()) 0f else splashContentAlpha },
                     ) {
                     app.dazzit.player.ui.components.PixelWorkspace(xmbPageIndex) {
                     NavHost(
@@ -1612,6 +1612,14 @@ class MainActivity : ComponentActivity() {
                                 sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                             }
                         }
+                        LaunchedEffect(transition) {
+                            androidx.compose.runtime.snapshotFlow {
+                                transition.currentState == androidx.compose.animation.EnterExitState.Visible &&
+                                    transition.targetState == androidx.compose.animation.EnterExitState.Visible &&
+                                    !transition.isRunning && sheetDragOffsetY.value == 0f
+                            }.collect { playerSettled.value = it }
+                        }
+                        androidx.compose.runtime.DisposableEffect(Unit) { onDispose { playerSettled.value = false } }
                         val dismissProgress = (sheetDragOffsetY.value / (maxHeightPx * 0.48f)).coerceIn(0f, 1f)
                         val sheetRadiusDp = lerp(0f, 28f, dismissProgress).dp
                         val sheetShape = app.dazzit.player.ui.hig.ContinuousRoundedShape(sheetRadiusDp)

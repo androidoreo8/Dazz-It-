@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.TapeMagneticColor
 import app.dazzit.player.data.TapeReelColorMode
@@ -145,18 +146,7 @@ fun DrawScope.drawCustomizedVinylDisc(
             )
         }
         VinylRecordFinish.TRANSLUCENT -> {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    0.0f to lightTone.copy(alpha = 0.62f),
-                    0.55f to baseColor.copy(alpha = 0.54f),
-                    0.92f to lightTone.copy(alpha = 0.70f),
-                    1.0f to Color.White.copy(alpha = 0.80f),
-                    center = center,
-                    radius = radius,
-                ),
-                radius = radius,
-                center = center,
-            )
+            drawTranslucentVinyl(center, radius, labelRadius, baseColor)
         }
         VinylRecordFinish.SMOKED -> {
             drawCircle(
@@ -561,6 +551,71 @@ fun DrawScope.drawCustomizedVinylDisc(
         center = center,
         style = Stroke(width = 1.8.dp.toPx()),
     )
+}
+
+/** Lifts a colour to how it looks as see-through plastic with light behind it. Greys become smoke. */
+internal fun translucentVinylTint(base: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(base.toArgb(), hsv)
+    if (hsv[1] < 0.14f) {
+        hsv[2] = hsv[2].coerceIn(0.26f, 0.86f)
+    } else {
+        hsv[1] = hsv[1].coerceIn(0.66f, 0.92f)
+        hsv[2] = hsv[2].coerceIn(0.66f, 0.96f)
+    }
+    return Color(android.graphics.Color.HSVToColor(hsv))
+}
+
+/** Coloured see-through pressing: bright run-out ring, darker grooves, lit track gaps, light streaks and a glowing rim. */
+private fun DrawScope.drawTranslucentVinyl(center: Offset, radius: Float, labelRadius: Float, baseColor: Color) {
+    val tint = translucentVinylTint(baseColor)
+    val lit = lerp(tint, Color.White, 0.34f)
+    val deep = lerp(tint, Color.Black, 0.46f)
+    val runOut = (labelRadius / radius + 0.12f).coerceIn(0.2f, 0.7f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            0f to lerp(tint, Color.White, 0.14f).copy(alpha = 0.90f),
+            runOut to tint.copy(alpha = 0.88f),
+            runOut + 0.02f to deep.copy(alpha = 0.84f),
+            0.84f to lerp(deep, tint, 0.45f).copy(alpha = 0.80f),
+            0.965f to tint.copy(alpha = 0.86f),
+            1f to lit.copy(alpha = 0.96f),
+            center = center,
+            radius = radius,
+        ),
+        radius = radius,
+        center = center,
+    )
+    // The light does not turn with the record, so neither do its streaks.
+    val band = radius * (1f - runOut)
+    drawCircle(
+        brush = Brush.sweepGradient(
+            0.00f to Color.Transparent,
+            0.07f to lit.copy(alpha = 0.20f),
+            0.13f to Color.Transparent,
+            0.32f to Color.Transparent,
+            0.375f to lit.copy(alpha = 0.50f),
+            0.43f to Color.Transparent,
+            0.80f to Color.Transparent,
+            0.855f to lerp(lit, Color.White, 0.45f).copy(alpha = 0.62f),
+            0.875f to lit.copy(alpha = 0.40f),
+            0.93f to Color.Transparent,
+            1.00f to Color.Transparent,
+            center = center,
+        ),
+        radius = radius - band / 2f,
+        center = center,
+        style = Stroke(width = band),
+    )
+    val gap = Stroke(width = (radius * 0.007f).coerceAtLeast(1f))
+    for (step in 1..3) {
+        val at = radius * (runOut + (1f - runOut) * step * 0.25f)
+        drawCircle(Color.Black.copy(alpha = 0.26f), at - gap.width, center, style = gap)
+        drawCircle(lit.copy(alpha = 0.52f), at, center, style = gap)
+    }
+    val rim = (radius * 0.012f).coerceAtLeast(1.5f)
+    drawCircle(lit.copy(alpha = 0.30f), radius - rim * 1.5f, center, style = Stroke(width = rim * 3f))
+    drawCircle(lit.copy(alpha = 0.95f), radius - rim * 0.5f, center, style = Stroke(width = rim))
 }
 
 /**

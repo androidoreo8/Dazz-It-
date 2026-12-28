@@ -459,7 +459,7 @@ private var cachedIconShadowEffect: androidx.compose.ui.graphics.RenderEffect? =
 // Pages are transparent over the shell. Fill gaps in the captured scene with the same
 // color as the host so blurring text never exposes an unrelated gray surface behind it.
 @Composable
-private fun glassSceneColor(): Color = if (LocalAppUiShell.current == AppUiShell.OBBY) {
+internal fun glassSceneColor(): Color = if (LocalAppUiShell.current == AppUiShell.OBBY) {
     rememberHigColors().groupedBackground
 } else {
     MaterialTheme.colorScheme.background
@@ -594,7 +594,7 @@ internal val GlassRimLight = Brush.linearGradient(
     1f to Color.White.copy(alpha = 0.34f),
 )
 
-private fun liquidRimBrush(isDark: Boolean): Brush = if (isDark) GlassRim else GlassRimLight
+internal fun liquidRimBrush(isDark: Boolean): Brush = if (isDark) GlassRim else GlassRimLight
 
 /**
  * Alias matching DESIGN.md §12 naming. Delegates directly to [higLiquidGlass] so

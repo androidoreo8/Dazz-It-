@@ -137,7 +137,6 @@ fun HigPopoverMenu(
     val shape = remember { ContinuousRoundedShape(HigRadius.menu) }
     val origin = TransformOrigin(pivot, if (flipped) 1f else 0f)
 
-    if (!liquidSurfaceActive()) TrackOverlay()
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,

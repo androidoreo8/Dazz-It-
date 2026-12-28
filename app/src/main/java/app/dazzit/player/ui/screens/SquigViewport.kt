@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
@@ -75,9 +76,9 @@ internal fun ViewportOptions(view: SquigViewport) {
         ) {
             Text("Zoom & align", style = MaterialTheme.typography.titleMedium)
             Text("X ×%.1f".format(view.x))
-            Slider(view.x, { view.zoom(it, view.y) }, valueRange = 1f..20f)
+            HigSlider(view.x, { view.zoom(it, view.y) }, valueRange = 1f..20f)
             Text("Y ×%.1f".format(view.y))
-            Slider(view.y, { view.zoom(view.x, it) }, valueRange = .25f..10f)
+            HigSlider(view.y, { view.zoom(view.x, it) }, valueRange = .25f..10f)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(hz, { hz = it }, Modifier.weight(1f), singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),

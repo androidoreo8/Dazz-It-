@@ -507,7 +507,7 @@ class DacItTransportTest {
 
     @Test fun smallHeapArtworkBudgetAndOneLargeFrame() {
         assertEquals(8 shl 20, app.dazzit.player.ui.components.artBudget(64L shl 20))
-        assertEquals(40 shl 20, app.dazzit.player.ui.components.artBudget(512L shl 20))
+        assertEquals(64 shl 20, app.dazzit.player.ui.components.artBudget(512L shl 20))
         val window = PlaybackWindow()
         window.reserve(12288, 48000) { false }
         assertEquals(0L, window.available(48000))

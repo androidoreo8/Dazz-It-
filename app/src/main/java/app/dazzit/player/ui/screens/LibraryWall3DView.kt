@@ -45,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -87,6 +88,7 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -205,6 +207,9 @@ fun Wall3DLibraryStage(
 
     val selectedItem = selectedIdx?.takeIf { it in 0 until visibleCount }?.let { items[it] }
     val showLeftSidebar = !firstTapInstaPlay && safeConfig.showDetailsPanel && selectedItem != null
+    // The panel still needs its song while it slides away.
+    val panelItem = remember(visibleCount) { mutableStateOf<LibraryBrowserItem?>(null) }
+    if (selectedItem != null) panelItem.value = selectedItem
 
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestOnActiveIndex by rememberUpdatedState(onActiveIndexChange)
@@ -212,6 +217,7 @@ fun Wall3DLibraryStage(
     val latestFirstTapInstaPlay by rememberUpdatedState(firstTapInstaPlay)
     val latestMotion by rememberUpdatedState(motion)
     val latestConfig by rememberUpdatedState(safeConfig)
+    val playerCovers = app.dazzit.player.ui.components.LocalPlayerCovers.current
 
     LaunchedEffect(selectedIdx, motion.enabled, visibleCount) {
         val target = selectedIdx
@@ -313,6 +319,18 @@ fun Wall3DLibraryStage(
             userPinchZoom = userPinchZoom.coerceIn(safeConfig.minZoom, safeConfig.maxZoom)
         }
 
+        // Browsing on leaves a lifted cover behind, so it flies back to its own spot and its details slide away.
+        LaunchedEffect(selectedIdx, visibleCount, rows, cols, cellPx) {
+            if (selectedIdx == null || cellPx <= 1f) return@LaunchedEffect
+            val fromX = panX
+            val fromY = panY
+            snapshotFlow { hypot(panX - fromX, panY - fromY) > cellPx * 1.4f }.first { it }
+            selectedIdx = null
+        }
+
+        // True while covers fly past too quickly to make out. Small copies load in time; sharp ones follow.
+        var rushing by remember { mutableStateOf(false) }
+
         LaunchedEffect(visibleCount, cellPx, rows, cols) {
             if (visibleCount > 1 && cellPx > 1f) {
                 snapshotFlow {
@@ -367,8 +385,9 @@ fun Wall3DLibraryStage(
             }
         }
 
-        LaunchedEffect(maxPanX, maxPanY, motion.enabled, deepPerf) {
+        LaunchedEffect(maxPanX, maxPanY, cellPx, motion.enabled, deepPerf) {
             if (!motion.enabled || deepPerf) {
+                rushing = false
                 zoomOutAmount = 0f
                 motionZoom = 1.0f
                 rotY = 0f
@@ -384,7 +403,13 @@ fun Wall3DLibraryStage(
             var prevRotY = rotY
             var prevRotX = rotX
             var prevZoom = motionZoom
+            var prevPanX = panX
+            var prevPanY = panY
             while (true) {
+                if (playerCovers()) {
+                    snapshotFlow { playerCovers() }.first { !it }
+                    lastNanos = 0L
+                }
                 withFrameNanos { nanos ->
                     val dt = if (lastNanos == 0L) 0.016f else ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     lastNanos = nanos
@@ -460,6 +485,11 @@ fun Wall3DLibraryStage(
                             if (abs(vy) < 0.04f) vy = 0f
                         }
                     }
+
+                    val tilesPerSecond = hypot(panX - prevPanX, panY - prevPanY) / (cellPx * dt).coerceAtLeast(1f)
+                    prevPanX = panX
+                    prevPanY = panY
+                    if (tilesPerSecond > 7f) rushing = true else if (tilesPerSecond < 2.5f) rushing = false
 
                     val speed = hypot(vx, vy)
                     val isMoving = isGesturing || speed > 0.25f
@@ -683,17 +713,18 @@ fun Wall3DLibraryStage(
             contentAlignment = Alignment.Center,
         ) {
             val baseWallTiltY = safeConfig.restingSkewDeg
-            val effectiveZoom = (userPinchZoom * motionZoom).coerceIn(
-                safeConfig.minZoom * 0.85f,
-                safeConfig.maxZoom * 1.15f,
-            )
+            // Read while drawing. The wall moves every frame, so composing from it would rebuild every tile.
+            val zoomNow: () -> Float = {
+                (userPinchZoom * motionZoom).coerceIn(safeConfig.minZoom * 0.85f, safeConfig.maxZoom * 1.15f)
+            }
 
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        scaleX = effectiveZoom
-                        scaleY = effectiveZoom
+                        val zoom = zoomNow()
+                        scaleX = zoom
+                        scaleY = zoom
                         rotationX = rotX + camShakePitch
                         rotationY = baseWallTiltY + rotY
                         rotationZ = camShakeRoll
@@ -703,39 +734,62 @@ fun Wall3DLibraryStage(
                     },
                 contentAlignment = Alignment.Center,
             ) {
-                val cullZoomFloor = effectiveZoom.coerceAtLeast(safeConfig.minZoom * 0.72f)
-                val cullHalfW = (maxWidthPx * 0.55f) / cullZoomFloor + cellPx * 2.0f
-                val cullHalfH = (maxHeightPx * 0.55f) / cullZoomFloor + cellPx * 2.2f
-
-                val pixels = coverPixels(tilePx * effectiveZoom, safeConfig.artResolution.maxDimPx)
-                val range = if (isHorizontal) wallRange(visibleCount, rows, centerCol, panX, cullHalfW, cellPx)
-                    else wallRange(visibleCount, cols, centerRow, panY, cullHalfH, cellPx)
-                val margin = (if (isHorizontal) rows else cols) * 4
+                // The cover size follows the pinch zoom only. The short zoom-out while moving used to swap
+                // every cover for another size in the middle of a swipe.
+                val sharpPixels by remember(tilePx, safeConfig) {
+                    derivedStateOf { coverPixels(tilePx * userPinchZoom, safeConfig.artResolution.maxDimPx) }
+                }
+                val pixels = if (rushing && sharpPixels !in 1..144) 144 else sharpPixels
+                val windows by remember(
+                    visibleCount, rows, cols, isHorizontal, cellPx, maxWidthPx, maxHeightPx, safeConfig,
+                ) {
+                    derivedStateOf {
+                        val floor = zoomNow().coerceAtLeast(safeConfig.minZoom * 0.72f)
+                        val halfW = (maxWidthPx * 0.55f) / floor + cellPx * 2.0f
+                        val halfH = (maxHeightPx * 0.55f) / floor + cellPx * 2.2f
+                        if (isHorizontal) wallRange(visibleCount, rows, centerCol, panX, halfW, cellPx) to
+                            wallRange(rows, 1, centerRow, panY, halfH, cellPx)
+                        else wallRange(visibleCount, cols, centerRow, panY, halfH, cellPx) to
+                            wallRange(cols, 1, centerCol, panX, halfW, cellPx)
+                    }
+                }
+                val (range, crossRange) = windows
+                val margin = (if (isHorizontal) rows else cols) * if (rushing) 8 else 4
+                val lastFirst = remember { intArrayOf(0) }
                 val ahead = remember(range, margin, visibleCount) {
-                    (maxOf(0, range.first - margin) until range.first).reversed().toList() +
-                        (range.last + 1 until minOf(visibleCount, range.last + 1 + margin))
+                    val before = (maxOf(0, range.first - margin) until range.first).reversed().toList()
+                    val after = (range.last + 1 until minOf(visibleCount, range.last + 1 + margin)).toList()
+                    val backwards = range.first < lastFirst[0]
+                    lastFirst[0] = range.first
+                    // Load the side you are moving towards first.
+                    if (backwards) before + after else after + before
                 }
                 WarmSpatialCovers(items, ahead, pixels)
+                val pickedUp by remember { derivedStateOf { pickupAnim.value > 0.02f } }
+                // One moving layer carries every tile, so a swipe shifts the wall without placing tiles again.
+                Box(
+                    modifier = Modifier.fillMaxSize().graphicsLayer {
+                        translationX = panX
+                        translationY = panY
+                    },
+                    contentAlignment = Alignment.Center,
+                ) {
                 for (linearIdx in range) {
                     val r = if (isHorizontal) linearIdx % rows else linearIdx / cols
                     val c = if (isHorizontal) linearIdx / rows else linearIdx % cols
-                    val approxX = (c - centerCol) * cellPx + panX
-                    val approxY = (r - centerRow) * cellPx + panY
-                    if (abs(approxX) > cullHalfW || abs(approxY) > cullHalfH) continue
+                    if ((if (isHorizontal) r else c) !in crossRange) continue
                     val isBottomRow = r == rows - 1
                     key(linearIdx) {
                         val isSelected = linearIdx == selectedIdx
-                        val isPickedOverlay = linearIdx == activeOverlayIdx && pickupAnim.value > 0.02f
+                        val isPickedOverlay = linearIdx == activeOverlayIdx && pickedUp
                         val item = items[linearIdx]
 
                         Box(
                             modifier = Modifier
                                 .offset {
-                                    val baseWx = (c - centerCol) * cellPx + panX
-                                    val baseWy = (r - centerRow) * cellPx + panY
                                     IntOffset(
-                                        x = baseWx.roundToInt(),
-                                        y = baseWy.roundToInt(),
+                                        x = ((c - centerCol) * cellPx).roundToInt(),
+                                        y = ((r - centerRow) * cellPx).roundToInt(),
                                     )
                                 }
                                 .size(effectiveTileDp)
@@ -809,6 +863,7 @@ fun Wall3DLibraryStage(
                                         uri = item.primaryTrack.uri,
                                         contentDescription = "${item.title} artwork",
                                         maxDimPx = pixels,
+                                        coverUrl = item.primaryTrack.coverUrl,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 } else {
@@ -843,7 +898,7 @@ fun Wall3DLibraryStage(
                                     StitchTrackArtwork(
                                         uri = item.primaryTrack.uri,
                                         contentDescription = null,
-                                        maxDimPx = if (pixels in 1..336) pixels else 160,
+                                        maxDimPx = if (pixels in 1..144) pixels else 144,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     Box(
@@ -861,6 +916,7 @@ fun Wall3DLibraryStage(
                             }
                         }
                     }
+                }
                 }
             }
 
@@ -880,57 +936,58 @@ fun Wall3DLibraryStage(
 
             // Picked-up chosen tile floating closer to camera & gliding to the right side of the screen
             // in sync with the sliding left track info popup
+            Isolated {
             val overlayIdx = activeOverlayIdx
             if (overlayIdx != null && overlayIdx in 0 until visibleCount) {
                 val overlayItem = items[overlayIdx]
                 val r = if (isHorizontal) overlayIdx % rows else overlayIdx / cols
                 val c = if (isHorizontal) overlayIdx / rows else overlayIdx % cols
-                val wallX = (c - centerCol) * cellPx + panX
-                val wallY = (r - centerRow) * cellPx + panY
-
                 val lift = pickupAnim.value
-                val cosY = cos(Math.toRadians((baseWallTiltY + rotY).toDouble())).toFloat()
-                val cosX = cos(Math.toRadians((rotX + camShakePitch).toDouble())).toFloat()
-                val shakeXPx = with(density) { camShakeX.dp.toPx() }
-                val shakeYPx = with(density) { camShakeY.dp.toPx() }
-                val startX = wallX * effectiveZoom * cosY + shakeXPx
-                val startY = wallY * effectiveZoom * cosX + shakeYPx
+                // The gentle hover never stops, so it is read while drawing only. Reading it here would
+                // rebuild the whole wall every frame for as long as a cover is lifted.
+                val hoverPose: () -> WallHoverPose = {
+                    val rise = pickupAnim.value
+                    val time = if (deepPerf) null else simTimeSec
+                    val cosY = cos(Math.toRadians((baseWallTiltY + rotY).toDouble())).toFloat()
+                    val cosX = cos(Math.toRadians((rotX + camShakePitch).toDouble())).toFloat()
+                    val dp = density.density
+                    val zoom = zoomNow()
+                    val startX = ((c - centerCol) * cellPx + panX) * zoom * cosY + camShakeX * dp
+                    val startY = ((r - centerRow) * cellPx + panY) * zoom * cosX + camShakeY * dp
 
-                val maxHoverScale = ((maxWidthPx * 0.42f) / tilePx).coerceIn(1.22f, 2.05f)
-                val targetHoverScale = max(1.42f, min(effectiveZoom * 1.24f, maxHoverScale)).coerceAtMost(maxHoverScale)
-                val hoveredHalfPx = (tilePx * targetHoverScale) * 0.5f
-                val targetRightX = (maxWidthPx * 0.24f).coerceIn(
-                    0f,
-                    (maxWidthPx * 0.5f - hoveredHalfPx - with(density) { 16.dp.toPx() }).coerceAtLeast(0f),
-                )
-                val targetRightY = -with(density) { 4.dp.toPx() }
-
-                val pluckArcPx = sin(lift * PI.toFloat()) * with(density) { 18.dp.toPx() }
-                val hoverBobYPx = if (!deepPerf) sin(simTimeSec * 2.1f) * with(density) { 4.5.dp.toPx() } * lift else 0f
-                val hoverDriftXPx = if (!deepPerf) cos(simTimeSec * 1.4f) * with(density) { 2.5.dp.toPx() } * lift else 0f
-                val curX = startX + (targetRightX - startX) * lift + hoverDriftXPx
-                val curY = startY + (targetRightY - startY) * lift - pluckArcPx + hoverBobYPx
-
-                val curScale = effectiveZoom + (targetHoverScale - effectiveZoom) * lift +
-                    sin(lift * PI.toFloat()) * 0.10f
-                val hoverPitch = (if (!deepPerf) cos(simTimeSec * 1.9f) * 2.4f * lift else 0f) + sin(lift * PI.toFloat()) * 7.5f
-                val hoverYaw = if (!deepPerf) sin(simTimeSec * 1.25f) * 3.0f * lift else 0f
-                val hoverRoll = (if (!deepPerf) sin(simTimeSec * 1.6f) * 1.8f * lift else 0f) - sin(lift * PI.toFloat()) * 3.2f
+                    val maxHoverScale = ((maxWidthPx * 0.42f) / tilePx).coerceIn(1.22f, 2.05f)
+                    val targetHoverScale = max(1.42f, min(zoom * 1.24f, maxHoverScale)).coerceAtMost(maxHoverScale)
+                    val hoveredHalfPx = (tilePx * targetHoverScale) * 0.5f
+                    val targetRightX = (maxWidthPx * 0.24f).coerceIn(
+                        0f,
+                        (maxWidthPx * 0.5f - hoveredHalfPx - 16f * dp).coerceAtLeast(0f),
+                    )
+                    val arc = sin(rise * PI.toFloat())
+                    val driftX = if (time != null) cos(time * 1.4f) * 2.5f * dp * rise else 0f
+                    val bobY = if (time != null) sin(time * 2.1f) * 4.5f * dp * rise else 0f
+                    WallHoverPose(
+                        x = startX + (targetRightX - startX) * rise + driftX,
+                        y = startY + (-4f * dp - startY) * rise - arc * 18f * dp + bobY,
+                        scale = zoom + (targetHoverScale - zoom) * rise + arc * 0.10f,
+                        pitch = (if (time != null) cos(time * 1.9f) * 2.4f * rise else 0f) + arc * 7.5f,
+                        yaw = if (time != null) sin(time * 1.25f) * 3.0f * rise else 0f,
+                        roll = (if (time != null) sin(time * 1.6f) * 1.8f * rise else 0f) - arc * 3.2f,
+                    )
+                }
 
                 // Detached ambient hover shadow cast onto the wall plane beneath the picked-up tile
                 Box(
                     modifier = Modifier
                         .offset {
-                            IntOffset(
-                                x = curX.roundToInt(),
-                                y = (curY + with(density) { (18f * lift).dp.toPx() }).roundToInt(),
-                            )
+                            val pose = hoverPose()
+                            IntOffset(pose.x.roundToInt(), (pose.y + (18f * lift).dp.toPx()).roundToInt())
                         }
                         .size(effectiveTileDp)
                         .zIndex(79f)
                         .graphicsLayer {
-                            scaleX = curScale * 1.06f
-                            scaleY = curScale * 0.92f
+                            val pose = hoverPose()
+                            scaleX = pose.scale * 1.06f
+                            scaleY = pose.scale * 0.92f
                             alpha = (lift * 0.42f).coerceIn(0f, 0.42f)
                         }
                         .clip(RoundedCornerShape(10.dp))
@@ -946,15 +1003,16 @@ fun Wall3DLibraryStage(
                 // Floating picked-up tile itself
                 Box(
                     modifier = Modifier
-                        .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+                        .offset { hoverPose().let { IntOffset(it.x.roundToInt(), it.y.roundToInt()) } }
                         .size(effectiveTileDp)
                         .zIndex(85f)
                         .graphicsLayer {
-                            scaleX = curScale
-                            scaleY = curScale
-                            rotationX = (1f - lift) * (rotX + camShakePitch) + hoverPitch
-                            rotationY = (1f - lift) * (baseWallTiltY + rotY) + hoverYaw
-                            rotationZ = (1f - lift) * camShakeRoll + hoverRoll
+                            val pose = hoverPose()
+                            scaleX = pose.scale
+                            scaleY = pose.scale
+                            rotationX = (1f - lift) * (rotX + camShakePitch) + pose.pitch
+                            rotationY = (1f - lift) * (baseWallTiltY + rotY) + pose.yaw
+                            rotationZ = (1f - lift) * camShakeRoll + pose.roll
                             shadowElevation = (lift * 30f).dp.toPx()
                             cameraDistance = 12f * density.density
                         }
@@ -984,6 +1042,7 @@ fun Wall3DLibraryStage(
                             uri = overlayItem.primaryTrack.uri,
                             contentDescription = "${overlayItem.title} hovered artwork",
                             maxDimPx = hoveredResPx,
+                            coverUrl = overlayItem.primaryTrack.coverUrl,
                             modifier = Modifier.fillMaxSize(),
                         )
                     } else {
@@ -1001,6 +1060,7 @@ fun Wall3DLibraryStage(
                         )
                     }
                 }
+            }
             }
         }
 
@@ -1024,7 +1084,7 @@ fun Wall3DLibraryStage(
                 .zIndex(120f)
                 .padding(start = if (adaptive.isTinyScreen) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp),
         ) {
-            selectedItem?.let { item ->
+            panelItem.value?.let { item ->
                 Wall3DLeftDetailsPanel(
                     item = item,
                     artResolutionPx = safeConfig.artResolution.maxDimPx,
@@ -1043,6 +1103,14 @@ fun Wall3DLibraryStage(
         }
     }
 }
+
+/** Gives [content] its own redraw scope, so a change inside it does not rebuild its parent. */
+@Composable
+private fun Isolated(content: @Composable () -> Unit) = content()
+
+private class WallHoverPose(
+    val x: Float, val y: Float, val scale: Float, val pitch: Float, val yaw: Float, val roll: Float,
+)
 
 @Composable
 private fun Wall3DLeftDetailsPanel(

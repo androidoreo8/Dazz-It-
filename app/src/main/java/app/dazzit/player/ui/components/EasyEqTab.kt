@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -375,7 +375,6 @@ fun EasyEqTab(
 
     // DazzU — Find My Target Graph full-screen dialog
     if (showDazzu) {
-        app.dazzit.player.ui.hig.TrackOverlay()
         Dialog(
             onDismissRequest = { showDazzu = false },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
@@ -421,7 +420,7 @@ private fun EasyEqSliderRow(
             Text(title, style = HigType.subheadline, color = colors.label)
             NumericReadout(pctLabel, style = HigType.caption1.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
         }
-        Slider(
+        HigSlider(
             value = value,
             onValueChange = { onValueChange(neutral.snap(it)) },
             onValueChangeFinished = neutral::release,

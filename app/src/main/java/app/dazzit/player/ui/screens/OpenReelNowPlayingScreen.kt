@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.Pressing
 import app.dazzit.player.ui.components.pressedSurface
@@ -43,8 +44,6 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -859,10 +858,9 @@ fun OpenReelNowPlayingScreen(
         fallbackOnPrimary = MaterialTheme.colorScheme.onPrimary,
     )
     val durationMs = uiState.durationMs.coerceAtLeast(1L)
-    var isSeeking by remember { mutableStateOf(false) }
-    var seekSliderFrac by remember { mutableFloatStateOf(0f) }
     val liveProgress = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
-    val progress = if (isSeeking) seekSliderFrac else liveProgress
+    val scrub = app.dazzit.player.ui.components.rememberSeekScrub(liveProgress, durationMs)
+    val progress = scrub.shown(liveProgress)
     var playRequestToken by remember { mutableStateOf(0L) }
     var openReelReady by remember { mutableStateOf(true) }
 
@@ -929,21 +927,18 @@ fun OpenReelNowPlayingScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Slider(
+                HigSlider(
                     value = progress,
                     onValueChange = { frac ->
-                        isSeeking = true
-                        seekSliderFrac = frac
+                        scrub.held = true
+                        scrub.target = frac
                     },
                     onValueChangeFinished = {
-                        isSeeking = false
-                        onSeekTo((seekSliderFrac * durationMs).toLong())
+                        scrub.held = false
+                        scrub.target?.let { onSeekTo((it * durationMs).toLong()) }
                     },
-                    colors = SliderDefaults.colors(
-                        thumbColor = elementColors.primaryAccent,
-                        activeTrackColor = elementColors.primaryAccent,
-                        inactiveTrackColor = Color.White.copy(alpha = 0.22f),
-                    ),
+                    tint = elementColors.primaryAccent,
+                    trackColor = Color.White.copy(alpha = 0.22f),
                     modifier = Modifier.testTag("open_reel_seekbar"),
                 )
                 Row(
