@@ -324,6 +324,7 @@ fun VinylEdgeNowPlayingScreen(
     val scope = rememberCoroutineScope()
     val vinylCfg = uiState.settings.vinylPlayerConfig
     val isFrostedClear = vinylCfg.recordFinish == app.dazzit.player.data.VinylRecordFinish.FROSTED_CLEAR
+    val translucent = vinylCfg.recordFinish == app.dazzit.player.data.VinylRecordFinish.TRANSLUCENT
     val artPalette = app.dazzit.player.ui.theme.rememberArtworkPalette(
         artworkUri = uiState.activeTrack?.uri,
         coverUrl = uiState.activeTrack?.coverUrl,
@@ -778,8 +779,8 @@ fun VinylEdgeNowPlayingScreen(
                         drawCircle(
                             brush = Brush.radialGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.58f),
-                                    Color.Black.copy(alpha = 0.24f),
+                                    Color.Black.copy(alpha = if (translucent) 0.12f else 0.58f),
+                                    Color.Black.copy(alpha = if (translucent) 0.06f else 0.24f),
                                     Color.Transparent,
                                 ),
                                 center = Offset(activeCenter.x + 8.dp.toPx(), activeCenter.y + 10.dp.toPx()),
@@ -804,7 +805,9 @@ fun VinylEdgeNowPlayingScreen(
                                 radius = discRadiusPx,
                                 labelRadius = labelRadiusPx,
                                 finish = vinylCfg.recordFinish,
-                                baseColor = resolvedBase,
+                                baseColor = if (translucent) {
+                                    if (vinylCfg.translucentMatchesArtwork) artPalette.vibrant else Color.White
+                                } else resolvedBase,
                                 secondaryAccent = artPalette.secondary,
                                 platterAngleDeg = platterAngle,
                                 grooveSheenIntensity = vinylCfg.grooveSheenIntensity,
@@ -899,7 +902,7 @@ fun VinylEdgeNowPlayingScreen(
                                 style = Stroke(width = 3.dp.toPx()),
                             )
                         }
-                        if (deckLight != null) pressedSurface(
+                        if (deckLight != null && !translucent) pressedSurface(
                             Pressing.VINYL, activeCenter,
                             maxOf(labelRadiusPx, discRadiusPx * 0.45f), discRadiusPx * 0.965f,
                             if (isFrostedClear || vinylCfg.fullDiscArtwork) 0.35f else 1f,

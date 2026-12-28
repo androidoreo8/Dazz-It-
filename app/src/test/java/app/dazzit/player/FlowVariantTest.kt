@@ -3,6 +3,7 @@ package app.dazzit.player
 import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.FlowDiscFinish
 import app.dazzit.player.data.FlowVariant
+import app.dazzit.player.data.VinylPlayerConfig
 import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.ui.components.flowFlingTarget
@@ -17,6 +18,16 @@ import org.junit.Test
 class FlowVariantTest {
     // Mirrors the settings repository's stored-config format.
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    @Test
+    fun clearPressingsPersistIndependentlyAndOlderSettingsMatchArt() {
+        assertTrue(json.decodeFromString<CoverFlowConfig>("{}").translucentMatchesArtwork)
+        assertTrue(json.decodeFromString<VinylPlayerConfig>("{}").translucentMatchesArtwork)
+        val flow = CoverFlowConfig(translucentMatchesArtwork = false)
+        val player = VinylPlayerConfig(translucentMatchesArtwork = false)
+        assertEquals(false, json.decodeFromString<CoverFlowConfig>(json.encodeToString(flow)).clamped().translucentMatchesArtwork)
+        assertEquals(false, json.decodeFromString<VinylPlayerConfig>(json.encodeToString(player)).clamped().translucentMatchesArtwork)
+    }
 
     @Test
     fun newInstallsDefaultToCoversWithSolidDiscs() {

@@ -2,6 +2,8 @@
 
 ## v1.0.16-nightly.9 (150) — candidate
 
+Vinyl and Flow have separate Match artwork color toggles for translucent discs, default on. Both Vinyl deck variations share the Vinyl setting. Cluster uses thumbnail-first loading, a separate prefetch ring and a single transform per cover. Check cold-cache swipes and frame timing with a real library; no measured FPS claim.
+
 Seven audit fixes: retained tag recovery on failed restore, confirmed speaker volume, Local mode cancellation for imports and casts, exact USB mute, explicit skipped repeat counts for unique playlists, and reset wall selection on reorder. One full-size silk wallpaper, landscape navigation island with a dedicated glass source, compact landscape miniplayer and expanding Home search. Verify GitHub CI and startup before release.
 
 ## v1.0.16-nightly.8 (149) — published prerelease

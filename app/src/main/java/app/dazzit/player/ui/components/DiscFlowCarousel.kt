@@ -249,6 +249,7 @@ internal fun DiscFlowCarousel(
                             coverUrl = item.primaryTrack.coverUrl,
                             fallbackKey = item.id,
                             finish = safeConfig.discFinish,
+                            matchArtwork = safeConfig.translucentMatchesArtwork,
                             size = discDp,
                             maxDimPx = maxDim,
                             glow = focused && safeConfig.showGlow,
@@ -268,7 +269,8 @@ internal fun DiscFlowCarousel(
                         )
                         if (reflect) {
                             FloorLight(
-                                color = rememberDiscColor(
+                                color = if (safeConfig.discFinish == FlowDiscFinish.TRANSLUCENT &&
+                                    !safeConfig.translucentMatchesArtwork) Color.LightGray else rememberDiscColor(
                                     item.primaryTrack.uri, item.primaryTrack.coverUrl, item.id,
                                 ),
                                 strength = safeConfig.reflectionAlpha *
@@ -328,17 +330,17 @@ internal fun FlowDisc(
     coverUrl: String,
     fallbackKey: String,
     finish: FlowDiscFinish,
+    matchArtwork: Boolean,
     size: Dp,
     maxDimPx: Int,
     glow: Boolean,
     spin: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val palette = rememberArtworkPalette(artworkUri = uri, coverUrl = coverUrl, fallbackKey = fallbackKey)
-    val base = rememberDiscColor(uri, coverUrl, fallbackKey)
-    val secondary = palette.secondary
+    val clear = finish == FlowDiscFinish.TRANSLUCENT && !matchArtwork
+    val base = if (clear) Color.White else rememberDiscColor(uri, coverUrl, fallbackKey)
     val lightMode = MaterialTheme.colorScheme.surface.luminance() > 0.5f
-    val accent = MaterialTheme.colorScheme.primary
+    val accent = if (finish == FlowDiscFinish.TRANSLUCENT) translucentVinylTint(base) else MaterialTheme.colorScheme.primary
     val vinyl = when (finish) {
         FlowDiscFinish.OPAQUE -> VinylRecordFinish.PLAIN
         FlowDiscFinish.TRANSLUCENT -> VinylRecordFinish.TRANSLUCENT
@@ -346,7 +348,7 @@ internal fun FlowDisc(
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         Box(
-            modifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = spin() },
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
         ) {
             Spacer(
@@ -359,14 +361,14 @@ internal fun FlowDisc(
                             labelRadius = radius * LABEL_FRACTION,
                             finish = vinyl,
                             baseColor = base,
-                            secondaryAccent = secondary,
+                            secondaryAccent = base,
                             platterAngleDeg = 0f,
-                            grooveSheenIntensity = 0f,
+                            grooveSheenIntensity = if (vinyl == VinylRecordFinish.TRANSLUCENT) 0.9f else 0f,
                         )
                     }
                 },
             )
-            Box(Modifier.size(size * LABEL_FRACTION).clip(CircleShape)) {
+            Box(Modifier.size(size * LABEL_FRACTION).graphicsLayer { rotationZ = spin() }.clip(CircleShape)) {
                 StitchTrackArtwork(
                     uri = uri,
                     contentDescription = null,

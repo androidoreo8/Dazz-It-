@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -68,7 +67,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.CardDeckConfig
@@ -547,12 +545,16 @@ fun ClusterHoneycombStage(
         if (coords.isEmpty()) return 0
         var bestIdx = 0
         var bestDist = Float.MAX_VALUE
-        val candidates = index.window(-px / hexRadiusPx, -py / hexRadiusPx, 2f, 2f)
-        val search: Iterable<Int> = if (candidates.isEmpty()) coords.indices else candidates
-        for (i in search) {
+        var reach = 2f
+        var candidates = index.window(-px / hexRadiusPx, -py / hexRadiusPx, reach, reach)
+        while (candidates.isEmpty() && reach < boundRadiusPx / hexRadiusPx + 2f) {
+            reach *= 2f
+            candidates = index.window(-px / hexRadiusPx, -py / hexRadiusPx, reach, reach)
+        }
+        for (i in candidates) {
             val (q, r) = coords[i]
             val pos = hexToPixel(q, r)
-            val d = hypot(pos.x + px, pos.y + py)
+            val d = (pos.x + px) * (pos.x + px) + (pos.y + py) * (pos.y + py)
             if (d < bestDist) {
                 bestDist = d
                 bestIdx = i
@@ -931,11 +933,13 @@ fun ClusterHoneycombStage(
         val cy = constraints.maxHeight * 0.5f
         val activeZoom = if (safeConfig.zoomEnabled) userZoom.coerceIn(safeConfig.minZoom, safeConfig.maxZoom) else 1.0f
         val effZoom = activeZoom.coerceAtLeast(0.25f)
-        val cullHalfW = (cx / effZoom + nodeHalfPx * 2.4f) * 1.32f
-        val cullHalfH = (cy / effZoom + nodeHalfPx * 2.4f) * 1.32f
+        // Allow for the fisheye pulling the outer ring inward, plus one moving ring.
+        val warpMargin = 1f / (1f - 0.14f * safeConfig.fisheyeStrength.coerceIn(0f, 1.8f))
+        val cullHalfW = cx / effZoom * warpMargin + nodeHalfPx
+        val cullHalfH = cy / effZoom * warpMargin + nodeHalfPx
         val useCascade = motion.enabled && !deepPerf
-        val useGpuBlur = Build.VERSION.SDK_INT >= 31 && motion.enabled && !deepPerf
-        val useLegacyFade = Build.VERSION.SDK_INT < 31 && motion.enabled && !deepPerf
+        val moving = isGesturing || panXAnim.isRunning || panYAnim.isRunning || settlingTargetIdx >= 0
+        val useGpuBlur = Build.VERSION.SDK_INT >= 31 && motion.enabled && !deepPerf && !moving
 
         // Derived integer tile-window key: only recomposes ClusterHoneycombStage on cell crossings.
         val windowKey by remember(index, hexRadiusPx, cullHalfW, cullHalfH) {
@@ -959,24 +963,27 @@ fun ClusterHoneycombStage(
                     scaleY = activeZoom
                 },
         ) {
-            val pixels = coverPixels(nodeHalfPx * 2f * activeZoom, safeConfig.artResolution.maxDimPx)
+            val sharp = coverPixels(nodeHalfPx * 2f * activeZoom, safeConfig.artResolution.maxDimPx)
+            val thumbnail = if (sharp in 1..144) sharp else 144
             val nodes = remember(index, windowKey) {
                 index.window(
                     windowKey.gx.toFloat(),
                     windowKey.gy.toFloat(),
-                    windowKey.hw + 2.5f,
-                    windowKey.hh + 2.5f,
-                )
-            }
-            val ahead = remember(nodes, windowKey, hexRadiusPx) {
-                nodes.filter { id ->
+                    windowKey.hw.toFloat(),
+                    windowKey.hh.toFloat(),
+                ).sortedBy { id ->
                     val (q, r) = coords[id]
-                    val pos = hexToPixel(q, r)
-                    abs(pos.x / hexRadiusPx - windowKey.gx) >= windowKey.hw - 1 ||
-                        abs(pos.y / hexRadiusPx - windowKey.gy) >= windowKey.hh - 1
+                    val dx = CLUSTER_SQRT3 * (q + r * 0.5f) - windowKey.gx
+                    val dy = 1.5f * r - windowKey.gy
+                    dx * dx + dy * dy
                 }
             }
-            WarmSpatialCovers(items, ahead, pixels)
+            val ahead = remember(index, windowKey) {
+                // Prefetch the next ring without composing it or giving it a GPU layer.
+                index.window(windowKey.gx.toFloat(), windowKey.gy.toFloat(),
+                    windowKey.hw + 2f, windowKey.hh + 2f).filterNot(nodes.toHashSet()::contains)
+            }
+            WarmSpatialCovers(items, ahead, thumbnail)
             val maxLagPx = hexRadiusPx * 1.15f
             nodes.forEach { nodeIdx ->
                 val (q, r) = coords[nodeIdx]
@@ -984,11 +991,15 @@ fun ClusterHoneycombStage(
                 key(nodeIdx) {
                     val item = items[nodeIdx]
                     val isCentered = nodeIdx == centeredNodeIdx
+                    val pixels = if (isCentered && !moving) sharp else thumbnail
                     val nodeCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
                     Box(
                         modifier = Modifier
-                            .offset {
+                            .size(nodeSizeDp)
+                            .zIndex(if (isCentered) 100f else 10f)
+                            .onGloballyPositioned { nodeCoords[0] = it }
+                            .graphicsLayer {
                                 val tick = cascadeTick
                                 val activePanX = if (isGesturing) livePanX else panXAnim.value
                                 val activePanY = if (isGesturing) livePanY else panYAnim.value
@@ -1031,50 +1042,21 @@ fun ClusterHoneycombStage(
                                     focusDy = focusDy,
                                     focusExtraScale = focusExtra,
                                 )
-                                IntOffset(
-                                    x = (cx + sample.dx - nodeHalfPx).roundToInt(),
-                                    y = (cy + sample.dy - nodeHalfPx).roundToInt(),
-                                )
-                            }
-                            .size(nodeSizeDp)
-                            .zIndex(if (isCentered) 100f else 10f)
-                            .onGloballyPositioned { nodeCoords[0] = it }
-                            .graphicsLayer {
-                                val tick = cascadeTick
-                                val activePanX = if (isGesturing) livePanX else panXAnim.value
-                                val activePanY = if (isGesturing) livePanY else panYAnim.value
-                                val baseDx = basePos.x + activePanX
-                                val baseDy = basePos.y + activePanY
-                                val ringDist = hypot(baseDx, baseDy) / (hexRadiusPx * CLUSTER_SQRT3)
-                                val nodePanX = if (useCascade && tick >= 0) {
-                                    activePanX + cascade.lagOffsetX(ringDist, activePanX, maxLagPx)
-                                } else activePanX
-                                val nodePanY = if (useCascade && tick >= 0) {
-                                    activePanY + cascade.lagOffsetY(ringDist, activePanY, maxLagPx)
-                                } else activePanY
-                                val rawDx = basePos.x + nodePanX
-                                val rawDy = basePos.y + nodePanY
-                                val norm = clusterEdge(rawDx, rawDy, cx, cy, activeZoom)
-                                val fish = safeConfig.fisheyeStrength
-                                val edge = clusterSmoothstep(norm)
+                                translationX = cx + sample.dx - nodeHalfPx
+                                translationY = cy + sample.dy - nodeHalfPx
                                 val catchup = if (useCascade && tick >= 0) {
                                     cascade.ringCatchupScale(ringDist, activePanX, activePanY, hexRadiusPx)
                                 } else 1f
                                 val bloom = if (isCentered && useCascade && tick >= 0) {
                                     1f + cascade.focusBloomScale()
                                 } else 1f
-                                val nodeScale = (clusterFisheyeScale(norm, fish) * catchup * bloom)
+                                val nodeScale = (sample.scale * catchup * bloom)
                                     .coerceIn(0.32f, 1.30f)
-                                val blurAmt = clusterPeripheralBlur(norm, fish)
-                                val nodeAlpha = if (useLegacyFade) {
-                                    (1f - 0.26f * edge) * (1f - 0.14f * blurAmt)
-                                } else {
-                                    1f - 0.26f * edge
-                                }
+                                val blurAmt = sample.blur
                                 shape = CircleShape
                                 scaleX = nodeScale
                                 scaleY = nodeScale
-                                alpha = nodeAlpha
+                                alpha = if (useGpuBlur) sample.alpha else sample.alpha * (1f - 0.14f * blurAmt)
                                 if (useGpuBlur && Build.VERSION.SDK_INT >= 31) {
                                     val step = (blurAmt * CLUSTER_BLUR_STEPS + 0.5f).toInt().coerceIn(0, CLUSTER_BLUR_STEPS)
                                     renderEffect = if (step == 0) {
@@ -1090,9 +1072,7 @@ fun ClusterHoneycombStage(
                                 } else {
                                     renderEffect = null
                                 }
-                                if (isCentered && safeConfig.showGlow) {
-                                    shadowElevation = 14.dp.toPx()
-                                }
+                                shadowElevation = if (!moving && isCentered && safeConfig.showGlow) 14.dp.toPx() else 0f
                             }
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainer)
@@ -1146,6 +1126,7 @@ fun ClusterHoneycombStage(
                                 uri = item.primaryTrack.uri,
                                 contentDescription = "${item.title} artwork",
                                 maxDimPx = pixels,
+                                coverUrl = item.primaryTrack.coverUrl,
                                 modifier = Modifier.fillMaxSize(),
                             )
                         } else {

@@ -768,7 +768,13 @@ fun PlayerUiStudioScreen(
                                     title = "Full-Disc Artwork",
                                     checked = cfg.fullDiscArtwork,
                                     tag = "vinyl_full_disc_artwork_toggle",
-                                    onToggle = { onUpdateVinylPlayerConfig(cfg.copy(fullDiscArtwork = it)) },
+                                    onToggle = { enabled ->
+                                        onUpdateVinylPlayerConfig(cfg.copy(
+                                            fullDiscArtwork = enabled,
+                                            recordFinish = if (enabled && cfg.recordFinish == VinylRecordFinish.TRANSLUCENT)
+                                                VinylRecordFinish.PLAIN else cfg.recordFinish,
+                                        ))
+                                    },
                                 )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.TouchApp,

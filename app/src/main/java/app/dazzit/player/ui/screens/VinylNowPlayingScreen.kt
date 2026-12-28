@@ -810,6 +810,10 @@ fun VinylNowPlayingScreen(
         val latestOnTapStage by rememberUpdatedState(onTapStage)
 
         val colorScheme = MaterialTheme.colorScheme
+        val translucent = vinylCfg.recordFinish == app.dazzit.player.data.VinylRecordFinish.TRANSLUCENT
+        val pressingTint = if (translucent && vinylCfg.translucentMatchesArtwork) {
+            app.dazzit.player.ui.theme.rememberArtworkPalette(track?.uri, track?.coverUrl, track?.id).vibrant
+        } else Color.White
         val density = LocalDensity.current
 
         BoxWithConstraints(
@@ -979,7 +983,7 @@ fun VinylNowPlayingScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { rotationZ = platterAngle },
+                            .graphicsLayer { rotationZ = if (translucent && !vinylCfg.fullDiscArtwork) 0f else platterAngle },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (vinylCfg.fullDiscArtwork) {
@@ -1034,7 +1038,7 @@ fun VinylNowPlayingScreen(
                                     radius = r,
                                     labelRadius = labelR,
                                     finish = vinylCfg.recordFinish,
-                                    baseColor = resolvedVinylBase,
+                                    baseColor = if (translucent) pressingTint else resolvedVinylBase,
                                     secondaryAccent = colorScheme.tertiary,
                                     platterAngleDeg = 0f,
                                     grooveSheenIntensity = sheenGain,
@@ -1071,7 +1075,7 @@ fun VinylNowPlayingScreen(
                                 }
                             }
 
-                            if (deckLight != null) pressedSurface(Pressing.VINYL, c, deadwaxR, r * 0.965f, if (isPictureDisc) 0.35f else 1f, sheenGain, deckLight)
+                            if (deckLight != null && !translucent) pressedSurface(Pressing.VINYL, c, deadwaxR, r * 0.965f, if (isPictureDisc) 0.35f else 1f, sheenGain, deckLight)
                             // Outer raised vinyl lip, mid-track band divider & deadwax groove ring
                             drawCircle(
                                 color = colorScheme.onSurface.copy(alpha = 0.10f),
@@ -1168,7 +1172,7 @@ fun VinylNowPlayingScreen(
 
                     // Stationary Anisotropic Specular Sheen (outside rotation layer so room light stays fixed!)
                     val sheenGain = vinylCfg.grooveSheenIntensity
-                    if (sheenGain > 0.02f) {
+                    if (sheenGain > 0.02f && !translucent) {
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val r = size.minDimension * 0.5f
                             val c = Offset(size.width * 0.5f, size.height * 0.5f)

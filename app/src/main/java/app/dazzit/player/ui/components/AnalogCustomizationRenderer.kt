@@ -146,7 +146,8 @@ fun DrawScope.drawCustomizedVinylDisc(
             )
         }
         VinylRecordFinish.TRANSLUCENT -> {
-            drawTranslucentVinyl(center, radius, labelRadius, baseColor)
+            drawTranslucentVinyl(center, radius, labelRadius, baseColor, grooveSheenIntensity, drawGrooves)
+            return // Opaque pressings use a second, much darker groove and bevel pass.
         }
         VinylRecordFinish.SMOKED -> {
             drawCircle(
@@ -567,24 +568,38 @@ internal fun translucentVinylTint(base: Color): Color {
 }
 
 /** Coloured see-through pressing: bright run-out ring, darker grooves, lit track gaps, light streaks and a glowing rim. */
-private fun DrawScope.drawTranslucentVinyl(center: Offset, radius: Float, labelRadius: Float, baseColor: Color) {
+private fun DrawScope.drawTranslucentVinyl(
+    center: Offset, radius: Float, labelRadius: Float, baseColor: Color, sheen: Float, grooves: Boolean,
+) {
+    if (radius <= 0f) return
     val tint = translucentVinylTint(baseColor)
-    val lit = lerp(tint, Color.White, 0.34f)
-    val deep = lerp(tint, Color.Black, 0.46f)
+    val lit = lerp(tint, Color.White, 0.44f)
+    val deep = lerp(tint, Color.Black, 0.38f)
+    val density = if (baseColor == Color.White) 0.46f else 1f
+    val shine = sheen.coerceIn(0f, 1.5f)
     val runOut = (labelRadius / radius + 0.12f).coerceIn(0.2f, 0.7f)
     drawCircle(
         brush = Brush.radialGradient(
-            0f to lerp(tint, Color.White, 0.14f).copy(alpha = 0.90f),
-            runOut to tint.copy(alpha = 0.88f),
-            runOut + 0.02f to deep.copy(alpha = 0.84f),
-            0.84f to lerp(deep, tint, 0.45f).copy(alpha = 0.80f),
-            0.965f to tint.copy(alpha = 0.86f),
-            1f to lit.copy(alpha = 0.96f),
+            0f to tint.copy(alpha = 0.49f * density),
+            runOut to tint.copy(alpha = 0.72f * density),
+            runOut + 0.025f to deep.copy(alpha = 0.52f * density),
+            0.78f to tint.copy(alpha = 0.41f * density),
+            0.95f to deep.copy(alpha = 0.52f * density),
+            0.983f to tint.copy(alpha = 0.64f * density),
+            1f to lit.copy(alpha = 0.80f),
             center = center,
             radius = radius,
         ),
         radius = radius,
         center = center,
+    )
+    // A broad transmitted highlight through the upper left of the pressing.
+    drawCircle(
+        Brush.radialGradient(
+            listOf(lit.copy(alpha = 0.54f * shine), tint.copy(alpha = 0.20f * density * shine),
+                Color.Transparent),
+            center = center - Offset(radius * 0.42f, radius * 0.44f), radius = radius * 1.1f,
+        ), radius, center,
     )
     // The light does not turn with the record, so neither do its streaks.
     val band = radius * (1f - runOut)
@@ -606,14 +621,24 @@ private fun DrawScope.drawTranslucentVinyl(center: Offset, radius: Float, labelR
         radius = radius - band / 2f,
         center = center,
         style = Stroke(width = band),
+        alpha = shine.coerceAtMost(1f),
     )
-    val gap = Stroke(width = (radius * 0.007f).coerceAtLeast(1f))
+    if (grooves) {
+        val count = ((radius - labelRadius) / 2.5f).toInt().coerceIn(10, 80)
+        val line = Stroke(width = (radius * 0.0024f).coerceIn(0.6f, 1.5f))
+        for (i in 1 until count) {
+            val r = labelRadius + (radius * 0.97f - labelRadius) * i / count
+            val ink = if (i % 3 == 0) deep.copy(alpha = 0.17f) else lit.copy(alpha = 0.09f * shine)
+            drawCircle(ink, r, center, style = line)
+        }
+    }
+    val gap = Stroke(width = (radius * 0.005f).coerceAtLeast(1f))
     for (step in 1..3) {
         val at = radius * (runOut + (1f - runOut) * step * 0.25f)
-        drawCircle(Color.Black.copy(alpha = 0.26f), at - gap.width, center, style = gap)
-        drawCircle(lit.copy(alpha = 0.52f), at, center, style = gap)
+        drawCircle(deep.copy(alpha = 0.30f), at - gap.width, center, style = gap)
+        drawCircle(lit.copy(alpha = 0.31f), at, center, style = gap)
     }
-    val rim = (radius * 0.012f).coerceAtLeast(1.5f)
+    val rim = (radius * 0.008f).coerceAtLeast(1.5f)
     drawCircle(lit.copy(alpha = 0.30f), radius - rim * 1.5f, center, style = Stroke(width = rim * 3f))
     drawCircle(lit.copy(alpha = 0.95f), radius - rim * 0.5f, center, style = Stroke(width = rim))
 }

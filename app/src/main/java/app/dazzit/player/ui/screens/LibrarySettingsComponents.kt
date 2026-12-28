@@ -752,6 +752,14 @@ internal fun CoverFlowCustomizationPanel(
                 )
             }
         }
+        if (config.discFinish == app.dazzit.player.data.FlowDiscFinish.TRANSLUCENT) {
+            CompactToggleRow(
+                label = "Match artwork color",
+                checked = config.translucentMatchesArtwork,
+                tag = "flow_disc_match_artwork",
+                onToggle = { onUpdateConfig(config.copy(translucentMatchesArtwork = it)) },
+            )
+        }
     }
     ConfigFloatSlider(
         label = "Cover Size",

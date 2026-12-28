@@ -315,6 +315,7 @@ data class CoverFlowConfig(
     val showGlow: Boolean = true,
     val variant: FlowVariant = FlowVariant.COVERS,
     val discFinish: FlowDiscFinish = FlowDiscFinish.OPAQUE,
+    val translucentMatchesArtwork: Boolean = true,
 ) {
     fun clamped(): CoverFlowConfig = copy(
         coverSizeDp = coverSizeDp.coerceIn(120f, 340f),

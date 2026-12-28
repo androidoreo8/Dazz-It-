@@ -275,7 +275,7 @@ internal fun VinylAppearanceCard(
             )
 
             // Vinyl color mode (Black / Match album art / Custom)
-            SegmentedOptionRow(
+            if (cfg.recordFinish != VinylRecordFinish.TRANSLUCENT) SegmentedOptionRow(
                 label = "Vinyl color",
                 options = VinylColorMode.entries.map { it to it.title },
                 selected = cfg.colorMode,
@@ -283,7 +283,7 @@ internal fun VinylAppearanceCard(
                 onSelect = { onUpdate(cfg.copy(colorMode = it)) },
             )
 
-            if (cfg.colorMode == VinylColorMode.CUSTOM) {
+            if (cfg.recordFinish != VinylRecordFinish.TRANSLUCENT && cfg.colorMode == VinylColorMode.CUSTOM) {
                 AnalogSwatchPickerRow(
                     selectedArgb = cfg.customVinylColorArgb,
                     tagPrefix = "vinyl_custom_swatch",
@@ -291,7 +291,15 @@ internal fun VinylAppearanceCard(
                 )
             }
 
-            // Record finish visual grid (all 16 reference finishes + Platinum, Holographic, Neon Glow)
+            if (cfg.recordFinish == VinylRecordFinish.TRANSLUCENT) {
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.BlurOn,
+                    title = "Match artwork color",
+                    checked = cfg.translucentMatchesArtwork,
+                    tag = "vinyl_match_artwork",
+                    onToggle = { onUpdate(cfg.copy(translucentMatchesArtwork = it)) },
+                )
+            }
             Text(
                 text = "Record finish (${VinylRecordFinish.entries.size})",
                 style = MaterialTheme.typography.labelLarge,
@@ -310,7 +318,8 @@ internal fun VinylAppearanceCard(
                             .width(76.dp)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(14.dp))
-                            .clickable { onUpdate(cfg.copy(recordFinish = finish)) }
+                            .clickable { onUpdate(cfg.copy(recordFinish = finish,
+                                fullDiscArtwork = cfg.fullDiscArtwork && finish != VinylRecordFinish.TRANSLUCENT)) }
                             .testTag("vinyl_record_finish_${finish.name.lowercase()}"),
                         shape = RoundedCornerShape(14.dp),
                         color = if (selected) colorScheme.surfaceContainerHighest else colorScheme.surfaceContainerLowest,
@@ -330,7 +339,9 @@ internal fun VinylAppearanceCard(
                                     radius = size.minDimension * 0.48f,
                                     labelRadius = size.minDimension * 0.17f,
                                     finish = finish,
-                                    baseColor = previewBase,
+                                    baseColor = if (finish == VinylRecordFinish.TRANSLUCENT) {
+                                        if (cfg.translucentMatchesArtwork) colorScheme.primary else Color.White
+                                    } else previewBase,
                                     secondaryAccent = colorScheme.tertiary,
                                     platterAngleDeg = 0f,
                                     grooveSheenIntensity = 1.0f,

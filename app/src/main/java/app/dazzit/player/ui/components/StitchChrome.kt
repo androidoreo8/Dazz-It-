@@ -750,10 +750,11 @@ fun StitchTrackArtwork(
         mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, effectiveMaxDimPx) })
     }
     LaunchedEffect(uriKey, effectiveMaxDimPx, artRevision) {
-        if (uri != null && EmbeddedArtCache.getCached(uri, effectiveMaxDimPx) == null && !EmbeddedArtCache.isKnownMiss(uri)) {
-            EmbeddedArtCache.load(context, uri, effectiveMaxDimPx)?.let { loaded ->
-                artState.value = loaded
-            }
+        if (uri != null) {
+            // A preload may have completed after remember() but before this effect started.
+            val image = EmbeddedArtCache.getCached(uri, effectiveMaxDimPx)
+                ?: if (!EmbeddedArtCache.isKnownMiss(uri)) EmbeddedArtCache.load(context, uri, effectiveMaxDimPx) else null
+            if (image != null) artState.value = image
         }
     }
     val resolvedBitmap = artState.value

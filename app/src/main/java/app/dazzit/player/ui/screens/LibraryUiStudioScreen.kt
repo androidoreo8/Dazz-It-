@@ -687,6 +687,7 @@ private fun LibraryUiLivePreviewCard(
                                             coverUrl = "",
                                             fallbackKey = "studio-preview",
                                             finish = cfg.discFinish,
+                                            matchArtwork = cfg.translucentMatchesArtwork,
                                             size = if (slot == 0) cardDp else cardDp * 0.78f,
                                             maxDimPx = 200,
                                             glow = slot == 0 && cfg.showGlow,

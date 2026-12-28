@@ -309,6 +309,7 @@ data class VinylPlayerConfig(
     val colorMode: VinylColorMode = VinylColorMode.BLACK,
     val customVinylColorArgb: Long = 0xFFE05A6DL,
     val recordFinish: VinylRecordFinish = VinylRecordFinish.PLAIN,
+    val translucentMatchesArtwork: Boolean = true,
     val tonearmFinish: VinylTonearmFinish = VinylTonearmFinish.BRUSHED_SILVER,
     val tonearmStyle: VinylTonearmStyle = VinylTonearmStyle.STYLE_1_FULL_PLATTER,
 ) {
