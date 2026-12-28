@@ -1,8 +1,8 @@
 # Status
 
-## After build 142
+## v1.0.16-nightly.2 (143)
 
-Published v1.0.16-nightly.1 with both architectures. Follow-up connects cached and progressive incoming tracks to the existing overlap path. A prepared stream without an intro cue defaults to a four-second smooth blend. An unavailable deck falls back to normal queue advance. Queue cancellation closes unclaimed readers only. Streaming source identity is retained at handoff. Verified debug build, 499 Android tests and 163 Rust tests. Playback and reliable timing on real networks, physical DAP and USB transitions, and full native deck migration remain open.
+Published with both architectures. Connects cached and progressive incoming tracks to the existing overlap path. A prepared stream without an intro cue defaults to a four-second smooth blend. An unavailable deck falls back to normal queue advance. Queue cancellation closes unclaimed readers only. Streaming source identity is retained at handoff. Verified debug build, 499 Android tests and 163 Rust tests. Playback and reliable timing on real networks, physical DAP and USB transitions, and full native deck migration remain open.
 
 ## v1.0.16-nightly.1 (142)
 
