@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -42,11 +43,19 @@ internal fun PopupGlass(
     content: @Composable () -> Unit,
 ) {
     if (liquidSurfaceActive()) {
+        val host = LocalLayerDepth.current
+        if (host != null && !rememberHigSurfacePolicy().skipBlur) {
+            DisposableEffect(host) {
+                val token = Any()
+                host.addReader(token)
+                onDispose { host.removeReader(token) }
+            }
+        }
         NavigationGlass(
             modifier = modifier,
             shape = shape,
             style = LiquidGlassStyle.Overlay,
-            hazeState = LocalLayerDepth.current?.backdrop,
+            hazeState = host?.backdrop,
             lightVelocity = motionState?.lightVelocity ?: { androidx.compose.ui.geometry.Offset.Zero },
         ) { content() }
     } else {
@@ -84,7 +93,8 @@ fun HigSheet(
     val motionState = if (liquid && policy.animateMotion && !policy.skipBlur) {
         remember { LiquidGlassMotionState() }
     } else null
-    TrackOverlay()
+    // PopupGlass registers its own backdrop. Do not start a window blur before it mounts.
+    if (!liquid) TrackOverlay()
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier.focusBehind(5f, childDepth::amount).popupSource(childDepth),
@@ -168,7 +178,7 @@ fun HigOverlayDialog(
         }
     }
 
-    TrackOverlay()
+    if (!liquid) TrackOverlay()
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = properties,

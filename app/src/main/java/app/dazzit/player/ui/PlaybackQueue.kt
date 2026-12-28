@@ -17,16 +17,17 @@ internal fun nextTrack(
 ): NextTrack? {
     val active = state.activeTrack?.takeIf { it.id == currentId }
     if (!manual && state.playbackMode == PlaybackMode.REPEAT_ONE) {
-        return (active ?: state.queue.firstOrNull { it.id == currentId })?.let { NextTrack(it, Origin.REPEAT) }
+        return (active ?: state.queue.firstOrNull { it.id == currentId && state.allowsPlayback(it) })
+            ?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.REPEAT) }
     }
     if (state.upNextQueue.isNotEmpty() && !state.smartDjActive) {
-        return NextTrack(state.upNextQueue.first(), Origin.QUEUED)
+        state.upNextQueue.firstOrNull { state.allowsPlayback(it) }?.let { return NextTrack(it, Origin.QUEUED) }
     }
-    if (active?.videoId != null && !state.streaming.mixed) return null
+    if (!state.localOnly && active?.videoId != null && !state.streaming.mixed) return null
     if (state.playbackMode == PlaybackMode.SMART_DJ) {
-        return state.smartDjUpcoming.firstOrNull()?.let { NextTrack(it, Origin.DJ) }
+        return state.smartDjUpcoming.firstOrNull { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.DJ) }
     }
-    val library = state.queue
+    val library = state.playableLibrary()
     if (library.isEmpty() || (!manual && library.size == 1)) return null
     val track = when (state.playbackMode) {
         PlaybackMode.SHUFFLE -> shuffle?.invoke(0.65f)
@@ -38,7 +39,7 @@ internal fun nextTrack(
             library[(index + 1) % library.size]
         }
     }
-    return track?.let { NextTrack(it, Origin.LIBRARY) }
+    return track?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.LIBRARY) }
 }
 
 /** Keep a random choice stable between analysis, preload and handoff without consuming the queue. */
@@ -51,12 +52,12 @@ internal class TransitionPreview {
     fun peek(state: DazzitUiState, current: String, memory: SmartSessionMemory): LibraryTrack? {
         return nextTrack(state, current) { temperature ->
             if (from == current && mode == state.playbackMode) {
-                state.queue.firstOrNull { it.id == reserved }?.let { return@nextTrack it }
+                state.queue.firstOrNull { it.id == reserved && (state.allowsPlayback(it)) }?.let { return@nextTrack it }
             }
             val pick = if (temperature == null) {
-                SmartAudioEngine.pickNextSmartShuffle(queue = state.queue, currentTrack = state.activeTrack, memory = memory)
+                SmartAudioEngine.pickNextSmartShuffle(queue = state.playableLibrary(), currentTrack = state.activeTrack, memory = memory)
             } else {
-                SmartAudioEngine.pickNextSmartShuffle(queue = state.queue, currentTrack = state.activeTrack, memory = memory, temperature = temperature)
+                SmartAudioEngine.pickNextSmartShuffle(queue = state.playableLibrary(), currentTrack = state.activeTrack, memory = memory, temperature = temperature)
             }
             from = current
             mode = state.playbackMode
@@ -69,12 +70,13 @@ internal class TransitionPreview {
 internal class PlaybackQueue(private val state: MutableStateFlow<DazzitUiState>) {
     fun enqueue(track: LibraryTrack, first: Boolean) {
         state.update { st ->
+            if (!st.allowsPlayback(track)) return@update st.copy(transientStatus = "Switch to Mixed to queue online tracks")
             val anchor = st.activeTrack ?: st.upNextQueue.firstOrNull()
-            if (!st.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
+            if (!st.localOnly && !st.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
                 return@update st.copy(transientStatus = "Enable Mixed Queue")
             val queue = buildList {
                 if (first) add(track)
-                st.upNextQueue.filterTo(this) { it.id != track.id }
+                st.upNextQueue.filterTo(this) { it.id != track.id && st.allowsPlayback(it) }
                 if (!first) add(track)
             }
             st.copy(upNextQueue = queue, smartDjUpcoming = queue,
@@ -86,7 +88,8 @@ internal class PlaybackQueue(private val state: MutableStateFlow<DazzitUiState>)
         while (true) {
             val before = state.value
             val item = before.upNextQueue.getOrNull(index) ?: return null
-            val tail = before.upNextQueue.drop(index + 1)
+            if (!before.allowsPlayback(item)) return null
+            val tail = before.playableTracks(before.upNextQueue.drop(index + 1))
             if (state.compareAndSet(before, before.copy(upNextQueue = tail, smartDjUpcoming = tail))) return item
         }
     }
@@ -95,14 +98,15 @@ internal class PlaybackQueue(private val state: MutableStateFlow<DazzitUiState>)
         while (true) {
             val st = state.value
             val next = nextTrack(st, manual = manual) { temperature ->
-                if (temperature == null) SmartAudioEngine.pickNextSmartShuffle(queue = st.queue, currentTrack = st.activeTrack, memory = memory)
-                else SmartAudioEngine.pickNextSmartShuffle(queue = st.queue, currentTrack = st.activeTrack, memory = memory, temperature = temperature)
+                if (temperature == null) SmartAudioEngine.pickNextSmartShuffle(queue = st.playableLibrary(), currentTrack = st.activeTrack, memory = memory)
+                else SmartAudioEngine.pickNextSmartShuffle(queue = st.playableLibrary(), currentTrack = st.activeTrack, memory = memory, temperature = temperature)
             } ?: return null
-            val tail = when (next.origin) {
-                Origin.QUEUED -> st.upNextQueue.drop(1)
-                Origin.DJ -> st.smartDjUpcoming.drop(1)
+            val pending = when (next.origin) {
+                Origin.QUEUED -> st.upNextQueue
+                Origin.DJ -> st.smartDjUpcoming
                 else -> return next
             }
+            val tail = st.playableTracks(pending).drop(1)
             val note = if (next.origin == Origin.DJ)
                 "${st.smartDjChapterTitle ?: "Smart DJ"} · Playing ${next.track.title}" else st.smartDjNote
             if (state.compareAndSet(st, st.copy(upNextQueue = tail, smartDjUpcoming = tail, smartDjNote = note))) return next

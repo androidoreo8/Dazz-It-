@@ -67,6 +67,8 @@ import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.LocalAppUiShell
 import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import dev.chrisbanes.haze.ExperimentalHazeApi
+import dev.chrisbanes.haze.HazeInputScale
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
@@ -449,23 +451,7 @@ object LiquidGlassAgsl {
 }
 
 @Volatile
-private var agslProbeDone = false
-
-@Volatile
-private var agslLensAvailable = false
-
-private fun isAgslLensSupported(): Boolean {
-    if (Build.VERSION.SDK_INT < 33) return false
-    if (agslProbeDone) return agslLensAvailable
-    agslLensAvailable = runCatching {
-        RuntimeShader(LiquidGlassAgsl.SHADER_SRC)
-        true
-    }.onFailure {
-        android.util.Log.w("DazzGlass", "Lens unavailable, using fallback", it)
-    }.getOrDefault(false)
-    agslProbeDone = true
-    return agslLensAvailable
-}
+private var lensCompilationFailed = false
 
 @Volatile
 private var cachedIconShadowEffect: androidx.compose.ui.graphics.RenderEffect? = null
@@ -1157,6 +1143,7 @@ internal fun NavigationGlass(
     }
 }
 
+@OptIn(ExperimentalHazeApi::class)
 @Composable
 private fun GlassBackdrop(
     modifier: Modifier,
@@ -1170,13 +1157,22 @@ private fun GlassBackdrop(
     val colors = rememberHigColors()
     val overlay = style == LiquidGlassStyle.Overlay
     val transparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
-    val useAgsl = Build.VERSION.SDK_INT >= 33 && isAgslLensSupported()
+    // Compile once per plate. The mutable uniforms must never be shared across windows.
+    val lens = if (Build.VERSION.SDK_INT >= 33) remember {
+        if (lensCompilationFailed) null else runCatching {
+            RuntimeShader(LiquidGlassAgsl.SHADER_SRC)
+        }.onFailure {
+            lensCompilationFailed = true
+            android.util.Log.w("DazzGlass", "Lens unavailable, using fallback", it)
+        }.getOrNull()
+    } else null
     val layer = when {
-        useAgsl -> modifier.refract(shape, corner, colors.isDark, transparency, lightVelocity)
+        Build.VERSION.SDK_INT >= 33 && lens != null ->
+            modifier.refract(lens, shape, corner, colors.isDark, transparency, lightVelocity)
         Build.VERSION.SDK_INT >= 31 -> modifier.vibrantBackdrop()
         else -> modifier
     }
-    val tintList = if (useAgsl) {
+    val tintList = if (lens != null) {
         // AGSL applies the 12%–18% adaptive luminance tint per pixel; skip double-tint wash.
         emptyList()
     } else {
@@ -1188,7 +1184,10 @@ private fun GlassBackdrop(
         val tintColor = if (colors.isDark) Color(0xFF0A0A0F) else Color(0xFFF7F7FC)
         listOf(HazeTint(tintColor.copy(alpha = adaptiveAlpha)))
     }
+    val input = remember(overlay) { if (overlay) HazeInputScale.Fixed(0.5f) else HazeInputScale.None }
     Box(layer.hazeEffect(state = source) {
+        // Only downsample the blurred scene. The lens, rim and content stay at native resolution.
+        inputScale = input
         backgroundColor = base
         blurRadius = blurRadiusForFinish(SurfaceFinish.LIQUID, style, overlay)
         noiseFactor = 0f
@@ -1212,17 +1211,13 @@ private fun Modifier.vibrantBackdrop(): Modifier {
 @RequiresApi(33)
 @Composable
 private fun Modifier.refract(
+    shader: RuntimeShader,
     shape: Shape,
     corner: Dp?,
     isDark: Boolean,
     transparency: Float,
     lightVelocity: () -> Offset,
 ): Modifier {
-    val shader = remember {
-        runCatching { RuntimeShader(LiquidGlassAgsl.SHADER_SRC) }.onFailure {
-            android.util.Log.w("DazzGlass", "Lens unavailable, using saturation only", it)
-        }.getOrNull()
-    } ?: return vibrantBackdrop()
     val direction = LocalLayoutDirection.current
     val latestIsDark by rememberUpdatedState(isDark)
     val latestTintScale by rememberUpdatedState(liquidTintScale(transparency))

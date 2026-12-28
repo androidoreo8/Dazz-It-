@@ -165,6 +165,9 @@ import app.dazzit.player.ui.AppUpdateState
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.canPlayOffline
+import app.dazzit.player.ui.localOnly
+import app.dazzit.player.ui.localCandidates
 import app.dazzit.player.ui.components.BatchSelectionCheckBadge
 import app.dazzit.player.ui.components.BatchTrackSelectionState
 import app.dazzit.player.ui.components.QuestLoadingIndicator
@@ -183,12 +186,17 @@ import app.dazzit.player.ui.theme.SuseFontFamily
 import app.dazzit.player.ui.theme.applePressScale
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
 internal fun playerModel(): DazzitViewModel = viewModel(viewModelStoreOwner = LocalActivity.current as ComponentActivity)
+
+private fun LibraryTrack.withoutOnlineArt(): LibraryTrack =
+    if (coverUrl.startsWith("https:", true) || coverUrl.startsWith("http:", true) || coverUrl.startsWith("//"))
+        copy(coverUrl = "") else this
 
 @Stable
 internal class MusicHomeFeedState(
@@ -231,8 +239,8 @@ internal fun rememberMusicHomeFeedState(
 ): MusicHomeFeedState {
     val uiState by vm.uiState.collectAsStateWithLifecycle()
     val feedState = remember { MusicHomeFeedState() }
-    val session = vm.musicLogin.session
-    val authError = vm.musicLogin.error
+    val session = if (uiState.localOnly) null else vm.musicLogin.session
+    val authError = if (uiState.localOnly) null else vm.musicLogin.error
     val mode = uiState.settings.homeFeedMode
 
     LaunchedEffect(authError) {
@@ -256,36 +264,43 @@ internal fun rememberMusicHomeFeedState(
             return@LaunchedEffect
         }
         try {
-            withContext(Dispatchers.IO) {
+            val query = feedState.query
+            val (effectiveRewind, browse, tracks) = withContext(Dispatchers.IO) {
                 val rewind = fetchYouTubeRewind(session)
-                val browse = if (feedState.query.isBlank()) {
+                ensureActive()
+                val browse = if (query.isBlank()) {
                     fetchYouTubeHomeShelves(session, continuation = null)
                 } else {
                     null
                 }
+                ensureActive()
                 val shelfRewind = browse?.pages?.firstOrNull { it.isYouTubeRewind }
                 val effectiveRewind = rewind ?: shelfRewind
                 val tracks = when {
-                    feedState.query.isNotBlank() -> catalogue(feedState.query, session)
+                    query.isNotBlank() -> catalogue(query, session)
                     browse != null && browse.pages.isNotEmpty() ->
                         browse.pages.flatMap { it.tracks }.distinctBy { it.id }
                     else -> catalogue("", session)
                 }
-                feedState.youtubeRewind = effectiveRewind
-                if (browse != null) {
-                    feedState.youtubePages = browse.pages.filterNot {
-                        it.isYouTubeRewind || (effectiveRewind != null && it.id == effectiveRewind.id)
-                    }
-                    feedState.youtubeContinuation = browse.nextContinuation
-                }
-                feedState.results = tracks
+                Triple(effectiveRewind, browse, tracks)
             }
+            if (vm.uiState.value.localOnly) return@LaunchedEffect
+            feedState.youtubeRewind = effectiveRewind
+            if (browse != null) {
+                feedState.youtubePages = browse.pages.filterNot {
+                    it.isYouTubeRewind || (effectiveRewind != null && it.id == effectiveRewind.id)
+                }
+                feedState.youtubeContinuation = browse.nextContinuation
+            }
+            feedState.results = tracks
             if (feedState.results.isEmpty() && mode == HomeFeedMode.ONLINE) {
                 feedState.message = "No songs found"
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: InnerTubeSessionExpiredException) {
+            ensureActive()
+            if (vm.uiState.value.localOnly) return@LaunchedEffect
             vm.musicLogin.handleSessionExpired()
             vm.clearYoutubeLikedTracks()
             feedState.message = "Session expired — sign in again"
@@ -307,6 +322,7 @@ internal fun rememberMusicHomeFeedState(
                     fetchYouTubeHomeShelves(session, continuation = token)
                 }
             }.onSuccess { more ->
+                if (vm.uiState.value.localOnly) return@onSuccess
                 val existingIds = feedState.youtubePages.map { it.id }.toSet()
                 val fresh = more.pages.filterNot { it.id in existingIds }
                 if (fresh.isNotEmpty()) {
@@ -359,22 +375,27 @@ internal fun MusicHomeFeedList(
 ) {
     val vm = playerModel()
     val activity = LocalActivity.current as? ComponentActivity
-    val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
-    val isSignedIn = vm.musicLogin.isSignedIn
-    val avatarUrl = vm.musicLogin.avatarUrl
-    val accountName = vm.musicLogin.accountName
-    LaunchedEffect(isSignedIn, avatarUrl) {
-        if (isSignedIn && avatarUrl.isNullOrBlank()) {
-            vm.musicLogin.refreshAccountProfile()
-        }
-    }
     val mode = uiState.settings.homeFeedMode
+    val localOnly = uiState.localOnly
+    val homeQueue = remember(localOnly, uiState.queue, uiState.savedTracks) {
+        if (localOnly) uiState.localCandidates().map { it.withoutOnlineArt() }.toList() else uiState.queue
+    }
+    val active = uiState.activeTrack?.let {
+        if (localOnly) it.takeIf { track -> track.canPlayOffline() }?.withoutOnlineArt() else it
+    }
+    val activeOrFirst = active ?: homeQueue.firstOrNull()
+    val isSignedIn = !localOnly && vm.musicLogin.isSignedIn
+    val avatarUrl = if (localOnly) null else vm.musicLogin.avatarUrl
+    val accountName = if (localOnly) null else vm.musicLogin.accountName
+    LaunchedEffect(isSignedIn, avatarUrl) {
+        if (isSignedIn && avatarUrl.isNullOrBlank()) vm.musicLogin.refreshAccountProfile()
+    }
     val topArtistHints = remember(uiState.dazzWazzItSummary.topArtists) {
         uiState.dazzWazzItSummary.topArtists.map { it.artist }
     }
 
     val localRecPages = remember(
-        uiState.queue,
+        homeQueue,
         topArtistHints,
         feedState.localBatchCount,
         uiState.settings.localRecentlyAddedLimit,
@@ -383,7 +404,7 @@ internal fun MusicHomeFeedList(
             for (batch in 0 until feedState.localBatchCount) {
                 addAll(
                     RecommendationEngine.buildLocalRecommendationPages(
-                        localQueue = uiState.queue,
+                        localQueue = homeQueue,
                         topArtistHints = topArtistHints,
                         batchIndex = batch,
                         batchSize = 4,
@@ -422,8 +443,8 @@ internal fun MusicHomeFeedList(
         }
     }
 
-    val recentlyPlayedTracks = remember(uiState.queue, uiState.settings.localRecentlyAddedLimit) {
-        uiState.queue
+    val recentlyPlayedTracks = remember(homeQueue, uiState.settings.localRecentlyAddedLimit) {
+        homeQueue
             .filter { !it.isReferenceTone }
             .sortedByDescending { it.addedAtMs }
             .take(minOf(10, uiState.settings.localRecentlyAddedLimit))
@@ -433,7 +454,7 @@ internal fun MusicHomeFeedList(
         mode,
         feedState.query,
         feedState.results,
-        uiState.queue,
+        homeQueue,
         topArtistHints,
         uiState.settings.localRecentlyAddedLimit,
         uiState.settings.streamingRecentlyAddedLimit,
@@ -443,8 +464,8 @@ internal fun MusicHomeFeedList(
             val localMatches = if (mode == HomeFeedMode.ONLINE) {
                 emptyList()
             } else {
-                uiState.queue.filter { t ->
-                    !t.isReferenceTone && (mode != HomeFeedMode.LOCAL || (t.videoId == null && !t.id.startsWith("spotify:"))) && (
+                homeQueue.filter { t ->
+                    !t.isReferenceTone && (
                         t.title.contains(queryTrim, ignoreCase = true) ||
                             t.artist.contains(queryTrim, ignoreCase = true) ||
                             t.album.contains(queryTrim, ignoreCase = true)
@@ -457,9 +478,8 @@ internal fun MusicHomeFeedList(
             RecommendationEngine.buildHomeSongFeed(
                 mode = mode,
                 streamingTracks = feedState.results,
-                localQueue = uiState.queue.filter {
-                    app.dazzit.player.stream.DiscoveryFilter.visible(it) &&
-                        (mode != HomeFeedMode.LOCAL || (it.videoId == null && !it.id.startsWith("spotify:")))
+                localQueue = homeQueue.filter {
+                    app.dazzit.player.stream.DiscoveryFilter.visible(it)
                 },
                 topArtistHints = topArtistHints,
                 localLimit = uiState.settings.localRecentlyAddedLimit,
@@ -474,12 +494,11 @@ internal fun MusicHomeFeedList(
     var izDazzItLogoOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
     var activeVibe by rememberSaveable { mutableStateOf(HomeVibeFilter.ALL) }
 
-    val vibeFilteredSongs = remember(displayedSongs, activeVibe, uiState.queue) {
+    val vibeFilteredSongs = remember(displayedSongs, activeVibe, homeQueue) {
         when (activeVibe) {
             HomeVibeFilter.ALL -> displayedSongs
             HomeVibeFilter.UNPLAYED_CLOUD -> {
-                val localOnly = uiState.queue.filter { !it.isReferenceTone && it.videoId.isNullOrBlank() && !it.id.startsWith("spotify:") }
-                val unplayed = localOnly.reversed()
+                val unplayed = homeQueue.filter { !it.isReferenceTone && it.canPlayOffline() }.reversed()
                 if (unplayed.isNotEmpty()) unplayed else displayedSongs
             }
             HomeVibeFilter.DEEP_CUTS -> {
@@ -527,10 +546,10 @@ internal fun MusicHomeFeedList(
         }
     }
 
-    val rabbitHoleAnchor = remember(uiState.activeTrack, recentlyPlayedTracks, uiState.queue) {
-        uiState.activeTrack?.takeIf { !it.isReferenceTone }
+    val rabbitHoleAnchor = remember(active, recentlyPlayedTracks, homeQueue) {
+        active?.takeIf { !it.isReferenceTone }
             ?: recentlyPlayedTracks.firstOrNull()
-            ?: uiState.queue.firstOrNull { !it.isReferenceTone }
+            ?: homeQueue.firstOrNull { !it.isReferenceTone }
     }
     val rabbitHoleBridges = remember(rabbitHoleAnchor, vibeFilteredSongs) {
         val anchorId = rabbitHoleAnchor?.id
@@ -588,7 +607,7 @@ internal fun MusicHomeFeedList(
                             horizontalPadding = horizontalPadding,
                             pageIndex = pageIdx,
                             pageCount = recommendationSlides.size,
-                            canvasUrl = if (uiState.settings.canvasOnHomeHero) uiState.activeSpotifyCanvasUrl else null,
+                            canvasUrl = if (!localOnly && uiState.settings.canvasOnHomeHero) uiState.activeSpotifyCanvasUrl else null,
                             canvasOpacity = uiState.settings.spotifyCanvasOpacity,
                             isPlaying = uiState.isPlaying,
                             onViewRecap = onRecap,
@@ -719,7 +738,7 @@ internal fun MusicHomeFeedList(
                         }
                     }
 
-                    HomeAccountAndUpdateControl(
+                    if (!localOnly) HomeAccountAndUpdateControl(
                         isSignedIn = isSignedIn,
                         avatarUrl = avatarUrl,
                         accountName = accountName,
@@ -955,7 +974,7 @@ internal fun MusicHomeFeedList(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                         }
-                        IconButton(
+                        if (!localOnly) IconButton(
                             onClick = { onOpenRadio(rabbitHoleAnchor.title, rabbitHoleAnchor.artist) },
                             modifier = Modifier.testTag("home_rabbit_hole_radio_btn"),
                         ) {
@@ -1157,7 +1176,7 @@ internal fun MusicHomeFeedList(
                         text = feedState.message.ifBlank {
                             when {
                                 feedState.query.isNotBlank() -> "No matching tracks"
-                                mode == HomeFeedMode.LOCAL && uiState.queue.isEmpty() -> "Add music in Library to get started."
+                                mode == HomeFeedMode.LOCAL && homeQueue.isEmpty() -> "Add music in Library to get started."
                                 else -> "No tracks available"
                             }
                         },
@@ -1258,7 +1277,10 @@ internal fun MusicHomeFeedList(
                                 .weight(1f, fill = false)
                                 .clickable {
                                     if (!batchSelection.isActive && song.artist.isNotBlank()) {
-                                        onOpenArtist(song.artist)
+                                        if (localOnly) {
+                                            feedState.input = song.artist
+                                            feedState.triggerSearch()
+                                        } else onOpenArtist(song.artist)
                                     }
                                 },
                         )
@@ -1305,9 +1327,10 @@ internal fun MusicHomeFeedList(
             Box(modifier = Modifier.fillMaxSize()) {
                 if (showIzDazzItGame) {
                     IzDazzItGameScreen(
-                        localTracks = uiState.queue,
+                        localTracks = homeQueue,
                         customPlaylists = uiState.customPlaylists,
-                        onlineFallbackTracks = displayedSongs,
+                        localOnly = localOnly,
+                        onlineFallbackTracks = if (localOnly) emptyList() else displayedSongs,
                         onPlayLibraryTrack = onSelectTrack,
                         onStopLibraryPlayback = vm::stopQuizPlayback,
                         isLibraryTrackPlaying = { id ->
@@ -1315,7 +1338,7 @@ internal fun MusicHomeFeedList(
                             playback.isPlaying && playback.activeTrack?.id == id
                         },
                         onClose = { showIzDazzItGame = false },
-                        innerTubeSession = vm.musicLogin.session,
+                        innerTubeSession = if (localOnly) null else vm.musicLogin.session,
                     )
                 }
                 if (showIzDazzItSplash) {
@@ -1809,17 +1832,18 @@ internal fun MusicHomeBottomThumbDock(
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val previewPills = remember(feedState.input, uiState?.queue) {
+    val localOnly = uiState?.localOnly == true
+    val previewPills = remember(feedState.input, uiState?.queue, localOnly) {
         val q = feedState.input.trim()
         val artists = uiState?.queue.orEmpty()
             .asSequence()
-            .filter { !it.isReferenceTone && it.artist.isNotBlank() }
+            .filter { !it.isReferenceTone && it.artist.isNotBlank() && (!localOnly || it.canPlayOffline()) }
             .map { it.artist.trim() }
             .distinct()
             .filter { q.isBlank() || it.contains(q, ignoreCase = true) }
             .take(3)
             .toList()
-        val moods = listOf("Late Night", "Focus", "Deep Cuts")
+        val moods = if (localOnly) emptyList() else listOf("Late Night", "Focus", "Deep Cuts")
             .filter { q.isBlank() || it.contains(q, ignoreCase = true) }
         (artists.map { it to true } + moods.map { it to false }).take(5)
     }
@@ -1844,7 +1868,7 @@ internal fun MusicHomeBottomThumbDock(
                             )
                             .clickable {
                                 keyboard?.hide()
-                                if (isArtist) {
+                                if (isArtist && !localOnly) {
                                     onQuickPickArtist(label)
                                 } else {
                                     feedState.input = label
@@ -1884,9 +1908,9 @@ internal fun MusicHomeBottomThumbDock(
                 singleLine = true,
                 textStyle = searchText,
                 shape = MetaPillShape,
-                placeholder = { Text(style = searchText, text = "Search or explore") },
+                placeholder = { Text(style = searchText, text = if (localOnly) "Search local music" else "Search or explore") },
                 leadingIcon = {
-                    IconButton(
+                    if (!localOnly) IconButton(
                         onClick = {
                             keyboard?.hide()
                             onOpenExplore(feedState.input.trim())
@@ -1940,6 +1964,11 @@ internal fun StreamingSettings(
     onOpenModuleDetails: (String) -> Unit = {},
 ) {
     val vm = playerModel()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    if (uiState.localOnly) {
+        StorageAndDownloadsSettingsCard(vm = vm, options = options)
+        return
+    }
     val clampedBufSec = options.clampedBufferSeconds()
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SpotifyConnectCard(

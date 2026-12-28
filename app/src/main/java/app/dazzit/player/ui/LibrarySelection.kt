@@ -2,17 +2,43 @@ package app.dazzit.player.ui
 
 import kotlin.random.Random
 
+internal val DazzitUiState.localOnly: Boolean
+    get() = settings.homeFeedMode == app.dazzit.player.data.HomeFeedMode.LOCAL
+
+// Downloads retain provider IDs for fidelity and listening history. A partial stream
+// can also have a file URI, but still needs a live network reader.
+internal fun LibraryTrack.canPlayOffline(): Boolean {
+    if (isReferenceTone) return true
+    if (id.startsWith("peer:")) return false // This URI is the peer's cover.
+    val source = uri ?: return false
+    return when (source.scheme) {
+        "content" -> !source.authority.isNullOrBlank()
+        "file" -> !source.path.isNullOrBlank() && source.authority.isNullOrEmpty() &&
+            !(videoId != null && source.path.orEmpty().contains("/songs/.part-"))
+        else -> false
+    }
+}
+
+internal fun DazzitUiState.allowsPlayback(track: LibraryTrack) = !localOnly || track.canPlayOffline()
+
+internal fun DazzitUiState.playableTracks(tracks: List<LibraryTrack>) =
+    if (localOnly) tracks.filter { it.canPlayOffline() } else tracks
+
+internal fun DazzitUiState.playableLibrary() = playableTracks(queue)
+
 internal fun mergeTracks(queue: List<LibraryTrack>, incoming: Sequence<LibraryTrack>) =
     (queue.asSequence() + incoming).distinctBy { it.id }.toList()
 
 internal fun DazzitUiState.localCandidates() =
-    (queue.asSequence() + savedTracks.asSequence() + youtubeLikedTracks.asSequence()).distinctBy { it.id }
+    (queue.asSequence() + savedTracks.asSequence() + youtubeLikedTracks.asSequence())
+        .filter { allowsPlayback(it) }.distinctBy { it.id }
 
 internal fun buildAllTracksLookup(state: DazzitUiState): Map<String, LibraryTrack> {
     val map = LinkedHashMap<String, LibraryTrack>()
     for (source in listOf(state.queue, state.savedTracks, state.youtubeLikedTracks)) {
-        for (track in source) map.putIfAbsent(track.id, track)
+        for (track in source) if (state.allowsPlayback(track)) map.putIfAbsent(track.id, track)
     }
+    if (state.localOnly) return map
     for (playlist in state.spotifyPlaylists) {
         for (item in playlist.tracks) {
             val track = item.toLibraryTrack()

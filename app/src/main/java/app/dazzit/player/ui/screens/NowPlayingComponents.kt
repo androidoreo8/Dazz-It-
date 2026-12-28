@@ -97,6 +97,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,6 +114,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.WifiTethering
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -131,6 +134,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.AudioAnalysisEngine
+import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.PlayerDockAction
@@ -147,7 +151,10 @@ import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.pow
@@ -171,6 +178,51 @@ data class PlayerExtraActions(
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }
+
+// A long lyric scroll holds chrome open. Only contact edges restart the timers, never move events.
+internal class PlayerInteraction {
+    var touching by mutableStateOf(false)
+        private set
+    var revision by mutableIntStateOf(0)
+        private set
+
+    fun update(pressed: Boolean, scroll: Boolean = false) {
+        if (pressed == touching && !scroll) return
+        touching = pressed
+        revision++
+    }
+}
+
+internal fun Modifier.observePlayerInteraction(interaction: PlayerInteraction): Modifier =
+    pointerInput(interaction) {
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    interaction.update(event.changes.any { it.pressed }, event.type == PointerEventType.Scroll)
+                }
+            }
+        } finally {
+            interaction.update(false)
+        }
+    }
+
+@Composable
+internal fun rememberPlayerVisibility(
+    interaction: PlayerInteraction,
+    trackId: String?,
+    lyrics: Boolean,
+    canFade: Boolean,
+    seconds: Int,
+): Boolean {
+    val running = canFade && seconds > 0 && !interaction.touching
+    val visible = remember(trackId, lyrics, running, seconds, interaction.revision) { mutableStateOf(true) }
+    if (running) LaunchedEffect(visible) {
+        delay(seconds * 1000L)
+        visible.value = false
+    }
+    return visible.value
+}
 
 data class XmbDockAction(
     val id: String,
@@ -931,7 +983,19 @@ private data class StreamInfoRowItem(
     val value: String,
     val testTag: String? = null,
     val onClick: (() -> Unit)? = null,
+    val liveValue: (() -> String)? = null,
 )
+
+// A provider can block on removable storage. Never retain the previous track's verdict while reading.
+@Composable
+private fun <T : Any> rememberHeaderReport(readsFile: Boolean, vararg keys: Any?, analyze: () -> T): T? {
+    if (!readsFile) return remember(*keys) { analyze() }
+    val result = remember(*keys) { mutableStateOf<T?>(null) }
+    LaunchedEffect(result) {
+        result.value = withContext(Dispatchers.IO) { analyze() }
+    }
+    return result.value
+}
 
 /**
  * Apple-style rubber-band displacement curve for 4-direction transport button flicks.
@@ -1108,21 +1172,24 @@ fun FileInfoSheet(
     val extraActions = LocalPlayerExtraActions.current
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
-    val dspExtras = uiState.dspExtras()
-    val flacReport = remember(track?.id, track?.uri, track?.codec, track?.bitrateKbps, track?.durationMs) {
+    val dspExtras = remember(uiState.settings) { uiState.dspExtras() }
+    val flacReport = rememberHeaderReport(
+        track?.uri != null && track.codec == LocalCodec.FLAC, context, track,
+    ) {
         AudioAnalysisEngine.analyzeFlacGenuineness(context, track)
     }
-    val dsdReport = remember(track?.id, track?.uri, track?.codec, uiState.directDsdPath, uiState.dsdReport) {
+    val dsdReport = rememberHeaderReport(
+        track?.uri != null && track.codec.isDsd(), context, track, uiState.directDsdPath, uiState.dsdReport,
+    ) {
         AudioAnalysisEngine.analyzeDsdGenuineness(context, track, uiState.directDsdPath, uiState.dsdReport)
     }
+    // This card displays gain and format only. Live stream stability has its own row below.
     val masteringReport = remember(
-        track?.id,
+        track,
         uiState.outputStatus,
         uiState.eqEnabled,
         uiState.eqPreset,
         dspExtras,
-        uiState.streamBufferMs,
-        uiState.streamUnderruns,
     ) {
         AudioAnalysisEngine.analyzeMastering(track, uiState)
     }
@@ -1179,7 +1246,9 @@ fun FileInfoSheet(
         }
     } ?: "—"
 
-    val playbackItems = remember(track, facts, uiState.streamBufferMs, uiState.streamUnderruns, uiState.eqEnabled, uiState.eqPreset) {
+    val bufferMs by rememberUpdatedState(uiState.streamBufferMs)
+    val underruns by rememberUpdatedState(uiState.streamUnderruns)
+    val playbackItems = remember(track, facts?.deviceType, facts?.mixerBehaviorGranted, uiState.eqEnabled) {
         buildList {
             add(
                 StreamInfoRowItem(
@@ -1229,12 +1298,15 @@ fun FileInfoSheet(
             add(StreamInfoRowItem("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—"))
             add(StreamInfoRowItem("Sink", facts?.deviceType?.name ?: "Auto"))
             add(StreamInfoRowItem("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT"))
-            add(StreamInfoRowItem("Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} xrun"))
+            add(StreamInfoRowItem("Buffer", "", liveValue = { "$bufferMs ms · $underruns xrun" }))
             add(StreamInfoRowItem("EQ", if (uiState.eqEnabled) "Active" else "Off"))
         }
     }
 
     val flacItems = remember(flacReport) {
+        if (flacReport == null) return@remember listOf("MD5", "Density", "Header", "Check 1").map {
+            StreamInfoRowItem(it, "—")
+        }
         buildList {
             flacReport.md5Verified?.let {
                 add(StreamInfoRowItem("MD5", if (it) "Verified" else "Zeroed"))
@@ -1252,6 +1324,9 @@ fun FileInfoSheet(
     }
 
     val dsdItems = remember(dsdReport) {
+        if (dsdReport == null) return@remember listOf("Container", "PDM Tier", "Transport", "Note 1").map {
+            StreamInfoRowItem(it, "—")
+        }
         buildList {
             add(StreamInfoRowItem("Container", conciseAnalysisDetail(dsdReport.containerFormat)))
             add(StreamInfoRowItem("PDM Tier", conciseAnalysisDetail(dsdReport.rateTier)))
@@ -1320,7 +1395,7 @@ fun FileInfoSheet(
 
         if (track != null) {
             val trackPlays = uiState.playCountsById[track.id] ?: 0
-            val totalLibraryPlays = uiState.playCountsById.values.sum()
+            val totalLibraryPlays = remember(uiState.playCountsById) { uiState.playCountsById.values.sum() }
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1425,8 +1500,8 @@ fun FileInfoSheet(
         // 2. FLAC
         ExpandableAnalysisSectionCard(
             title = "FLAC",
-            verdict = flacReport.verdict,
-            isHighlighted = flacReport.isGenuineFlac,
+            verdict = flacReport?.verdict ?: "Checking…",
+            isHighlighted = flacReport?.isGenuineFlac == true,
             items = flacItems,
             sectionKey = "flac",
             testTag = "stream_info_flac_card",
@@ -1435,8 +1510,8 @@ fun FileInfoSheet(
         // 3. DSD
         ExpandableAnalysisSectionCard(
             title = "DSD",
-            verdict = dsdReport.verdict,
-            isHighlighted = dsdReport.isGenuineDsd,
+            verdict = dsdReport?.verdict ?: "Checking…",
+            isHighlighted = dsdReport?.isGenuineDsd == true,
             items = dsdItems,
             sectionKey = "dsd",
             testTag = "stream_info_dsd_card",
@@ -1808,8 +1883,10 @@ private fun InfoRow(item: StreamInfoRowItem) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                text = item.value,
-                style = MaterialTheme.typography.titleMedium,
+                text = item.liveValue?.invoke() ?: item.value,
+                style = if (item.liveValue != null) {
+                    MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum")
+                } else MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

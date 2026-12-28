@@ -305,7 +305,7 @@ internal object SpotifyClient {
                         .put("os_version", "14"),
                 ),
         )
-        val json = openJsonPost(
+        val json = openJsonWrite(
             rawUrl = CLIENT_TOKEN_ENDPOINT,
             body = payload.toString(),
             headers = mapOf(
@@ -350,7 +350,7 @@ internal object SpotifyClient {
                         .put("sha256Hash", sha256Hash),
                 ),
             )
-        return openJsonPost(
+        return openJsonWrite(
             rawUrl = PATHFINDER_ENDPOINT,
             body = body.toString(),
             headers = buildSpotifyAuthHeaders(accessToken, clientToken),
@@ -478,7 +478,7 @@ internal object SpotifyClient {
         if (pfTracks.isNotEmpty()) return pfTracks
 
         return runCatching {
-            val url = "https://api.spotify.com/v1/playlists/$safeId/tracks?limit=${limit.coerceIn(1, 100)}"
+            val url = "https://api.spotify.com/v1/playlists/$safeId/items?limit=${limit.coerceIn(1, 100)}"
             val webJson = openJsonGet(url, headers = buildSpotifyAuthHeaders(accessToken, clientToken))
             parseWebApiPlaylistTracksJson(webJson)
         }.getOrDefault(emptyList())
@@ -495,7 +495,7 @@ internal object SpotifyClient {
             val owner = obj.optJSONObject("owner")?.optString("display_name").orEmpty()
             val images = obj.optJSONArray("images")
             val cover = images?.optJSONObject(0)?.optString("url")?.takeIf { it.startsWith("https://") }.orEmpty()
-            val total = obj.optJSONObject("tracks")?.optInt("total", 0) ?: 0
+            val total = (obj.optJSONObject("items") ?: obj.optJSONObject("tracks"))?.optInt("total", 0) ?: 0
             out += SpotifySyncedPlaylist(
                 id = id,
                 name = name,
@@ -543,7 +543,8 @@ internal object SpotifyClient {
         val items = json.optJSONArray("items") ?: return emptyList()
         val out = mutableListOf<SpotifyTrackItem>()
         for (i in 0 until items.length()) {
-            val track = items.optJSONObject(i)?.optJSONObject("track") ?: continue
+            val row = items.optJSONObject(i) ?: continue
+            val track = row.optJSONObject("item") ?: row.optJSONObject("track") ?: continue
             parseWebApiTrackObject(track)?.let(out::add)
         }
         return out
@@ -676,22 +677,45 @@ internal object SpotifyClient {
     fun createPlaylist(
         accessToken: String,
         clientToken: String?,
-        userId: String,
         name: String,
         description: String = "Synced from Dazzit",
     ): String? {
-        val safeUser = URLEncoder.encode(userId.trim(), "UTF-8")
-        if (safeUser.isBlank()) return null
         val payload = JSONObject()
             .put("name", name.trim().ifBlank { "Dazzit Playlist" })
             .put("description", description)
             .put("public", false)
-        val resp = openJsonPost(
-            rawUrl = "https://api.spotify.com/v1/users/$safeUser/playlists",
+        val resp = openJsonWrite(
+            rawUrl = "https://api.spotify.com/v1/me/playlists",
             body = payload.toString(),
             headers = buildSpotifyAuthHeaders(accessToken, clientToken),
         )
         return resp.optString("id").trim().takeIf { it.isNotEmpty() }
+    }
+
+    fun editPlaylist(
+        accessToken: String,
+        clientToken: String?,
+        edit: SpotifyPlaylistEdit,
+        canEdit: () -> Boolean,
+    ): SpotifySyncedPlaylist {
+        val url = "https://api.spotify.com/v1/playlists/${edit.playlist.id}"
+        val headers = buildSpotifyAuthHeaders(accessToken, clientToken)
+        fun read(path: String): JSONObject {
+            check(canEdit())
+            return openJsonGet(url + path, headers)
+        }
+        return edit.execute(
+            snapshot = { read("?fields=snapshot_id").getString("snapshot_id") },
+            readIds = {
+                spotifyPlaylistIds { offset ->
+                    read("/items?offset=$offset&limit=100&fields=offset,total,items(is_local,item(uri,is_local,linked_from))")
+                }
+            },
+            write = { method, body ->
+                check(canEdit())
+                openJsonWrite("$url/items", body.toString(), headers, method).getString("snapshot_id")
+            },
+        )
     }
 
     fun addTracksToPlaylist(
@@ -700,13 +724,12 @@ internal object SpotifyClient {
         playlistId: String,
         trackUris: List<String>,
     ): Int {
-        val safeId = playlistId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }
-        if (safeId.isEmpty() || trackUris.isEmpty()) return 0
+        if (!playlistId.matches(Regex("[A-Za-z0-9]{22}")) || trackUris.isEmpty()) return 0
         var added = 0
         trackUris.chunked(100).forEach { chunk ->
             val arr = JSONArray().apply { chunk.forEach { put(it) } }
-            openJsonPost(
-                rawUrl = "https://api.spotify.com/v1/playlists/$safeId/tracks",
+            openJsonWrite(
+                rawUrl = "https://api.spotify.com/v1/playlists/$playlistId/items",
                 body = JSONObject().put("uris", arr).toString(),
                 headers = buildSpotifyAuthHeaders(accessToken, clientToken),
             )
@@ -931,11 +954,16 @@ internal object SpotifyClient {
         }
     }
 
-    private fun openJsonPost(rawUrl: String, body: String, headers: Map<String, String>): JSONObject {
+    private fun openJsonWrite(
+        rawUrl: String,
+        body: String,
+        headers: Map<String, String>,
+        method: String = "POST",
+    ): JSONObject {
         require(isAllowedSpotifyApiUrl(rawUrl)) { "Blocked non-allowlisted Spotify endpoint" }
         val payloadBytes = body.toByteArray(Charsets.UTF_8)
         val conn = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
+            requestMethod = method
             doOutput = true
             instanceFollowRedirects = false
             connectTimeout = CONNECT_TIMEOUT_MS

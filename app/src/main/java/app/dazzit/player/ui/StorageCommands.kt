@@ -7,9 +7,14 @@ import android.net.Uri
 import app.dazzit.player.data.ModuleSecurityRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.hardware.StreamDownloadManager
+import app.dazzit.player.hardware.DownloadTrackResult
+import app.dazzit.player.core.UnavailableTracksStore
+import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -104,6 +109,40 @@ internal class StorageCommands(
         }
     }
 
+    private val failures = MutableStateFlow<List<LibraryTrack>>(emptyList())
+    val failedDownloads = failures.asStateFlow()
+
+    // Bookmarks and stale entries in Saved aren't proof of a playable file.
+    private fun readableDownload(track: LibraryTrack): Boolean {
+        val uri = track.uri ?: return false
+        return runCatching {
+            when (uri.scheme) {
+                "file" -> File(requireNotNull(uri.path)).let { it.isFile && it.canRead() && it.length() > 0 }
+                "content" -> application.contentResolver.openAssetFileDescriptor(uri, "r")
+                    ?.use { it.length != 0L } == true
+                else -> false
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun matchForDownload(track: LibraryTrack): LibraryTrack? {
+        if (!track.id.startsWith("spotify:") || !track.videoId.isNullOrBlank()) return track
+        val session = musicLogin.session
+        val candidates = catalogue("${track.title} ${track.artist}".trim(), session)
+        for (candidate in rankedMatches(track, candidates).take(3)) {
+            if (_uiState.value.localOnly) return null
+            try {
+                songs.checkMatch(requireNotNull(candidate.videoId), songs.settings, session)
+                return recoveryDownloadTarget(track, candidate.videoId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                continue
+            }
+        }
+        return null
+    }
+
     fun downloadStreamTrack(track: LibraryTrack) {
         batchDownloadTracks(listOf(track))
     }
@@ -116,22 +155,27 @@ internal class StorageCommands(
                 StreamDownloadManager.loadHiddenDownloadedTracks(application)
             }.getOrDefault(emptyList())
             val stateSnapshot = _uiState.value
-            val downloadedPool = uniqueTracks(alreadyDownloaded, stateSnapshot.savedTracks)
-            val libraryPool = stateSnapshot.queue.filter { it.uri != null }
+            // SongCache also exposes file URIs. Its temporary playback files are not downloads.
+            fun isLocalFile(track: LibraryTrack) = track.uri != null && !track.id.startsWith("yt:")
+            val downloadedPool = uniqueTracks(alreadyDownloaded, stateSnapshot.savedTracks.filter(::isLocalFile))
+            val libraryPool = stateSnapshot.queue.filter(::isLocalFile)
 
             var okCount = 0
             var duplicateCount = 0
+            var failedCount = 0
             var lastMessage = ""
-            targets.forEachIndexed { idx, track ->
+            for ((idx, track) in targets.withIndex()) {
+                if (_uiState.value.localOnly) break
                 val dup = app.dazzit.player.hardware.DuplicateDownloadGuard.findDuplicate(
                     candidate = track,
                     downloadedTracks = downloadedPool,
                     libraryTracks = libraryPool,
                 )
-                if (dup != null) {
+                if (dup != null && readableDownload(dup.existingTrack)) {
+                    failures.update { updateFailedDownloads(it, track, failed = false) }
                     duplicateCount++
                     lastMessage = "Already Downloaded: ${track.title}"
-                    return@forEachIndexed
+                    continue
                 }
 
                 withContext(Dispatchers.Main) {
@@ -146,18 +190,29 @@ internal class StorageCommands(
                         )
                     }
                 }
-                val result = StreamDownloadManager.downloadTrack(
-                    context = application,
-                    track = track,
-                    settings = _uiState.value.settings,
-                    streamSettings = songs.settings,
-                    innerTubeSession = musicLogin.session,
-                    securityRepository = moduleSecurityRepo,
-                )
+                val result = try {
+                    val matched = matchForDownload(track)
+                    if (_uiState.value.localOnly) break
+                    if (matched == null) DownloadTrackResult(false, message = "No verified match for ${track.title}")
+                    else StreamDownloadManager.downloadTrack(
+                        context = application,
+                        track = matched,
+                        settings = _uiState.value.settings,
+                        streamSettings = songs.settings,
+                        innerTubeSession = musicLogin.session,
+                        securityRepository = moduleSecurityRepo,
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    DownloadTrackResult(false, message = "Download failed for ${track.title}")
+                }
                 lastMessage = result.message
                 if (result.succeeded && result.savedTrack != null) {
+                    failures.update { updateFailedDownloads(it, track, failed = false) }
+                    UnavailableTracksStore.clearAvailable(application, track.id, track.videoId)
                     okCount++
-                    val saved = result.savedTrack
+                    val saved = result.savedTrack.copy(streamUnavailable = false)
                     _uiState.update { state ->
                         val updatedQueue = uniqueTracks(listOf(saved), state.queue, byVideo = false)
                         val updatedSaved = uniqueTracks(listOf(saved), state.savedTracks)
@@ -167,10 +222,16 @@ internal class StorageCommands(
                             savedSongCount = updatedSaved.size,
                         )
                     }
+                } else {
+                    failedCount++
+                    failures.update { updateFailedDownloads(it, track, failed = true) }
                 }
             }
             refreshStorageSummary()
             val summaryMessage = when {
+                _uiState.value.localOnly -> "Stopped downloads in Local mode"
+                failedCount > 0 -> (if (targets.size == 1) lastMessage else "$failedCount downloads failed") +
+                    " · Retry in Settings"
                 targets.size == 1 -> lastMessage
                 duplicateCount > 0 && okCount == 0 -> "Already Downloaded ($duplicateCount skipped)"
                 duplicateCount > 0 -> "Downloaded $okCount/${targets.size} · $duplicateCount already downloaded"

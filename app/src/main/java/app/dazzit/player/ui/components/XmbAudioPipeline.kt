@@ -43,6 +43,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,9 +52,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -597,7 +602,7 @@ fun XmbAudioPipelineSheet(
     val shouldAnimateFlow = motion.enabled && !perfMode && uiState.isPlaying && uiState.volume > 0.001f
     val flowPhase = if (shouldAnimateFlow) {
         val flowTransition = rememberInfiniteTransition(label = "pipelineSignalFlow")
-        val phase by flowTransition.animateFloat(
+        flowTransition.animateFloat(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
@@ -609,10 +614,7 @@ fun XmbAudioPipelineSheet(
             ),
             label = "pipelineSignalFlowPhase",
         )
-        phase
-    } else {
-        0f
-    }
+    } else null
 
     val accent = when (uiState.outputStatus) {
         OutputStatus.BIT_PERFECT -> PipelineGreenDot
@@ -686,7 +688,6 @@ fun XmbAudioPipelineSheet(
                             stageIndex = index,
                             stageCount = stages.size,
                             flowPhase = flowPhase,
-                            animateFlow = shouldAnimateFlow,
                             pulseStrength = uiState.volume.coerceIn(0f, 1f),
                         )
                     }
@@ -911,8 +912,7 @@ private fun PipelineFlowStageRow(
     nextStage: AudioPipelineFlowStage?,
     stageIndex: Int,
     stageCount: Int,
-    flowPhase: Float,
-    animateFlow: Boolean,
+    flowPhase: State<Float>?,
     pulseStrength: Float = 1f,
 ) {
     val dotColor = when (stage.tone) {
@@ -920,12 +920,18 @@ private fun PipelineFlowStageRow(
         PipelineStageTone.PROCESSED_AMBER -> PipelineAmberDot
         PipelineStageTone.IDLE_MUTED -> PipelineMutedDot
     }
-    val nextDotColor = when (nextStage?.tone) {
-        PipelineStageTone.LOSSLESS_GREEN -> PipelineGreenDot
-        PipelineStageTone.PROCESSED_AMBER -> PipelineAmberDot
-        else -> dotColor
-    }
     val hasConnectorBelow = nextStage != null
+    val pulse = remember(dotColor) {
+        Brush.verticalGradient(listOf(Color.Transparent, dotColor, Color.Transparent), endY = 1f)
+    }
+    val density = LocalDensity.current
+    val dotGlow = remember(dotColor, flowPhase != null, density) {
+        Brush.radialGradient(
+            listOf(dotColor.copy(alpha = if (flowPhase != null) 0.32f else 0.18f), Color.Transparent),
+            center = with(density) { Offset(9.dp.toPx(), 9.dp.toPx()) },
+            radius = with(density) { 4.6.dp.toPx() * 2.4f },
+        )
+    }
 
     Row(
         modifier = Modifier
@@ -938,7 +944,8 @@ private fun PipelineFlowStageRow(
         Canvas(
             modifier = Modifier
                 .width(18.dp)
-                .fillMaxHeight(),
+                .fillMaxHeight()
+                .graphicsLayer(),
         ) {
             val centerX = size.width * 0.5f
             val dotRadius = 4.6.dp.toPx()
@@ -957,12 +964,13 @@ private fun PipelineFlowStageRow(
                         cap = StrokeCap.Round,
                     )
 
-                    if (animateFlow) {
+                    if (flowPhase != null) {
                         // Clean sequential pulse traveling from Source -> Decoder -> Processing -> Output
                         val totalSegments = (stageCount - 1).coerceAtLeast(1).toFloat()
                         val segStart = stageIndex / totalSegments
                         val segSpan = 1f / totalSegments
-                        val localT = ((flowPhase - segStart) / segSpan)
+                        // Read the clock here so only the narrow connector invalidates on a frame.
+                        val localT = (flowPhase.value - segStart) / segSpan
                         // Also draw a gentle trailing pulse wrapped across cycle for continuous silky flow
                         val wrappedT = if (localT < -0.35f) localT + totalSegments else localT
 
@@ -976,39 +984,15 @@ private fun PipelineFlowStageRow(
                                 // Keep the pulse tinted strictly with the color of the top node dot it originates from
                                 // Scale strength smoothly with volume: none at 0%, whisper at 1%, full vivid glow at 100%.
                                 val strengthScale = (0.08f + 0.92f * pulseStrength.coerceIn(0f, 1f))
-                                val pulseColor = dotColor
-                                // Wide soft ambient halo
-                                drawLine(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            pulseColor.copy(alpha = 0.30f * strengthScale),
-                                            Color.Transparent,
-                                        ),
-                                        startY = pTop,
-                                        endY = pBottom,
-                                    ),
-                                    start = Offset(centerX, pTop),
-                                    end = Offset(centerX, pBottom),
-                                    strokeWidth = 5.5.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                )
-                                // Crisp glowing core beam
-                                drawLine(
-                                    brush = Brush.verticalGradient(
-                                        colors = listOf(
-                                            Color.Transparent,
-                                            pulseColor.copy(alpha = 0.92f * strengthScale),
-                                            Color.Transparent,
-                                        ),
-                                        startY = pTop,
-                                        endY = pBottom,
-                                    ),
-                                    start = Offset(centerX, pTop),
-                                    end = Offset(centerX, pBottom),
-                                    strokeWidth = 2.2.dp.toPx(),
-                                    cap = StrokeCap.Round,
-                                )
+                                val haloWidth = 5.5.dp.toPx()
+                                val coreWidth = 2.2.dp.toPx()
+                                withTransform({
+                                    translate(centerX, pTop)
+                                    scale(1f, pBottom - pTop, Offset.Zero)
+                                }) {
+                                    drawRect(pulse, Offset(-haloWidth / 2, 0f), Size(haloWidth, 1f), 0.30f * strengthScale)
+                                    drawRect(pulse, Offset(-coreWidth / 2, 0f), Size(coreWidth, 1f), 0.92f * strengthScale)
+                                }
                             }
                         }
                     }
@@ -1017,14 +1001,7 @@ private fun PipelineFlowStageRow(
 
             // Soft glow halo behind the status dot
             drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        dotColor.copy(alpha = if (animateFlow) 0.32f else 0.18f),
-                        Color.Transparent,
-                    ),
-                    center = Offset(centerX, dotCenterY),
-                    radius = dotRadius * 2.4f,
-                ),
+                brush = dotGlow,
                 radius = dotRadius * 2.4f,
                 center = Offset(centerX, dotCenterY),
             )

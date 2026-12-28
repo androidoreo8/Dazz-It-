@@ -8,6 +8,7 @@
 use std::collections::VecDeque;
 use std::f32::consts::{FRAC_PI_2, PI};
 use std::f64::consts::FRAC_1_SQRT_2;
+use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
 
 use crate::api::{AudioFormat, FilterKind};
 use crate::dsp::biquad::{Biquad, BiquadState};
@@ -179,6 +180,8 @@ pub fn snap_outro_to_phrase_ms(
 /// cross-correlation search around the nominal analysis hop to eliminate
 /// periodic clicks and pitch flutter.
 pub struct WsolaStretcher {
+    pruned_frames: u64,
+    continuation: u64,
     channels: usize,
     window_frames: usize,
     synthesis_hop: usize,
@@ -217,6 +220,8 @@ impl WsolaStretcher {
             .collect();
 
         Self {
+            pruned_frames: 0,
+            continuation: 0,
             channels: ch,
             window_frames,
             synthesis_hop,
@@ -235,6 +240,8 @@ impl WsolaStretcher {
     }
 
     pub fn reset(&mut self) {
+        self.pruned_frames = 0;
+        self.continuation = 0;
         self.in_buf.clear();
         self.in_cursor = 0.0;
         self.natural_tail.fill(0.0);
@@ -300,6 +307,8 @@ impl WsolaStretcher {
         if (ratio - 1.0).abs() < WSOLA_UNITY_EPS && !self.active && self.out_fifo.is_empty() {
             let aligned = (input.len() / ch) * ch;
             self.consumed_source_frames += (aligned / ch) as u64;
+            self.pruned_frames = self.consumed_source_frames;
+            self.continuation = self.pruned_frames;
             let mut out = Vec::with_capacity(target_samples);
             let copy_len = aligned.min(target_samples);
             out.extend_from_slice(&input[..copy_len]);
@@ -386,6 +395,7 @@ impl WsolaStretcher {
         self.natural_tail
             .copy_from_slice(&self.in_buf[tail_start..tail_end]);
         self.has_prev = true;
+        self.continuation = self.pruned_frames + (best_start + hop) as u64;
 
         self.in_cursor += analysis_hop;
         self.consumed_source_frames += analysis_hop.round().max(0.0) as u64;
@@ -395,6 +405,7 @@ impl WsolaStretcher {
         let prune = next_nominal.saturating_sub(self.search_radius + 2);
         if prune > 0 {
             let prune_samples = (prune * ch).min(self.in_buf.len());
+            self.pruned_frames += (prune_samples / ch) as u64;
             self.in_buf.drain(..prune_samples);
             self.in_cursor = (self.in_cursor - prune as f64).max(0.0);
         }
@@ -659,6 +670,215 @@ impl DualDeckMixer {
     }
 }
 
+/// Single producer and single consumer. Publishing a block releases its samples
+/// together. The decoder never acquires the playback worker's UniFFI mutex.
+pub struct DeckQueue {
+    samples: Vec<AtomicU32>,
+    channels: usize,
+    read: AtomicUsize,
+    written: AtomicUsize,
+}
+
+impl DeckQueue {
+    pub fn new(format: AudioFormat) -> Self {
+        let channels = usize::from(format.channels.clamp(1, 2));
+        let capacity = (format.sample_rate as usize / 2)
+            .clamp(32768, 262144)
+            .next_power_of_two();
+        Self {
+            samples: (0..capacity * channels)
+                .map(|_| AtomicU32::new(0))
+                .collect(),
+            channels,
+            read: AtomicUsize::new(0),
+            written: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn queued_frames(&self) -> usize {
+        let read = self.read.load(Ordering::Acquire);
+        self.written
+            .load(Ordering::Acquire)
+            .wrapping_sub(read)
+            .min(self.samples.len())
+            / self.channels
+    }
+
+    pub fn offer(&self, pcm: &[u8]) -> bool {
+        let len = pcm.len() / 4;
+        let start = self.written.load(Ordering::Relaxed);
+        let occupied = start.wrapping_sub(self.read.load(Ordering::Acquire));
+        if !pcm.len().is_multiple_of(4 * self.channels)
+            || len > self.samples.len().saturating_sub(occupied)
+        {
+            return false;
+        }
+        for (i, bytes) in pcm.as_chunks::<4>().0.iter().enumerate() {
+            let slot = start.wrapping_add(i) & (self.samples.len() - 1);
+            self.samples[slot].store(u32::from_le_bytes(*bytes), Ordering::Relaxed);
+        }
+        self.written
+            .store(start.wrapping_add(len), Ordering::Release);
+        true
+    }
+
+    fn peek(&self, offset: usize, frames: usize) -> impl Iterator<Item = f32> + '_ {
+        let start = self
+            .read
+            .load(Ordering::Relaxed)
+            .wrapping_add(offset * self.channels);
+        (0..frames * self.channels).map(move |i| {
+            let slot = start.wrapping_add(i) & (self.samples.len() - 1);
+            f32::from_bits(self.samples[slot].load(Ordering::Relaxed))
+        })
+    }
+
+    fn retire(&self, frames: usize) {
+        self.read
+            .fetch_add(frames * self.channels, Ordering::Release);
+    }
+}
+
+#[derive(Clone, Copy, uniffi::Record)]
+pub struct MixEnvelope {
+    pub progress: f32,
+    pub end_progress: f32,
+    pub gain_a: f32,
+    pub gain_b: f32,
+    pub end_gain_a: f32,
+    pub end_gain_b: f32,
+    pub equal_power: bool,
+    pub match_gain: f32,
+}
+
+pub struct DeckPlayback {
+    resampler: DualDeckResampler,
+    stretch: WsolaStretcher,
+    light: bool,
+    phase: AutoMixPhase,
+    played: u64,
+    fed: u64,
+}
+
+impl DeckPlayback {
+    pub fn new(source: AudioFormat, output: AudioFormat, light: bool) -> Self {
+        Self {
+            resampler: DualDeckResampler::new(
+                source.sample_rate,
+                output.sample_rate,
+                source.channels.clamp(1, 2),
+                output.channels,
+                !light,
+            ),
+            stretch: WsolaStretcher::new(output.sample_rate, output.channels),
+            light,
+            phase: AutoMixPhase::PreCueing,
+            played: 0,
+            fed: 0,
+        }
+    }
+
+    pub fn phase(&self) -> AutoMixPhase {
+        self.phase
+    }
+
+    pub fn played_frames(&self) -> u64 {
+        self.played
+    }
+
+    /// Keep interpolation and WSOLA lookahead in the ring until heard. A slow
+    /// stream must never advance either cursor or replace part of A with zeros.
+    pub fn incoming(&mut self, queue: &DeckQueue, frames: usize, tempo: f32) -> Vec<u8> {
+        if !(1..=65536).contains(&frames) || self.phase == AutoMixPhase::PostMixHandoff {
+            return Vec::new();
+        }
+        let tempo = if self.light { 1.0 } else { tempo };
+        let need = self.stretch.recommended_input_frames(frames, tempo);
+        let r = &mut self.resampler;
+        let want = if r.needs_resample() && need > 0 {
+            (r.phase + need as f64 * r.step).ceil() as usize + if r.cubic { 4 } else { 2 }
+        } else {
+            need
+        };
+        let fresh = want.saturating_sub(r.history.len() / r.src_ch);
+        let ahead = (self.fed - self.played) as usize;
+        if queue.queued_frames() < ahead + fresh {
+            self.phase = AutoMixPhase::BufferingMix;
+            return Vec::new();
+        }
+        let input: Vec<_> = queue.peek(ahead, fresh).collect();
+        self.fed += fresh as u64;
+        let converted = if r.needs_resample() {
+            r.process(&input, need)
+        } else {
+            input
+        };
+        let audio = self.stretch.push_and_stretch(&converted, frames, tempo);
+        // The best correlation offset can differ from the nominal tempo clock.
+        // Use the actual emitted grain and subtract any pending synthesis FIFO.
+        let pending = self.stretch.out_fifo.len() / self.stretch.channels;
+        let next = self.stretch.continuation.saturating_sub(pending as u64);
+        let consumed = ((next as f64 * r.step).round() as u64).clamp(self.played, self.fed);
+        queue.retire((consumed - self.played) as usize);
+        self.played = consumed;
+        self.phase = AutoMixPhase::Crossfading;
+        audio.into_iter().flat_map(f32::to_le_bytes).collect()
+    }
+
+    /// Interpolate inside codec blocks. Smooth/manual transitions use analytical
+    /// equal power, while saved custom curves keep their own control points.
+    pub fn blend(&mut self, a: &mut [u8], b: &[u8], env: MixEnvelope) {
+        let stride = self.stretch.channels * 4;
+        if a.is_empty() || a.len() != b.len() || !a.len().is_multiple_of(stride) {
+            return;
+        }
+        let last = (a.len() / stride).saturating_sub(1).max(1);
+        for (i, (left, right)) in a
+            .chunks_exact_mut(stride)
+            .zip(b.chunks_exact(stride))
+            .enumerate()
+        {
+            let t = i as f32 / last as f32;
+            let lerp = |x: f32, y: f32| x + (y - x) * t;
+            let p = lerp(env.progress, env.end_progress).clamp(0.0, 1.0);
+            let (ga, gb) = if env.equal_power {
+                equal_power_gains(p)
+            } else {
+                (
+                    lerp(env.gain_a, env.end_gain_a),
+                    lerp(env.gain_b, env.end_gain_b),
+                )
+            };
+            // Release loudness matching before the native-rate bypass.
+            let gain = 1.0 + (env.match_gain - 1.0) * ((1.0 - p) * 10.0).min(1.0);
+            for (x, y) in left
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(right.as_chunks::<4>().0)
+            {
+                if p >= 1.0 {
+                    *x = *y;
+                } else if p > 0.0 {
+                    let sum = f32::from_le_bytes(*x) * ga + f32::from_le_bytes(*y) * gb * gain;
+                    *x = sum.clamp(-1.0, 1.0).to_le_bytes();
+                }
+            }
+        }
+        if env.end_progress >= 1.0 {
+            self.phase = AutoMixPhase::PostMixHandoff;
+        }
+    }
+
+    pub fn handoff(&mut self, queue: &DeckQueue) -> Vec<u8> {
+        self.phase = AutoMixPhase::PostMixHandoff;
+        let frames = queue.queued_frames();
+        let tail = queue.peek(0, frames).flat_map(f32::to_le_bytes).collect();
+        queue.retire(frames);
+        tail
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -669,6 +889,117 @@ mod tests {
             bit_depth: bits,
             channels: ch,
         }
+    }
+
+    fn ramp(start: usize, frames: usize) -> Vec<u8> {
+        (start..start + frames)
+            .flat_map(|i| (i as f32).to_le_bytes())
+            .collect()
+    }
+
+    #[test]
+    fn streamed_blocks_wrap_without_dropping_or_repeating_pcm() {
+        let format = pcm(44100, 16, 1);
+        let transition = crate::api::MixTransition::new(format, format, false);
+        assert_eq!(transition.phase(), AutoMixPhase::PreCueing);
+        assert!(!transition.offer(vec![0; 5]));
+        assert!(transition.offer(ramp(0, 32768)));
+        assert!(!transition.offer(ramp(32768, 1)));
+        assert_eq!(transition.incoming(31000, 1.0), ramp(0, 31000));
+        assert_eq!(transition.phase(), AutoMixPhase::Crossfading);
+        assert!(transition.offer(ramp(32768, 1731)));
+        assert!(transition.incoming(3500, 1.0).is_empty());
+        assert_eq!(transition.phase(), AutoMixPhase::BufferingMix);
+        assert_eq!(transition.played_frames(), 31000);
+        assert_eq!(transition.queued_frames(), 3499);
+        assert!(transition.offer(ramp(34499, 11)));
+        assert_eq!(transition.incoming(3500, 1.0), ramp(31000, 3500));
+        assert_eq!(transition.handoff(), ramp(34500, 10));
+        assert!(transition.handoff().is_empty());
+        assert_eq!(transition.phase(), AutoMixPhase::PostMixHandoff);
+    }
+
+    #[test]
+    fn manual_fade_has_exact_endpoints_and_no_gain_steps_inside_a_block() {
+        let format = pcm(48000, 24, 2);
+        let transition = crate::api::MixTransition::new(format, format, false);
+        let a = [0.5_f32, 0.0]
+            .repeat(9)
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let b = [0.0_f32, 0.5]
+            .repeat(9)
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let mixed = transition.blend(
+            a,
+            b,
+            MixEnvelope {
+                progress: 0.0,
+                end_progress: 1.0,
+                gain_a: 1.0,
+                gain_b: 0.0,
+                end_gain_a: 0.0,
+                end_gain_b: 1.0,
+                equal_power: true,
+                match_gain: 1.0,
+            },
+        );
+        let samples: Vec<_> = mixed
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect();
+        assert_eq!(&samples[..2], &[0.5, 0.0]);
+        assert_eq!(&samples[16..], &[0.0, 0.5]);
+        for pair in samples.chunks_exact(2) {
+            assert!((pair[0].powi(2) + pair[1].powi(2) - 0.25).abs() < 1e-6);
+        }
+        assert_eq!(transition.phase(), AutoMixPhase::PostMixHandoff);
+    }
+
+    #[test]
+    fn cross_rate_handoff_keeps_unheard_native_samples() {
+        for light in [true, false] {
+            let deck = crate::api::MixTransition::new(pcm(44100, 16, 1), pcm(48000, 24, 2), light);
+            assert!(deck.offer(ramp(0, 8000)));
+            for _ in 0..10 {
+                let block = deck.incoming(480, 1.0);
+                assert_eq!(block.len(), 480 * 2 * 4);
+            }
+            assert_eq!(deck.played_frames(), 4410);
+            assert_eq!(deck.handoff(), ramp(4410, 3590));
+        }
+    }
+
+    #[test]
+    fn tempo_lock_and_unity_return_preserve_the_lookahead_on_handoff() {
+        let format = pcm(44100, 16, 1);
+        let deck = crate::api::MixTransition::new(format, format, false);
+        let input: Vec<u8> = (0..24000)
+            .flat_map(|i| ((i as f32 * 0.065).sin()).to_le_bytes())
+            .collect();
+        assert!(deck.offer(input.clone()));
+        let mut last = 0.0;
+        for i in 0..20 {
+            let ratio = if i < 16 { 122.0 / 128.0 } else { 1.0 };
+            let out = deck.incoming(731, ratio);
+            assert_eq!(out.len(), 731 * 4);
+            last = f32::from_le_bytes(out[out.len() - 4..].try_into().unwrap());
+        }
+        let next = deck.played_frames() as usize;
+        assert!(next.abs_diff(14072) < 600, "source position {next}");
+        let tail = deck.handoff();
+        assert_eq!(tail, input[next * 4..]);
+        let first = f32::from_le_bytes(tail[..4].try_into().unwrap());
+        assert!(
+            (first - last).abs() < 0.09,
+            "discontinuity {last} -> {first}"
+        );
     }
 
     #[test]

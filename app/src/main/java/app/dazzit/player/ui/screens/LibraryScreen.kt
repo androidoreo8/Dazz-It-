@@ -120,6 +120,8 @@ import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.localOnly
+import app.dazzit.player.stream.needsMatch
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSheet
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -418,14 +420,31 @@ fun LibraryScreen(
     val extraActions = LocalPlayerExtraActions.current
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
     var playlistPickerTrack by remember { mutableStateOf<LibraryTrack?>(null) }
+    var editingSpotify by remember(uiState.localOnly, uiState.settings.spotifyUnofficialEnabled) {
+        mutableStateOf<SpotifyEditTarget?>(null)
+    }
+    editingSpotify?.let { target ->
+        SpotifyEditSheet(target, vm, onDismiss = { editingSpotify = null })
+    }
 
     val openSpotlightForTrack: (LibraryTrack, String?, String?, String?) -> Unit = { track, titleOverride, subtitleOverride, badge ->
+        val spotifyList = if (!uiState.localOnly && vm.spotify.isSignedIn) {
+            uiState.spotifyPlaylists.singleOrNull { pl ->
+                !pl.isLikedSongs && (activeDrillDownItem?.customPlaylistId == "spotify_${pl.id}" ||
+                    activeDrillDownItem?.id == "spotify_playlist_${pl.id}") &&
+                    pl.tracks.any { "spotify:${it.spotifyId}" == track.id }
+            }
+        } else null
         spotlightTarget = SpotlightMenuTarget(
             track = track,
             title = titleOverride ?: track.title,
             subtitle = subtitleOverride ?: track.artist,
             badge = badge ?: track.codec.name,
-            actions = buildStandardTrackSpotlightActions(
+            actions = listOfNotNull(spotifyList?.let { pl ->
+                app.dazzit.player.ui.components.SpotlightMenuAction(
+                    "edit_on_spotify", "Edit on Spotify", Icons.Outlined.Edit,
+                ) { editingSpotify = SpotifyEditTarget(pl, track) }
+            }) + buildStandardTrackSpotlightActions(
                 track = track,
                 onAddToQueue = onEnqueueTrack,
                 onAddToPlaylist = { t -> playlistPickerTrack = t },
@@ -441,10 +460,11 @@ fun LibraryScreen(
                     onClearRepairSearchResults()
                     editingRepairTrack = t
                 },
-                onRemove = if (activeDrillDownItem?.customPlaylistId == null) onRemoveTrackFromLibrary else null,
+                onRemove = if (activeDrillDownItem?.customPlaylistId == null && spotifyList == null) onRemoveTrackFromLibrary else null,
             ) + listOfNotNull(activeDrillDownItem?.customPlaylistId?.let { playlistId ->
                 app.dazzit.player.ui.components.SpotlightMenuAction(
-                    "remove_from_playlist", "Remove from playlist", Icons.Outlined.DeleteOutline, true,
+                    "remove_from_playlist", if (playlistId.startsWith("spotify_")) "Remove from local copy" else "Remove from playlist",
+                    Icons.Outlined.DeleteOutline, true,
                 ) { onRemoveTrackFromPlaylist(playlistId, track.id) }
             }),
         )
@@ -2035,6 +2055,8 @@ private fun LibraryDrillDownOverlay(
                     itemsIndexed(displayedDrillTracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
                         val isPlayingTrack = track.id == activeTrackId
                         val actualIdx = if (drillReverseSort) (tracks.lastIndex - idx) else idx
+                        val isMissingStream = track.needsMatch(unavailable, recovery?.savedMatchId(track))
+                        val canRetry = recovery != null && !recovery.uiState.value.localOnly && isMissingStream
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2051,10 +2073,8 @@ private fun LibraryDrillDownOverlay(
                                 )
                                 .combinedClickable(
                                     onClick = {
-                                        if (recovery != null && recovery.uiState.value.settings.homeFeedMode != app.dazzit.player.data.HomeFeedMode.LOCAL &&
-                                            (track.videoId != null || track.id.startsWith("spotify:")) &&
-                                            (track.streamUnavailable || track.id in unavailable || track.videoId in unavailable)
-                                        ) recovery.matchTarget.value = track else onPlayTrackAt(actualIdx)
+                                        if (canRetry && recovery != null) recovery.matchTarget.value = track
+                                        else onPlayTrackAt(actualIdx)
                                     },
                                     onLongClick = { onMoreTrack(track) },
                                 )
@@ -2063,8 +2083,6 @@ private fun LibraryDrillDownOverlay(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            val isMissingStream = track.streamUnavailable ||
-                                app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId)
                             StitchTrackArtwork(
                                 uri = track.uri,
                                 contentDescription = "${track.title} artwork",
@@ -2088,7 +2106,7 @@ private fun LibraryDrillDownOverlay(
                                 )
                                 Text(
                                     text = if (isMissingStream) {
-                                        "Unavailable · Tap to find a match"
+                                        if (canRetry) "Unavailable · Tap to find a match" else "Unavailable"
                                     } else {
                                         "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
                                     },
@@ -2108,7 +2126,7 @@ private fun LibraryDrillDownOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.ArrowUpward,
-                                        contentDescription = "Move up",
+                                        contentDescription = "Move up in local playlist",
                                         tint = if (idx > 0) MaterialTheme.colorScheme.onSurfaceVariant
                                         else MaterialTheme.colorScheme.outlineVariant,
                                         modifier = Modifier.size(18.dp),
@@ -2123,7 +2141,7 @@ private fun LibraryDrillDownOverlay(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.ArrowDownward,
-                                        contentDescription = "Move down",
+                                        contentDescription = "Move down in local playlist",
                                         tint = if (idx < tracks.lastIndex) MaterialTheme.colorScheme.onSurfaceVariant
                                         else MaterialTheme.colorScheme.outlineVariant,
                                         modifier = Modifier.size(18.dp),

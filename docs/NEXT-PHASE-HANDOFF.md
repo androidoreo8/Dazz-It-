@@ -1,5 +1,13 @@
 # Next Phase Backlog (Post-Testing Handoff)
 
+## Test build 146 — unfinished or unverified
+
+- MixxIt!: verify real AAC/Opus and local transitions, manual Next, beat timing, tempo tails, offline switching during a blend, DAC relock and fallback. Confirm which deck operations remain on Android before claiming full Rust ownership.
+- Spotify: test remote reorder, removal and additions on a disposable writable playlist; check refresh, restart and failed download recovery. Duplicate or unverifiable rows are blocked. Failed retries are session-only.
+- Local mode: check for network requests after switching, including quiz, radio, sync and prefetch. Verify downloaded songs still play.
+- Visuals: finish reviewing the interrupted Pipeline, spectrogram and lyrics edits. Measure popup FPS, test manual scrolling and portrait artwork on hardware.
+- P1 integration remains: lockscreen, per-DAC preferences, full release dates, automatic media discovery, notification actions/Speed Dial, spectrum layout and Subsonic/Navidrome browsing.
+
 Queued after owner finishes real-device testing on phone, tablet, and Surfans F20 Pro Plus (`v1.0.14-nightly.6`).
 Merges the `dabestakoh/ReChord` issue backlog and the Flick/ReChord gap review (formerly `docs/PLAYER-GAP-REVIEW.md`).
 Keep this list clean and concise so either Gemini Helium or Astra 6.3 can pick up any slice immediately.

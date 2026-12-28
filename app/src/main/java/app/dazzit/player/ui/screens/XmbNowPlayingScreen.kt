@@ -74,7 +74,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -86,10 +85,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -135,7 +131,6 @@ import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
-import kotlinx.coroutines.delay
 import kotlin.math.abs
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
@@ -198,54 +193,22 @@ fun XmbNowPlayingScreen(
     var showPlaylistSheet by remember { mutableStateOf(false) }
     var showDixxitSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
-    var interactionEpoch by remember { mutableIntStateOf(0) }
-    var controlsVisible by remember { mutableStateOf(true) }
-    var textVisible by remember { mutableStateOf(true) }
+    var showMoreSheet by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    val interaction = remember { PlayerInteraction() }
+    val unobscuredPlayback = uiState.isPlaying && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet &&
+        !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet && !showAbCompareSheet &&
+        !showDixxitSheet && !showMoreSheet && !showSleepTimerDialog
+    val controlsVisible = rememberPlayerVisibility(
+        interaction, activeTrack?.id, uiState.showLyrics, unobscuredPlayback, settings.controlsFadeSeconds,
+    )
+    val textVisible = rememberPlayerVisibility(
+        interaction, activeTrack?.id, uiState.showLyrics, unobscuredPlayback, settings.textFadeSeconds,
+    )
 
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val hPad = adaptive.horizontalPadding
-
-    LaunchedEffect(activeTrack?.id, uiState.showLyrics) {
-        interactionEpoch++
-    }
-
-    // Auto-fade applies ONLY inside Player UI and ONLY while actively playing.
-    LaunchedEffect(
-        interactionEpoch,
-        settings.controlsFadeSeconds,
-        showInfoSheet,
-        showPipelineSheet,
-        showSpeedPitchSheet,
-        showSmartDjSheet,
-        showQueueSheet,
-        showPlaylistSheet,
-        uiState.isPlaying,
-    ) {
-        controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
-            delay(settings.controlsFadeSeconds * 1000L)
-            controlsVisible = false
-        }
-    }
-
-    LaunchedEffect(
-        interactionEpoch,
-        settings.textFadeSeconds,
-        showInfoSheet,
-        showPipelineSheet,
-        showSpeedPitchSheet,
-        showSmartDjSheet,
-        showQueueSheet,
-        showPlaylistSheet,
-        uiState.isPlaying,
-    ) {
-        textVisible = true
-        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
-            delay(settings.textFadeSeconds * 1000L)
-            textVisible = false
-        }
-    }
 
     val fadedAlpha = if (settings.fadeGhostOpacity) 0.14f else 0f
     val actionDockAlpha by animateFloatAsState(
@@ -271,8 +234,6 @@ fun XmbNowPlayingScreen(
 
     val isLiked = activeTrack != null && activeTrack.id in settings.likedTrackIds
     val extraActions = LocalPlayerExtraActions.current
-    var showMoreSheet by remember { mutableStateOf(false) }
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
     val dockItems = remember(settings.playerDockActionIds, isLiked, uiState.sleepTimerRemainingMinutes) {
         buildPlayerDockItems(
             actionIds = settings.playerDockActionIds,
@@ -335,26 +296,12 @@ fun XmbNowPlayingScreen(
         animationSpec = motion.smoothSpringSpec(),
         label = "xmbArtworkPlayScale",
     )
-    val gradientBlend by animateFloatAsState(
-        targetValue = if (heroRevealStarted) 1f else 0f,
-        animationSpec = if (motion.enabled) motion.tweenSpec(340) else motion.tweenSpec(0),
-        label = "xmbHeroGradientBlend",
-    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.any { it.changedToDownIgnoreConsumed() || it.positionChanged() }) {
-                            interactionEpoch++
-                        }
-                    }
-                }
-            },
+            .observePlayerInteraction(interaction),
     ) {
         val defaultCfg = settings.defaultPlayerConfig
         val perfActive = PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value ||
@@ -362,7 +309,7 @@ fun XmbNowPlayingScreen(
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
         val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape
         Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
-            if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
+            if (!perfActive) AmbientAlbumMeshBackdrop(
                 trackUri = activeTrack?.uri,
                 isPlaying = uiState.isPlaying,
                 backdropStyle = settings.playerBackdropStyle,
@@ -374,9 +321,9 @@ fun XmbNowPlayingScreen(
             )
             SpotifyCanvasBackdrop(
                 canvasUrl = uiState.activeSpotifyCanvasUrl,
-                isPlaying = uiState.isPlaying,
+                isPlaying = unobscuredPlayback,
                 opacity = settings.spotifyCanvasOpacity,
-                enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
+                enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics && !perfActive,
                 modifier = Modifier.fillMaxSize(),
             )
             if (defaultCfg.showArtworkWaveOverlay) {
@@ -506,40 +453,41 @@ fun XmbNowPlayingScreen(
                                                 scaleY = effectiveScale
                                             },
                                     ) {
-                                        AnimatedContent(
-                                            targetState = activeTrack?.id,
-                                            transitionSpec = {
-                                                if (!motion.enabled) {
-                                                    EnterTransition.None togetherWith ExitTransition.None
-                                                } else {
-                                                    fadeIn(motion.microSpringSpec()) togetherWith
-                                                        fadeOut(motion.microSpringSpec())
-                                                }
-                                            },
-                                            label = "artworkCrossfade",
-                                        ) { _ ->
-                                            Box(modifier = Modifier.fillMaxSize()) {
-                                                if (!showBleedArtwork) {
-                                                    StitchTrackArtwork(
-                                                        uri = activeTrack?.uri,
-                                                        contentDescription = activeTrack?.title ?: "Track artwork",
-                                                        maxDimPx = 0,
-                                                        coverUrl = activeTrack?.coverUrl.orEmpty(),
-                                                        modifier = Modifier.fillMaxSize(),
-                                                    )
-                                                }
-                                                if (settings.canvasOnNowPlayingPoster && !uiState.activeSpotifyCanvasUrl.isNullOrBlank()) {
-                                                    SpotifyCanvasBackdrop(
-                                                        canvasUrl = uiState.activeSpotifyCanvasUrl,
-                                                        isPlaying = uiState.isPlaying,
-                                                        opacity = settings.spotifyCanvasOpacity.coerceAtLeast(0.75f),
-                                                        enabled = !uiState.showLyrics,
-                                                        modifier = Modifier
-                                                            .fillMaxSize()
-                                                            .testTag("now_playing_poster_canvas"),
-                                                    )
-                                                }
+                                        if (!showBleedArtwork) {
+                                            AnimatedContent(
+                                                targetState = activeTrack,
+                                                contentKey = { it?.id },
+                                                transitionSpec = {
+                                                    if (!motion.enabled || perfActive) {
+                                                        EnterTransition.None togetherWith ExitTransition.None
+                                                    } else {
+                                                        fadeIn(motion.microSpringSpec()) togetherWith
+                                                            fadeOut(motion.microSpringSpec())
+                                                    }
+                                                },
+                                                label = "artworkCrossfade",
+                                            ) { artwork ->
+                                                StitchTrackArtwork(
+                                                    uri = artwork?.uri,
+                                                    contentDescription = artwork?.title ?: "Track artwork",
+                                                    maxDimPx = 0,
+                                                    coverUrl = artwork?.coverUrl.orEmpty(),
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
                                             }
+                                        }
+                                        // Keep one poster video outside the outgoing/incoming artwork pair.
+                                        if (settings.canvasOnNowPlayingPoster && !perfActive) {
+                                            SpotifyCanvasBackdrop(
+                                                canvasUrl = uiState.activeSpotifyCanvasUrl,
+                                                isPlaying = unobscuredPlayback,
+                                                opacity = settings.spotifyCanvasOpacity.coerceAtLeast(0.75f),
+                                                enabled = !uiState.showLyrics,
+                                                fadeBottom = !adaptive.isLandscape,
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .testTag("now_playing_poster_canvas"),
+                                            )
                                         }
                                     }
                                 }

@@ -16,6 +16,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.RenderEffect
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -92,7 +93,12 @@ internal class LayerDepth {
     // Sample the host of this overlay only. Nested sheets have their own independent source.
     val backdrop by lazy { dev.chrisbanes.haze.HazeState() }
     private val overlays = mutableStateListOf<Any>()
-    fun amount(): Float = if (overlays.isEmpty()) 0f else 1f
+    private val glassReaders = mutableStateListOf<Any>()
+    // Live glass already blurs the region behind it. Avoid an additional full-window pass.
+    fun amount(): Float = if (overlays.isEmpty() || needsBackdrop()) 0f else 1f
+    fun needsBackdrop(): Boolean = glassReaders.isNotEmpty()
+    fun addReader(token: Any) { glassReaders.add(token) }
+    fun removeReader(token: Any) { glassReaders.remove(token) }
     fun attach(token: Any) { overlays.add(token) }
     fun detach(token: Any) { overlays.remove(token) }
 }
@@ -102,8 +108,11 @@ internal fun Modifier.popupSource(depth: LayerDepth): Modifier {
     val liquid = liquidSurfaceActive()
     val policy = rememberHigSurfacePolicy()
     if (!liquid || policy.skipBlur) return this
-    val active by remember(depth) { derivedStateOf { depth.amount() > 0f } }
-    return if (active) higBlurSource(depth.backdrop) else this
+    // Subscribe at modifier materialization, outside the activity's content composition.
+    return composed {
+        val active by remember(depth) { derivedStateOf { depth.needsBackdrop() } }
+        if (active) higBlurSource(depth.backdrop) else this
+    }
 }
 
 internal val LocalLayerDepth = staticCompositionLocalOf<LayerDepth?> { null }

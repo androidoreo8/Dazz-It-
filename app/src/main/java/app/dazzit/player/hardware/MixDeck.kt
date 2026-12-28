@@ -1,0 +1,87 @@
+package app.dazzit.player.hardware
+
+import app.dazzit.player.data.DixxitMixConfig
+import app.dazzit.player.data.DixxitPreset
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.LockSupport
+import uniffi.dazzit_core.AudioFormat
+import uniffi.dazzit_core.AutoMixPhase
+import uniffi.dazzit_core.MixEnvelope
+import uniffi.dazzit_core.MixTransition
+
+/** The producer publishes this only after MediaCodec confirms its actual format. */
+internal class MixDeck(
+    val sourceRate: Int,
+    val sourceChannels: Int,
+    val outputRate: Int,
+    val outputChannels: Int,
+    light: Boolean,
+) : AutoCloseable {
+    private val native = MixTransition(
+        AudioFormat(sourceRate.toUInt(), 32u, sourceChannels.toUByte()),
+        AudioFormat(outputRate.toUInt(), 32u, outputChannels.toUByte()),
+        light,
+    )
+    private var held = ByteArray(0)
+    @Volatile private var producer: Thread? = null
+    val queuedFrames get() = native.queuedFrames().toInt()
+    val playedFrames get() = native.playedFrames().toLong()
+    val handedOver get() = native.phase() == AutoMixPhase.POST_MIX_HANDOFF
+
+    fun offer(samples: FloatArray, start: Int, stop: AtomicBoolean) {
+        producer = Thread.currentThread()
+        var offset = start
+        while (offset < samples.size) {
+            // Keep a whole outstanding decoder block for the handoff if the ring is full.
+            val count = minOf(samples.size - offset, 8192 * sourceChannels)
+            val block = samples.bytes(offset, count)
+            while (!native.offer(block)) {
+                if (stop.get() || Thread.currentThread().isInterrupted) {
+                    held = samples.bytes(offset, samples.size - offset)
+                    return
+                }
+                LockSupport.parkNanos(50_000_000L)
+            }
+            offset += count
+        }
+    }
+
+    fun incoming(frames: Int, tempo: Float): FloatArray? {
+        val pcm = native.incoming(frames.toUInt(), tempo)
+        LockSupport.unpark(producer)
+        return if (pcm.isEmpty()) null else pcm.floats()
+    }
+
+    fun blend(a: FloatArray, b: FloatArray, config: DixxitMixConfig, now: Long, gain: Float) {
+        val start = config.evaluateAtSong1Ms(now)
+        val end = config.evaluateAtSong1Ms(now + (a.size / outputChannels * 1000L + outputRate - 1) / outputRate)
+        val envelope = MixEnvelope(
+            start.progress, end.progress, start.song1Gain, start.song2Gain,
+            end.song1Gain, end.song2Gain,
+            config.preset == DixxitPreset.SMOOTH_BLEND && config.clampedEntryOffsetMs == 0L,
+            gain,
+        )
+        val result = native.blend(a.bytes(), b.bytes(), envelope)
+        ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(a)
+    }
+
+    /** Only called after the producer has joined. Both parts are still at B's native rate. */
+    fun handoff(): FloatArray {
+        val tail = native.handoff()
+        return if (held.isEmpty()) tail.floats() else (tail + held).floats()
+    }
+
+    override fun close() = native.close()
+
+    private fun FloatArray.bytes(offset: Int = 0, count: Int = size): ByteArray {
+        val buffer = ByteBuffer.allocate(count * 4).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.asFloatBuffer().put(this, offset, count)
+        return buffer.array()
+    }
+
+    private fun ByteArray.floats() = FloatArray(size / 4).also {
+        ByteBuffer.wrap(this).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it)
+    }
+}

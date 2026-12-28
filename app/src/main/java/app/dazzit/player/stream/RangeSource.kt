@@ -4,11 +4,18 @@ import android.media.MediaDataSource
 import java.io.File
 import java.io.IOException
 
-internal class RangeSource(private val cache: ReadAhead, private val owner: Boolean) : MediaDataSource() {
+internal class RangeSource(
+    private val cache: ReadAhead,
+    private val owner: Boolean,
+    private val onRelease: (() -> Unit)? = null,
+) : MediaDataSource() {
     override fun getSize() = cache.length
     override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) =
         cache.read(position, buffer, offset, size)
-    override fun close() { if (owner) cache.close() }
+    override fun close() {
+        if (owner) cache.close()
+        onRelease?.invoke()
+    }
 }
 
 private fun range(url: String, start: Long, count: Int): Pair<Long, ByteArray>? {

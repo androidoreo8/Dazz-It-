@@ -2,6 +2,8 @@ package app.dazzit.player.ui
 
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.stream.YoutubeMusicPlaylistSync
+import app.dazzit.player.stream.spotify.SpotifyPlaylistEdit
+import app.dazzit.player.stream.spotify.SpotifySyncedPlaylist
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 
@@ -88,6 +90,32 @@ internal class PlaylistEdits(
         }
     }
 
+    /** Commit only the selected edit. Keep local-only additions, gaps and other playlists intact. */
+    fun applySpotifyEdit(edit: SpotifyPlaylistEdit, verified: SpotifySyncedPlaylist) {
+        val before = edit.playlist
+        require(before.id == verified.id && edit.applyTo(before.tracks) == verified.tracks)
+        val moved = "spotify:${before.tracks[edit.index].spotifyId}"
+        val destination = edit.destination
+        change { state ->
+            if (state.spotifyPlaylists.none { it == before }) return@change state
+            state.copy(
+                spotifyPlaylists = state.spotifyPlaylists.map { if (it.id == before.id) verified else it },
+                customPlaylists = state.customPlaylists.map { pl ->
+                    if (pl.id != "spotify_${before.id}" || moved !in pl.trackIds) return@map pl
+                    val ids = pl.trackIds.toMutableList()
+                    ids.remove(moved)
+                    if (destination != null) {
+                        val anchor = "spotify:${before.tracks[destination].spotifyId}"
+                        val position = ids.indexOf(anchor)
+                        if (position < 0) return@map pl
+                        ids.add(if (edit.index < destination) position + 1 else position, moved)
+                    }
+                    pl.copy(trackIds = ids)
+                },
+            )
+        }
+    }
+
     fun batchAddTracksToPlaylist(playlistId: String, tracks: List<LibraryTrack>) {
         if (tracks.isEmpty()) return
         change { state ->
@@ -128,7 +156,12 @@ internal class PlaylistEdits(
                     ?: positions[key]?.takeUnless { stableId.startsWith("spotify_") || stableId.startsWith("ytm_") }
                 if (idx != null) {
                     val existing = updatedList[idx]
-                    val ids = (existing.trackIds.asSequence() + incomingIds).distinct().toList()
+                    // A known remote song absent from the saved copy was removed locally.
+                    // Append only new arrivals, even after the source cache is restored.
+                    val previous = state.spotifyPlaylists.firstOrNull { "spotify_${it.id}" == stableId }
+                        ?.tracks?.mapTo(hashSetOf()) { "spotify:${it.spotifyId}" }.orEmpty()
+                    val ids = (existing.trackIds.asSequence() + incomingIds.filterNot { it in previous })
+                        .distinct().toList()
                     updatedList[idx] = existing.copy(trackIds = ids)
                 } else {
                     val created = CustomPlaylist(

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +35,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -47,6 +51,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.LiveAudioTelemetryBus
@@ -56,7 +61,9 @@ import app.dazzit.player.core.TrackSpectrogramData
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.ln
 import kotlin.math.max
@@ -84,17 +91,18 @@ fun AudioPipelineLiveVisualizers(
 ) {
     val context = LocalContext.current
     val motion = LocalDazzitMotion.current
-    var snapshot by remember {
-        mutableStateOf(LiveAudioTelemetryBus.computeSnapshot(binCount = LIVE_SPECTRUM_BINS))
+    val lowMotion = !motion.enabled || LocalDeepPerformanceMode.current
+    var snapshot by remember(track?.id) {
+        mutableStateOf(LiveAudioTelemetrySnapshot())
     }
 
     // Smooth UI ballistics for meter peaks & 160-bin spectrum peak-hold + fast-transient trace
-    var leftHoldDb by remember { mutableFloatStateOf(LiveAudioTelemetrySnapshot.MIN_DB) }
-    var rightHoldDb by remember { mutableFloatStateOf(LiveAudioTelemetrySnapshot.MIN_DB) }
-    val spectrumPeakHold = remember {
+    var leftHoldDb by remember(track?.id) { mutableFloatStateOf(LiveAudioTelemetrySnapshot.MIN_DB) }
+    var rightHoldDb by remember(track?.id) { mutableFloatStateOf(LiveAudioTelemetrySnapshot.MIN_DB) }
+    val spectrumPeakHold = remember(track?.id) {
         FloatArray(LIVE_SPECTRUM_BINS) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
     }
-    val spectrumFastTrace = remember {
+    val spectrumFastTrace = remember(track?.id) {
         FloatArray(LIVE_SPECTRUM_BINS) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
     }
     var envelopeRevision by remember { mutableIntStateOf(0) }
@@ -128,12 +136,24 @@ fun AudioPipelineLiveVisualizers(
         }
     }
 
-    LaunchedEffect(isPlaying, motion.enabled, track?.id) {
-        val frameDelayMs = if (motion.enabled) 33L else 120L
+    LaunchedEffect(isPlaying, lowMotion, track?.id) {
+        val frameDelayMs = if (lowMotion) 120L else 33L
+        // Let the last audio samples expire, then publish a final reading and stop polling.
+        if (!isPlaying) delay(500L)
         var rollingCounter = 0
         while (true) {
-            val next = LiveAudioTelemetryBus.computeSnapshot(binCount = LIVE_SPECTRUM_BINS)
+            val next = withContext(Dispatchers.Default) {
+                LiveAudioTelemetryBus.computeSnapshot(binCount = LIVE_SPECTRUM_BINS)
+            }
             snapshot = next
+            if (!isPlaying) {
+                spectrumPeakHold.fill(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                spectrumFastTrace.fill(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                leftHoldDb = next.leftPeakDb
+                rightHoldDb = next.rightPeakDb
+                envelopeRevision++
+                break
+            }
 
             // Peak-hold decay for L/R stereo meters
             leftHoldDb = if (next.leftPeakDb >= leftHoldDb) {
@@ -187,9 +207,7 @@ fun AudioPipelineLiveVisualizers(
             for (i in rollingColumns.indices) {
                 val colData = rollingColumns[i]
                 val dstOffset = (startCol + i) * STATIC_SPECTROGRAM_BINS
-                for (b in 0 until STATIC_SPECTROGRAM_BINS) {
-                    flat[dstOffset + b] = colData[b]
-                }
+                colData.copyInto(flat, destinationOffset = dstOffset)
             }
             TrackSpectrogramData(
                 trackId = track?.id ?: "stream",
@@ -875,30 +893,24 @@ private fun StaticSpectrogramCard(
                 contentAlignment = Alignment.Center,
             ) {
                 if (spectrogram != null) {
+                    // The cursor moves independently of the heatmap. Rasterize once per matrix.
+                    val heatmap = remember(spectrogram) {
+                        Bitmap.createBitmap(
+                            spectrogramPixels(spectrogram),
+                            spectrogram.columns,
+                            spectrogram.freqBins,
+                            Bitmap.Config.ARGB_8888,
+                        ).asImageBitmap()
+                    }
                     Canvas(modifier = Modifier.fillMaxWidth().height(104.dp)) {
                         val w = size.width
                         val h = size.height
-                        val cols = spectrogram.columns.coerceAtLeast(1)
-                        val bins = spectrogram.freqBins.coerceAtLeast(1)
-                        val cellW = w / cols.toFloat()
-                        val cellH = h / bins.toFloat()
-
-                        for (c in 0 until cols) {
-                            val x = c * cellW
-                            for (b in 0 until bins) {
-                                val db = spectrogram.getDb(c, b)
-                                val intensity = dbToSpectrumFraction(db)
-                                if (intensity > 0.03f) {
-                                    // Low frequencies at bottom, high frequencies at top
-                                    val y = h - (b + 1) * cellH
-                                    drawRect(
-                                        color = staticSpectrogramHeatColor(intensity),
-                                        topLeft = Offset(x, y),
-                                        size = Size(cellW + 0.6f, cellH + 0.6f),
-                                    )
-                                }
-                            }
-                        }
+                        if (w < 3f || h < 1f) return@Canvas
+                        drawImage(
+                            image = heatmap,
+                            dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+                            filterQuality = FilterQuality.None,
+                        )
 
                         // Subtle log frequency guide lines (100Hz, 1kHz, 10kHz)
                         val minF = spectrogram.minFreqHz
@@ -980,6 +992,25 @@ private fun thermalColorForIntensity(intensity: Float): Color {
         t < 0.90f -> lerp(Color(0xFFFF8C14), Color(0xFFFFD83B), (t - 0.74f) / 0.16f)
         else -> lerp(Color(0xFFFFD83B), Color(0xFFFFFBC2), (t - 0.90f) / 0.10f)
     }
+}
+
+private val spectrogramPalette by lazy {
+    IntArray(256) { staticSpectrogramHeatColor(it / 255f).toArgb() }
+}
+
+internal fun spectrogramPixels(data: TrackSpectrogramData): IntArray {
+    val palette = spectrogramPalette
+    val pixels = IntArray(data.columns * data.freqBins)
+    for (column in 0 until data.columns) {
+        for (bin in 0 until data.freqBins) {
+            val level = dbToSpectrumFraction(data.getDb(column, bin))
+            if (level > 0.03f) {
+                val row = data.freqBins - 1 - bin
+                pixels[row * data.columns + column] = palette[(level * 255f).roundToInt()]
+            }
+        }
+    }
+    return pixels
 }
 
 private fun staticSpectrogramHeatColor(intensity: Float): Color {

@@ -146,6 +146,13 @@ internal class UsbDirectPcmSink private constructor(
         }
     }
 
+    /** Natural completion only. stop() discards queued PCM, finishStats() drains it. */
+    fun finishPlayback() {
+        if (!isNativeTransportActive) return
+        markEndOfStream()
+        runCatching { stream.finishStats() }
+    }
+
     override fun closeQuietly() {
         if (!closed.compareAndSet(false, true)) return
         transportHealthy = false

@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import app.dazzit.player.stream.PlaylistSyncReport
 import app.dazzit.player.stream.YoutubeMusicPlaylistSync
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -114,7 +115,9 @@ internal class SpotifyManager(
     val hasClientToken: Boolean
         get() = isEnabled() && session?.hasFreshClientToken() == true
 
-    private var generation = 0
+    @Volatile private var generation = 0
+    private val cacheLock = Any()
+    private var cacheRevision = 0L
 
     fun completeCookieSignIn(
         rawCookieOrSpDc: String,
@@ -145,6 +148,9 @@ internal class SpotifyManager(
                     updatedAtEpochMs = System.currentTimeMillis(),
                 )
                 generation++
+                isSyncing = false
+                playlists = emptyList()
+                clearPlaylistCache()
                 hydratedFromDisk = true
                 session = base
                 val persisted = store.saveSession(base)
@@ -162,6 +168,7 @@ internal class SpotifyManager(
         if (!isEnabled()) return@withLock null
         hydrateIfEnabled()
         val current = session ?: return@withLock null
+        val attempt = generation
         if (!current.hasValidSpDc) return@withLock null
         val now = System.currentTimeMillis()
         var updated = current
@@ -183,6 +190,7 @@ internal class SpotifyManager(
                 updatedAtEpochMs = System.currentTimeMillis(),
             )
         }
+        if (!isEnabled() || generation != attempt) return@withLock null
         if (updated != current) {
             session = updated
             store.saveSession(updated)
@@ -236,6 +244,54 @@ internal class SpotifyManager(
         }
     }
 
+    fun editPlaylist(
+        edit: SpotifyPlaylistEdit,
+        canEdit: () -> Boolean,
+        onEdited: (SpotifyPlaylistEdit, SpotifySyncedPlaylist) -> Unit,
+        onStatus: (String) -> Unit,
+    ) {
+        if (!isSignedIn || !canEdit()) return onStatus("Connect Spotify first")
+        if (isSyncing) return onStatus("Wait for Spotify to finish syncing")
+        if (playlists.singleOrNull { it.id == edit.playlist.id } != edit.playlist) {
+            return onStatus("Playlist changed. Sync Spotify first.")
+        }
+        val attempt = generation
+        isSyncing = true
+        error = null
+        onStatus("Checking Spotify playlist…")
+        scope.launch {
+            try {
+                val updated = withContext(Dispatchers.IO) {
+                    check(generation == attempt && canEdit())
+                    val auth = requireNotNull(ensureValidTokens())
+                    SpotifyClient.editPlaylist(requireNotNull(auth.accessToken), auth.clientToken, edit) {
+                        generation == attempt && isEnabled() && canEdit()
+                    }
+                }
+                if (generation != attempt || !isEnabled() || !canEdit()) return@launch
+                playlists = playlists.map { if (it.id == updated.id) updated else it }
+                persistPlaylists(playlists)
+                lastSyncEpochMs = System.currentTimeMillis()
+                onEdited(edit, updated)
+                onStatus("Updated ${updated.name} on Spotify")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (generation != attempt || !isEnabled() || !canEdit()) return@launch
+                val message = when (e) {
+                    is DuplicateSpotifyTrack -> "This song appears more than once. Remove it in Spotify."
+                    is SpotifySessionExpiredException -> if (e.statusCode == 403)
+                        "Spotify denied access. Check playlist permissions." else "Sign in to Spotify again."
+                    else -> "Couldn’t verify this edit. Sync Spotify before trying again."
+                }
+                error = message
+                onStatus(message)
+            } finally {
+                if (generation == attempt) isSyncing = false
+            }
+        }
+    }
+
     fun exportLocalPlaylists(
         playlistsToExport: List<app.dazzit.player.data.CustomPlaylist>,
         trackLookup: Map<String, app.dazzit.player.ui.LibraryTrack>,
@@ -252,12 +308,7 @@ internal class SpotifyManager(
                         ?: throw IllegalStateException("Spotify session unavailable")
                     val access = authed.accessToken
                         ?: throw IllegalStateException("Spotify access token unavailable")
-                    val userId = authed.userId?.takeIf { it.isNotBlank() }
-                        ?: SpotifyClient.fetchUserProfile(access, authed.clientToken).userId
-                        ?: throw IllegalStateException("Spotify user ID unavailable")
-                    val remoteList = runCatching {
-                        SpotifyClient.fetchUserPlaylistsAndTracks(access, authed.clientToken)
-                    }.getOrDefault(playlists)
+                    val remoteList = SpotifyClient.fetchUserPlaylistsAndTracks(access, authed.clientToken)
                     val remoteByName = remoteList
                         .filter { !it.isLikedSongs }
                         .associateBy { YoutubeMusicPlaylistSync.normalizePlaylistKey(it.name) }
@@ -265,7 +316,11 @@ internal class SpotifyManager(
                     var exportedPlaylists = 0
                     var exportedTracks = 0
                     for (pl in playlistsToExport) {
-                        val tracks = pl.trackIds.mapNotNull { trackLookup[it] }
+                        check(generation == attempt && isEnabled())
+                        // A stale imported copy must never add a removed Spotify song back during sync.
+                        val tracks = pl.trackIds.asSequence()
+                            .filterNot { pl.id.startsWith("spotify_") && it.startsWith("spotify:") }
+                            .mapNotNull { trackLookup[it] }.toList()
                         if (tracks.isEmpty()) continue
                         val resolvedIds = tracks.mapNotNull { t ->
                             if (t.id.startsWith("spotify:")) {
@@ -280,12 +335,14 @@ internal class SpotifyManager(
                         val existing = if (pl.id.startsWith("spotify_")) {
                             remoteList.firstOrNull { !it.isLikedSongs && it.id == pl.id.removePrefix("spotify_") } ?: continue
                         } else remoteByName[YoutubeMusicPlaylistSync.normalizePlaylistKey(pl.name)]
+                        check(generation == attempt && isEnabled())
                         val targetPlaylistId = existing?.id
-                            ?: SpotifyClient.createPlaylist(access, authed.clientToken, userId, pl.name)
+                            ?: SpotifyClient.createPlaylist(access, authed.clientToken, pl.name)
                             ?: continue
                         val existingIds = existing?.tracks?.map { it.spotifyId }?.toSet().orEmpty()
                         val urisToAdd = SpotifyClient.planExportSpotifyUris(resolvedIds, existingIds)
                         if (urisToAdd.isNotEmpty()) {
+                            check(generation == attempt && isEnabled())
                             val added = SpotifyClient.addTracksToPlaylist(
                                 accessToken = access,
                                 clientToken = authed.clientToken,
@@ -385,7 +442,7 @@ internal class SpotifyManager(
         error = null
         clearCanvasCache()
         store.clearSession()
-        runCatching { cacheFile?.delete() }
+        clearPlaylistCache()
         if (clearWebViewCookies) {
             runCatching {
                 CookieManager.getInstance().setCookie("https://open.spotify.com", "sp_dc=; Max-Age=0")
@@ -403,15 +460,24 @@ internal class SpotifyManager(
         }.getOrDefault(emptyList())
     }
 
+    private fun clearPlaylistCache() = synchronized(cacheLock) {
+        cacheRevision++
+        runCatching { cacheFile?.delete() }
+    }
+
     private fun persistPlaylists(list: List<SpotifySyncedPlaylist>) {
         val file = cacheFile ?: return
+        val revision = synchronized(cacheLock) { ++cacheRevision }
         scope.launch(Dispatchers.IO) {
             runCatching {
                 val encoded = json.encodeToString(list)
-                val tmp = File(file.parentFile, "${file.name}.tmp")
-                tmp.writeText(encoded)
-                if (!tmp.renameTo(file)) {
-                    file.writeText(encoded)
+                val tmp = File.createTempFile("spotify", ".tmp", file.parentFile)
+                try {
+                    tmp.writeText(encoded)
+                    synchronized(cacheLock) {
+                        if (revision == cacheRevision) check(tmp.renameTo(file))
+                    }
+                } finally {
                     tmp.delete()
                 }
             }

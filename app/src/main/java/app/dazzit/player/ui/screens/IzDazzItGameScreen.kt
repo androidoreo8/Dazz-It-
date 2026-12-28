@@ -90,6 +90,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.canPlayOffline
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigRadius
@@ -246,10 +247,10 @@ private fun saveDailyBest(prefs: SharedPreferences, best: IzDailyBest) {
 private fun isCorrectGuess(guess: String, target: QuizTrack): Boolean =
     izMatchesTitle(guess, target.title, target.artist)
 
-private fun LibraryTrack.isLocalSource(): Boolean {
-    val s = uri?.scheme?.lowercase(Locale.US).orEmpty()
-    return s == "file" || s == "content"
-}
+private fun LibraryTrack.isLocalSource(): Boolean = !isReferenceTone && canPlayOffline()
+
+internal fun availableQuizModes(localOnly: Boolean): List<IzDazzItMode> =
+    if (localOnly) listOf(IzDazzItMode.LOCAL) else IzDazzItMode.entries
 
 /**
  * Scans up to 12 seconds of a local audio file starting at [searchStartMs] using MediaExtractor +
@@ -512,6 +513,7 @@ internal fun IzDazzItGameScreen(
     localTracks: List<LibraryTrack>,
     customPlaylists: List<CustomPlaylist>,
     onlineFallbackTracks: List<LibraryTrack>,
+    localOnly: Boolean,
     onPlayLibraryTrack: (LibraryTrack) -> Unit,
     onStopLibraryPlayback: () -> Unit,
     isLibraryTrackPlaying: (String) -> Boolean,
@@ -529,6 +531,7 @@ internal fun IzDazzItGameScreen(
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     val currentOnStopLibraryPlayback by rememberUpdatedState(onStopLibraryPlayback)
+    val currentLocalOnly by rememberUpdatedState(localOnly)
     val prefs = remember { context.getSharedPreferences("iz_dazz_it_prefs", Context.MODE_PRIVATE) }
     val disposeFlag = remember { IzDisposeFlag() }
 
@@ -643,6 +646,14 @@ internal fun IzDazzItGameScreen(
         feedback = null
     }
 
+    LaunchedEffect(localOnly) {
+        if (localOnly && selectedMode != null && selectedMode != IzDazzItMode.LOCAL) {
+            val fetchingPublicClips = selectedMode == IzDazzItMode.PUBLIC_DATABASE
+            exitToLobby()
+            if (fetchingPublicClips) quizHttpClient.dispatcher.cancelAll()
+        }
+    }
+
     fun closeGame() {
         disposeFlag.disposed = true
         disposeFlag.loadToken += 1L
@@ -721,6 +732,8 @@ internal fun IzDazzItGameScreen(
     fun playCurrentSnippet(startMs: Long = 0L, endMs: Long = SNIPPET_STEPS_MS[stepIndex]) {
         if (disposeFlag.disposed) return
         val target = currentTrack ?: return
+        if (currentLocalOnly && (selectedMode != IzDazzItMode.LOCAL ||
+                !target.previewUrl.isNullOrBlank() || target.libraryTrack?.isLocalSource() != true)) return
         val startedRoundIndex = roundIndex
         val usePreviewClipMode = previewClipMode
         stopSnippet()
@@ -919,6 +932,7 @@ internal fun IzDazzItGameScreen(
     }
 
     fun startMode(mode: IzDazzItMode) {
+        if (mode !in availableQuizModes(currentLocalOnly)) return
         stopSnippet()
         disposeFlag.loadToken += 1L
         val loadToken = disposeFlag.loadToken
@@ -957,6 +971,7 @@ internal fun IzDazzItGameScreen(
                 }
 
                 IzDazzItMode.PUBLIC_DATABASE -> {
+                    if (currentLocalOnly) return@launch
                     val itunes = fetchPublicQuizTracks()
                     currentCoroutineContext().ensureActive()
                     val deezerChart = fetchDeezerChartQuizTracks()
@@ -1244,7 +1259,7 @@ internal fun IzDazzItGameScreen(
                         }
                     }
                     IzModeListSection(
-                        modes = IzDazzItMode.entries,
+                        modes = availableQuizModes(localOnly),
                         isTiny = isTiny,
                         colors = colors,
                         onSelectMode = { startMode(it) },

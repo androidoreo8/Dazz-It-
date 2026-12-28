@@ -1,5 +1,13 @@
 # Status
 
+## v1.0.16-nightly.5 (146) — test build
+
+See docs/NEXT-PHASE-HANDOFF.md for open work. First integration compile flagged the Local search icon lambda; corrected for the release build. CI and hardware validation pending.
+
+ARM64 Rust library and UniFFI bindings built. The isolated mixer harness passed 21 tests. Re-run integrated checks after all agent edits, including the six Spotify playlist tests. Spotify writes require playlist permissions; duplicate or unverifiable rows are blocked. Failed download retries last for the session. No live Spotify writes tested.
+
+Popup and player changes reduce backdrop blur resolution, fade portrait video from its first frame, stabilize lyric fade timers and move audio header reads off the UI thread. Four new tests await execution. Profile Pipeline frames and verify lyric scrolling on hardware. Startup account sync now waits for settings, the library and restored playlists, and defers while Local mode is active. Native MixxIt!, Spotify editing and offline isolation are still under integration. No new release.
+
 ## v1.0.16-nightly.4 (145) — playlist recovery and discovery
 
 Added ranked YouTube Music matching with fallback candidates, manual saved matches, bulk retry, direct Spotify additions, bounded parallel imports and editable local playlist copies keyed by source ID. Reordering and removal affect Dazz It! copies; reimport can restore removed tracks. Added an opt-in title/album label filter and artist allowlist, battery settings shortcut, local feed cleanup, multi-artist indexing, genre search and diagnostic warnings for UI stalls, decoder jumps and USB underruns.

@@ -8,6 +8,29 @@ private val punctuation = Regex("[^\\p{L}\\p{N}]+")
 private val versions = Regex("\\b(live|karaoke|cover|instrumental|remix|acoustic|sped up|slowed|nightcore)\\b")
 private fun String.key() = lowercase().replace(punctuation, " ").trim()
 
+private val youtubeId = Regex("[A-Za-z0-9_-]{11}")
+
+/** Keep the source ID so retry, playlist edits and saved matches still refer to the same song. */
+internal fun recoveryDownloadTarget(source: LibraryTrack, savedId: String?): LibraryTrack {
+    if (savedId == null || !youtubeId.matches(savedId) || source.isReferenceTone) return source
+    return source.copy(videoId = savedId, uri = null, streamUnavailable = false)
+}
+
+internal fun LibraryTrack.needsMatch(unavailable: Set<String>, savedId: String?): Boolean =
+    (videoId != null || id.startsWith("spotify:")) && uri == null &&
+        (id in unavailable || if (savedId != null) savedId in unavailable
+            else streamUnavailable || videoId in unavailable)
+
+/** Failed transfers and unavailable streams are different. A storage error must not hide a song. */
+internal fun updateFailedDownloads(
+    failures: List<LibraryTrack>,
+    track: LibraryTrack,
+    failed: Boolean,
+): List<LibraryTrack> {
+    val other = failures.filterNot { it.id == track.id }
+    return if (failed) other + track else other
+}
+
 internal fun rankedMatches(source: LibraryTrack, candidates: List<LibraryTrack>): List<LibraryTrack> {
     val title = source.title.key()
     val artist = source.artist.key()

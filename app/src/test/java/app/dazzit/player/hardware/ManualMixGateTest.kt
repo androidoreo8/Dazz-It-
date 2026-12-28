@@ -9,6 +9,13 @@ class ManualMixGateTest {
     private val pair = DixxitMixConfig("a", "b")
     private val gate = ManualMixGate()
 
+    @Test fun incomingBeatUsesOutgoingClockAndAccountsForTrim() {
+        assertEquals(0L, beatEntryDelayMs(122f, 128f, 100L, 100L))
+        assertEquals(387L, beatEntryDelayMs(122f, 128f, 100L, 0L))
+        assertEquals(105L, beatEntryDelayMs(122f, 128f, 100L, 200L))
+        assertEquals(0L, beatEntryDelayMs(Float.NaN, 128f, 100L, 200L))
+    }
+
     @Test fun earlyDeckRespectsStartupAndConstrainedDevices() {
         assertEquals(10_000L, localPreloadAtMs(200_000L, true, true))
         assertEquals(172_000L, localPreloadAtMs(200_000L, true, false))

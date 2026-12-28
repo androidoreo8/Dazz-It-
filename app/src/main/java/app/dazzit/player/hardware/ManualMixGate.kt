@@ -3,6 +3,15 @@ package app.dazzit.player.hardware
 import app.dazzit.player.data.DixxitMixConfig
 import app.dazzit.player.data.DixxitTempoMode
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToLong
+
+/** Entry delay in the outgoing clock. Keep the intro and align its next beat. */
+internal fun beatEntryDelayMs(bpmA: Float, bpmB: Float, beatB: Long, trimB: Long): Long {
+    if (!bpmA.isFinite() || !bpmB.isFinite() || bpmA <= 0f || bpmB <= 0f) return 0L
+    val beat = 60_000.0 / bpmB
+    val phase = ((trimB - beatB) % beat + beat) % beat
+    return if (beat - phase < 1.0) 0L else (phase * bpmB / bpmA).roundToLong()
+}
 
 /** Single-use offer from the playback thread. No decoder work on the UI thread. */
 internal class ManualMixGate {

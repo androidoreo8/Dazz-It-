@@ -1905,6 +1905,67 @@ impl AutomixDualDeck {
     }
 }
 
+/// One transition, one decoder producer and one playback worker. PCM crosses
+/// UniFFI as little-endian floats in bulk, never as a boxed sequence of samples.
+#[derive(uniffi::Object)]
+pub struct MixTransition {
+    queue: crate::automix::DeckQueue,
+    playback: Mutex<crate::automix::DeckPlayback>,
+}
+
+#[uniffi::export]
+impl MixTransition {
+    #[uniffi::constructor]
+    pub fn new(source: AudioFormat, output: AudioFormat, light: bool) -> Self {
+        Self {
+            queue: crate::automix::DeckQueue::new(source),
+            playback: Mutex::new(crate::automix::DeckPlayback::new(source, output, light)),
+        }
+    }
+
+    /// All or nothing. On backpressure the producer keeps the complete block.
+    pub fn offer(&self, pcm: Vec<u8>) -> bool {
+        self.queue.offer(&pcm)
+    }
+
+    pub fn queued_frames(&self) -> u32 {
+        self.queue.queued_frames() as u32
+    }
+
+    pub fn incoming(&self, frames: u32, tempo: f32) -> Vec<u8> {
+        self.playback
+            .lock()
+            .unwrap()
+            .incoming(&self.queue, frames as usize, tempo)
+    }
+
+    pub fn blend(
+        &self,
+        mut outgoing: Vec<u8>,
+        incoming: Vec<u8>,
+        envelope: crate::automix::MixEnvelope,
+    ) -> Vec<u8> {
+        self.playback
+            .lock()
+            .unwrap()
+            .blend(&mut outgoing, &incoming, envelope);
+        outgoing
+    }
+
+    pub fn phase(&self) -> crate::automix::AutoMixPhase {
+        self.playback.lock().unwrap().phase()
+    }
+
+    pub fn played_frames(&self) -> u64 {
+        self.playback.lock().unwrap().played_frames()
+    }
+
+    /// Call only after stopping the decoder. Returns the unplayed native PCM.
+    pub fn handoff(&self) -> Vec<u8> {
+        self.playback.lock().unwrap().handoff(&self.queue)
+    }
+}
+
 /// Scan an independently opened descriptor on the analysis worker. Rust closes it.
 #[uniffi::export]
 pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {

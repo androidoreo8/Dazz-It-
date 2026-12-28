@@ -72,13 +72,19 @@ import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -119,6 +125,7 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
+import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.abs
@@ -130,6 +137,18 @@ import kotlin.math.sin
  * this per-track value while playback sync and seeking combine global + per-track offsets.
  */
 val LocalPerTrackLyricsOffsetMs = compositionLocalOf<Int?> { null }
+
+// A track without timestamps has no repeat point. Hold the last line until a seek or track change.
+internal fun unsyncedLyricIndex(positionMs: Long, introMs: Long, durationMs: Long, count: Int): Int {
+    if (count <= 0 || positionMs < introMs) return -1
+    val elapsed = positionMs - introMs
+    val index = if (durationMs > introMs) {
+        (elapsed.toDouble() / (durationMs - introMs) * count).toInt()
+    } else {
+        (elapsed / 3_500L).coerceAtMost(count.toLong()).toInt()
+    }
+    return index.coerceIn(0, count - 1)
+}
 
 /**
  * Default-on compact live caption strip rendered cleanly at the bottom of Player artwork/stage.
@@ -180,12 +199,7 @@ fun BottomLyricsCaptionStrip(
             lyrics == null || lyrics.lines.isEmpty() -> -1
             lyrics.isSynced -> LyricsResolver.activeLineIndex(lyrics, effectivePosMs)
             effectivePosMs < introGuardMs -> 0
-            durationMs > introGuardMs -> {
-                val activeSpan = (durationMs - introGuardMs).coerceAtLeast(1L)
-                val frac = ((effectivePosMs - introGuardMs).toFloat() / activeSpan.toFloat()).coerceIn(0f, 0.9999f)
-                (frac * lyrics.lines.size).toInt().coerceIn(0, lyrics.lines.lastIndex)
-            }
-            else -> (((effectivePosMs - introGuardMs) / 3_500L) % lyrics.lines.size.coerceAtLeast(1)).toInt()
+            else -> unsyncedLyricIndex(effectivePosMs, introGuardMs, durationMs, lyrics.lines.size)
         }
     }
     val songContext = remember(lyrics, trackTitle, trackArtist, trackAlbum) {
@@ -512,12 +526,11 @@ fun CanvasLyricsStage(
         }
     }
 
-    val lyricsListState = rememberLazyListState()
+    val lyricsListState = key(track?.id) { rememberLazyListState() }
     val isSmartSynced = lyrics?.sourceLabel?.startsWith("Smart Sync", ignoreCase = true) == true
     var autoScrollLockedOff by remember(track?.id) { mutableStateOf(false) }
     var autoScrollFollowing by remember(track?.id) { mutableStateOf(true) }
-    var lastManualDragAtMs by remember(track?.id) { androidx.compose.runtime.mutableLongStateOf(0L) }
-    var lastEffectivePosMs by remember(track?.id) { androidx.compose.runtime.mutableLongStateOf(effectivePosMs) }
+    var dragging by remember(track?.id) { mutableStateOf(false) }
 
     val unsyncedIntroGuardMs = remember(track?.durationMs) {
         app.dazzit.player.core.SmartLyricSyncCatalog.vocalIntroGuardMs(track?.durationMs ?: 0L)
@@ -531,27 +544,36 @@ fun CanvasLyricsStage(
         lyricsListState.interactionSource.interactions.collect { interaction ->
             if (interaction is androidx.compose.foundation.interaction.DragInteraction.Start) {
                 autoScrollFollowing = false
-                lastManualDragAtMs = android.os.SystemClock.elapsedRealtime()
+                dragging = true
             } else if (interaction is androidx.compose.foundation.interaction.DragInteraction.Stop ||
                 interaction is androidx.compose.foundation.interaction.DragInteraction.Cancel
             ) {
-                lastManualDragAtMs = android.os.SystemClock.elapsedRealtime()
+                dragging = false
             }
         }
     }
 
     // Playback ticks must not restart the manual reading idle timer; respect failsafe lock-off.
-    LaunchedEffect(effectivePosMs, autoScrollLockedOff) {
-        if (!autoScrollLockedOff && abs(effectivePosMs - lastEffectivePosMs) > 2_500L) {
-            autoScrollFollowing = true
+    val currentPosition by rememberUpdatedState(effectivePosMs)
+    LaunchedEffect(lyricsListState) {
+        var previous = currentPosition
+        snapshotFlow { currentPosition }.collect { position ->
+            if (!autoScrollLockedOff && !dragging && !lyricsListState.isScrollInProgress &&
+                abs(position - previous) > 2_500L
+            ) {
+                autoScrollFollowing = true
+            }
+            previous = position
         }
-        lastEffectivePosMs = effectivePosMs
     }
-    val scrolling = lyricsListState.isScrollInProgress
-    LaunchedEffect(lastManualDragAtMs, scrolling, autoScrollFollowing, autoScrollLockedOff) {
-        if (!autoScrollLockedOff && !autoScrollFollowing && !scrolling) {
-            kotlinx.coroutines.delay(3_200L)
-            autoScrollFollowing = true
+    LaunchedEffect(lyricsListState, dragging, autoScrollFollowing, autoScrollLockedOff) {
+        if (!autoScrollLockedOff && !autoScrollFollowing && !dragging) {
+            snapshotFlow { lyricsListState.isScrollInProgress }.collectLatest { scrolling ->
+                if (!scrolling) {
+                    kotlinx.coroutines.delay(3_200L)
+                    if (!dragging && !autoScrollLockedOff) autoScrollFollowing = true
+                }
+            }
         }
     }
 
@@ -559,69 +581,24 @@ fun CanvasLyricsStage(
         activeLineIdx,
         lyrics,
         effectivePosMs,
+        track?.durationMs,
         isPlaying,
         autoScrollLockedOff,
+        autoScrollFollowing,
         unsyncedIntroGuardMs,
     ) {
         when {
-            autoScrollLockedOff -> -1
+            autoScrollLockedOff || !autoScrollFollowing -> -1
             lyrics == null || lyrics.lines.isEmpty() -> -1
             activeLineIdx >= 0 -> activeLineIdx
             !lyrics.isSynced && isPlaying && effectivePosMs >= unsyncedIntroGuardMs -> {
-                val elapsedAfterIntro = (effectivePosMs - unsyncedIntroGuardMs).coerceAtLeast(0L)
-                ((elapsedAfterIntro / 3_500L) % lyrics.lines.size.coerceAtLeast(1)).toInt()
+                unsyncedLyricIndex(effectivePosMs, unsyncedIntroGuardMs, track?.durationMs ?: 0L, lyrics.lines.size)
             }
             else -> -1
         }
     }
 
-    val viewportHeight = lyricsListState.layoutInfo.viewportSize.height
     val deepMode = LocalDeepPerformanceMode.current
-    val meanings = LocalLyricTranslation.current
-    val focusedTranslation = lyrics?.lines?.getOrNull(effectiveScrollLineIdx)?.let { meanings.lines[it.text] }
-    LaunchedEffect(effectiveScrollLineIdx, lyrics, lyricsWindowStyle, lyricsBehavior.lineDisappearPast,
-        autoScrollFollowing, autoScrollLockedOff, viewportHeight, focusedTranslation, fontScale, motion.enabled, deepMode) {
-        if (autoScrollLockedOff || !autoScrollFollowing || effectiveScrollLineIdx < 0 || viewportHeight == 0) return@LaunchedEffect
-        val anchor = if (lyricsBehavior.lineDisappearPast) 0 else (viewportHeight * 0.28f).toInt()
-        if (motion.enabled && !deepMode) {
-            lyricsListState.animateScrollToItem(effectiveScrollLineIdx, -anchor)
-        } else {
-            lyricsListState.scrollToItem(effectiveScrollLineIdx, -anchor)
-        }
-    }
-
-    // Subtle breathing motion on blurred album art backdrop (only when active & playing)
-    val breathScale: Float
-    val breathShiftY: Float
-    if (canvasBackdropEnabled && motion.enabled && !LocalDeepPerformanceMode.current && isPlaying &&
-        lyricsWindowStyle != LyricsWindowStyle.SPOTIFY &&
-        lyricsWindowStyle != LyricsWindowStyle.YOUTUBE_MUSIC
-    ) {
-        val infinite = rememberInfiniteTransition(label = "canvasBackdropBreath")
-        val animatedScale by infinite.animateFloat(
-            initialValue = 1.08f,
-            targetValue = 1.18f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8500, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "canvasScale",
-        )
-        val animatedShiftY by infinite.animateFloat(
-            initialValue = -14f,
-            targetValue = 14f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 10500, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "canvasShift",
-        )
-        breathScale = animatedScale
-        breathShiftY = animatedShiftY
-    } else {
-        breathScale = 1.10f
-        breathShiftY = 0f
-    }
 
     val isStartAlignedStyle = lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
         lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
@@ -632,12 +609,13 @@ fun CanvasLyricsStage(
         animationSpec = motion.springSpec(0.84f, 340f),
         label = "immersiveLyricsScale",
     )
-    val chromeAlpha by animateFloatAsState(
+    val chromeAlpha = animateFloatAsState(
         targetValue = if (controlsVisible) 1f else 0f,
         animationSpec = motion.tweenSpec(360),
         label = "lyricsChromeAlpha",
     )
 
+    val showChrome by remember(chromeAlpha) { derivedStateOf { chromeAlpha.value > 0.02f } }
     val animateEntry = motion.enabled && !deepMode
     val reveal = remember { androidx.compose.animation.core.Animatable(if (animateEntry) 0f else 1f) }
     LaunchedEffect(animateEntry) {
@@ -665,8 +643,7 @@ fun CanvasLyricsStage(
             style = if (isLoading || lyrics?.lines.isNullOrEmpty()) LyricsWindowStyle.YOUTUBE_MUSIC else lyricsWindowStyle,
             track = track,
             canvasBackdropEnabled = canvasBackdropEnabled,
-            breathScale = breathScale,
-            breathShiftY = breathShiftY,
+            isPlaying = isPlaying,
             spotifyDominantBg = spotifyDominantBg,
         )
 
@@ -676,11 +653,11 @@ fun CanvasLyricsStage(
                 .padding(horizontal = if (controlsVisible) 16.dp else 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (chromeAlpha > 0.02f) {
+            if (showChrome) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = chromeAlpha },
+                        .graphicsLayer { alpha = chromeAlpha.value },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -877,6 +854,7 @@ fun CanvasLyricsStage(
                                                     MultiLineLyricsListViewport(
                                                         lyrics = lyrics,
                                                         listState = lyricsListState,
+                                                        scrollLine = effectiveScrollLineIdx,
                                                         activeLineIdx = displayActiveLineIdx,
                                                         effectivePosMs = effectivePosMs,
                                                         controlsVisible = controlsVisible,
@@ -946,6 +924,7 @@ fun CanvasLyricsStage(
                                         MultiLineLyricsListViewport(
                                             lyrics = lyrics,
                                             listState = lyricsListState,
+                                            scrollLine = effectiveScrollLineIdx,
                                             activeLineIdx = displayActiveLineIdx,
                                             effectivePosMs = effectivePosMs,
                                             controlsVisible = controlsVisible,
@@ -981,7 +960,7 @@ fun CanvasLyricsStage(
                 }
             }
 
-            if (chromeAlpha > 0.02f) {
+            if (showChrome) {
                 LyricsBottomActionBar(
                     track = track,
                     lyrics = lyrics,
@@ -1140,11 +1119,42 @@ private fun LyricsStyleBackdrop(
     style: LyricsWindowStyle,
     track: LibraryTrack?,
     canvasBackdropEnabled: Boolean,
-    breathScale: Float,
-    breathShiftY: Float,
+    isPlaying: Boolean,
     spotifyDominantBg: Color,
 ) {
     val allowBackdropBlur = canvasBackdropEnabled && !LocalDeepPerformanceMode.current
+    val animateArtwork = allowBackdropBlur && isPlaying && LocalDazzitMotion.current.enabled &&
+        (style == LyricsWindowStyle.APPLE_MUSIC || style == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
+            style == LyricsWindowStyle.MINIMAL_SINGLE_LINE || style == LyricsWindowStyle.KARAOKE_STAGE ||
+            style == LyricsWindowStyle.CINEMA)
+    val artworkMotion = if (animateArtwork) {
+        val infinite = rememberInfiniteTransition(label = "canvasBackdropBreath")
+        val animatedScale by infinite.animateFloat(
+            initialValue = 1.08f,
+            targetValue = 1.18f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 8500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "canvasScale",
+        )
+        val animatedShiftY = if (style == LyricsWindowStyle.CINEMA) null else infinite.animateFloat(
+            initialValue = -14f,
+            targetValue = 14f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 10500, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "canvasShift",
+        )
+        Modifier.graphicsLayer {
+            scaleX = animatedScale
+            scaleY = animatedScale
+            translationY = animatedShiftY?.value ?: 0f
+        }
+    } else {
+        Modifier.graphicsLayer { scaleX = 1.10f; scaleY = 1.10f }
+    }
     when (style) {
         LyricsWindowStyle.PAPER -> Box(
             Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFFFFF8EB), Color(0xFFEDE0C9)))),
@@ -1192,11 +1202,7 @@ private fun LyricsStyleBackdrop(
                     maxDimPx = 420,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = breathScale
-                            scaleY = breathScale
-                            translationY = breathShiftY
-                        }
+                        .then(artworkMotion)
                         .blur(30.dp),
                 )
             }
@@ -1221,10 +1227,7 @@ private fun LyricsStyleBackdrop(
                     maxDimPx = 512,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = breathScale
-                            scaleY = breathScale
-                        }
+                        .then(artworkMotion)
                         .blur(12.dp),
                 )
             }
@@ -1252,11 +1255,7 @@ private fun LyricsStyleBackdrop(
                     maxDimPx = 420,
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer {
-                            scaleX = breathScale
-                            scaleY = breathScale
-                            translationY = breathShiftY
-                        }
+                        .then(artworkMotion)
                         .blur(34.dp),
                 )
                 Box(
@@ -1285,6 +1284,7 @@ private fun LyricsStyleBackdrop(
 private fun MultiLineLyricsListViewport(
     lyrics: TrackLyrics,
     listState: androidx.compose.foundation.lazy.LazyListState,
+    scrollLine: Int,
     activeLineIdx: Int,
     effectivePosMs: Long,
     controlsVisible: Boolean,
@@ -1317,6 +1317,29 @@ private fun MultiLineLyricsListViewport(
 
     val hasActiveLock = lyrics.isSynced && activeLineIdx >= 0
     val motion = LocalDazzitMotion.current
+    val animateScroll = motion.enabled && !LocalDeepPerformanceMode.current
+    val hidePast = behavior.lineDisappearPast || behavior.mode == LyricsBehaviorMode.LINE_DISAPPEAR
+    val translations = LocalLyricTranslation.current
+    val focusedTranslation = lyrics.lines.getOrNull(scrollLine)?.let { translations.lines[it.text] }
+    val position by rememberUpdatedState(effectivePosMs)
+
+    // Only a mounted list can follow lyrics. A scroll changes layoutInfo every frame, but only
+    // viewport changes require a new anchor. Wait for resizing controls to settle before retargeting.
+    LaunchedEffect(listState, lyrics, scrollLine, windowStyle, hidePast, focusedTranslation, fontScale, animateScroll) {
+        if (scrollLine !in lyrics.lines.indices) return@LaunchedEffect
+        var initial = true
+        snapshotFlow { listState.layoutInfo.viewportSize }.collectLatest { viewport ->
+            if (viewport.height <= 0 || viewport.width <= 0) return@collectLatest
+            if (!initial && animateScroll) {
+                repeat(2) { withFrameNanos { } }
+            }
+            initial = false
+            if (listState.layoutInfo.viewportSize != viewport) return@collectLatest
+            val anchor = if (hidePast) 0 else (viewport.height * 0.28f).toInt()
+            if (animateScroll) listState.animateScrollToItem(scrollLine, -anchor)
+            else listState.scrollToItem(scrollLine, -anchor)
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -1357,7 +1380,6 @@ private fun MultiLineLyricsListViewport(
             val isPast = hasActiveLock && idx < activeLineIdx
             val distance = if (hasActiveLock) abs(idx - activeLineIdx) else 0
             val nextTime = lyrics.lines.getOrNull(idx + 1)?.timeMs
-            val hidePast = behavior.lineDisappearPast || behavior.mode == LyricsBehaviorMode.LINE_DISAPPEAR
 
             AnimatedVisibility(
                 visible = !(hidePast && isPast),
@@ -1369,7 +1391,7 @@ private fun MultiLineLyricsListViewport(
                     isActive = isActive,
                     isPast = isPast,
                     distanceFromActive = distance,
-                    positionMs = effectivePosMs,
+                    positionMs = if (isActive) position else 0L,
                     nextLineTimeMs = nextTime,
                     windowStyle = windowStyle,
                     behavior = behavior,
@@ -1416,7 +1438,7 @@ private fun StyledLyricRow(
 ) {
     val motion = LocalDazzitMotion.current
     val canSeek = line.timeMs != null
-    val progress = remember(line, positionMs, isActive) {
+    val progress = remember(line, nextLineTimeMs, positionMs, isActive, isPast) {
         if (!isActive) {
             if (isPast) 1f else 0f
         } else {
@@ -2209,24 +2231,21 @@ private fun MinimalSingleLineViewport(
 @Composable
 private fun AppleInterludeDots() {
     val motion = LocalDazzitMotion.current
-    val alpha = if (motion.enabled && !LocalDeepPerformanceMode.current) {
+    val dotAlpha = if (motion.enabled && !LocalDeepPerformanceMode.current) {
         val inf = rememberInfiniteTransition(label = "interludeDots")
-        val a by inf.animateFloat(
+        inf.animateFloat(
             initialValue = 0.35f,
             targetValue = 1.0f,
             animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
             label = "interludeDotAlpha",
         )
-        a
-    } else {
-        0.75f
-    }
+    } else null
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         repeat(3) { idx ->
             Box(
                 modifier = Modifier
                     .size(10.dp)
-                    .graphicsLayer { this.alpha = (alpha - idx * 0.14f).coerceIn(0.25f, 1f) }
+                    .graphicsLayer { alpha = ((dotAlpha?.value ?: 0.75f) - idx * 0.14f).coerceIn(0.25f, 1f) }
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.onSurface),
             )
@@ -2270,7 +2289,7 @@ private fun LyricsEmptyState(
 private fun LyricsBottomActionBar(
     track: LibraryTrack?,
     lyrics: TrackLyrics? = null,
-    chromeAlpha: Float,
+    chromeAlpha: State<Float>,
     autoRomanize: Boolean,
     lyricsOffsetMs: Int,
     isSmartSynced: Boolean = false,
@@ -2290,7 +2309,7 @@ private fun LyricsBottomActionBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 4.dp, bottom = 2.dp)
-            .graphicsLayer { alpha = chromeAlpha },
+            .graphicsLayer { alpha = chromeAlpha.value },
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (track?.needsTagFix == true) {

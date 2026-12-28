@@ -39,4 +39,24 @@ class StreamDeckTest {
         assertFalse(deck.progressive)
         assertNull(deck.claim())
     }
+
+    @Test fun localSelectionRevokesClaimedNetworkAudioAndInvalidatesPostedHandoffs() {
+        val claims = MixStreamClaims()
+        val deck = StreamDeck("a", track, reader())
+        val audio = requireNotNull(claims.claim(deck) { true })
+        val postedToken = deck.token
+        deck.close()
+        assertSame(audio, claims.reader(postedToken))
+        claims.revoke()
+        assertEquals(-1, audio.read(0, ByteArray(3), 0, 3))
+        assertNull(claims.reader(postedToken))
+
+        val retry = StreamDeck("a", track, reader())
+        assertNull(claims.claim(retry) { false })
+        assertNotNull(claims.claim(retry) { true })
+        assertNull(claims.reader(postedToken))
+        claims.release(postedToken)
+        assertNotNull(claims.reader(retry.token))
+        claims.revoke()
+    }
 }

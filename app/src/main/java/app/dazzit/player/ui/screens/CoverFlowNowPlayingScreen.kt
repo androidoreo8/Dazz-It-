@@ -64,10 +64,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -79,10 +77,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
@@ -125,7 +120,6 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
-import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.abs
 
@@ -190,49 +184,18 @@ fun CoverFlowNowPlayingScreen(
     var showPlaylistSheet by remember { mutableStateOf(false) }
     var showDixxitSheet by remember { mutableStateOf(false) }
     var showVolumeHud by remember { mutableStateOf(false) }
-    var interactionEpoch by remember { mutableIntStateOf(0) }
-    var controlsVisible by remember { mutableStateOf(true) }
-    var textVisible by remember { mutableStateOf(true) }
-
-    LaunchedEffect(activeTrack?.id, uiState.showLyrics) {
-        interactionEpoch++
-    }
-
-    LaunchedEffect(
-        interactionEpoch,
-        settings.controlsFadeSeconds,
-        showInfoSheet,
-        showPipelineSheet,
-        showSpeedPitchSheet,
-        showSmartDjSheet,
-        showQueueSheet,
-        showPlaylistSheet,
-        uiState.isPlaying,
-    ) {
-        controlsVisible = true
-        if (uiState.isPlaying && settings.controlsFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
-            delay(settings.controlsFadeSeconds * 1000L)
-            controlsVisible = false
-        }
-    }
-
-    LaunchedEffect(
-        interactionEpoch,
-        settings.textFadeSeconds,
-        showInfoSheet,
-        showPipelineSheet,
-        showSpeedPitchSheet,
-        showSmartDjSheet,
-        showQueueSheet,
-        showPlaylistSheet,
-        uiState.isPlaying,
-    ) {
-        textVisible = true
-        if (uiState.isPlaying && settings.textFadeSeconds > 0 && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet && !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet) {
-            delay(settings.textFadeSeconds * 1000L)
-            textVisible = false
-        }
-    }
+    var showMoreSheet by remember { mutableStateOf(false) }
+    var showSleepTimerDialog by remember { mutableStateOf(false) }
+    val interaction = remember { PlayerInteraction() }
+    val unobscuredPlayback = uiState.isPlaying && !showInfoSheet && !showPipelineSheet && !showSpeedPitchSheet &&
+        !showSmartDjSheet && !showQueueSheet && !showPlaylistSheet && !showAbCompareSheet &&
+        !showDixxitSheet && !showMoreSheet && !showSleepTimerDialog
+    val controlsVisible = rememberPlayerVisibility(
+        interaction, activeTrack?.id, uiState.showLyrics, unobscuredPlayback, settings.controlsFadeSeconds,
+    )
+    val textVisible = rememberPlayerVisibility(
+        interaction, activeTrack?.id, uiState.showLyrics, unobscuredPlayback, settings.textFadeSeconds,
+    )
 
     val fadedAlpha = if (settings.fadeGhostOpacity) 0.14f else 0f
     val topButtonsAlpha by animateFloatAsState(
@@ -263,8 +226,6 @@ fun CoverFlowNowPlayingScreen(
 
     val isLiked = activeTrack != null && activeTrack.id in settings.likedTrackIds
     val extraActions = LocalPlayerExtraActions.current
-    var showMoreSheet by remember { mutableStateOf(false) }
-    var showSleepTimerDialog by remember { mutableStateOf(false) }
     val dockItems = remember(settings.playerDockActionIds, isLiked, uiState.sleepTimerRemainingMinutes) {
         buildPlayerDockItems(
             actionIds = settings.playerDockActionIds,
@@ -348,20 +309,13 @@ fun CoverFlowNowPlayingScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        if (event.changes.any { it.changedToDownIgnoreConsumed() || it.positionChanged() }) {
-                            interactionEpoch++
-                        }
-                    }
-                }
-            }
+            .observePlayerInteraction(interaction)
             .testTag("coverflow_player_screen"),
     ) {
         val cfPlayerCfg = settings.coverFlowPlayerConfig
-        if (!PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value) AmbientAlbumMeshBackdrop(
+        val perfActive = PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value ||
+            app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+        if (!perfActive) AmbientAlbumMeshBackdrop(
             trackUri = activeTrack?.uri,
             isPlaying = uiState.isPlaying,
             backdropStyle = settings.playerBackdropStyle,
@@ -371,9 +325,9 @@ fun CoverFlowNowPlayingScreen(
         )
         SpotifyCanvasBackdrop(
             canvasUrl = uiState.activeSpotifyCanvasUrl,
-            isPlaying = uiState.isPlaying,
+            isPlaying = unobscuredPlayback,
             opacity = settings.spotifyCanvasOpacity,
-            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
+            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics && !perfActive,
             modifier = Modifier.fillMaxSize(),
         )
         // Backdrop scrim removed so ambient artwork and theme colors remain unobstructed.
@@ -525,7 +479,7 @@ fun CoverFlowNowPlayingScreen(
                             activeTrack = activeTrack,
                             smartDjActive = uiState.smartDjActive,
                             smartDjTitle = uiState.smartDjChapterTitle,
-                            textAlpha = textAlpha,
+                            textAlpha = { textAlpha },
                             onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
@@ -592,7 +546,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                         CoverFlowTransportBar(
                             uiState = uiState,
-                            alpha = bottomButtonsAlpha,
+                            transportAlpha = { bottomButtonsAlpha },
                             faded = !controlsVisible && settings.fadeBottomButtons,
                             onNavigateHome = onNavigateHome,
                             onNavigateLibrary = onNavigateLibrary,
@@ -630,7 +584,7 @@ fun CoverFlowNowPlayingScreen(
                             activeTrack = activeTrack,
                             smartDjActive = uiState.smartDjActive,
                             smartDjTitle = uiState.smartDjChapterTitle,
-                            textAlpha = textAlpha,
+                            textAlpha = { textAlpha },
                             onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
@@ -778,7 +732,7 @@ fun CoverFlowNowPlayingScreen(
                         FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
                         CoverFlowTransportBar(
                             uiState = uiState,
-                            alpha = bottomButtonsAlpha,
+                            transportAlpha = { bottomButtonsAlpha },
                             faded = !controlsVisible && settings.fadeBottomButtons,
                             onNavigateHome = onNavigateHome,
                             onNavigateLibrary = onNavigateLibrary,
@@ -1103,7 +1057,7 @@ private fun CoverFlowTrackHeader(
     activeTrack: LibraryTrack?,
     smartDjActive: Boolean,
     smartDjTitle: String?,
-    textAlpha: Float,
+    textAlpha: () -> Float,
     onOpenSmartDj: () -> Unit,
     onOpenInfo: () -> Unit,
     onLongPressHeader: () -> Unit = {},
@@ -1112,7 +1066,7 @@ private fun CoverFlowTrackHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .graphicsLayer { alpha = textAlpha }
+            .graphicsLayer { alpha = textAlpha() }
             .padding(horizontal = adaptive.horizontalPadding, vertical = if (adaptive.isTinyScreen) 2.dp else 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -1182,7 +1136,7 @@ private fun CoverFlowTrackHeader(
 @Composable
 private fun CoverFlowTransportBar(
     uiState: DazzitUiState,
-    alpha: Float,
+    transportAlpha: () -> Float,
     faded: Boolean,
     onNavigateHome: () -> Unit,
     onNavigateLibrary: () -> Unit,
@@ -1228,7 +1182,7 @@ private fun CoverFlowTransportBar(
         modifier = Modifier
             .fillMaxWidth()
             .wakeOnly(faded)
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { alpha = transportAlpha() }
             .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
     ) {
         val anchor = layoutPrefs.swipeAnchor
