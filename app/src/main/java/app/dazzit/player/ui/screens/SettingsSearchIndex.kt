@@ -62,6 +62,7 @@ object SettingsSearchEngine {
 
         // AUDIO & DAC
         IndexedSetting("cast_speakers", "Cast to speaker", "Play on a UPnP or DLNA speaker or receiver", SettingsCategory.AUDIO_DAC, listOf("cast", "upnp", "dlna", "speaker", "receiver", "renderer", "wireless")),
+        IndexedSetting("dac_app_volume", "Use App Volume", "Volume for a USB DAC without its own knob", SettingsCategory.AUDIO_DAC, listOf("dac", "usb", "volume", "direct", "software volume")),
         IndexedSetting("usb_dac_probe", "USB DAC Probe", "Inspect connected USB DAC sample rates & formats", SettingsCategory.AUDIO_DAC, listOf("usb", "dac", "probe", "bit-perfect", "exclusive", "direct", "sample rate"), SettingsSearchAction.OPEN_USB_PROBE),
         IndexedSetting("gapless", "Gapless Playback", "Stream consecutive same-format tracks with zero gap", SettingsCategory.AUDIO_DAC, listOf("gapless", "seamless", "continuous", "zero gap")),
         IndexedSetting("replaygain", "ReplayGain", "Normalize loudness using Track / Album / Auto tags", SettingsCategory.AUDIO_DAC, listOf("replaygain", "loudness", "normalize", "gain", "volume")),

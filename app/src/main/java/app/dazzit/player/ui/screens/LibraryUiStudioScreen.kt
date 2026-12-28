@@ -714,7 +714,7 @@ private fun LibraryUiLivePreviewCard(
                                         if (slot == 0) {
                                             StitchTrackArtwork(
                                                 uri = trackUri,
-                                                contentDescription = "Library Cover Flow preview",
+                                                contentDescription = "Library Flow preview",
                                                 maxDimPx = 200,
                                                 modifier = Modifier.fillMaxSize(),
                                             )

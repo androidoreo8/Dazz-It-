@@ -38,7 +38,7 @@ enum class PlayerUiStyle(
 ) {
     DEFAULT("Default", "Default"),
     APPLE_MUSIC("Dazzle", "Stage"),
-    COVERFLOW("Cover Flow", "Stage"),
+    COVERFLOW("Flow", "Stage"),
     CASSETTE("Cassette Tape", "Analog"),
     VINYL("Vinyl Turntable", "Analog"),
     CD_PLAYER("CD Player", "Disc"),

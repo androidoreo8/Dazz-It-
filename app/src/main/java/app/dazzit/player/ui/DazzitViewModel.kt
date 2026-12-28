@@ -67,7 +67,6 @@ import app.dazzit.player.integrations.ScrobbleConfig
 import app.dazzit.player.integrations.ScrobbleManager
 import app.dazzit.player.integrations.ScrobbleServiceType
 import app.dazzit.player.data.PerformanceTelemetry
-import app.dazzit.player.data.DacUsbPreference
 import app.dazzit.player.data.PerDacUsbPrefs
 import app.dazzit.player.data.PerTrackLyricOffsetStore
 import app.dazzit.player.data.PersistedLibraryTrack
@@ -403,8 +402,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     /** Restores the Direct USB choice last made with this DAC connected. */
     private fun applySavedDacPreference() {
-        val key = dacPreferenceKey() ?: return
-        val saved = PerDacUsbPrefs.loadAll(getApplication<Application>())[key] ?: return
+        val saved = dacPreferenceKey()?.let { PerDacUsbPrefs.loadAll(getApplication<Application>())[it] }
+        _uiState.update { it.copy(dacAppVolume = saved?.forceSoftwareVolume == true) }
+        if (saved == null) return
         if (saved.directModeEnabled != _uiState.value.settings.tierBUsbExclusiveEnabled) {
             setTierBUsbExclusiveEnabled(saved.directModeEnabled)
         }
@@ -2471,7 +2471,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 current.settings.tierBUsbExclusiveEnabled &&
                 current.usbDacName != null &&
                 !dspChangesAudio &&
-                current.volume >= 0.995f
+                (current.volume >= 0.995f || current.dacAppVolume)
+            val dacAppVolume = current.dacAppVolume
             val nativeId = if (current.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) approvedDac else null
             val directDsd = track.codec.isDsd() && current.settings.tierBUsbExclusiveEnabled &&
                 (nativeId != null || current.usbTakeoverEnabled) && current.settings.dsdOutputMode != DsdOutputMode.PCM_DECIMATE
@@ -2526,6 +2527,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                 bitDepth = track.format.bitDepth,
                                 channels = track.format.channels,
                                 useFeedback = true,
+                                softwareGain = if (dacAppVolume) localEngine::softwareGain else null,
                             )
                         ) {
                             is UsbDirectPcmSink.OpenResult.Ready -> {
@@ -2536,7 +2538,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                     mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
                                     actualFormat = track.format,
                                     effectsActive = false,
-                                    volumeMode = app.dazzit.player.core.VolumeMode.HARDWARE,
+                                    volumeMode = if (dacAppVolume) app.dazzit.player.core.VolumeMode.SOFTWARE
+                                    else app.dazzit.player.core.VolumeMode.HARDWARE,
                                     verification = app.dazzit.player.core.Verification.VERIFIED,
                                 )
                                 mainHandler.post {
@@ -4569,11 +4572,24 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
         }
         dacPreferenceKey()?.let { key ->
-            PerDacUsbPrefs.save(getApplication<Application>(), key, DacUsbPreference(directModeEnabled = enabled))
+            val saved = PerDacUsbPrefs.get(getApplication<Application>(), key)
+            PerDacUsbPrefs.save(getApplication<Application>(), key, saved.copy(directModeEnabled = enabled))
         }
         _uiState.update { it.copy(settings = it.settings.copy(tierBUsbExclusiveEnabled = enabled)) }
         syncDspChain()
         viewModelScope.launch { settingsRepo.setTierBUsbExclusiveEnabled(enabled) }
+    }
+
+    /** Remembered for the connected DAC only. Takes effect with the next song. */
+    fun setDacAppVolume(enabled: Boolean) {
+        val key = dacPreferenceKey() ?: return setTransientStatus("Connect the DAC first")
+        val saved = PerDacUsbPrefs.get(getApplication<Application>(), key)
+        PerDacUsbPrefs.save(
+            getApplication<Application>(),
+            key,
+            saved.copy(directModeEnabled = _uiState.value.settings.tierBUsbExclusiveEnabled, forceSoftwareVolume = enabled),
+        )
+        _uiState.update { it.copy(dacAppVolume = enabled) }
     }
 
     fun setDsdOutputMode(mode: DsdOutputMode) {

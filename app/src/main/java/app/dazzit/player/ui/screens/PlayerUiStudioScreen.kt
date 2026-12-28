@@ -1622,7 +1622,7 @@ private fun PlayerUiLivePreviewCard(
                                         ) {
                                             StitchTrackArtwork(
                                                 uri = track?.uri,
-                                                contentDescription = "Cover Flow preview tile",
+                                                contentDescription = "Flow preview tile",
                                                 maxDimPx = 220,
                                                 modifier = Modifier.fillMaxSize(),
                                             )

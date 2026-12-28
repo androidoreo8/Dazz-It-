@@ -1323,6 +1323,7 @@ fun SettingsScreen(
                                         tag = "settings_tier_b_toggle",
                                         onToggle = onSetTierBUsbExclusiveEnabled,
                                     )
+                                    if (settings.tierBUsbExclusiveEnabled) DacAppVolumeRow(playerModel())
                                     val dapCtx = androidx.compose.ui.platform.LocalContext.current
                                     val dapAudioMgr = remember(dapCtx) {
                                         dapCtx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager

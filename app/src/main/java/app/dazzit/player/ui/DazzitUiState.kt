@@ -132,6 +132,8 @@ data class DazzitUiState(
     val activeOutputDeviceName: String = "Device Speaker",
     val usbDacInfo: UsbDacInfo? = null,
     val usbDacName: String? = null,
+    /** The connected DAC gets its level from the app during Direct USB. */
+    val dacAppVolume: Boolean = false,
     val usbHardwareVolumeRange: Uac2VolumeRange? = null,
     val usbHardwareVolumeDb: Float = 0f,
     val usbHardwareMuted: Boolean = false,

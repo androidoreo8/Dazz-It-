@@ -12,6 +12,7 @@ import app.dazzit.player.core.usb.PcmPacker
 import app.dazzit.player.core.usb.Uac2Control
 import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.core.usb.UsbFormat
+import app.dazzit.player.core.usb.UsbSoftwareVolume
 import app.dazzit.player.core.usb.UsbDirectStreamSink
 import app.dazzit.player.core.usb.UsbStreamHealth
 import uniffi.dazzit_core.UsbPcmStream
@@ -31,6 +32,7 @@ internal class UsbDirectPcmSink private constructor(
     private val connection: UsbDeviceConnection,
     private val claimedInterfaces: List<UsbInterface>,
     private val stream: UsbPcmStream,
+    private val softwareGain: (() -> Float)? = null,
 ) : UsbDirectStreamSink {
 
     sealed interface OpenResult {
@@ -39,6 +41,7 @@ internal class UsbDirectPcmSink private constructor(
     }
 
     private val closed = AtomicBoolean(false)
+    private val softwareVolume = softwareGain?.let { UsbSoftwareVolume(activeAltSetting?.bitResolution ?: 24) }
     @Volatile
     private var transportHealthy = true
 
@@ -83,6 +86,7 @@ internal class UsbDirectPcmSink private constructor(
             }
         }
         if (ints.isEmpty()) return true
+        if (softwareGain != null) softwareVolume?.apply(ints, softwareGain.invoke())
         return writeMsbI32(ints)
     }
 
@@ -172,6 +176,7 @@ internal class UsbDirectPcmSink private constructor(
             bitDepth: Int,
             channels: Int,
             useFeedback: Boolean = true,
+            softwareGain: (() -> Float)? = null,
         ): OpenResult {
             val manager = context.getSystemService(UsbManager::class.java)
                 ?: return OpenResult.Unavailable("USB host unavailable")
@@ -234,6 +239,7 @@ internal class UsbDirectPcmSink private constructor(
                         connection = conn,
                         claimedInterfaces = claimed,
                         stream = stream,
+                        softwareGain = softwareGain,
                     )
                 )
             } catch (e: LinkageError) {

@@ -389,6 +389,9 @@ class LocalAudioEngine(
         volumeRef.set(volume01.coerceIn(0f, 1f))
     }
 
+    /** The level a DAC without its own volume control should get. */
+    fun softwareGain(): Float = volumeRef.get() * duckGainTargetRef.get()
+
     fun setDuckGain(gain01: Float) {
         duckGainTargetRef.set(gain01.coerceIn(0.15f, 1.0f))
     }

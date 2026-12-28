@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -30,11 +29,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -65,7 +63,7 @@ import kotlin.math.roundToInt
 private const val LABEL_FRACTION = 0.42f
 private const val LEAN_DEGREES = 16f
 private const val SPIN_DEGREES_PER_SLOT = -48f
-private const val REFLECTION_FRACTION = 0.34f
+private const val FLOOR_FRACTION = 0.29f
 
 /**
  * The Discs variant of the Flow library theme: angled vinyl discs with the album art as their label.
@@ -269,45 +267,53 @@ internal fun DiscFlowCarousel(
                                 .testTag("flow_disc_$index"),
                         )
                         if (reflect) {
-                            Box(
-                                modifier = Modifier
-                                    .size(width = discDp, height = discDp * REFLECTION_FRACTION)
-                                    .graphicsLayer {
-                                        compositingStrategy = CompositingStrategy.Offscreen
-                                        alpha = safeConfig.reflectionAlpha
-                                    }
-                                    .drawWithCache {
-                                        val fade = Brush.verticalGradient(listOf(Color.Black, Color.Transparent))
-                                        onDrawWithContent {
-                                            drawContent()
-                                            drawRect(fade, blendMode = BlendMode.DstIn)
-                                        }
-                                    }
-                                    .clipToBounds(),
-                            ) {
-                                // Only the discs that can be seen clearly get a reflection.
-                                if (distanceSlots <= 2) {
-                                    FlowDisc(
-                                        uri = item.primaryTrack.uri,
-                                        coverUrl = item.primaryTrack.coverUrl,
-                                        fallbackKey = item.id,
-                                        finish = safeConfig.discFinish,
-                                        size = discDp,
-                                        maxDimPx = 160,
-                                        glow = false,
-                                        spin = spin,
-                                        modifier = Modifier
-                                            .wrapContentSize(Alignment.TopCenter, unbounded = true)
-                                            .graphicsLayer { scaleY = -1f },
-                                    )
-                                }
-                            }
+                            FloorLight(
+                                color = rememberDiscColor(
+                                    item.primaryTrack.uri, item.primaryTrack.coverUrl, item.id,
+                                ),
+                                strength = safeConfig.reflectionAlpha *
+                                    if (safeConfig.discFinish == FlowDiscFinish.TRANSLUCENT) 2f else 1.3f,
+                                modifier = Modifier.size(width = discDp, height = discDp * FLOOR_FRACTION),
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+/** The colour a disc is pressed in, taken from its artwork. */
+@Composable
+private fun rememberDiscColor(uri: Uri?, coverUrl: String, fallbackKey: String): Color {
+    val palette = rememberArtworkPalette(artworkUri = uri, coverUrl = coverUrl, fallbackKey = fallbackKey)
+    return lerp(palette.dominant, palette.vibrant, 0.62f)
+}
+
+/** Coloured light the disc throws on the floor: a soft flat ring with the label's shadow in the middle. */
+@Composable
+private fun FloorLight(color: Color, strength: Float, modifier: Modifier) {
+    Spacer(
+        modifier.drawWithCache {
+            val radius = size.width * 0.52f
+            val middle = Offset(size.width * 0.53f, radius)
+            val edge = 0.86f
+            fun tint(amount: Float) = color.copy(alpha = (amount * strength).coerceIn(0f, 0.9f))
+            val ring = Brush.radialGradient(
+                0f to tint(0.22f),
+                LABEL_FRACTION * 0.62f to tint(0.22f),
+                LABEL_FRACTION * 0.92f to tint(0.92f),
+                edge to tint(0.74f),
+                1f to tint(0f),
+                center = middle,
+                radius = radius,
+            )
+            val flatten = size.height / (radius * 2f)
+            onDrawBehind {
+                scale(1f, flatten, pivot = Offset.Zero) { drawCircle(ring, radius, middle) }
+            }
+        },
+    )
 }
 
 private class FlowGesture {
@@ -329,7 +335,7 @@ internal fun FlowDisc(
     modifier: Modifier = Modifier,
 ) {
     val palette = rememberArtworkPalette(artworkUri = uri, coverUrl = coverUrl, fallbackKey = fallbackKey)
-    val base = lerp(palette.dominant, palette.vibrant, 0.62f)
+    val base = rememberDiscColor(uri, coverUrl, fallbackKey)
     val secondary = palette.secondary
     val lightMode = MaterialTheme.colorScheme.surface.luminance() > 0.5f
     val accent = MaterialTheme.colorScheme.primary

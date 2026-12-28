@@ -126,7 +126,7 @@ internal class AppearanceCommands(
     fun resetCoverFlowConfig() {
         viewModelScope.launch {
             settingsRepo.resetCoverFlowConfig()
-            _uiState.update { it.copy(transientStatus = "Cover Flow settings reset") }
+            _uiState.update { it.copy(transientStatus = "Flow settings reset") }
         }
     }
 
@@ -158,7 +158,7 @@ internal class AppearanceCommands(
         _uiState.update {
             it.copy(
                 settings = it.settings.copy(coverFlowPlayerConfig = defaults),
-                transientStatus = "Cover Flow Player settings reset",
+                transientStatus = "Flow player settings reset",
             )
         }
         viewModelScope.launch { settingsRepo.resetCoverFlowPlayerConfig() }
