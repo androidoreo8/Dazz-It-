@@ -121,6 +121,7 @@ class SongCache(
 
     internal fun prepare(track: LibraryTrack, options: StreamSettings, job: CoroutineContext,
                          session: InnerTubeSession? = null,
+                         preCue: Boolean = false,
                          attach: (ReadAhead) -> Unit): LibraryTrack {
         val id = requireNotNull(track.videoId)
         require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
@@ -129,6 +130,7 @@ class SongCache(
             dir.setLastModified(System.currentTimeMillis())
             return it
         }
+        if (preCue && options.mode == CacheMode.FULL) throw IOException("No cached audio")
         root.mkdirs()
         val generation = epoch
         return options.resolve { resolver ->
@@ -142,6 +144,7 @@ class SongCache(
                     intro?.takeIf { it.url == stream.url }?.also { intro = null }
                 }
                 reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm)
+                if (preCue && reader == null) throw IOException("Progressive buffering unavailable")
                 if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job)
                 val extractor = MediaExtractor()
                 val format = try {

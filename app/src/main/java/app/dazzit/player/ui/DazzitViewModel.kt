@@ -994,6 +994,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     scheduleAutomixBpmAnalysis(_uiState.value.activeTrack)
                 } else {
                     automixBpmJob?.cancel()
+                    cancelStreamDeck()
                 }
             }
         }
@@ -1185,6 +1186,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     override fun onCleared() {
+        cancelStreamDeck()
         reconnect.close()
         stopDacIt()
         stopStreamSender()
@@ -1326,6 +1328,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
             }
             val fullDuration = song1DurationMs.coerceAtLeast(1_000L)
+            if (streamDeck.get()?.let { it.track.id == song2Id && it.intro == 0L } == true && fullDuration >= 5_000L) {
+                return app.dazzit.player.data.DixxitMixConfig(
+                    song1Id, song2Id, fullDuration, song2DurationMs.coerceAtLeast(1_000L),
+                    mixStartMs = fullDuration - 4_000L, mixEndMs = fullDuration,
+                    tempoMode = app.dazzit.player.data.DixxitTempoMode.ORIGINAL,
+                )
+            }
             val d1 = p1?.trimEndMs?.takeIf {
                 it in 5_000L until fullDuration && t1?.cueStartMs == 0L && (t1.cueEndMs ?: 0L) == 0L &&
                     app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(ctx)
@@ -1389,17 +1398,44 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    @Synchronized
+    private fun cancelStreamDeck() {
+        introRequest = null
+        introJob?.cancel()
+        clearStreamDeck()
+    }
+
+    private val streamDeck = java.util.concurrent.atomic.AtomicReference<StreamDeck?>()
+    private fun clearStreamDeck() {
+        streamDeck.getAndSet(null)?.close()
+    }
+
     private val gaplessBridge = object : GaplessQueueBridge {
+        override fun claimStream(candidate: GaplessTrackCandidate): android.media.MediaDataSource? {
+            val deck = streamDeck.get() ?: return null
+            if (deck.track.id != candidate.trackId || deck.track.uri != candidate.uri) return null
+            return deck.claim()?.let { RangeSource(it, true) }
+        }
+
         override fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate? {
             val st = _uiState.value
             if (st.stopAfterTrackId != null && st.stopAfterTrackId == currentTrackId) return null
             val next = transitionPreview.peek(st, currentTrackId, smartMemory) ?: return null
-            val uri = next.uri ?: return null
-            if (next.isReferenceTone || next.videoId != null || next.id.startsWith("byos:")) return null
+            if (next.isReferenceTone || next.id.startsWith("byos:")) return null
+            val deck = if (next.videoId != null) {
+                if (!st.automixStatus.enabled) return null
+                streamDeck.get()?.takeIf { it.from == currentTrackId && it.track.id == next.id &&
+                    it.track.videoId == next.videoId } ?: return null
+            } else null
+            val source = deck?.track ?: next
+            val uri = source.uri ?: return null
             return GaplessTrackCandidate(
                 trackId = next.id,
                 uri = uri,
-                format = next.format,
+                format = source.format,
+                streamed = deck != null,
+                progressive = deck?.progressive == true,
+                streamIntroMs = deck?.intro ?: 0L,
                 cueStartMs = next.cueStartMs,
                 cueEndMs = next.cueEndMs,
                 replayGainDb = st.settings.replayGainProfile().trackGain(next, st.playbackMode),
@@ -1417,7 +1453,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         listening.flush()
         val state = _uiState.value
         val prevTrack = state.activeTrack
-        val nextTrack = state.queue.firstOrNull { it.id == trackId }
+        val nextTrack = streamDeck.get()?.takeIf { it.from == prevTrack?.id && it.track.id == trackId }?.track
+            ?: state.queue.firstOrNull { it.id == trackId }
             ?: state.upNextQueue.firstOrNull { it.id == trackId }
             ?: state.smartDjUpcoming.firstOrNull { it.id == trackId }
             ?: return
@@ -1428,7 +1465,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
 
         val effectiveDur = if (reportedDurationMs > 0L) reportedDurationMs else nextTrack.durationMs
-        val nextSource = TrackSource.LocalFile(
+        val nextSource = nextTrack.videoId?.let { TrackSource.YouTubeMusic(it) } ?: TrackSource.LocalFile(
             path = nextTrack.uri?.toString() ?: nextTrack.title,
             codec = nextTrack.codec,
         )
@@ -1476,6 +1513,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         )
 
         resolveSpotifyCanvasForTrack(nextTrack)
+        prefetchUpcomingStreamTrack()
+        scheduleAutomixBpmAnalysis(nextTrack)
         syncMediaSession(force = true)
     }
 
@@ -6653,11 +6692,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val st = _uiState.value
         val current = st.activeTrack?.id ?: return
         if (position == 0L) {
-            introRequest = null
-            introJob?.cancel()
+            cancelStreamDeck()
         } else if (!st.automixStatus.enabled || !streamCueDue(position, duration)) return
-        if (st.stopAfterTrackId == current) return
-        val id = transitionPreview.peek(st, current, smartMemory)?.videoId?.takeIf { it.isNotBlank() } ?: return
+        if (st.stopAfterTrackId == current) return cancelStreamDeck()
+        val next = transitionPreview.peek(st, current, smartMemory) ?: return cancelStreamDeck()
+        val id = next.videoId?.takeIf { it.isNotBlank() } ?: return cancelStreamDeck()
         val session = musicLogin.session
         val opts = st.streaming
         if (position == 0L) {
@@ -6668,8 +6707,30 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (introRequest == request) return
         introRequest = request
         introJob?.cancel()
+        clearStreamDeck()
         introJob = viewModelScope.launch(Dispatchers.IO) {
-            songs.prefetchStream(id, opts, session, bufferIntro = true)
+            var reader: ReadAhead? = null
+            try {
+                if (opts.preferLocal && localMatch(next) != null) return@launch
+                songs.prefetchStream(id, opts, session, bufferIntro = true)
+                if (st.settings.playerUiStyle.isMechanicalGateStyle || next.id == current ||
+                    coroutineContext[Job]?.isActive != true) return@launch
+                val ready = songs.prepare(next, opts, coroutineContext, session, preCue = true) { reader = it }
+                synchronized(this@DazzitViewModel) {
+                    val live = _uiState.value
+                    if (coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
+                        live.automixStatus.enabled && transitionPreview.peek(live, current, smartMemory)?.id == next.id) {
+                        streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader))
+                        reader = null
+                    }
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Leave normal queue advance in charge on an unavailable range or unsupported format.
+            } finally {
+                reader?.close()
+            }
         }
     }
 

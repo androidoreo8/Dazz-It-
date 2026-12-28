@@ -61,9 +61,13 @@ data class GaplessTrackCandidate(
     val cueStartMs: Long = 0L,
     val cueEndMs: Long = 0L,
     val replayGainDb: Float? = null,
+    val streamed: Boolean = false,
+    val progressive: Boolean = false,
+    val streamIntroMs: Long = 0L,
 )
 
 interface GaplessQueueBridge {
+    fun claimStream(candidate: GaplessTrackCandidate): android.media.MediaDataSource? = null
     fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate?
     fun onGaplessTransitioned(trackId: String, durationMs: Long)
 }
@@ -404,6 +408,7 @@ class LocalAudioEngine(
 
     private data class PreloadedSource(
         val candidate: GaplessTrackCandidate,
+        val source: android.media.MediaDataSource?,
         val extractor: MediaExtractor,
         val codec: MediaCodec,
         val durationMs: Long,
@@ -412,6 +417,7 @@ class LocalAudioEngine(
         @Volatile var pcmEncoding: Int,
     ) {
         fun releaseQuietly() {
+            runCatching { source?.close() }
             runCatching {
                 codec.stop()
                 codec.release()
@@ -532,6 +538,8 @@ class LocalAudioEngine(
             var activeExtractor: MediaExtractor? = null
             var activeCodec: MediaCodec? = null
             var preloaded: PreloadedSource? = null
+            var activeStream = streamSource
+            var openingStream: android.media.MediaDataSource? = null
             var stopDeckOnExit: (() -> Unit)? = null
             var track: AudioTrack? = null
             var resolvedUsbSink: UsbDirectStreamSink? = usbDirectSink
@@ -736,11 +744,17 @@ class LocalAudioEngine(
                             return
                         }
                     }
+                    if (candidate.streamed && !automixAllowed) return
                     if (!automixAllowed && !GaplessPolicy.canStreamGaplessly(activeSourceFormat, candidate.format)) return
                     // Adjacent CUE slices already have a live decoder on this file.
                     if (activeCueEnd > 0 && candidate.uri == activeUri &&
                         kotlin.math.abs(candidate.cueStartMs - activeCueEnd) <= 250L) return
-                    val nextOpened = openDecoderForUri(candidate.uri) ?: return
+                    openingStream = if (candidate.progressive) gaplessBridge.claimStream(candidate) ?: return else null
+                    val nextOpened = openDecoderForUri(candidate.uri, openingStream) ?: run {
+                        openingStream?.close()
+                        openingStream = null
+                        return
+                    }
                     val (nextExt, nextCodec, nextFmt) = nextOpened
                     if (candidate.cueStartMs > 0L) {
                         nextExt.seekTo(candidate.cueStartMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
@@ -766,7 +780,7 @@ class LocalAudioEngine(
                     if (automixAllowed && candidate.cueStartMs == 0L &&
                         app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(context)
                     ) {
-                        val rawIntro = runCatching { automixBridge?.introCueMs(candidate.trackId) ?: 0L }.getOrDefault(0L)
+                        val rawIntro = candidate.streamIntroMs.takeIf { it > 0L } ?: runCatching { automixBridge?.introCueMs(candidate.trackId) ?: 0L }.getOrDefault(0L)
                         val maxSafeIntro = (rawNextDur - 2_000L).coerceAtLeast(0L)
                         val introSkipMs = rawIntro.coerceIn(0L, maxSafeIntro)
                         if (introSkipMs > 0L) {
@@ -781,6 +795,7 @@ class LocalAudioEngine(
                     }
                     preloaded = PreloadedSource(
                         candidate = candidate,
+                        source = openingStream,
                         extractor = nextExt,
                         codec = nextCodec,
                         durationMs = nextDur,
@@ -788,6 +803,7 @@ class LocalAudioEngine(
                         channels = nextCh,
                         pcmEncoding = nextEnc,
                     )
+                    openingStream = null
                 }
 
                 val bufferInfo = MediaCodec.BufferInfo()
@@ -796,6 +812,7 @@ class LocalAudioEngine(
                 var preloadAttempted = false
                 var earlyAttempt = false
                 var nextQueueCheck = 0L
+                var nextStreamCheck = 0L
                 var lastPosReport = 0L
                 var lastStatsReport = 0L
                 var lastAutomixReport = 0L
@@ -862,6 +879,7 @@ class LocalAudioEngine(
                     manualMix.clear()
                     earlyAttempt = false
                     nextQueueCheck = 0L
+                    nextStreamCheck = 0L
                     stopMixProducer()
                     mixWsola?.close()
                     reportMix(false)
@@ -916,6 +934,7 @@ class LocalAudioEngine(
                     manualMix.clear()
                     earlyAttempt = false
                     nextQueueCheck = 0L
+                    nextStreamCheck = 0L
                     stopMixProducer()
                     activeMixConfig = null
                     reportMix(false)
@@ -1248,6 +1267,8 @@ class LocalAudioEngine(
                                 activeCodec?.release()
                             }
                             runCatching { activeExtractor?.release() }
+                            activeStream?.close()
+                            activeStream = ready.source
                             activeExtractor = ready.extractor
                             activeCodec = ready.codec
                             activeTrackId = ready.candidate.trackId
@@ -1771,6 +1792,14 @@ class LocalAudioEngine(
                             val early = automixOn && !isLightDapTier && automixBridge?.allowEarlyDeck() == true &&
                                 automixBridge.strictNativeRelock().not() && resolvedUsbSink == null && tierABitPerfectEncoding == null
                             val normalAt = localPreloadAtMs(durationMs, automixOn, false)
+                            // A progressive source may become available after the initial queue peek.
+                            if (automixOn && preloaded == null && preloadAttempted &&
+                                rawRelPosMs >= nextStreamCheck && durationMs - rawRelPosMs in 1_500L..35_000L) {
+                                nextStreamCheck = rawRelPosMs + 500L
+                                if (gaplessBridge?.peekNextCandidate(activeTrackId)?.streamed == true) {
+                                    preloadAttempted = false
+                                }
+                            }
                             // Give a failed speculative open one normal retry near the outro.
                             if (earlyAttempt && preloaded == null && rawRelPosMs >= normalAt) {
                                 earlyAttempt = false
@@ -1852,7 +1881,8 @@ class LocalAudioEngine(
                 if (automixBridge != null) {
                     automixBridge.onStatus(app.dazzit.player.core.AutomixStatus(enabled = automixBridge.isEnabled()))
                 }
-                streamSource?.close()
+                openingStream?.close()
+                activeStream?.close()
                 isPlayingFlag.set(false)
                 resolvedUsbSink?.closeQuietly()
                 preloaded?.releaseQuietly()
