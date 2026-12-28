@@ -307,6 +307,7 @@ fun XmbNowPlayingScreen(
         val perfActive = PlayerControls.performance(androidx.compose.ui.platform.LocalContext.current).value ||
             app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
+        val sideLyrics = isSplitLandscape && uiState.showSideLyrics(controlsVisible)
         val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape
         Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
             if (!perfActive) AmbientAlbumMeshBackdrop(
@@ -515,7 +516,7 @@ fun XmbNowPlayingScreen(
                                 lyrics = uiState.activeLyrics,
                                 positionMs = uiState.positionMs,
                                 isLoading = uiState.isLoadingLyrics,
-                                visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                visible = !sideLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,
@@ -526,7 +527,7 @@ fun XmbNowPlayingScreen(
                                 durationMs = uiState.durationMs,
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
+                                    .align(if (isSplitLandscape) Alignment.Center else Alignment.BottomCenter)
                                     .padding(horizontal = hPad, vertical = 10.dp),
                             )
                         }
@@ -752,27 +753,12 @@ fun XmbNowPlayingScreen(
                         .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
                 ) {
                     val anchor = layoutPrefs.swipeAnchor
-                    val navBtnSize = adaptive.transportButtonSize
-                    val rowSpacing = if (adaptive.isTinyScreen) 8.dp else 12.dp
-                    val rightGroupWidth = navBtnSize * 2 + adaptive.playButtonSize + rowSpacing * 2
-                    val space = maxWidth - navBtnSize - adaptive.playButtonSize - 16.dp
-                    val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - navBtnSize).coerceAtLeast(0.dp))
-                    val fitsSideBySide = maxWidth >= rightGroupWidth + navBtnSize + 8.dp
-                    val canCenterNavWithoutOverlap = maxWidth >= (rightGroupWidth + gap) * 2 + navBtnSize + 16.dp
-                    val navAlign = when {
-                        anchor == 0 -> Alignment.CenterEnd
-                        anchor == 2 && canCenterNavWithoutOverlap -> Alignment.Center
-                        else -> Alignment.CenterStart
-                    }
-                    val buttonsAlign = when {
-                        anchor == 0 -> Alignment.CenterStart
-                        anchor == 1 && fitsSideBySide && maxWidth >= rightGroupWidth + navBtnSize * 2 + 16.dp -> Alignment.Center
-                        else -> Alignment.CenterEnd
-                    }
-
-                    val minimizeClearance = if (layoutPrefs.minAnchor == 0 && !isSplitLandscape && navAlign == Alignment.CenterStart) 56.dp else 0.dp
-                    val showNavButton = fitsSideBySide
-                    if (showNavButton) {
+                    val minimizeClearance = if (layoutPrefs.minAnchor == 0 && !isSplitLandscape) 56.dp else 0.dp
+                    val layout = TransportLayout(maxWidth, isSplitLandscape, anchor, layoutPrefs.swipeEdgeDp.dp,
+                        minimizeClearance, adaptive.transportButtonSize, adaptive.playButtonSize, 3,
+                        navTarget != app.dazzit.player.data.PlayerNavButtonTarget.OFF)
+                    val navBtnSize = layout.button
+                    if (layout.showNav) {
                         PlayerNavTargetButton(
                             target = navTarget,
                             onClick = {
@@ -787,8 +773,9 @@ fun XmbNowPlayingScreen(
                                 )
                             },
                             modifier = Modifier
-                                .align(navAlign)
-                                .padding(start = minimizeClearance)
+                                .align(layout.nav)
+                                .padding(start = if (layout.nav == Alignment.CenterStart) minimizeClearance else 0.dp)
+                                .size(navBtnSize)
                                 .zIndex(2f),
                         )
                     }
@@ -796,12 +783,12 @@ fun XmbNowPlayingScreen(
                     // Right: Queue Flick, Mode Flick & Play/Pause Flick
                     Row(
                         modifier = Modifier
-                            .align(buttonsAlign)
+                            .align(layout.buttons)
                             .padding(
-                                start = if (anchor == 0 && fitsSideBySide) gap else 0.dp,
-                                end = if (anchor == 2 && fitsSideBySide) gap else 0.dp,
+                                start = if (anchor == 0) minimizeClearance + layout.gap else 0.dp,
+                                end = if (anchor == 2) layout.gap else 0.dp,
                             ),
-                        horizontalArrangement = Arrangement.spacedBy(rowSpacing),
+                        horizontalArrangement = Arrangement.spacedBy(layout.spacing),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         QueueFlickButton(
@@ -938,7 +925,7 @@ fun XmbNowPlayingScreen(
                         var playDragY by remember { mutableFloatStateOf(0f) }
                         Box(
                             modifier = Modifier
-                                .size(adaptive.playButtonSize)
+                                .size(layout.primary)
                                 .applePressScale(0.92f)
                                 .clip(CircleShape)
                                 .background(MaterialTheme.colorScheme.primary)
@@ -1015,7 +1002,7 @@ fun XmbNowPlayingScreen(
 
         if (isSplitLandscape) {
             val stageWidthFraction by animateFloatAsState(
-                targetValue = if (!isImmersiveLyricsFullscreen) 0.58f else 1.0f,
+                targetValue = if (!isImmersiveLyricsFullscreen) 0.5f else 1.0f,
                 animationSpec = motion.tweenSpec(320),
                 label = "xmbLandscapeStageFrac",
             )
@@ -1034,7 +1021,9 @@ fun XmbNowPlayingScreen(
                         .width(stageW)
                         .fillMaxHeight(),
                 )
-                if (ctrlW > 4.dp) {
+                if (sideLyrics) {
+                    SideLyrics(uiState, onSeekTo, Modifier.align(Alignment.CenterEnd).width(ctrlW).fillMaxHeight().statusBarsPadding())
+                } else if (ctrlW > 4.dp) {
                     controlsColumnBlock(
                         Modifier
                             .align(Alignment.CenterEnd)
@@ -1042,7 +1031,7 @@ fun XmbNowPlayingScreen(
                             .fillMaxHeight()
                             .statusBarsPadding()
                             .graphicsLayer {
-                                alpha = (1f - (stageWidthFraction - 0.58f) * 2.38f).coerceIn(0f, 1f)
+                                alpha = ((1f - stageWidthFraction) * 2f).coerceIn(0f, 1f)
                             },
                     )
                 }

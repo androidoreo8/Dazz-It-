@@ -386,7 +386,7 @@ fun CoverFlowNowPlayingScreen(
 
             if (useSplit) {
                 val stageWidthFraction by animateFloatAsState(
-                    targetValue = if (!isImmersiveLyricsFullscreen) 0.58f else 1.0f,
+                    targetValue = if (!isImmersiveLyricsFullscreen) 0.5f else 1.0f,
                     animationSpec = motion.tweenSpec(320),
                     label = "cfLandscapeStageFrac",
                 )
@@ -459,7 +459,28 @@ fun CoverFlowNowPlayingScreen(
                         )
                     }
 
-                    if (ctrlW > 4.dp) {
+                    val sideLyrics = uiState.showSideLyrics(controlsVisible)
+                    if (!sideLyrics && !uiState.showLyrics && settings.showBottomLyricsCaption && activeTrack != null) {
+                        BottomLyricsCaptionStrip(
+                            lyrics = uiState.activeLyrics,
+                            positionMs = uiState.positionMs,
+                            isLoading = uiState.isLoadingLyrics,
+                            visible = true,
+                            autoRomanize = settings.autoRomanizeLyrics,
+                            swapRomanizationAsMain = settings.swapRomanizationAsMain,
+                            miniLyricsStyle = settings.miniLyricsStyle,
+                            lyricsOffsetMs = settings.lyricsOffsetMs,
+                            trackTitle = activeTrack.title,
+                            trackArtist = activeTrack.artist,
+                            trackAlbum = activeTrack.album,
+                            durationMs = uiState.durationMs,
+                            onOpenFullLyrics = onToggleLyrics,
+                            modifier = Modifier.align(Alignment.CenterStart).width(stageW).padding(horizontal = adaptive.horizontalPadding),
+                        )
+                    }
+                    if (sideLyrics) {
+                        SideLyrics(uiState, onSeekTo, Modifier.align(Alignment.CenterEnd).width(ctrlW).fillMaxHeight())
+                    } else if (ctrlW > 4.dp) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
@@ -467,7 +488,7 @@ fun CoverFlowNowPlayingScreen(
                             .fillMaxHeight()
                             .padding(horizontal = adaptive.horizontalPadding)
                             .graphicsLayer {
-                                alpha = (1f - (stageWidthFraction - 0.58f) * 2.38f).coerceIn(0f, 1f)
+                                alpha = ((1f - stageWidthFraction) * 2f).coerceIn(0f, 1f)
                             },
                         verticalArrangement = Arrangement.SpaceEvenly,
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -480,21 +501,6 @@ fun CoverFlowNowPlayingScreen(
                             onOpenSmartDj = { showSmartDjSheet = true },
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
-                        )
-                        BottomLyricsCaptionStrip(
-                            lyrics = uiState.activeLyrics,
-                            positionMs = uiState.positionMs,
-                            isLoading = uiState.isLoadingLyrics,
-                            visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
-                            autoRomanize = settings.autoRomanizeLyrics,
-                            swapRomanizationAsMain = settings.swapRomanizationAsMain,
-                            miniLyricsStyle = settings.miniLyricsStyle,
-                            lyricsOffsetMs = settings.lyricsOffsetMs,
-                            trackTitle = activeTrack?.title.orEmpty(),
-                            trackArtist = activeTrack?.artist.orEmpty(),
-                            trackAlbum = activeTrack?.album.orEmpty(),
-                            durationMs = uiState.durationMs,
-                            onOpenFullLyrics = onToggleLyrics,
                         )
                         FreeformEditableModule(id = FreeformModuleId.DOCK) {
                         Column(
@@ -1183,21 +1189,12 @@ private fun CoverFlowTransportBar(
             .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
     ) {
         val anchor = layoutPrefs.swipeAnchor
-        val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
-        val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
-        val navAlign = when {
-            anchor == 0 -> Alignment.CenterEnd
-            anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
-            else -> Alignment.CenterStart
-        }
-        val buttonsAlign = when {
-            anchor == 0 -> Alignment.CenterStart
-            anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
-            else -> Alignment.CenterEnd
-        }
-        val navBtnSize = adaptive.transportButtonSize
+        val layout = TransportLayout(maxWidth, adaptive.useSplitLandscapeLayout, anchor, layoutPrefs.swipeEdgeDp.dp,
+            0.dp, adaptive.transportButtonSize, adaptive.playButtonSize, 2,
+            navTarget != app.dazzit.player.data.PlayerNavButtonTarget.OFF)
+        val navBtnSize = layout.button
 
-        PlayerNavTargetButton(
+        if (layout.showNav) PlayerNavTargetButton(
             target = navTarget,
             onClick = {
                 executePlayerNavTarget(
@@ -1211,15 +1208,16 @@ private fun CoverFlowTransportBar(
                 )
             },
             modifier = Modifier
-                .align(navAlign)
+                .align(layout.nav)
+                .size(navBtnSize)
                 .zIndex(2f),
         )
 
         Row(
             modifier = Modifier
-                .align(buttonsAlign)
-                .padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
+                .align(layout.buttons)
+                .padding(start = if (anchor == 0) layout.gap else 0.dp, end = if (anchor == 2) layout.gap else 0.dp),
+            horizontalArrangement = Arrangement.spacedBy(layout.spacing),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             var modeDragX by remember { mutableFloatStateOf(0f) }
@@ -1320,7 +1318,7 @@ private fun CoverFlowTransportBar(
             var playDragY by remember { mutableFloatStateOf(0f) }
             Box(
                 modifier = Modifier
-                    .size(adaptive.playButtonSize)
+                    .size(layout.primary)
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)

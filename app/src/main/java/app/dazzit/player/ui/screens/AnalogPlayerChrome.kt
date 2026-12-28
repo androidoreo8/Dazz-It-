@@ -338,6 +338,7 @@ internal fun AnalogNowPlayingShell(
     val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
     val isSplitLandscape = adaptive.useSplitLandscapeLayout
+    val sideLyrics = isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showSideLyrics(controlsVisible)
     val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
     val progress = remember(uiState.positionMs, uiState.durationMs) {
         if (uiState.durationMs > 0L) (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -466,7 +467,7 @@ internal fun AnalogNowPlayingShell(
                             val stageBottomPad = when {
                                 unclippedFullScreenStage -> 0.dp
                                 fullScreenWhenControlsFade && !controlsVisible -> 0.dp
-                                settings.showBottomLyricsCaption -> if (isSplitLandscape) 34.dp else 44.dp
+                                settings.showBottomLyricsCaption && !isSplitLandscape -> 44.dp
                                 else -> if (isSplitLandscape) 6.dp else 10.dp
                             }
                             Box(
@@ -487,7 +488,7 @@ internal fun AnalogNowPlayingShell(
                                 lyrics = uiState.activeLyrics,
                                 positionMs = uiState.positionMs,
                                 isLoading = uiState.isLoadingLyrics,
-                                visible = settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                visible = !sideLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,
@@ -498,7 +499,7 @@ internal fun AnalogNowPlayingShell(
                                 durationMs = uiState.durationMs,
                                 onOpenFullLyrics = onToggleLyrics,
                                 modifier = Modifier
-                                    .align(Alignment.BottomCenter)
+                                    .align(if (isSplitLandscape) Alignment.Center else Alignment.BottomCenter)
                                     .padding(horizontal = hPad, vertical = 6.dp),
                             )
                         }
@@ -703,22 +704,12 @@ internal fun AnalogNowPlayingShell(
                             .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
                     ) {
                         val anchor = layoutPrefs.swipeAnchor
-                        val space = maxWidth - adaptive.transportButtonSize - adaptive.playButtonSize - 16.dp
-                        val gap = layoutPrefs.swipeEdgeDp.dp.coerceAtMost((space - adaptive.transportButtonSize).coerceAtLeast(0.dp))
-                        val navAlign = when {
-                            anchor == 0 -> Alignment.CenterEnd
-                            anchor == 2 && maxWidth >= 316.dp + gap * 2 -> Alignment.Center
-                            else -> Alignment.CenterStart
-                        }
-                        val buttonsAlign = when {
-                            anchor == 0 -> Alignment.CenterStart
-                            anchor == 1 && space >= adaptive.transportButtonSize * 2 -> Alignment.Center
-                            else -> Alignment.CenterEnd
-                        }
-                        val navBtnSize = adaptive.transportButtonSize
-
-                        val minimizeClearance = if (layoutPrefs.minAnchor == 0 && !isSplitLandscape && navAlign == Alignment.CenterStart) 56.dp else 0.dp
-                        PlayerNavTargetButton(
+                        val minimizeClearance = if (layoutPrefs.minAnchor == 0 && !isSplitLandscape) 56.dp else 0.dp
+                        val layout = TransportLayout(maxWidth, isSplitLandscape, anchor, layoutPrefs.swipeEdgeDp.dp,
+                            minimizeClearance, adaptive.transportButtonSize, adaptive.playButtonSize, 3,
+                            navTarget != app.dazzit.player.data.PlayerNavButtonTarget.OFF)
+                        val navBtnSize = layout.button
+                        if (layout.showNav) PlayerNavTargetButton(
                             target = navTarget,
                             onClick = {
                                 executePlayerNavTarget(
@@ -732,14 +723,15 @@ internal fun AnalogNowPlayingShell(
                                 )
                             },
                             modifier = Modifier
-                                .align(navAlign)
-                                .padding(start = minimizeClearance)
+                                .align(layout.nav)
+                                .padding(start = if (layout.nav == Alignment.CenterStart) minimizeClearance else 0.dp)
+                                .size(navBtnSize)
                                 .zIndex(2f),
                         )
 
                         Row(
-                            modifier = Modifier.align(buttonsAlign).padding(start = if (anchor == 0) gap else 0.dp, end = if (anchor == 2) gap else 0.dp),
-                            horizontalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 8.dp else 12.dp),
+                            modifier = Modifier.align(layout.buttons).padding(start = if (anchor == 0) minimizeClearance + layout.gap else 0.dp, end = if (anchor == 2) layout.gap else 0.dp),
+                            horizontalArrangement = Arrangement.spacedBy(layout.spacing),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             QueueFlickButton(
@@ -857,7 +849,7 @@ internal fun AnalogNowPlayingShell(
                             var playDragY by remember { mutableFloatStateOf(0f) }
                             Box(
                                 modifier = Modifier
-                                    .size(adaptive.playButtonSize)
+                                    .size(layout.primary)
                                     .applePressScale(0.92f)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary)
@@ -917,7 +909,7 @@ internal fun AnalogNowPlayingShell(
             label = "analogOverlayFade",
         )
         val stageWidthFraction by animateFloatAsState(
-            targetValue = if (isSplitLandscape && !isImmersiveLyricsFullscreen) 0.58f else 1.0f,
+            targetValue = if (isSplitLandscape && !isImmersiveLyricsFullscreen) 0.5f else 1.0f,
             animationSpec = motion.tweenSpec(320),
             label = "analogLandscapeStageFrac",
         )
@@ -1013,7 +1005,9 @@ internal fun AnalogNowPlayingShell(
                         .width(stageW)
                         .fillMaxHeight(),
                 )
-                if (ctrlW > 4.dp) {
+                if (sideLyrics) {
+                    SideLyrics(uiState, onSeekTo, Modifier.align(Alignment.CenterEnd).width(ctrlW).fillMaxHeight().statusBarsPadding())
+                } else if (ctrlW > 4.dp) {
                     controlsColumnBlock(
                         Modifier
                             .align(Alignment.CenterEnd)
@@ -1021,7 +1015,7 @@ internal fun AnalogNowPlayingShell(
                             .fillMaxHeight()
                             .statusBarsPadding()
                             .graphicsLayer {
-                                alpha = (1f - (stageWidthFraction - 0.58f) * 2.38f).coerceIn(0f, 1f)
+                                alpha = ((1f - stageWidthFraction) * 2f).coerceIn(0f, 1f)
                             },
                     )
                 }

@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -66,6 +67,55 @@ import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.flow.MutableStateFlow
+
+internal class TransportLayout(
+    width: Dp, split: Boolean, anchor: Int, edge: Dp, clearance: Dp,
+    normal: Dp, play: Dp, count: Int, hasNav: Boolean,
+) {
+    private val available = width - clearance
+    val spacing = when {
+        split && available >= 320.dp -> 16.dp
+        available >= 280.dp -> 12.dp
+        else -> 8.dp
+    }
+    val button = if (split) ((available - spacing * count - 12.dp) / (count + 1)).value.toInt().dp
+        .coerceIn(44.dp, 60.dp) else normal
+    val primary = if (split) button + 12.dp else play
+    val group = (button + spacing) * (count - 1) + primary
+    val showNav = hasNav && available >= group + button + spacing
+    val gap = edge.coerceIn(0.dp, (available - group - if (showNav) button + spacing else 0.dp).coerceAtLeast(0.dp))
+    val nav = when {
+        anchor == 0 -> Alignment.CenterEnd
+        anchor == 2 && width >= (group + gap + spacing) * 2 + button -> Alignment.Center
+        else -> Alignment.CenterStart
+    }
+    val buttons = when {
+        anchor == 0 -> Alignment.CenterStart
+        anchor == 1 && width >= group + (clearance + if (showNav) button + spacing else 0.dp) * 2 -> Alignment.Center
+        else -> Alignment.CenterEnd
+    }
+}
+
+internal fun app.dazzit.player.ui.DazzitUiState.showSideLyrics(visible: Boolean) =
+    !visible && isPlaying && !showLyrics && !activeLyrics?.lines.isNullOrEmpty() &&
+        (settings.fadeActionDock || settings.fadeSeekbar || settings.fadeBottomButtons)
+
+@Composable
+internal fun SideLyrics(state: app.dazzit.player.ui.DazzitUiState, seek: (Long) -> Unit, modifier: Modifier) {
+    val settings = state.settings
+    Box(modifier.clipToBounds().wakeOnly(true)) {
+        app.dazzit.player.ui.components.CanvasLyricsStage(
+            track = state.activeTrack, lyrics = state.activeLyrics, positionMs = state.positionMs,
+            isLoading = state.isLoadingLyrics, isPlaying = state.isPlaying, controlsVisible = false,
+            canvasBackdropEnabled = settings.lyricsCanvasBackdrop,
+            animationStyle = settings.lyricsAnimationStyle, lyricsWindowStyle = settings.lyricsWindowStyle,
+            lyricsBehavior = settings.lyricsBehavior, lyricsOffsetMs = settings.lyricsOffsetMs,
+            fontScale = settings.lyricsFontScale, centerAligned = settings.lyricsCenterAligned,
+            autoRomanize = settings.autoRomanizeLyrics, swapRomanizationAsMain = settings.swapRomanizationAsMain,
+            onSeekTo = seek, onLoadLrcFile = {},
+        )
+    }
+}
 
 internal object PlayerControls {
     fun prefs(context: Context): SharedPreferences =
