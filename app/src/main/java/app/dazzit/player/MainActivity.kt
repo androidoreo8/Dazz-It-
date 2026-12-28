@@ -163,6 +163,7 @@ import app.dazzit.player.dap.dapPlayback
 import app.dazzit.player.dap.DapApps
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -319,10 +320,13 @@ class MainActivity : ComponentActivity() {
         super.onStop()
     }
 
+    private val widgetDestination = mutableStateOf<String?>(null)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME) && hasWindowFocus()) showDapApps.value = true
         setIntent(intent)
+        widgetDestination.value = intent.getStringExtra(app.dazzit.player.widget.EXTRA_WIDGET_OPEN)
         player.muzoConnect.handle(intent.data)
         player.handleDiscordOAuthRedirect(intent.data)
         player.setAppVisible(true)
@@ -364,6 +368,9 @@ class MainActivity : ComponentActivity() {
             screenOffRegistered = true
         }
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) {
+            widgetDestination.value = intent?.getStringExtra(app.dazzit.player.widget.EXTRA_WIDGET_OPEN)
+        }
         enableEdgeToEdge()
         intent?.data?.let { data ->
             player.muzoConnect.handle(data)
@@ -578,6 +585,20 @@ class MainActivity : ComponentActivity() {
                 pendingLibraryJump = category to query
                 isPlayerExpanded = false
                 navigateTopLevel(PrimaryNavTab.LIBRARY)
+            }
+
+            // A widget button that names a place in the app.
+            LaunchedEffect(widgetDestination.value) {
+                val destination = widgetDestination.value ?: return@LaunchedEffect
+                navController.currentBackStackEntryFlow.first()
+                if (destination == "recap") {
+                    isPlayerExpanded = false
+                    navController.navigate(DazzWazzItRoute) { launchSingleTop = true }
+                } else {
+                    LibraryCategory.entries.firstOrNull { "library:${it.name}" == destination }
+                        ?.let { handleViewLocalMetadata(it, "") }
+                }
+                widgetDestination.value = null
             }
 
             fun shareDazzWazzItSummary() {

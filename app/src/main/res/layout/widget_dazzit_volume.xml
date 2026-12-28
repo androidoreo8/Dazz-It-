@@ -5,7 +5,7 @@
     android:layout_height="match_parent"
     android:background="@drawable/bg_widget_dazzit"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -37,7 +37,7 @@
         style="?android:attr/progressBarStyleHorizontal"
         android:layout_width="match_parent"
         android:layout_height="6dp"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:max="100"
         android:progress="50"
         android:progressBackgroundTint="#29FFFFFF"
@@ -46,16 +46,16 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal">
 
         <TextView
             android:id="@+id/widget_volume_down"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="44dp"
             android:layout_marginEnd="6dp"
             android:layout_weight="1"
-            android:background="#26FFFFFF"
+            android:background="@drawable/widget_pill"
             android:gravity="center"
             android:text="−"
             android:textColor="#FFFFFF"
@@ -65,11 +65,11 @@
         <TextView
             android:id="@+id/widget_volume_mute"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="44dp"
             android:layout_marginStart="3dp"
             android:layout_marginEnd="3dp"
             android:layout_weight="1"
-            android:background="#26FFFFFF"
+            android:background="@drawable/widget_pill"
             android:gravity="center"
             android:text="Mute"
             android:textColor="#BFC4F0"
@@ -79,10 +79,10 @@
         <TextView
             android:id="@+id/widget_volume_up"
             android:layout_width="0dp"
-            android:layout_height="34dp"
+            android:layout_height="44dp"
             android:layout_marginStart="6dp"
             android:layout_weight="1"
-            android:background="#2E69D6DF"
+            android:background="@drawable/widget_pill_accent"
             android:gravity="center"
             android:text="+"
             android:textColor="#FFFFFF"

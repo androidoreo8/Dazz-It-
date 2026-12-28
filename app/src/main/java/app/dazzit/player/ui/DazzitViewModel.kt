@@ -4195,6 +4195,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             localEngine.setVolume(vol01)
             _uiState.update { it.copy(volume = vol01) }
         }
+        app.dazzit.player.widget.WidgetUpdater.volumeChanged(getApplication())
     }
 
     fun setVolume(volume01: Float) {

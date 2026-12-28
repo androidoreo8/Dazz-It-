@@ -75,6 +75,7 @@ import app.dazzit.player.data.ClusterConfig
 import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.DefaultLibraryStyle
 import app.dazzit.player.data.DoorFlipConfig
+import app.dazzit.player.data.FlowVariant
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.UiSoundOutputChannel
 import app.dazzit.player.data.UiSoundPreset
@@ -82,6 +83,7 @@ import app.dazzit.player.data.UserSettings
 import app.dazzit.player.data.Wall3DConfig
 import app.dazzit.player.data.Wall3DOrientation
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.components.FlowDisc
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -678,7 +680,22 @@ private fun LibraryUiLivePreviewCard(
                         ) {
                             listOf(-1, 0, 1).forEach { slot ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
+                                    if (cfg.variant == FlowVariant.DISCS) {
+                                        FlowDisc(
+                                            uri = trackUri,
+                                            coverUrl = "",
+                                            fallbackKey = "studio-preview",
+                                            finish = cfg.discFinish,
+                                            size = if (slot == 0) cardDp else cardDp * 0.78f,
+                                            maxDimPx = 200,
+                                            glow = slot == 0 && cfg.showGlow,
+                                            spin = { slot * -48f },
+                                            modifier = Modifier.graphicsLayer {
+                                                cameraDistance = 12f * density.density
+                                                rotationY = -slot * cfg.sideTiltDeg
+                                            },
+                                        )
+                                    } else Box(
                                         modifier = Modifier
                                             .size(if (slot == 0) cardDp else cardDp * 0.78f)
                                             .graphicsLayer {

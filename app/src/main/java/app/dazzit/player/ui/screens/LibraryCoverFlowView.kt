@@ -23,8 +23,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.CoverFlowConfig
+import app.dazzit.player.data.FlowVariant
 import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.ui.components.CoverFlowCarousel
+import app.dazzit.player.ui.components.DiscFlowCarousel
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -95,26 +97,45 @@ fun CoverFlowLibraryStage(
             }
         }
 
-        CoverFlowCarousel(
-            items = items,
-            activeIndex = safeIndex,
-            config = safeConfig,
-            scrollMode = scrollMode,
-            onActiveIndexChange = onActiveIndexChange,
-            onItemClick = { clickedIdx, item ->
-                if (firstTapInstaPlay || clickedIdx == safeIndex) {
-                    onActiveIndexChange(clickedIdx)
-                    onActivateItem(item)
-                } else {
-                    onActiveIndexChange(clickedIdx)
-                }
-            },
-            onLiveScrollPos = onLiveScrollPos,
-            onItemLongPress = onLongPressItem?.let { cb -> { _, item -> cb(item) } },
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        )
+        val onItemClick: (Int, LibraryBrowserItem) -> Unit = { clickedIdx, item ->
+            if (firstTapInstaPlay || clickedIdx == safeIndex) {
+                onActiveIndexChange(clickedIdx)
+                onActivateItem(item)
+            } else {
+                onActiveIndexChange(clickedIdx)
+            }
+        }
+        val onItemLongPress: ((Int, LibraryBrowserItem) -> Unit)? =
+            onLongPressItem?.let { cb -> { _, item -> cb(item) } }
+        val carouselModifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+
+        if (safeConfig.variant == FlowVariant.DISCS) {
+            DiscFlowCarousel(
+                items = items,
+                activeIndex = safeIndex,
+                config = safeConfig,
+                scrollMode = scrollMode,
+                onActiveIndexChange = onActiveIndexChange,
+                onItemClick = onItemClick,
+                onLiveScrollPos = onLiveScrollPos,
+                onItemLongPress = onItemLongPress,
+                modifier = carouselModifier,
+            )
+        } else {
+            CoverFlowCarousel(
+                items = items,
+                activeIndex = safeIndex,
+                config = safeConfig,
+                scrollMode = scrollMode,
+                onActiveIndexChange = onActiveIndexChange,
+                onItemClick = onItemClick,
+                onLiveScrollPos = onLiveScrollPos,
+                onItemLongPress = onItemLongPress,
+                modifier = carouselModifier,
+            )
+        }
 
         if (safeConfig.showTrackMetadata && activeItem != null) {
             Row(
