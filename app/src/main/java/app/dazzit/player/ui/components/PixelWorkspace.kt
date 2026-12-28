@@ -7,6 +7,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -76,22 +77,32 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
     val liquid = liquidSurfaceActive()
     val shape = if (liquid) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(2.dp)
     val frame = if (liquid) Modifier else Modifier.border(higHairline(), colors.onSurface.copy(alpha = 0.45f), shape)
-    NavigationGlass(modifier.fillMaxWidth().selectableGroup(), shape) {
+    val lens = rememberNavLens(active.ordinal)
+    val keyCorner = if (liquid) null else 2.dp
+    NavigationGlass(modifier.fillMaxWidth().navLens(lens, keyCorner).selectableGroup(), shape) {
         if (showBattery) NavBatteryFadeLight(battery.percent, Modifier.matchParentSize())
         Row(
-            Modifier.fillMaxWidth().then(frame).padding(4.dp),
+            Modifier.fillMaxWidth().then(frame).padding(4.dp).navSelection(
+                state = lens,
+                color = if (liquid) navSelectionColor() else colors.primary.copy(alpha = if (solidSurface) 1f else 0.86f),
+                corner = keyCorner,
+                rim = liquid,
+            ) { row ->
+                val gap = 4.dp.toPx()
+                val keys = PrimaryNavTab.entries.size
+                val width = (row.width - gap * (keys - 1)) / keys
+                NavTrack(width + gap, width, row.height)
+            },
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             PrimaryNavTab.entries.forEach { tab ->
                 val selected = active == tab
-                val key = when {
-                    liquid && selected -> Modifier
-                        .navDroplet(visibility = 1f, cornerRadius = 100.dp)
-                    liquid -> Modifier
-                    else -> Modifier
-                        .background(if (selected) colors.primary.copy(alpha = if (solidSurface) 1f else 0.86f) else Color.Transparent, shape)
-                        .border(higHairline(), colors.onSurface.copy(alpha = if (selected) 0.55f else 0.30f), shape)
-                }
+                val key = if (liquid) Modifier else
+                    Modifier.border(higHairline(), colors.onSurface.copy(alpha = if (selected) 0.55f else 0.30f), shape)
+                val ink by androidx.compose.animation.animateColorAsState(
+                    if (!selected) colors.onSurface else if (liquid) colors.primary else colors.onPrimary,
+                    app.dazzit.player.ui.hig.higSnappySpring(), label = "pixelKeyInk",
+                )
                 Box(
                     Modifier.weight(1f).defaultMinSize(minHeight = (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(40.dp))
                         .then(key)
@@ -102,7 +113,7 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
                     Text(
                         tab.label, style = if (liquid) HigType.caption1.copy(shadow = GlassTextShadow) else HigType.caption1,
                         fontFamily = FontFamily.Monospace,
-                        color = if (!selected) colors.onSurface else if (liquid) colors.primary else colors.onPrimary,
+                        color = ink,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }

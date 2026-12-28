@@ -7,6 +7,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.components.batteryFillFraction
 import app.dazzit.player.ui.components.concentricArtworkRadius
+import app.dazzit.player.ui.components.NavTrack
+import app.dazzit.player.ui.components.navLensBounds
 import app.dazzit.player.ui.components.navSelectionBounds
 import app.dazzit.player.ui.components.navSelectionColor
 import app.dazzit.player.ui.components.navSelectionRimColor
@@ -41,6 +43,22 @@ class NavSelectionTest {
             Rect(188f, 4f, 262f, 46f),
             navSelectionBounds(Size(360f, 50f), 90f, 74f, 42f, 8f, 2f, 2f, LayoutDirection.Ltr),
         )
+    }
+
+    @Test
+    fun liftedPillGrowsAroundItsTabAndLandsAtItsOwnSize() {
+        val track = NavTrack(stride = 90f, width = 74f, height = 42f, inset = 8f)
+        fun lens(lift: Float, velocity: Float = 0f) =
+            navLensBounds(track, Size(360f, 50f), 2f, velocity, lift, LayoutDirection.Ltr)
+        val rest = lens(0f)
+        assertEquals(Rect(188f, 4f, 262f, 46f), rest)
+        assertEquals(rest.center, lens(1f).center)
+        assertEquals(74f * 1.15f, lens(1f).width, 0.01f)
+        // Slightly taller than the 50 px bar, then a touch under size as it lands.
+        assertTrue(lens(1f).height > 50f)
+        assertTrue(lens(-0.12f).width < rest.width)
+        // Even a very fast change of tab only stretches it a little.
+        assertEquals(74f * 1.10f, lens(0f, velocity = 500f).width, 0.01f)
     }
 
     @Test

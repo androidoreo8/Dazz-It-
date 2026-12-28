@@ -1810,10 +1810,13 @@ fun StitchPrimaryNavBar(
     }
 
     val navShape = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
+    val lens = rememberNavLens(activeTab.ordinal)
+    val pillHeight = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp)
     app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp),
+            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp)
+            .navLens(lens),
         shape = navShape,
     ) {
         if (showBatteryBar && effectiveCollapse <= 0.01f) {
@@ -1844,13 +1847,11 @@ fun StitchPrimaryNavBar(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = adaptive.navBarMinHeight)
                     .height(IntrinsicSize.Min)
-                    .navSelection(
-                    index = activeTab.ordinal,
-                    step = tabFullWidth,
-                    width = (tabFullWidth - 16.dp).coerceAtLeast(24.dp),
-                    height = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp),
-                    color = navSelectionColor(indicatorAlpha),
-                ),
+                    .navSelection(lens, navSelectionColor(indicatorAlpha)) { row ->
+                        val stride = row.width / tabCount
+                        val pill = (stride - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
+                        NavTrack(stride, pill, pillHeight.toPx(), (stride - pill) / 2f)
+                    },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PrimaryNavTab.entries.forEach { tab ->
