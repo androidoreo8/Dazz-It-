@@ -1681,7 +1681,7 @@ class ExperienceOverhaulTests {
         }
 
         // All 9 Player UI styles (incl. CD Tray, Vinyl Edge, dazu!, and dazhu)
-        assertEquals(9, PlayerUiStyle.entries.size)
+        assertEquals(10, PlayerUiStyle.entries.size)
         assertEquals(PlayerUiStyle.CD_TRAY, PlayerUiStyle.fromStoredName("CD_TRAY"))
 
         // Config clamping
