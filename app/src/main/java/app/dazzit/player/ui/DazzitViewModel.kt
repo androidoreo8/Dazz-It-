@@ -3643,6 +3643,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             smartMemory = smartMemory.recordEarlySkip(active, SmartAudioEngine.profileOf(active))
         }
 
+        if (active != null && state.isPlaying && !state.isMechanicalGatePending &&
+            !state.settings.playerUiStyle.isMechanicalGateStyle && state.automixStatus.enabled &&
+            state.playbackMode != PlaybackMode.REPEAT_ONE && !bypassMechanicalGate
+        ) {
+            val next = gaplessBridge.peekNextCandidate(active.id)
+            if (next != null && localEngine.requestManualMix(active.id, next.trackId)) return
+        }
         advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate)
     }
 

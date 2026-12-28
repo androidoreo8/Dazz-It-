@@ -107,6 +107,9 @@ class LocalAudioEngine(
     private val gaplessEnabledRef = AtomicBoolean(true)
     private val volumeRef = AtomicReference(0.68f)
     private val duckGainTargetRef = AtomicReference(1.0f)
+    private val manualMix = ManualMixGate()
+    internal fun requestManualMix(from: String, to: String) = manualMix.request(from, to)
+
     private val seekRequestMs = AtomicReference<Long?>(null)
     private var playbackThread: Thread? = null
 
@@ -389,6 +392,7 @@ class LocalAudioEngine(
 
     fun stop() {
         stopRequested.set(true)
+        manualMix.clear()
         seekRequestMs.set(null)
         isPausedFlag.set(false)
         isPlayingFlag.set(false)
@@ -852,6 +856,7 @@ class LocalAudioEngine(
                     automixBridge?.onMixActive(active)
                 }
                 stopDeckOnExit = {
+                    manualMix.clear()
                     stopMixProducer()
                     mixWsola?.close()
                     reportMix(false)
@@ -903,6 +908,7 @@ class LocalAudioEngine(
                 }
 
                 fun resetAutomixState() {
+                    manualMix.clear()
                     stopMixProducer()
                     activeMixConfig = null
                     reportMix(false)
@@ -1029,7 +1035,7 @@ class LocalAudioEngine(
                                         val wrote = ring.write(decoded2, off, decoded2.size - off)
                                         off += wrote
                                         if (wrote == 0) {
-                                            try { Thread.sleep(4L) } catch (_: InterruptedException) { break }
+                                            try { ring.awaitSpace() } catch (_: InterruptedException) { break }
                                         }
                                     }
                                 }
@@ -1561,8 +1567,9 @@ class LocalAudioEngine(
                                                 mixQuietAccumMs = 0f
                                             }
                                         }
-                                        // Give a slow decoder time to reach audible PCM before the first fade.
-                                        if (cfg != null && (mixPosMs >= cfg.mixStartMs - 1_500L || earlyTailPromptStart) && mixProducerThread == null) {
+                                        // Normal devices can offer a manual blend as soon as the local deck is primed.
+                                        val primeLead = if (isLightDapTier) 1_500L else 35_000L
+                                        if (cfg != null && (mixPosMs >= cfg.mixStartMs - primeLead || earlyTailPromptStart) && mixProducerThread == null) {
                                             if (gaplessBridge?.peekNextCandidate(activeTrackId) == mixReady.candidate) {
                                                 ensureMixProducerStarted(mixReady)
                                             } else {
@@ -1573,6 +1580,16 @@ class LocalAudioEngine(
                                                 cfg = null
                                             }
                                         }
+                                        if (cfg != null && !mixDeck2Started && mixProducerThread != null) {
+                                            val buffered = (mixRingBuf?.available() ?: 0) >=
+                                                mixReady.sampleRate * mixReady.channels / 10
+                                            val manual = manualMix.update(cfg, mixPosMs, buffered)
+                                            if (manual != null && gaplessBridge?.peekNextCandidate(activeTrackId) == mixReady.candidate) {
+                                                activeMixConfig = manual
+                                                cfg = manual
+                                                lastAutomixReport = 0L
+                                            }
+                                        } else manualMix.clear()
                                         if (cfg != null && mixPosMs < cfg.mixStartMs &&
                                             mixPosMs - lastAutomixReport >= 500L
                                         ) {

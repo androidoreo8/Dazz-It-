@@ -395,6 +395,11 @@ class AutomixRingBuffer(private val capacityFloats: Int) {
     fun available(): Int = synchronized(lock) { count }
     fun freeSpace(): Int = synchronized(lock) { data.size - count }
 
+    // The producer is interrupted on stop. Do not poll a full ring during pre-cue.
+    fun awaitSpace() = synchronized(lock) {
+        while (count == data.size) lock.wait()
+    }
+
     fun write(src: FloatArray, offset: Int, len: Int): Int {
         if (len <= 0) return 0
         synchronized(lock) {
@@ -422,6 +427,7 @@ class AutomixRingBuffer(private val capacityFloats: Int) {
             if (rem > 0) System.arraycopy(data, 0, dst, offset + first, rem)
             readPos = (readPos + toRead) % data.size
             count -= toRead
+            lock.notifyAll()
             return toRead
         }
     }
@@ -431,6 +437,7 @@ class AutomixRingBuffer(private val capacityFloats: Int) {
             readPos = 0
             writePos = 0
             count = 0
+            lock.notifyAll()
             finished = false
         }
     }

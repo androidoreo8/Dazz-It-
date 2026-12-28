@@ -1,5 +1,9 @@
 # Status
 
+## After build 141
+
+Manual Next now requests a two-second smooth blend for an already buffered local pair before the automatic fade. Unprepared decks and mechanical players keep normal Next. The producer sleeps on a full ring until consumption or interruption. Verified 495 Android tests, debug assembly and 163 Rust tests. Device latency, audible smoothness, earlier mid-track preparation and streamed overlaps remain unverified or pending. This change is outside nightly.9.
+
 ## v1.0.15-nightly.9 (141)
 
 Release target for the design audit and initial MixxIt! changes below. DESIGN.md now includes Open UI as an interaction reference.
