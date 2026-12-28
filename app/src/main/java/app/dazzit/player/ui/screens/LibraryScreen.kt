@@ -208,19 +208,6 @@ fun LibraryScreen(
     onExportPlaylist: (String, List<LibraryTrack>, PlaylistFormat) -> Unit = { _, _, _ -> },
     onNavigateEq: () -> Unit = {},
     onNavigateProbe: () -> Unit = {},
-    pickedRepairCoverBytes: ByteArray? = null,
-    onClearPickedRepairCover: () -> Unit = {},
-    onPickRepairCoverImage: () -> Unit = {},
-    onSearchRepairMetadata: (title: String, artist: String, album: String) -> Unit = { _, _, _ -> },
-    onClearRepairSearchResults: () -> Unit = {},
-    onApplyRepairMetadataAndCover: (
-        track: LibraryTrack,
-        title: String,
-        artist: String,
-        album: String,
-        newCoverBytes: ByteArray?,
-        newCoverUrl: String?,
-    ) -> Unit = { _, _, _, _, _, _ -> },
     pendingLibraryJump: Pair<LibraryCategory, String>? = null,
     onConsumePendingLibraryJump: () -> Unit = {},
     onSelectSortBy: (app.dazzit.player.data.LibrarySortBy) -> Unit = {},
@@ -255,7 +242,6 @@ fun LibraryScreen(
     var deletingPlaylistId by remember { mutableStateOf<String?>(null) }
     var exportingPlaylistPair by remember { mutableStateOf<Pair<String, List<LibraryTrack>>?>(null) }
     var showInfoForTrack by remember { mutableStateOf<LibraryTrack?>(null) }
-    var editingRepairTrack by remember { mutableStateOf<LibraryTrack?>(null) }
     var lastTappedTrackId by remember { mutableStateOf<String?>(null) }
     var lastTappedTimeMs by remember { mutableLongStateOf(0L) }
 
@@ -459,11 +445,7 @@ fun LibraryScreen(
                 onOpenAlbum = extraActions.onOpenAlbum,
                 onDownload = extraActions.onDownloadTrack,
                 onShare = extraActions.onShareTrack,
-                onRepairMetadata = { t ->
-                    onClearPickedRepairCover()
-                    onClearRepairSearchResults()
-                    editingRepairTrack = t
-                },
+                onRepairMetadata = { t -> extraActions.onEditTags(listOf(t)) },
                 onRemove = if (activeDrillDownItem?.customPlaylistId == null && spotifyList == null) onRemoveTrackFromLibrary else null,
             ) + listOfNotNull(activeDrillDownItem?.customPlaylistId?.let { playlistId ->
                 app.dazzit.player.ui.components.SpotlightMenuAction(
@@ -1741,34 +1723,10 @@ fun LibraryScreen(
             },
             onRemoveFromLibrary = { onRemoveTrackFromLibrary(targetTrack) },
             onShowFileInfo = { showInfoForTrack = targetTrack },
-            onEditMetadataAndCover = {
-                onClearPickedRepairCover()
-                onClearRepairSearchResults()
-                editingRepairTrack = targetTrack
-            },
+            onEditMetadataAndCover = { extraActions.onEditTags(listOf(targetTrack)) },
             onDismiss = {
                 actionTargetTrack = null
                 actionTargetFromPlaylistId = null
-            },
-        )
-    }
-
-    val repairTrack = editingRepairTrack
-    if (repairTrack != null) {
-        CoverAndMetadataRepairSheet(
-            track = repairTrack,
-            pickedLocalImageBytes = pickedRepairCoverBytes,
-            searchResults = uiState.repairSearchResults,
-            isSearching = uiState.isSearchingRepairMetadata,
-            onPickLocalImage = onPickRepairCoverImage,
-            onSearchOnline = onSearchRepairMetadata,
-            onApply = { t, ar, al, bytes, url ->
-                onApplyRepairMetadataAndCover(repairTrack, t, ar, al, bytes, url)
-            },
-            onDismiss = {
-                editingRepairTrack = null
-                onClearPickedRepairCover()
-                onClearRepairSearchResults()
             },
         )
     }

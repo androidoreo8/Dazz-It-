@@ -181,6 +181,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val scrobbleManager = ScrobbleManager(application)
     private val discordClient = DiscordPresenceClient(application)
     val audioOutputController = app.dazzit.player.hardware.AudioOutputController(application)
+    val tagEditor = TagEditorSession(
+        app = application,
+        scope = viewModelScope,
+        library = { _uiState.value },
+        onSaved = ::applyEditedTags,
+        onFinished = ::setTransientStatus,
+    )
     val widditController = app.dazzit.player.integrations.widdit.WidditSessionController(
         context = application,
         scope = viewModelScope,
@@ -214,7 +221,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private var conflictScanJob: Job? = null
     private var duplicateScanJob: Job? = null
     private var batchEnrichJob: Job? = null
-    private var repairSearchJob: Job? = null
     private var autoEnrichJob: Job? = null
     private var mechanicalGateJob: Job? = null
     private var sleepTimerJob: Job? = null
@@ -3046,11 +3052,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private fun takePersistablePermission(uri: Uri) {
         try {
+            // Write access lets tags be saved into songs from a picked folder. Some pickers only allow reading.
             getApplication<Application>().contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
             )
         } catch (_: Exception) {
+            runCatching {
+                getApplication<Application>().contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
         }
     }
 
@@ -4717,7 +4730,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         spotifyTarget.value = null
         spotify.onDisabled()
         clearExploreSearch()
-        clearRepairSearchResults()
+        tagEditor.stopSearch()
         if (_uiState.value.batchEnrichProgress?.isRunning == true) cancelBatchEnrich()
         lyricsJob?.cancel()
         mixClaims.revoke()
@@ -6025,31 +6038,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    fun searchOnlineMetadataForRepair(title: String, artist: String, album: String) {
-        repairSearchJob?.cancel()
-        repairSearchJob = onlineScope.launch(Dispatchers.IO) {
-            _uiState.update { it.copy(isSearchingRepairMetadata = true) }
-            val results = MetadataAndArtResolver.searchOnlineMetadata(
-                title = title,
-                artist = artist,
-                album = album,
-                limit = 10,
-            )
-            ensureActive()
-            _uiState.update {
-                it.copy(
-                    repairSearchResults = results,
-                    isSearchingRepairMetadata = false,
-                )
-            }
-        }
-    }
-
-    fun clearRepairSearchResults() {
-        repairSearchJob?.cancel()
-        _uiState.update { it.copy(repairSearchResults = emptyList(), isSearchingRepairMetadata = false) }
-    }
-
     fun applyRepairMetadataAndCover(
         track: LibraryTrack,
         title: String,
@@ -6088,6 +6076,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val cleanTitle = title.trim().ifBlank { track.title }
         val cleanArtist = artist.trim().ifBlank { track.artist }
         val cleanAlbum = album.trim().ifBlank { track.album }
+        var written = true
         val resolvedCoverBytes = newCoverBytes ?: newCoverUrl?.takeUnless { _uiState.value.localOnly }?.let { MetadataAndArtResolver.downloadArtworkBytes(it) }
 
         val uri = track.uri
@@ -6095,20 +6084,38 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             if (resolvedCoverBytes != null && resolvedCoverBytes.isNotEmpty()) {
                 MetadataAndArtResolver.writeArtworkOverride(ctx, uri, resolvedCoverBytes)
             }
-            AudioTagWriter.writeEmbeddedAttributes(
+            written = AudioTagWriter.writeEmbeddedAttributes(
                 context = ctx,
                 audioUri = uri,
                 title = cleanTitle,
                 artist = cleanArtist,
-                album = cleanAlbum,
+                album = cleanAlbum.takeIf { it.isNotBlank() },
                 coverBytes = resolvedCoverBytes,
-            )
+            ).succeeded
             ArtworkLoader.invalidateUri(ctx, uri)
             EmbeddedArtCache.invalidateUri(uri)
         }
         applyTrackMetadataInMemory(track.id, cleanTitle, cleanArtist, cleanAlbum)
         persistCurrentQueueSnapshot()
-        return "Saved $cleanTitle"
+        return if (written) "Saved $cleanTitle" else "Changed in Dazz It! only. The file itself is locked."
+    }
+
+    private fun applyEditedTags(edits: Map<String, (LibraryTrack) -> LibraryTrack>) {
+        _uiState.update { state ->
+            fun edited(track: LibraryTrack) = edits[track.id]?.invoke(track) ?: track
+            val queue = state.queue.map(::edited)
+            val upNext = state.upNextQueue.map(::edited)
+            state.copy(
+                queue = queue,
+                activeTrack = state.activeTrack?.let(::edited),
+                upNextQueue = upNext,
+                smartDjUpcoming = upNext,
+                savedTracks = state.savedTracks.map(::edited),
+                metadataConflicts = state.metadataConflicts.filterNot { it.trackId in edits },
+                homePlaylists = SmartAudioEngine.generateHomePlaylists(queue),
+            )
+        }
+        persistCurrentQueueSnapshot()
     }
 
     private fun applyTrackMetadataInMemory(

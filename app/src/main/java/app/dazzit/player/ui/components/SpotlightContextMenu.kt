@@ -32,7 +32,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Build
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Person
@@ -356,7 +356,7 @@ fun buildStandardTrackSpotlightActions(
             SpotlightMenuAction(
                 id = "repair_metadata",
                 label = "Edit Tags",
-                icon = Icons.Outlined.Build,
+                icon = Icons.Outlined.Edit,
                 onClick = { onRepairMetadata(track) },
             ),
         )

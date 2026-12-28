@@ -178,6 +178,7 @@ data class PlayerExtraActions(
     val onOpenExplore: () -> Unit = {},
     val onOpenStats: () -> Unit = {},
     val onOpenDacIt: () -> Unit = {},
+    val onEditTags: (List<LibraryTrack>) -> Unit = {},
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }

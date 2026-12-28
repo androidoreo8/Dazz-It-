@@ -1,0 +1,329 @@
+package app.dazzit.player.ui
+
+import android.app.Application
+import android.content.ContentValues
+import android.content.IntentSender
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import app.dazzit.player.core.FileNaming
+import app.dazzit.player.core.SharedTag
+import app.dazzit.player.core.TagField
+import app.dazzit.player.core.changedTags
+import app.dazzit.player.core.cleanTagInput
+import app.dazzit.player.core.fileNameFor
+import app.dazzit.player.core.sharedTags
+import app.dazzit.player.core.tagEditOf
+import app.dazzit.player.hardware.ArtworkLoader
+import app.dazzit.player.hardware.AudioTagWriter
+import app.dazzit.player.hardware.EmbeddedArtCache
+import app.dazzit.player.hardware.MetadataAndArtResolver
+import app.dazzit.player.hardware.OnlineMetadataCandidate
+import app.dazzit.player.hardware.TagReader
+import app.dazzit.player.hardware.splitGenres
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+
+data class TagEditorState(
+    val tracks: List<LibraryTrack>,
+    val loading: Boolean = true,
+    val original: Map<TagField, SharedTag> = emptyMap(),
+    val typed: Map<TagField, String> = emptyMap(),
+    val cover: ByteArray? = null,
+    val coverUrl: String? = null,
+    val naming: FileNaming = FileNaming.KEEP,
+    val canRename: Boolean = false,
+    val searching: Boolean = false,
+    val matches: List<OnlineMetadataCandidate>? = null,
+    val saving: Boolean = false,
+    val done: Int = 0,
+    val total: Int = 0,
+    val message: String? = null,
+    /** Android's own "allow changes" window, waiting to be shown. */
+    val permission: IntentSender? = null,
+    val needsStoragePermission: Boolean = false,
+    /** Saving carries on after the sheet is closed. It comes back only if something needs an answer. */
+    val hidden: Boolean = false,
+) {
+    val single: Boolean get() = tracks.size == 1
+    val hasChanges: Boolean
+        get() = cover != null || coverUrl != null || naming != FileNaming.KEEP || changedTags(original, typed).isNotEmpty()
+}
+
+/** Only a real file on this phone can be edited. Songs cut from a CUE sheet share one file, so they can't. */
+internal fun LibraryTrack.hasEditableTags(): Boolean =
+    !isReferenceTone && videoId == null && cueStartMs == 0L && cueEndMs == 0L && !id.contains("#cue-") &&
+        uri?.scheme?.lowercase().let { it == "file" || it == "content" }
+
+/** Edits the tags inside the song files themselves, for one song or a whole group. */
+class TagEditorSession internal constructor(
+    private val app: Application,
+    private val scope: CoroutineScope,
+    private val library: () -> DazzitUiState,
+    private val onSaved: (Map<String, (LibraryTrack) -> LibraryTrack>) -> Unit,
+    private val onFinished: (String) -> Unit,
+) {
+    private val _state = MutableStateFlow<TagEditorState?>(null)
+    val state: StateFlow<TagEditorState?> = _state.asStateFlow()
+    private var job: Job? = null
+    private var searchJob: Job? = null
+    private var songTags: Map<String, Map<TagField, String>> = emptyMap()
+    private var waiting: List<LibraryTrack> = emptyList()
+    private var savedSoFar = 0
+
+    fun open(tracks: List<LibraryTrack>) {
+        val editable = tracks.filter { it.hasEditableTags() }.distinctBy { it.uri }
+        if (editable.isEmpty()) {
+            onFinished("Only songs stored on this phone can be edited")
+            return
+        }
+        job?.cancel()
+        searchJob?.cancel()
+        savedSoFar = 0
+        waiting = emptyList()
+        // Android can rename a song in place only when the phone's own music index knows it.
+        val canRename = Build.VERSION.SDK_INT >= 29 && editable.all { it.uri?.authority == MediaStore.AUTHORITY }
+        _state.value = TagEditorState(editable, canRename = canRename)
+        job = scope.launch(Dispatchers.IO) {
+            val read = editable.associate { track ->
+                ensureActive()
+                track.id to TagReader.read(app, track)
+            }
+            songTags = read
+            val shared = sharedTags(read.values.toList())
+            _state.update { it?.copy(loading = false, original = shared, typed = shared.mapValues { (_, tag) -> tag.value }) }
+        }
+    }
+
+    fun close() {
+        if (_state.value?.saving == true) {
+            _state.update { it?.copy(hidden = true) }
+            return
+        }
+        job?.cancel()
+        searchJob?.cancel()
+        _state.value = null
+    }
+
+    fun type(field: TagField, text: String) {
+        _state.update { it?.copy(typed = it.typed + (field to cleanTagInput(field, text)), message = null) }
+    }
+
+    fun setNaming(naming: FileNaming) {
+        _state.update { it?.copy(naming = naming) }
+    }
+
+    fun pickCover(uri: Uri) {
+        scope.launch(Dispatchers.IO) {
+            val bytes = runCatching { coverFrom(uri) }.getOrNull()
+            _state.update {
+                if (bytes == null) it?.copy(message = "Can't read that picture") else it?.copy(cover = bytes, coverUrl = null, message = null)
+            }
+        }
+    }
+
+    fun search() {
+        val now = _state.value ?: return
+        searchJob?.cancel()
+        _state.update { it?.copy(searching = true, matches = null) }
+        searchJob = scope.launch(Dispatchers.IO) {
+            val lead = now.tracks.first()
+            val found = runCatching {
+                MetadataAndArtResolver.searchOnlineMetadata(
+                    title = if (now.single) now.typed[TagField.TITLE].orEmpty() else "",
+                    artist = now.typed[TagField.ARTIST].orEmpty().ifEmpty { lead.albumArtist.ifEmpty { lead.artist } },
+                    album = now.typed[TagField.ALBUM].orEmpty().ifEmpty { lead.album },
+                    limit = 10,
+                )
+            }.getOrDefault(emptyList())
+            ensureActive()
+            _state.update { it?.copy(searching = false, matches = found) }
+        }
+    }
+
+    fun stopSearch() {
+        searchJob?.cancel()
+        _state.update { it?.copy(searching = false) }
+    }
+
+    /** One song takes everything from the match. A group takes only the album and its cover. */
+    fun use(match: OnlineMetadataCandidate) {
+        _state.update { now ->
+            now ?: return@update null
+            val filled = buildMap {
+                if (match.album.isNotBlank()) put(TagField.ALBUM, match.album)
+                if (now.single) {
+                    if (match.title.isNotBlank()) put(TagField.TITLE, match.title)
+                    if (match.artist.isNotBlank()) put(TagField.ARTIST, match.artist)
+                }
+            }
+            now.copy(typed = now.typed + filled, cover = null, coverUrl = match.artworkUrl ?: now.coverUrl, message = null)
+        }
+    }
+
+    fun save() {
+        val now = _state.value ?: return
+        if (now.saving || now.loading) return
+        if (!now.hasChanges) {
+            close()
+            return
+        }
+        savedSoFar = 0
+        write(now.tracks)
+    }
+
+    /** Called with the answer to Android's permission window. */
+    fun onPermission(granted: Boolean) {
+        val pending = waiting
+        waiting = emptyList()
+        _state.update { it?.copy(permission = null, needsStoragePermission = false) }
+        if (granted && pending.isNotEmpty()) write(pending)
+        else _state.update { it?.copy(message = "Nothing changed. Android needs your permission to edit these songs.") }
+    }
+
+    fun permissionShown() {
+        _state.update { it?.copy(permission = null, needsStoragePermission = false) }
+    }
+
+    private fun write(targets: List<LibraryTrack>) {
+        val now = _state.value ?: return
+        val changes = changedTags(now.original, now.typed)
+        _state.update { it?.copy(saving = true, done = 0, total = targets.size, message = null) }
+        job = scope.launch(Dispatchers.IO) {
+            val cover = now.cover ?: now.coverUrl?.takeUnless { library().localOnly }?.let { url ->
+                runCatching { MetadataAndArtResolver.downloadArtworkBytes(url)?.let(::normalCover) }.getOrNull()
+            }
+            val edit = tagEditOf(changes, cover)
+            val saved = LinkedHashMap<String, (LibraryTrack) -> LibraryTrack>()
+            val blocked = mutableListOf<LibraryTrack>()
+            var recoverable: IntentSender? = null
+            var problem: String? = null
+            for (track in targets) {
+                val uri = track.uri ?: continue
+                val live = library()
+                if (live.activeTrack?.uri == uri && uri.scheme != "file") {
+                    problem = "“${track.title}” is loaded in the player. Play something else, then save again."
+                } else {
+                    val result = AudioTagWriter.writeTags(app, uri, edit)
+                    when {
+                        result.needsPermission -> {
+                            blocked += track
+                            if (recoverable == null) recoverable = result.recoverableIntent
+                        }
+                        !result.succeeded -> problem = "${track.title}: ${result.message}"
+                        else -> {
+                            if (cover != null) {
+                                MetadataAndArtResolver.writeArtworkOverride(app, uri, cover)
+                                ArtworkLoader.invalidateUri(app, uri)
+                                EmbeddedArtCache.invalidateUri(uri)
+                            }
+                            when (rename(track, songTags[track.id].orEmpty() + changes, now.naming)) {
+                                Renamed.NEEDS_PERMISSION -> blocked += track
+                                Renamed.FAILED -> problem = "Tags saved, but “${track.title}” couldn't be renamed"
+                                Renamed.OK -> Unit
+                            }
+                            saved[track.id] = { it.withTags(changes) }
+                        }
+                    }
+                }
+                _state.update { it?.copy(done = it.done + 1) }
+            }
+            if (saved.isNotEmpty()) onSaved(saved)
+            val stillBlocked = blocked.map { it.id }.toSet()
+            savedSoFar += saved.keys.count { it !in stillBlocked }
+            finish(blocked, recoverable, problem)
+        }
+    }
+
+    private fun finish(blocked: List<LibraryTrack>, recoverable: IntentSender?, problem: String?) {
+        val uris = blocked.mapNotNull { it.uri }
+        val ask = if (Build.VERSION.SDK_INT >= 30) AudioTagWriter.writePermissionRequest(app, uris) else recoverable
+        val storage = blocked.isNotEmpty() && Build.VERSION.SDK_INT <= 28 && uris.all { it.authority == MediaStore.AUTHORITY }
+        when {
+            blocked.isNotEmpty() && (ask != null || storage) -> {
+                waiting = blocked
+                _state.update {
+                    it?.copy(saving = false, hidden = false, permission = ask, needsStoragePermission = storage, message = problem)
+                }
+            }
+            blocked.isNotEmpty() -> _state.update {
+                it?.copy(
+                    saving = false, hidden = false,
+                    message = "This folder is read-only for Dazz It!. Add it again in Settings to allow editing.",
+                )
+            }
+            problem != null -> _state.update { it?.copy(saving = false, hidden = false, message = problem) }
+            else -> {
+                _state.value = null
+                onFinished(if (savedSoFar == 1) "Tags saved" else "Tags saved in $savedSoFar songs")
+            }
+        }
+    }
+
+    private enum class Renamed { OK, NEEDS_PERMISSION, FAILED }
+
+    private fun rename(track: LibraryTrack, tags: Map<TagField, String>, naming: FileNaming): Renamed {
+        val uri = track.uri ?: return Renamed.OK
+        if (naming == FileNaming.KEEP || Build.VERSION.SDK_INT < 29 || uri.authority != MediaStore.AUTHORITY) return Renamed.OK
+        val resolver = app.contentResolver
+        return try {
+            val current = resolver.query(uri, arrayOf(MediaStore.MediaColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: return Renamed.FAILED
+            val name = fileNameFor(naming, tags, current) ?: return Renamed.OK
+            val values = ContentValues().apply { put(MediaStore.MediaColumns.DISPLAY_NAME, name) }
+            if (resolver.update(uri, values, null, null) > 0) Renamed.OK else Renamed.FAILED
+        } catch (_: SecurityException) {
+            Renamed.NEEDS_PERMISSION
+        } catch (_: Exception) {
+            Renamed.FAILED
+        }
+    }
+
+    private fun coverFrom(uri: Uri): ByteArray? =
+        app.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.let(::normalCover)
+
+    /** Other players expect a JPEG or PNG of a sensible size inside a song. */
+    private fun normalCover(bytes: ByteArray): ByteArray? {
+        val jpeg = bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
+        val png = bytes.size > 3 && bytes[0] == 0x89.toByte() && bytes[1] == 'P'.code.toByte()
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, size)
+        val longest = maxOf(size.outWidth, size.outHeight)
+        if (longest <= 0) return null
+        if ((jpeg || png) && longest <= MAX_COVER_PX && bytes.size <= 2 * 1024 * 1024) return bytes
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = 1
+            while (longest / (inSampleSize * 2) >= MAX_COVER_PX) inSampleSize *= 2
+        }
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
+        val scale = MAX_COVER_PX.toFloat() / maxOf(decoded.width, decoded.height)
+        val fitted = if (scale >= 1f) decoded else Bitmap.createScaledBitmap(
+            decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true,
+        )
+        return ByteArrayOutputStream().also { fitted.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+    }
+
+    private companion object {
+        const val MAX_COVER_PX = 1_600
+    }
+}
+
+internal fun LibraryTrack.withTags(changes: Map<TagField, String>): LibraryTrack = copy(
+    title = changes[TagField.TITLE] ?: title,
+    artist = changes[TagField.ARTIST] ?: artist,
+    album = changes[TagField.ALBUM] ?: album,
+    albumArtist = changes[TagField.ALBUM_ARTIST] ?: albumArtist,
+    genres = changes[TagField.GENRE]?.let(::splitGenres) ?: genres,
+    releaseDate = changes[TagField.YEAR] ?: releaseDate,
+    needsTagFix = needsTagFix && TagField.TITLE !in changes && TagField.ARTIST !in changes && TagField.ALBUM !in changes,
+)

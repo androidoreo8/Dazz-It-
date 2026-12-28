@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.hig.cardVeil
 import android.Manifest
 import android.content.Intent
@@ -12,7 +13,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
@@ -427,37 +427,6 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            var pickedRepairCoverBytes by remember { mutableStateOf<ByteArray?>(null) }
-            val pickRepairCoverImage = rememberLauncherForActivityResult(
-                contract = ActivityResultContracts.PickVisualMedia(),
-            ) { uri ->
-                if (uri != null) {
-                    coroutineScope.launch(Dispatchers.IO) {
-                        val bytes = runCatching {
-                            contentResolver.openInputStream(uri)?.use { stream ->
-                                val out = java.io.ByteArrayOutputStream()
-                                val buf = ByteArray(16 * 1024)
-                                var total = 0
-                                val maxBytes = 8 * 1024 * 1024
-                                while (total < maxBytes) {
-                                    val read = stream.read(buf)
-                                    if (read <= 0) break
-                                    val take = minOf(read, maxBytes - total)
-                                    out.write(buf, 0, take)
-                                    total += take
-                                }
-                                if (out.size() > 0) out.toByteArray() else null
-                            }
-                        }.getOrNull()
-                        if (bytes != null) {
-                            pickedRepairCoverBytes = bytes
-                        } else {
-                            vm.setTransientStatus("Could not read selected image")
-                        }
-                    }
-                }
-            }
-
             var pendingFolderDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
             var pendingStorageDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
 
@@ -682,6 +651,7 @@ class MainActivity : ComponentActivity() {
                 var showFirstLaunchTutorial by remember {
                     mutableStateOf(!app.dazzit.player.ui.components.GesturesTutorialPrefs.hasShown(shellContext))
                 }
+                app.dazzit.player.ui.components.TagEditorHost(vm.tagEditor, online = !uiState.localOnly)
                 if (showFirstLaunchShellPicker && !splashOverlayActive) {
                     app.dazzit.player.ui.components.FirstLaunchShellPickerDialog(
                         currentShell = uiState.settings.appUiShell,
@@ -1012,6 +982,7 @@ class MainActivity : ComponentActivity() {
                                 isPlayerExpanded = false
                                 navController.navigate(DazzWazzItRoute)
                             },
+                            onEditTags = vm.tagEditor::open,
                             onOpenDacIt = {
                                 isPlayerExpanded = false
                                 navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
@@ -1148,13 +1119,6 @@ class MainActivity : ComponentActivity() {
                                         returnToPlayerAfterEq = false
                                         navController.navigate(EqRoute)
                                     },
-                                    pickedRepairCoverBytes = pickedRepairCoverBytes,
-                                    onClearPickedRepairCover = { pickedRepairCoverBytes = null },
-                                    onPickRepairCoverImage = {
-                                        pickRepairCoverImage.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
-                                    },
                                     pendingLibraryJump = pendingLibraryJump,
                                     onConsumePendingLibraryJump = { pendingLibraryJump = null },
                                 )
@@ -1175,13 +1139,6 @@ class MainActivity : ComponentActivity() {
                                     onAddFolder = ::launchAddFolder,
                                     onScanAllStorage = ::launchScanAllStorage,
                                     onPickCustomUiSound = { pickCustomUiSound.launch(arrayOf("audio/*")) },
-                                    pickedRepairCoverBytes = pickedRepairCoverBytes,
-                                    onClearPickedRepairCover = { pickedRepairCoverBytes = null },
-                                    onPickRepairCoverImage = {
-                                        pickRepairCoverImage.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
-                                        )
-                                    },
                                     onOpenEq = {
                                         returnToPlayerAfterEq = false
                                         navController.navigate(EqRoute)
@@ -2104,9 +2061,6 @@ private fun renderLibraryScreen(
     onImportPlaylist: () -> Unit,
     onExportPlaylist: (String, List<LibraryTrack>, PlaylistFormat) -> Unit,
     onOpenEq: () -> Unit,
-    pickedRepairCoverBytes: ByteArray?,
-    onClearPickedRepairCover: () -> Unit,
-    onPickRepairCoverImage: () -> Unit,
     pendingLibraryJump: Pair<LibraryCategory, String>?,
     onConsumePendingLibraryJump: () -> Unit,
 ) {
@@ -2140,12 +2094,6 @@ private fun renderLibraryScreen(
         onExportPlaylist = onExportPlaylist,
         onNavigateEq = onOpenEq,
         onNavigateProbe = { navController.navigate(ProbeRoute) },
-        pickedRepairCoverBytes = pickedRepairCoverBytes,
-        onClearPickedRepairCover = onClearPickedRepairCover,
-        onPickRepairCoverImage = onPickRepairCoverImage,
-        onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
-        onClearRepairSearchResults = vm::clearRepairSearchResults,
-        onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
         onSelectSortBy = vm::setLibrarySortBy,
         pendingLibraryJump = pendingLibraryJump,
         onConsumePendingLibraryJump = onConsumePendingLibraryJump,
@@ -2185,9 +2133,6 @@ private fun renderSettingsScreen(
     onAddFolder: (LibraryScanDepth) -> Unit,
     onScanAllStorage: (LibraryScanDepth) -> Unit,
     onPickCustomUiSound: () -> Unit,
-    pickedRepairCoverBytes: ByteArray?,
-    onClearPickedRepairCover: () -> Unit,
-    onPickRepairCoverImage: () -> Unit,
     onOpenEq: () -> Unit,
     onOpenEditPlayerLayout: () -> Unit,
 ) {
@@ -2293,12 +2238,6 @@ private fun renderSettingsScreen(
         onRejectDuplicateGroup = vm::rejectDuplicateGroup,
         onMassCleanPotentialDuplicates = vm::massCleanPotentialDuplicates,
         onMassRejectPotentialDuplicates = vm::massRejectPotentialDuplicates,
-        pickedRepairCoverBytes = pickedRepairCoverBytes,
-        onClearPickedRepairCover = onClearPickedRepairCover,
-        onPickRepairCoverImage = onPickRepairCoverImage,
-        onSearchRepairMetadata = vm::searchOnlineMetadataForRepair,
-        onClearRepairSearchResults = vm::clearRepairSearchResults,
-        onApplyRepairMetadataAndCover = vm::applyRepairMetadataAndCover,
         onStartBatchEnrich = vm::startBatchEnrichMatchedSongs,
         onCancelBatchEnrich = vm::cancelBatchEnrich,
         onShowTransientStatus = vm::setTransientStatus,

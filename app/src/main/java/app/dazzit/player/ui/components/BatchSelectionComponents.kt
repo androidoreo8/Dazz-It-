@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hasEditableTags
+import androidx.compose.material.icons.outlined.Edit
 import app.dazzit.player.ui.hig.cardVeil
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -733,6 +735,22 @@ fun BatchActionPopupHost(
                                 selectionState.clear()
                             },
                             modifier = Modifier.weight(1f),
+                        )
+                    }
+                    val editable = remember(selectedTracks) { selectedTracks.filter { it.hasEditableTags() } }
+                    if (editable.isNotEmpty()) {
+                        val editTags = app.dazzit.player.ui.screens.LocalPlayerExtraActions.current.onEditTags
+                        BatchCommandTile(
+                            title = "Edit Tags",
+                            subtitle = if (editable.size == 1) "1 song" else "${editable.size} songs",
+                            icon = Icons.Outlined.Edit,
+                            accent = MaterialTheme.colorScheme.secondary,
+                            testTag = "batch_action_edit_tags",
+                            onClick = {
+                                editTags(editable)
+                                selectionState.clear()
+                            },
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

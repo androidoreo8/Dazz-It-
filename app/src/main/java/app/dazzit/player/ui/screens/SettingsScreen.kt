@@ -359,19 +359,6 @@ fun SettingsScreen(
     onRejectDuplicateGroup: (String) -> Unit = {},
     onMassCleanPotentialDuplicates: () -> Unit = {},
     onMassRejectPotentialDuplicates: () -> Unit = {},
-    pickedRepairCoverBytes: ByteArray? = null,
-    onClearPickedRepairCover: () -> Unit = {},
-    onPickRepairCoverImage: () -> Unit = {},
-    onSearchRepairMetadata: (String, String, String) -> Unit = { _, _, _ -> },
-    onClearRepairSearchResults: () -> Unit = {},
-    onApplyRepairMetadataAndCover: (
-        LibraryTrack,
-        String,
-        String,
-        String,
-        ByteArray?,
-        String?,
-    ) -> Unit = { _, _, _, _, _, _ -> },
     onStartBatchEnrich: (Boolean, Boolean, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     onCancelBatchEnrich: () -> Unit = {},
     onShowTransientStatus: (String) -> Unit = {},
@@ -440,7 +427,7 @@ fun SettingsScreen(
     var showDuplicatesSheet by remember { mutableStateOf(false) }
     var showBatchEnrichSheet by remember { mutableStateOf(false) }
     var showDixxitSheet by remember { mutableStateOf(false) }
-    var editingRepairTrack by remember { mutableStateOf<LibraryTrack?>(null) }
+    val editTags = LocalPlayerExtraActions.current.onEditTags
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val activeCategory = uiState.settings.lastSettingsCategory
@@ -2837,11 +2824,7 @@ fun SettingsScreen(
             onScan = onScanMetadataConflicts,
             onApprove = onApproveMetadataConflict,
             onReject = onRejectMetadataConflict,
-            onRepair = { track ->
-                onClearPickedRepairCover()
-                onClearRepairSearchResults()
-                editingRepairTrack = track
-            },
+            onRepair = { track -> editTags(listOf(track)) },
             onMassApprove = onMassApproveMetadataConflicts,
             onMassReject = onMassRejectMetadataConflicts,
             onDismiss = { showConflictsSheet = false },
@@ -2855,11 +2838,7 @@ fun SettingsScreen(
             onScan = onScanPotentialDuplicates,
             onKeepCopy = onApproveDuplicateGroup,
             onRejectGroup = onRejectDuplicateGroup,
-            onRepairTrack = { track ->
-                onClearPickedRepairCover()
-                onClearRepairSearchResults()
-                editingRepairTrack = track
-            },
+            onRepairTrack = { track -> editTags(listOf(track)) },
             onMassClean = onMassCleanPotentialDuplicates,
             onMassReject = onMassRejectPotentialDuplicates,
             onDismiss = { showDuplicatesSheet = false },
@@ -2889,36 +2868,6 @@ fun SettingsScreen(
             song1 = song1,
             song2 = song2,
             onDismiss = { showDixxitSheet = false },
-        )
-    }
-
-    val repairTrack = editingRepairTrack
-    if (repairTrack != null) {
-        CoverAndMetadataRepairSheet(
-            track = repairTrack,
-            pickedLocalImageBytes = pickedRepairCoverBytes,
-            searchResults = uiState.repairSearchResults,
-            isSearching = uiState.isSearchingRepairMetadata,
-            onPickLocalImage = onPickRepairCoverImage,
-            onSearchOnline = onSearchRepairMetadata,
-            onApply = { newTitle, newArtist, newAlbum, localBytes, onlineUrl ->
-                onApplyRepairMetadataAndCover(
-                    repairTrack,
-                    newTitle,
-                    newArtist,
-                    newAlbum,
-                    localBytes,
-                    onlineUrl,
-                )
-                onClearPickedRepairCover()
-                onClearRepairSearchResults()
-                editingRepairTrack = null
-            },
-            onDismiss = {
-                onClearPickedRepairCover()
-                onClearRepairSearchResults()
-                editingRepairTrack = null
-            },
         )
     }
 }

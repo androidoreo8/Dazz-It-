@@ -66,6 +66,7 @@ import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hasEditableTags
 import app.dazzit.player.ui.components.AudioCodecLogoBadge
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionCheckBadge
@@ -159,6 +160,11 @@ fun AlbumDetailScreen(
             playCountsById = uiState.playCountsById,
             query = albumTitle,
         )
+    }
+    // Renaming the album moves its songs to a page of their own, so this one has nothing left to show.
+    var hadTracks by remember { mutableStateOf(false) }
+    LaunchedEffect(tracks.isEmpty()) {
+        if (tracks.isNotEmpty()) hadTracks = true else if (hadTracks) onBack()
     }
     val lead = tracks.firstOrNull()
     val effectiveArtist = artistName.ifBlank { lead?.artist.orEmpty() }
@@ -316,7 +322,8 @@ fun AlbumDetailScreen(
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
-                                var showTagEditor by remember { mutableStateOf(false) }
+                                val editTags = LocalPlayerExtraActions.current.onEditTags
+                                val canEditTags = remember(tracks) { tracks.any { it.hasEditableTags() } }
                                 Surface(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
@@ -327,7 +334,8 @@ fun AlbumDetailScreen(
                                     ),
                                 ) {
                                     IconButton(
-                                        onClick = { showTagEditor = true },
+                                        onClick = { editTags(tracks) },
+                                        enabled = canEditTags,
                                         modifier = Modifier.testTag("album_edit_tags_btn"),
                                     ) {
                                         Icon(
@@ -336,15 +344,6 @@ fun AlbumDetailScreen(
                                             tint = MaterialTheme.colorScheme.onSurface,
                                         )
                                     }
-                                }
-                                if (showTagEditor) {
-                                    app.dazzit.player.ui.components.AlbumTagEditorSheet(
-                                        albumKey = "${lead?.artist.orEmpty()}::${lead?.album.orEmpty()}",
-                                        initialTitle = lead?.album.orEmpty(),
-                                        initialArtist = lead?.artist.orEmpty(),
-                                        onSaved = {},
-                                        onDismiss = { showTagEditor = false },
-                                    )
                                 }
                             }
 

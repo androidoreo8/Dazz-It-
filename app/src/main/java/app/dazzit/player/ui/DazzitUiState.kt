@@ -172,8 +172,6 @@ data class DazzitUiState(
     val isScanningConflicts: Boolean = false,
     val potentialDuplicates: List<DuplicateGroup> = emptyList(),
     val isScanningDuplicates: Boolean = false,
-    val repairSearchResults: List<OnlineMetadataCandidate> = emptyList(),
-    val isSearchingRepairMetadata: Boolean = false,
     val batchEnrichProgress: BatchEnrichProgress? = null,
     val isStartupReady: Boolean = false,
     val previousNavTab: PrimaryNavTab? = null,
