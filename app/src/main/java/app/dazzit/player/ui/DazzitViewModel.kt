@@ -4283,6 +4283,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     private fun syncSystemStreamVolume() {
+        if (audioManager.isVolumeFixed) return
         val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val cur = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
         val vol01 = (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
@@ -4302,7 +4303,20 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             _uiState.update { it.copy(transientStatus = "Native DSD stopped. Use DAC volume.") }
         }
         val prevVol = state.volume
-        val clamped = volume01.coerceIn(0f, 1f)
+        val requested = volume01.coerceIn(0f, 1f)
+        val direct = state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT
+        val clamped = if (direct || audioManager.isVolumeFixed) requested else {
+            val stream = AudioManager.STREAM_MUSIC
+            val max = audioManager.getStreamMaxVolume(stream).coerceAtLeast(1)
+            val step = app.dazzit.player.hardware.mediaVolumeStep(requested, max)
+            // Read back Android's actual step: safe-volume limits can reject a change.
+            try {
+                if (audioManager.getStreamVolume(stream) != step) audioManager.setStreamVolume(stream, step, 0)
+            } catch (_: SecurityException) {
+                _uiState.update { it.copy(transientStatus = "Use the device volume keys.") }
+            }
+            audioManager.getStreamVolume(stream).coerceIn(0, max).toFloat() / max
+        }
         localEngine.setVolume(clamped)
         _uiState.update { it.copy(volume = clamped) }
         val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())

@@ -390,7 +390,11 @@ class LocalAudioEngine(
     }
 
     /** The level a DAC without its own volume control should get. */
-    fun softwareGain(): Float = volumeRef.get() * duckGainTargetRef.get()
+    fun softwareGain(): Float = playbackGain(volumeRef.get(), duckGainTargetRef.get(), appliesSystemVolume = false)
+
+    // Query once, outside the render loop. Fixed-volume devices need the in-app level.
+    private val systemControlsLevel = !audioManager.isVolumeFixed
+    private fun managedGain() = playbackGain(volumeRef.get(), duckGainTargetRef.get(), systemControlsLevel)
 
     fun setDuckGain(gain01: Float) {
         duckGainTargetRef.set(gain01.coerceIn(0.15f, 1.0f))
@@ -871,7 +875,7 @@ class LocalAudioEngine(
                 var mixCachedStem: app.dazzit.player.core.VocalStemPreRenderer.CachedOutroStem? = null
                 var mixSkippedNativeRateReported = false
                 var mixHandedOver = false
-                var currentSmoothedGain = if (effFadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
+                var currentSmoothedGain = if (effFadeInMs > 0L) 0.05f else managedGain()
                 var playedFrames = 0L
                 var seekHeadBaseFrames = 0L
 
@@ -1066,7 +1070,7 @@ class LocalAudioEngine(
                     } else {
                         1f
                     }
-                    val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                    val targetGain = managedGain() * fadeInEnv
                     val gainActive = currentSmoothedGain < 0.999f || targetGain < 0.999f
                     if (gainActive) {
                         for (i in floatSamples.indices) {
@@ -1374,7 +1378,7 @@ class LocalAudioEngine(
                                     if (resolvedUsbSink != null && resolvedUsbSink.isNativeTransportActive) {
                                         resolvedUsbSink.closeQuietly()
                                         // Smoothly reset AudioTrack gain on Direct USB -> Android handoff to avoid volume jumps
-                                        currentSmoothedGain = volumeRef.get() * duckGainTargetRef.get()
+                                        currentSmoothedGain = managedGain()
                                         onUsbFallback("Direct USB unavailable for decoded format — using AudioTrack")
                                         activeBitPerfectReported = null
                                     }
@@ -1879,7 +1883,7 @@ class LocalAudioEngine(
             val effects = PcmEffects()
             var lastRate = sampleRate
             var playedFrames = 0L
-            var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
+            var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else managedGain()
             var lastPosEmitMs = 0L
             val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
 
@@ -1932,7 +1936,7 @@ class LocalAudioEngine(
                 } else {
                     1f
                 }
-                val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                val targetGain = managedGain() * fadeInEnv
                 if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
                     for (i in floatSamples.indices) {
                         currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
@@ -2031,7 +2035,7 @@ class LocalAudioEngine(
             var lastPosReport = -1L
             var lastStatsReport = 0L
             var activeModeIsDop: Boolean? = null
-            var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else volumeRef.get() * duckGainTargetRef.get()
+            var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else managedGain()
             var playedDecimFrames = 0L
 
             fun buildTrack(sr: Int, enc: Int): AudioTrack {
@@ -2224,7 +2228,7 @@ class LocalAudioEngine(
                     val fadeInEnv = if (fadeInMs > 0L && playedDecimFrames < fadeInFrames) {
                         (playedDecimFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
                     } else 1f
-                    val targetGain = volumeRef.get() * duckGainTargetRef.get() * fadeInEnv
+                    val targetGain = managedGain() * fadeInEnv
                     if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
                         for (i in floatSamples.indices) {
                             currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f

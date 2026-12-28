@@ -28,7 +28,7 @@
 | Next | Music server browser | Started on `next/148-servers`, never built. Rules are in STATUS.md |
 | Next | Small animations and interface sounds | Started on `next/148-motion`, never built. Rules are in STATUS.md |
 | Next | Google Cast | Not assessed. Only UPnP / DLNA speakers work now |
-| Open | Phone volume counted twice | On normal (non-exclusive) output the app lowers its own level to match the phone volume, so quiet settings are quieter than they should be. Changing it makes playback louder at the same phone volume, so ask the owner first |
+| Hardware check | Phone volume counted twice | Owner approved the correction for build 150. Begin at low volume and verify Android media steps, ducking and USB fallback. |
 
 ## Existing Overlap (Already in Dazz It!)
 Hinged top-loading CD and tray players, adaptive layouts, multiple lyric sources, word timing, spectrogram, ABX, and listening recaps already have counterparts. Offline stream downloads and Performance Mode exist. Network-share downloads and dedicated battery-saving behavior need separate checks. Removing a TIDAL source adds no capability.

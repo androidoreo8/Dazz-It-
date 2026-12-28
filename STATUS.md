@@ -2,7 +2,9 @@
 
 ## v1.0.16-nightly.9 (150) — candidate
 
-Lyrics animation settings include replayable Rise and glow, Shimmer sweep, Word lift and Plain sweep previews. Dazzle Flow and Spotlight animate words within fixed line breaks. Check word timing, line-only timing, reduced motion and playback on hardware. Normal Android output gain is unchanged.
+Owner approved the Android volume correction and completion of the remaining Android backlog before beta. Managed PCM, single-deck playback and DSD converted to PCM now leave media volume to Android. Player sliders use confirmed system steps. Direct USB app gain, fixed-volume devices, ducking and fades keep their gain controls. Start low: the same Android step may sound louder. Check hardware volume keys, speaker/headphone changes, Direct USB and fallback on device.
+
+Lyrics animation settings include replayable Rise and glow, Shimmer sweep, Word lift and Plain sweep previews. Dazzle Flow and Spotlight animate words within fixed line breaks. Check word timing, line-only timing, reduced motion and playback on hardware.
 
 Split landscape players use equal halves, center mini lyrics over the left stage, and show the selected full lyrics on the right during control fade when lyrics are available. Transport spacing accounts for Queue, Mode, Play and navigation. Verify narrow layouts, tap to restore, and full-screen exceptions on device.
 
