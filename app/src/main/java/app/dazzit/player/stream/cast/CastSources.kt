@@ -193,7 +193,7 @@ internal object CastSources {
         val served = UpnpProtocol.mimeType("", first.type)
         val type = if (served.startsWith("audio/")) served else codecMime(track) ?: served
         return object : CastSource {
-            override val length = total
+            override val length: Long = total
             override val mime = type
             override val fileName = "track." + track.codec.name.lowercase(Locale.US)
 
