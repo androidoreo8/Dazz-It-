@@ -1213,6 +1213,9 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            item(key = "grp_secure_dns") {
+                                SecureDnsSettings(vm = playerModel())
+                            }
                         }
 
                         SettingsCategory.AUDIO_DAC -> {
@@ -1517,6 +1520,9 @@ fun SettingsScreen(
                                         FactLine("USB Alt Setting", alt)
                                     }
                                 }
+                            }
+                            item(key = "grp_cast_speakers") {
+                                app.dazzit.player.ui.components.CastSpeakerSection(vm = playerModel())
                             }
                         }
 

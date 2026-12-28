@@ -19,7 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 internal fun connect(url: String): HttpURLConnection {
     require(URL(url).protocol == "https")
-    return (URL(url).openConnection() as HttpURLConnection).apply {
+    return app.dazzit.player.net.openHttp(URL(url)).apply {
         connectTimeout = 4500
         readTimeout = 10000
         setRequestProperty("Connection", "keep-alive")

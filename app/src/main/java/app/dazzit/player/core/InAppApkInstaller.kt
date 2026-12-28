@@ -35,6 +35,7 @@ object InAppApkInstaller {
     // Dedicated HTTP/2 OkHttp client for fast CDN APK downloads
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .dns(app.dazzit.player.net.SecureDns)
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)

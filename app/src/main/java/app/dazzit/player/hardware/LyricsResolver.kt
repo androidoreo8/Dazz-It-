@@ -1550,7 +1550,7 @@ object LyricsResolver {
     private fun httpGet(urlStr: String): String? {
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            conn = app.dazzit.player.net.openHttp(URL(urlStr)).apply {
                 requestMethod = "GET"
                 connectTimeout = 4000
                 readTimeout = 6000

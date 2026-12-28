@@ -1,0 +1,119 @@
+package app.dazzit.player.stream.cast
+
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.Socket
+import java.net.URL
+
+class CastMediaServerTest {
+    private val content = "0123456789"
+    private val source = object : CastSource {
+        override val length = content.length.toLong()
+        override val mime = "audio/flac"
+        override val fileName = "My Song.flac"
+
+        override fun open(offset: Long): InputStream =
+            ByteArrayInputStream(content.toByteArray(), offset.toInt(), content.length - offset.toInt())
+    }
+    private val server = CastMediaServer(InetAddress.getByName("127.0.0.1"))
+
+    @After
+    fun close() = server.close()
+
+    private fun request(url: URL, method: String = "GET", path: String = url.path, range: String? = null): String =
+        Socket(url.host, url.port).use { socket ->
+            socket.soTimeout = 5_000
+            val header = range?.let { "Range: $it\r\n" }.orEmpty()
+            socket.getOutputStream().write("$method $path HTTP/1.1\r\nHost: x\r\n$header\r\n".toByteArray())
+            socket.getInputStream().readBytes().toString(Charsets.ISO_8859_1)
+        }
+
+    private fun body(reply: String) = reply.substringAfter("\r\n\r\n")
+
+    @Test
+    fun parsesRanges() {
+        assertEquals(ByteRange.Whole, ByteRange.parse(null, 10))
+        assertEquals(ByteRange.Part(2, 5), ByteRange.parse("bytes=2-5", 10))
+        assertEquals(ByteRange.Part(7, 9), ByteRange.parse("bytes=7-", 10))
+        assertEquals(ByteRange.Part(6, 9), ByteRange.parse("bytes=-4", 10))
+        assertEquals(ByteRange.Part(0, 9), ByteRange.parse("bytes=-400", 10))
+        assertEquals(ByteRange.Part(8, 9), ByteRange.parse("bytes=8-100", 10))
+    }
+
+    @Test
+    fun handlesInvalidRanges() {
+        assertEquals(ByteRange.Unsatisfiable, ByteRange.parse("bytes=10-", 10))
+        assertEquals(ByteRange.Unsatisfiable, ByteRange.parse("bytes=-0", 10))
+        for (header in listOf("bytes=5-2", "bytes=-", "bytes=a-b", "items=0-1", "bytes=0-1,3-4",
+            "bytes=99999999999999999999-")) {
+            assertEquals(header, ByteRange.Whole, ByteRange.parse(header, 10))
+        }
+    }
+
+    @Test
+    fun servesTheWholeItemAndParts() {
+        val url = URL(server.publish(source))
+        assertTrue(Regex("/[0-9a-f]{32}/track\\.flac").matches(url.path))
+
+        val whole = request(url)
+        assertTrue(whole.startsWith("HTTP/1.1 200 OK\r\n"))
+        assertTrue("Content-Type: audio/flac\r\n" in whole)
+        assertTrue("Content-Length: 10\r\n" in whole)
+        assertTrue("Accept-Ranges: bytes\r\n" in whole)
+        assertEquals(content, body(whole))
+
+        val part = request(url, range = "bytes=2-5")
+        assertTrue(part.startsWith("HTTP/1.1 206 Partial Content\r\n"))
+        assertTrue("Content-Range: bytes 2-5/10\r\n" in part)
+        assertEquals("2345", body(part))
+
+        val past = request(url, range = "bytes=50-")
+        assertTrue(past.startsWith("HTTP/1.1 416 "))
+        assertTrue("Content-Range: bytes */10\r\n" in past)
+    }
+
+    @Test
+    fun headSendsNoBodyAndWritesAreRefused() {
+        val url = URL(server.publish(source))
+        val head = request(url, "HEAD")
+        assertTrue(head.startsWith("HTTP/1.1 200 OK\r\n"))
+        assertTrue("Content-Length: 10\r\n" in head)
+        assertEquals("", body(head))
+        assertTrue(request(url, "POST").startsWith("HTTP/1.1 405 "))
+        assertTrue(request(url, "DELETE").startsWith("HTTP/1.1 405 "))
+    }
+
+    @Test
+    fun rejectsEveryOtherPath() {
+        val url = URL(server.publish(source))
+        val token = url.path.split('/')[1]
+        val wrong = listOf(
+            "/", "/track.flac", "/$token", "/$token/", "/$token/My%20Song.flac",
+            "/$token/track.flac/..", "/$token/../track.flac", "${url.path}?x=1",
+            "/" + "0".repeat(32) + "/track.flac",
+        )
+        for (path in wrong) assertTrue(path, request(url, path = path).startsWith("HTTP/1.1 404 "))
+    }
+
+    @Test
+    fun publishingAgainRetiresTheOldAddress() {
+        val first = URL(server.publish(source))
+        val second = URL(server.publish(source))
+        assertTrue(request(second, path = first.path).startsWith("HTTP/1.1 404 "))
+        assertTrue(request(second).startsWith("HTTP/1.1 200 "))
+    }
+
+    @Test
+    fun speakerClientCanStreamFromAnOffset() {
+        val url = URL(server.publish(source))
+        val reply = LanHttp.stream(url, mapOf("Range" to "bytes=6-"))
+        assertEquals(206, reply.status)
+        assertEquals("bytes 6-9/10", reply.headers["content-range"])
+        assertEquals("6789", reply.body.use { it.readBytes().toString(Charsets.UTF_8) })
+    }
+}

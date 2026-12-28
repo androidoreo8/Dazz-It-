@@ -127,6 +127,7 @@ fun OutputCastWidditSheet(
     streamBusy: Boolean = false,
     stopStream: () -> Unit = {},
     offlineContent: @Composable () -> Unit = {},
+    speakerContent: @Composable () -> Unit = {},
     onSelectedOutputDevice: (AudioOutputEndpoint) -> Unit = {},
     widditDisplayName: String = "",
     onSaveWidditDisplayName: (String) -> Unit = {},
@@ -300,6 +301,7 @@ fun OutputCastWidditSheet(
                 }
 
                 OutputHubTab.CAST -> {
+                    speakerContent()
                     CastRoutesSection(
                         routes = castRoutes,
                         onSelectRoute = { route ->

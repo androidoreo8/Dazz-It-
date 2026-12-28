@@ -45,6 +45,8 @@ data class DnsOverHttpsConfig(
     val enabled: Boolean = false,
     val preset: DnsOverHttpsPreset = DnsOverHttpsPreset.CLOUDFLARE,
     val customUrl: String = "",
+    /** Optional IP addresses of a custom server, separated by commas or spaces. */
+    val customBootstrap: String = "",
 ) {
     /**
      * Returns the normalized active HTTPS DoH endpoint URL when enabled and valid,
@@ -58,8 +60,13 @@ data class DnsOverHttpsConfig(
         }
     }
 
-    /** Returns bootstrap IP literals for the active preset, or empty when disabled or custom. */
-    fun bootstrapIps(): List<String> = if (enabled) preset.bootstrapIps else emptyList()
+    /** Returns bootstrap IP literals for the active server, or empty when disabled or not given. */
+    fun bootstrapIps(): List<String> = when {
+        !enabled -> emptyList()
+        preset == DnsOverHttpsPreset.CUSTOM ->
+            customBootstrap.split(',', ' ', ';').filter { app.dazzit.player.net.LanHosts.isIpLiteral(it) }
+        else -> preset.bootstrapIps
+    }
 
     /** `true` when disabled, using a built-in preset, or using a valid custom HTTPS endpoint. */
     fun isValid(): Boolean = !enabled || resolvedEndpointOrNull() != null

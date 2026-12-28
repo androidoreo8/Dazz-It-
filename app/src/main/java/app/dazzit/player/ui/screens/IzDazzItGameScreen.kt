@@ -197,6 +197,7 @@ private val PUBLIC_DB_QUERIES = listOf(
 
 private val quizHttpClient by lazy {
     OkHttpClient.Builder()
+        .dns(app.dazzit.player.net.SecureDns)
         .connectTimeout(7, TimeUnit.SECONDS)
         .readTimeout(7, TimeUnit.SECONDS)
         .build()

@@ -118,7 +118,7 @@ object VocalStemPackStore {
         target.parentFile?.mkdirs()
         val tmp = File(target.parentFile, "$MODEL_FILE.part")
         return@withContext runCatching {
-            val conn = (URL(cleanUrl).openConnection() as HttpURLConnection).apply {
+            val conn = app.dazzit.player.net.openHttp(URL(cleanUrl)).apply {
                 connectTimeout = 15_000
                 readTimeout = 30_000
                 instanceFollowRedirects = true
