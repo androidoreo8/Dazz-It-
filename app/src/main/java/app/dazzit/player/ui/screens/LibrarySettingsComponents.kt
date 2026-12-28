@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -22,8 +23,6 @@ import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -932,18 +931,13 @@ private fun ConfigFloatSlider(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Slider(
+        HigSlider(
             value = value.coerceIn(range.start, range.endInclusive),
             onValueChange = { raw ->
                 val snapped = ((raw / step).roundToInt() * step).coerceIn(range.start, range.endInclusive)
                 onValueChange(snapped)
             },
             valueRange = range,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(tag),
@@ -976,17 +970,12 @@ private fun ConfigIntSlider(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
-        Slider(
+        HigSlider(
             value = value.coerceIn(range.first, range.last).toFloat(),
             onValueChange = { raw ->
                 onValueChange(raw.roundToInt().coerceIn(range.first, range.last))
             },
             valueRange = range.first.toFloat()..range.last.toFloat(),
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(tag),

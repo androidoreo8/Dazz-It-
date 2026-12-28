@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.BuildConfig
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigCheckmark
@@ -129,8 +130,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -1427,7 +1426,7 @@ fun SettingsScreen(
                                                 androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
                                             }
                                             Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            Slider(
+                                            HigSlider(
                                                 value = seconds,
                                                 onValueChange = { seconds = it },
                                                 valueRange = 0f..120f,
@@ -3209,7 +3208,7 @@ private fun AnimationSpeedSliderCard(
                 modifier = Modifier.testTag("settings_animation_speed_value"),
             )
         }
-        Slider(
+        HigSlider(
             value = speed.coerceIn(0.4f, 2.0f),
             onValueChange = { raw ->
                 val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.4f, 2.0f)
@@ -3217,11 +3216,6 @@ private fun AnimationSpeedSliderCard(
             },
             enabled = enabled,
             valueRange = 0.4f..2.0f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(end = 36.dp)

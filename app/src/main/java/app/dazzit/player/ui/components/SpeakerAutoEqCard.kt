@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.HigSlider
 import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,7 +25,6 @@ import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.ui.screens.PeqNumericField
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -270,7 +270,7 @@ fun SpeakerAutoEqCard(
                         color = colors.secondaryLabel,
                         modifier = Modifier.fillMaxWidth(0.18f),
                     )
-                    Slider(
+                    HigSlider(
                         value = gain,
                         onValueChange = { SpeakerAutoEqEngine.updateGeqBand(context, idx, it) },
                         valueRange = -12f..12f,

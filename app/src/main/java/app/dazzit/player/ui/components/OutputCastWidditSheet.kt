@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.HigSlider
 import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,7 +46,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -568,7 +568,7 @@ private fun CastRoutesSection(
                             Text("Disconnect")
                         }
                     }
-                    Slider(
+                    HigSlider(
                         value = activeWireless.volume.toFloat(),
                         onValueChange = { onVolumeChange(activeWireless, it.roundToInt()) },
                         valueRange = 0f..activeWireless.maxVolume.toFloat().coerceAtLeast(1f),

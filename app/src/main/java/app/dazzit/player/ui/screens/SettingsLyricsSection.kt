@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.NumericReadout
 import app.dazzit.player.ui.components.rememberSliderDetent
 
@@ -20,8 +21,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apps
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.CloudDownload
@@ -43,8 +42,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -112,18 +109,13 @@ internal fun LyricsFontScaleSliderCard(
                 modifier = Modifier.testTag("settings_lyrics_font_scale_value"),
             )
         }
-        Slider(
+        HigSlider(
             value = fontScale.coerceIn(0.80f, 1.45f),
             onValueChange = { raw ->
                 val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.80f, 1.45f)
                 onScaleChange(snapped)
             },
             valueRange = 0.80f..1.45f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(end = 36.dp)
@@ -178,7 +170,7 @@ internal fun UiSoundVolumeSliderCard(
             )
         }
         val midpoint = rememberSliderDetent(0.5f, 0.033f)
-        Slider(
+        HigSlider(
             value = volume.coerceIn(0.05f, 1f),
             onValueChange = { raw ->
                 val snapped = ((midpoint.snap(raw) * 20f).roundToInt() / 20f).coerceIn(0.05f, 1f)
@@ -187,11 +179,6 @@ internal fun UiSoundVolumeSliderCard(
             onValueChangeFinished = midpoint::release,
             enabled = enabled,
             valueRange = 0.05f..1f,
-            colors = SliderDefaults.colors(
-                thumbColor = MaterialTheme.colorScheme.primary,
-                activeTrackColor = MaterialTheme.colorScheme.primary,
-                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-            ),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(end = 36.dp)
@@ -421,7 +408,7 @@ internal fun LyricsCustomizationSection(
                     modifier = Modifier.testTag("${tagPrefix}lyrics_offset_value"),
                 )
             }
-            Slider(
+            HigSlider(
                 value = settings.lyricsOffsetMs.coerceIn(-5_000, 5_000).toFloat(),
                 onValueChange = { raw ->
                     val snapped = ((raw / 50f).roundToInt() * 50).coerceIn(-5_000, 5_000)
@@ -504,7 +491,7 @@ internal fun LyricsCustomizationSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Slider(
+            HigSlider(
                 value = karaokeOffsetMs.toFloat(),
                 onValueChange = { raw ->
                     val snapped = ((raw / 10f).roundToInt() * 10).coerceIn(
@@ -585,7 +572,7 @@ internal fun LyricsCustomizationSection(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Slider(
+            HigSlider(
                 value = dazuOffsetMs.toFloat(),
                 onValueChange = { raw ->
                     val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(
@@ -610,7 +597,7 @@ internal fun LyricsCustomizationSection(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Slider(
+            HigSlider(
                 value = dazhuOffsetMs.toFloat(),
                 onValueChange = { raw ->
                     val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(
@@ -641,7 +628,12 @@ internal fun LyricsCustomizationSection(
         val customById = remember(normProviders.customProviders) {
             normProviders.customProviders.associateBy { it.id }
         }
-        normProviders.providerOrder.forEachIndexed { index, id ->
+        app.dazzit.player.ui.hig.HigReorderColumn(
+            items = normProviders.providerOrder,
+            keyOf = { it },
+            labelOf = { customById[it]?.name ?: BuiltInLyricProviders.displayTitle(it) },
+            onMove = { from, to -> onMoveLyricProvider(normProviders.providerOrder[from], to - from) },
+        ) { index, id, handle ->
             val custom = customById[id]
             val title = custom?.name ?: BuiltInLyricProviders.displayTitle(id)
             val subtitle = custom?.baseUrl ?: BuiltInLyricProviders.displaySubtitle(id)
@@ -678,28 +670,6 @@ internal fun LyricsCustomizationSection(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(
-                    onClick = { onMoveLyricProvider(id, -1) },
-                    enabled = index > 0,
-                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_up_${id.lowercase(Locale.US)}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowUpward,
-                        contentDescription = "Move $title up",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                IconButton(
-                    onClick = { onMoveLyricProvider(id, 1) },
-                    enabled = index < normProviders.providerOrder.lastIndex,
-                    modifier = Modifier.testTag("${tagPrefix}lyrics_provider_down_${id.lowercase(Locale.US)}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.ArrowDownward,
-                        contentDescription = "Move $title down",
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
                 if (custom != null) {
                     IconButton(
                         onClick = { onRemoveCustomLyricProvider(id) },
@@ -716,6 +686,9 @@ internal fun LyricsCustomizationSection(
                     checked = enabled,
                     onCheckedChange = { onToggleLyricProvider(id, it) },
                     modifier = Modifier.testTag("${tagPrefix}lyrics_provider_toggle_${id.lowercase(Locale.US)}"),
+                )
+                app.dazzit.player.ui.hig.HigDragHandle(
+                    handle.testTag("${tagPrefix}lyrics_provider_drag_${id.lowercase(Locale.US)}"),
                 )
             }
         }

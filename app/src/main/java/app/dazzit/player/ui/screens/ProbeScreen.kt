@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -36,7 +37,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -430,7 +430,7 @@ fun ProbeScreen(
                                 }
                             }
 
-                            Slider(
+                            HigSlider(
                                 value = draftDb,
                                 onValueChange = { draftDb = it },
                                 onValueChangeFinished = { onSetUsbHardwareVolumeDb(draftDb) },

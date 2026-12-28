@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.moved
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -36,8 +38,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BlurOn
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -55,8 +55,6 @@ import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -1371,7 +1369,7 @@ fun PlayerUiStudioScreen(
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
-                        androidx.compose.material3.Slider(
+                        HigSlider(
                             value = settings.playerDockButtonScale,
                             onValueChange = { onSetPlayerDockButtonScale(it.coerceIn(0.75f, 1.40f)) },
                             valueRange = 0.75f..1.40f,
@@ -2472,14 +2470,10 @@ internal fun StudioSliderCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Slider(
+            HigSlider(
                 value = value.coerceIn(range.start, range.endInclusive),
                 onValueChange = onValueChange,
                 valueRange = range,
-                colors = SliderDefaults.colors(
-                    thumbColor = MaterialTheme.colorScheme.primary,
-                    activeTrackColor = MaterialTheme.colorScheme.primary,
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics { contentDescription = title }
@@ -2555,10 +2549,13 @@ private fun PlayerDockActionsCustomizerCard(
                 }
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                activeActions.forEachIndexed { index, action ->
-                    val canMoveUp = index > 0
-                    val canMoveDown = index < activeActions.lastIndex
+            app.dazzit.player.ui.hig.HigReorderColumn(
+                items = activeActions,
+                keyOf = { it.id },
+                labelOf = { it.label },
+                onMove = { from, to -> onUpdateIds(normalizedIds.moved(from, to)) },
+                spacing = 6.dp,
+            ) { index, action, handle ->
                     val canRemove = activeActions.size > 1
                     Surface(
                         modifier = Modifier
@@ -2623,42 +2620,6 @@ private fun PlayerDockActionsCustomizerCard(
                             }
                             IconButton(
                                 onClick = {
-                                    if (canMoveUp) {
-                                        val next = normalizedIds.toMutableList()
-                                        val item = next.removeAt(index)
-                                        next.add(index - 1, item)
-                                        onUpdateIds(next)
-                                    }
-                                },
-                                enabled = canMoveUp,
-                                modifier = Modifier.testTag("dock_action_up_${action.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowUpward,
-                                    contentDescription = "Move ${action.label} up",
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (canMoveDown) {
-                                        val next = normalizedIds.toMutableList()
-                                        val item = next.removeAt(index)
-                                        next.add(index + 1, item)
-                                        onUpdateIds(next)
-                                    }
-                                },
-                                enabled = canMoveDown,
-                                modifier = Modifier.testTag("dock_action_down_${action.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowDownward,
-                                    contentDescription = "Move ${action.label} down",
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = {
                                     if (canRemove) {
                                         onUpdateIds(normalizedIds.filterNot { it == action.id })
                                     }
@@ -2677,9 +2638,9 @@ private fun PlayerDockActionsCustomizerCard(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
+                            app.dazzit.player.ui.hig.HigDragHandle(handle.testTag("dock_action_drag_${action.id}"))
                         }
                     }
-                }
             }
 
             if (availableActions.isNotEmpty()) {

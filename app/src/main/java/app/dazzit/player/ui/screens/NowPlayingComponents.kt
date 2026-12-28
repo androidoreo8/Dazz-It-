@@ -54,8 +54,6 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Bedtime
 import androidx.compose.material.icons.outlined.ChevronRight
@@ -131,6 +129,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.AudioAnalysisEngine
@@ -146,6 +145,9 @@ import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.formatDurationMs
+import app.dazzit.player.ui.components.rememberSeekScrub
+import app.dazzit.player.ui.components.seekGesture
+import app.dazzit.player.ui.components.tallTouch
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoMdStyle
@@ -470,7 +472,28 @@ fun SeekbarWithVolumeHud(
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
-    val progress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val liveProgress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+    val scrub = rememberSeekScrub(liveProgress, durationMs)
+    val progress = scrub.shown(liveProgress)
+    val shownMs = scrub.target?.let { (it * durationMs).toLong() } ?: positionMs
+    val scrubStep: (Long, Float) -> Unit = { targetMs, dx ->
+        onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
+    }
+    val gesture: @Composable (centered: Boolean, inset: Dp) -> Modifier = { centered, inset ->
+        Modifier.tallTouch(8.dp).seekGesture(
+            scrub = scrub,
+            progress = liveProgress,
+            durationMs = durationMs,
+            onSeekTo = onSeekTo,
+            centered = centered,
+            inset = inset,
+            volume = volume,
+            onVolumeChange = onVolumeChange,
+            onVolumeHud = onVolumeHudVisibility,
+            onStep = scrubStep,
+            onStepEnd = onSeekScrubEnd,
+        ).padding(vertical = 8.dp)
+    }
 
     Box(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(
@@ -531,29 +554,15 @@ fun SeekbarWithVolumeHud(
                 when (seekbarStyle) {
                     SeekbarStyle.CENTERED_WAVE -> CenteredPlayheadSeekbar(
                         progress = progress,
-                        durationMs = durationMs,
-                        volume = volume,
                         trackSeed = trackSeed,
-                        onSeekTo = onSeekTo,
-                        onVolumeChange = onVolumeChange,
-                        onVolumeHudVisibility = onVolumeHudVisibility,
-                        onSeekScrubStep = { targetMs, dx ->
-                            onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                        },
-                        onSeekScrubEnd = onSeekScrubEnd,
+                        isScrubbing = scrub.held,
+                        gesture = gesture(seekbarFollowPlayhead, 0.dp),
                         followPlayhead = seekbarFollowPlayhead,
                     )
                     SeekbarStyle.CLASSIC_LINEAR -> ClassicLinearSeekbar(
                         progress = progress,
-                        durationMs = durationMs,
-                        volume = volume,
-                        onSeekTo = onSeekTo,
-                        onVolumeChange = onVolumeChange,
-                        onVolumeHudVisibility = onVolumeHudVisibility,
-                        onSeekScrubStep = { targetMs, dx ->
-                            onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                        },
-                        onSeekScrubEnd = onSeekScrubEnd,
+                        isScrubbing = scrub.held,
+                        gesture = gesture(false, 0.dp),
                         bufferedFraction = bufferedFraction,
                     )
                     SeekbarStyle.GLOW_BEAM,
@@ -563,8 +572,7 @@ fun SeekbarWithVolumeHud(
                     -> StyledAudiophileSeekbar(
                         style = seekbarStyle,
                         progress = progress,
-                        durationMs = durationMs,
-                        onSeekTo = onSeekTo,
+                        gesture = gesture(false, 6.dp),
                     )
                 }
             }
@@ -574,13 +582,13 @@ fun SeekbarWithVolumeHud(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = formatDurationMs(positionMs),
+                    text = formatDurationMs(shownMs),
                     style = MonoMdStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
                     text = if (showRemainingTime && durationMs > 0L) {
-                        "-${formatDurationMs((durationMs - positionMs).coerceAtLeast(0L))}"
+                        "-${formatDurationMs((durationMs - shownMs).coerceAtLeast(0L))}"
                     } else {
                         formatDurationMs(durationMs)
                     },
@@ -595,16 +603,10 @@ fun SeekbarWithVolumeHud(
 @Composable
 private fun CenteredPlayheadSeekbar(
     progress: Float,
-    durationMs: Long,
-    volume: Float,
     trackSeed: Int,
-    onSeekTo: (Long) -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onVolumeHudVisibility: (Boolean) -> Unit,
-    onSeekScrubStep: (Long, Float) -> Unit,
-    onSeekScrubEnd: (() -> Unit)?,
+    isScrubbing: Boolean,
+    gesture: Modifier,
     followPlayhead: Boolean = true,
-    bufferedFraction: Float = 0f,
 ) {
     val motion = LocalDazzitMotion.current
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -621,108 +623,18 @@ private fun CenteredPlayheadSeekbar(
         }
     }
 
-    var isScrubbing by remember { mutableStateOf(false) }
     val thumbScale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isScrubbing) 1.38f else 1f,
         animationSpec = motion.microSpringSpec(),
         label = "centeredThumbScale",
     )
 
-    val latestProgress by rememberUpdatedState(progress)
-    val latestVolume by rememberUpdatedState(volume)
-    val latestDurationMs by rememberUpdatedState(durationMs)
-    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
-    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
-    val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
-    val latestOnSeekScrubStep by rememberUpdatedState(onSeekScrubStep)
-    val latestOnSeekScrubEnd by rememberUpdatedState(onSeekScrubEnd)
-
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(gesture)
             .height(42.dp)
             .clipToBounds()
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val dur = latestDurationMs
-                    if (size.width > 0 && dur > 0L) {
-                        val rawRatio = if (followPlayhead) {
-                            val centerX = size.width * 0.5f
-                            val trackSpan = size.width * 1.1f
-                            val startX = centerX - latestProgress * trackSpan
-                            ((offset.x - startX) / trackSpan).coerceIn(0f, 1f)
-                        } else {
-                            (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        }
-                        val target = (magneticSnapProgress(rawRatio) * dur).toLong()
-                        latestOnSeekTo(target)
-                        latestOnSeekScrubStep(target, 0f)
-                        latestOnSeekScrubEnd?.invoke()
-                    }
-                }
-            }
-            .pointerInput(Unit) {
-                var currentVol = latestVolume
-                var dragProgress = latestProgress
-                var dragAxis = 0 // 0=undecided, 1=seek(horizontal), 2=volume(vertical)
-                var accumX = 0f
-                var accumY = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        isScrubbing = true
-                        currentVol = latestVolume
-                        dragProgress = latestProgress
-                        dragAxis = 0
-                        accumX = 0f
-                        accumY = 0f
-                    },
-                    onDragEnd = {
-                        val wasSeek = dragAxis == 1
-                        isScrubbing = false
-                        dragAxis = 0
-                        app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
-                        latestOnVolumeHudVisibility(false)
-                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
-                    },
-                    onDragCancel = {
-                        val wasSeek = dragAxis == 1
-                        isScrubbing = false
-                        dragAxis = 0
-                        app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
-                        latestOnVolumeHudVisibility(false)
-                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        val dur = latestDurationMs
-                        if (dragAxis == 0) {
-                            accumX += dragAmount.x
-                            accumY += dragAmount.y
-                            if (abs(accumX) >= 8f || abs(accumY) >= 8f) {
-                                dragAxis = if (abs(accumY) > abs(accumX) * 1.15f) 2 else 1
-                            }
-                        }
-                        when (dragAxis) {
-                            2 -> {
-                                app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = true
-                                latestOnVolumeHudVisibility(true)
-                                val volPrefs = app.dazzit.player.core.AudioUiEnhancementPrefs.state.value
-                                val dragSpan = (volPrefs.seekbarVolumeDragDistancePx / volPrefs.seekbarVolumeSensitivity.coerceAtLeast(0.25f)).coerceAtLeast(180f)
-                                currentVol = (currentVol - dragAmount.y / dragSpan).coerceIn(0f, 1f)
-                                latestOnVolumeChange(currentVol)
-                            }
-                            1 -> if (size.width > 0 && dur > 0L) {
-                                val trackSpan = if (followPlayhead) size.width * 1.1f else size.width.toFloat()
-                                val delta = if (followPlayhead) -dragAmount.x / trackSpan else dragAmount.x / trackSpan
-                                dragProgress = (dragProgress + delta).coerceIn(0f, 1f)
-                                val target = (magneticSnapProgress(dragProgress) * dur).toLong()
-                                latestOnSeekTo(target)
-                                latestOnSeekScrubStep(target, -dragAmount.x)
-                            }
-                        }
-                    },
-                )
-            }
             .testTag("seekbar_zone_centered"),
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -781,18 +693,11 @@ private fun CenteredPlayheadSeekbar(
 @Composable
 private fun ClassicLinearSeekbar(
     progress: Float,
-    durationMs: Long,
-    volume: Float,
-    onSeekTo: (Long) -> Unit,
-    onVolumeChange: (Float) -> Unit,
-    onVolumeHudVisibility: (Boolean) -> Unit,
-    onSeekScrubStep: (Long, Float) -> Unit,
-    onSeekScrubEnd: (() -> Unit)?,
-    followPlayhead: Boolean = true,
+    isScrubbing: Boolean,
+    gesture: Modifier,
     bufferedFraction: Float = 0f,
 ) {
     val motion = LocalDazzitMotion.current
-    var isScrubbing by remember { mutableStateOf(false) }
     val trackHeightDp by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (isScrubbing) 10f else 6f,
         animationSpec = motion.microSpringSpec(),
@@ -804,88 +709,11 @@ private fun ClassicLinearSeekbar(
         label = "linearThumbSize",
     )
 
-    val latestVolume by rememberUpdatedState(volume)
-    val latestDurationMs by rememberUpdatedState(durationMs)
-    val latestOnSeekTo by rememberUpdatedState(onSeekTo)
-    val latestOnVolumeChange by rememberUpdatedState(onVolumeChange)
-    val latestOnVolumeHudVisibility by rememberUpdatedState(onVolumeHudVisibility)
-    val latestOnSeekScrubStep by rememberUpdatedState(onSeekScrubStep)
-    val latestOnSeekScrubEnd by rememberUpdatedState(onSeekScrubEnd)
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
+            .then(gesture)
             .height(34.dp)
-            .pointerInput(Unit) {
-                detectTapGestures { offset ->
-                    val dur = latestDurationMs
-                    if (size.width > 0 && dur > 0L) {
-                        val ratio = magneticSnapProgress((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
-                        val target = (ratio * dur).toLong()
-                        latestOnSeekTo(target)
-                        latestOnSeekScrubStep(target, 0f)
-                        latestOnSeekScrubEnd?.invoke()
-                    }
-                }
-            }
-            .pointerInput(Unit) {
-                var currentVol = latestVolume
-                var dragAxis = 0 // 0=undecided, 1=seek(horizontal), 2=volume(vertical)
-                var accumX = 0f
-                var accumY = 0f
-                detectDragGestures(
-                    onDragStart = {
-                        isScrubbing = true
-                        currentVol = latestVolume
-                        dragAxis = 0
-                        accumX = 0f
-                        accumY = 0f
-                    },
-                    onDragEnd = {
-                        val wasSeek = dragAxis == 1
-                        isScrubbing = false
-                        dragAxis = 0
-                        app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
-                        latestOnVolumeHudVisibility(false)
-                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
-                    },
-                    onDragCancel = {
-                        val wasSeek = dragAxis == 1
-                        isScrubbing = false
-                        dragAxis = 0
-                        app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = false
-                        latestOnVolumeHudVisibility(false)
-                        if (wasSeek) latestOnSeekScrubEnd?.invoke()
-                    },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        val dur = latestDurationMs
-                        if (dragAxis == 0) {
-                            accumX += dragAmount.x
-                            accumY += dragAmount.y
-                            if (abs(accumX) >= 8f || abs(accumY) >= 8f) {
-                                dragAxis = if (abs(accumY) > abs(accumX) * 1.15f) 2 else 1
-                            }
-                        }
-                        when (dragAxis) {
-                            2 -> {
-                                app.dazzit.player.ui.components.CustomVolumeHudBus.suppressedBySeekbar = true
-                                latestOnVolumeHudVisibility(true)
-                                val volPrefs = app.dazzit.player.core.AudioUiEnhancementPrefs.state.value
-                                val dragSpan = (volPrefs.seekbarVolumeDragDistancePx / volPrefs.seekbarVolumeSensitivity.coerceAtLeast(0.25f)).coerceAtLeast(180f)
-                                currentVol = (currentVol - dragAmount.y / dragSpan).coerceIn(0f, 1f)
-                                latestOnVolumeChange(currentVol)
-                            }
-                            1 -> if (size.width > 0 && dur > 0L) {
-                                val ratio = magneticSnapProgress((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
-                                val target = (ratio * dur).toLong()
-                                latestOnSeekTo(target)
-                                latestOnSeekScrubStep(target, dragAmount.x)
-                            }
-                        }
-                    },
-                )
-            }
             .testTag("seekbar_zone_linear"),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -928,15 +756,6 @@ private fun ClassicLinearSeekbar(
                 .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
         )
     }
-}
-
-private fun magneticSnapProgress(raw: Float): Float {
-    val anchors = floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f)
-    val snapWindow = 0.014f
-    for (anchor in anchors) {
-        if (abs(raw - anchor) <= snapWindow) return anchor
-    }
-    return raw.coerceIn(0f, 1f)
 }
 
 private enum class MetadataPopupKind(
@@ -2961,7 +2780,7 @@ fun AddToPlaylistSheet(
 }
 
 /**
- * Four additional Apple-polished seekbar styles sharing 1:1 tap/drag seeking:
+ * Four additional seekbar styles sharing the same seeking gesture:
  * - [SeekbarStyle.GLOW_BEAM]: Luminous gradient line with trailing ambient glow
  * - [SeekbarStyle.TAPE_SPOOL]: Analog graduated ruler tick marks + crisp marker needle
  * - [SeekbarStyle.DOT_MATRIX]: Minimal LED dot progress array
@@ -2971,8 +2790,7 @@ fun AddToPlaylistSheet(
 private fun StyledAudiophileSeekbar(
     style: SeekbarStyle,
     progress: Float,
-    durationMs: Long,
-    onSeekTo: (Long) -> Unit,
+    gesture: Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val trackMuted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
@@ -2981,24 +2799,8 @@ private fun StyledAudiophileSeekbar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .then(gesture)
             .height(34.dp)
-            .pointerInput(durationMs) {
-                detectTapGestures { offset ->
-                    if (durationMs > 0L && size.width > 0) {
-                        val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeekTo((frac * durationMs).toLong())
-                    }
-                }
-            }
-            .pointerInput(durationMs) {
-                detectHorizontalDragGestures { change, _ ->
-                    change.consume()
-                    if (durationMs > 0L && size.width > 0) {
-                        val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                        onSeekTo((frac * durationMs).toLong())
-                    }
-                }
-            }
             .testTag("styled_seekbar_${style.name.lowercase()}"),
         contentAlignment = Alignment.Center,
     ) {

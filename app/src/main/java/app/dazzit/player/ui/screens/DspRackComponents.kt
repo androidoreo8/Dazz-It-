@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.NumericReadout
 import app.dazzit.player.ui.components.rememberSliderDetent
 
@@ -22,7 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -113,7 +113,7 @@ fun GraphicEqDeckCard(
 
         var count by remember(bandsDb.size) { mutableStateOf(bandsDb.size) }
         Text("Bands · $count", style = MaterialTheme.typography.labelMedium)
-        Slider(
+        HigSlider(
             value = count.toFloat(),
             onValueChange = { count = it.roundToInt() },
             onValueChangeFinished = { onApplyPreset(DspToneAndGraphicState.resize(bandsDb, count)) },
@@ -318,7 +318,7 @@ fun ToneAndDitherCard(
                 )
             }
             val bassNeutral = rememberSliderDetent(0f, 0.45f)
-            Slider(
+            HigSlider(
                 value = bassDb.coerceIn(-12f, 12f),
                 onValueChange = { onBassChange((bassNeutral.snap(it) * 2f).roundToInt() / 2f) },
                 onValueChangeFinished = bassNeutral::release,
@@ -339,7 +339,7 @@ fun ToneAndDitherCard(
                 )
             }
             val trebleNeutral = rememberSliderDetent(0f, 0.45f)
-            Slider(
+            HigSlider(
                 value = trebleDb.coerceIn(-12f, 12f),
                 onValueChange = { onTrebleChange((trebleNeutral.snap(it) * 2f).roundToInt() / 2f) },
                 onValueChangeFinished = trebleNeutral::release,
@@ -620,7 +620,7 @@ fun TubeAmpSimulatorCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Slider(
+            HigSlider(
                 value = value.coerceIn(0f, 1f),
                 onValueChange = { onChange(((it * 20f).roundToInt() / 20f)) },
                 valueRange = 0f..1f,
@@ -747,7 +747,7 @@ fun R2rDacSimulatorCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Slider(
+            HigSlider(
                 value = value.coerceIn(0f, 1f),
                 onValueChange = { onChange(((it * 20f).roundToInt() / 20f)) },
                 valueRange = 0f..1f,

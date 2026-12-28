@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,7 +13,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -128,7 +128,7 @@ fun SpeedPitchPanel(settings: Tuning432Settings, onChange: (Tuning432Settings) -
                         enabled = percent != 100,
                     )
                 }
-                Slider(
+                HigSlider(
                     value = percent.toFloat(),
                     onValueChange = { percent = normalSpeed.snap(it).roundToInt() },
                     onValueChangeFinished = {

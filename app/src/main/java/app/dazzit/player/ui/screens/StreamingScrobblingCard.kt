@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.navMorphElement
 
 import android.content.Intent
@@ -84,7 +85,6 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -347,7 +347,7 @@ internal fun ScrobblingCard(vm: DazzitViewModel) {
                         modifier = Modifier.testTag("scrobble_threshold_value"),
                     )
                 }
-                Slider(
+                HigSlider(
                     value = config.thresholdPercent.toFloat(),
                     onValueChange = { raw ->
                         val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(25, 90)

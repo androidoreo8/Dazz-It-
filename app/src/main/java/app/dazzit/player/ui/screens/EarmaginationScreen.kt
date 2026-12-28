@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -35,8 +36,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -547,7 +546,7 @@ fun EarmaginationScreen(
                                     .testTag("earmagination_auto_preamp_button"),
                             )
                         }
-                        Slider(
+                        HigSlider(
                             value = sliderValue.coerceIn(-PeqEngine.MAX_UI_GAIN_DB, PeqEngine.MAX_UI_GAIN_DB),
                             onValueChange = { raw ->
                                 val snapped = (hapticDetent.snap(raw) * 10f).roundToInt() / 10f
@@ -559,13 +558,6 @@ fun EarmaginationScreen(
                             },
                             enabled = dspReady,
                             valueRange = -PeqEngine.MAX_UI_GAIN_DB..PeqEngine.MAX_UI_GAIN_DB,
-                            colors = SliderDefaults.colors(
-                                thumbColor = MaterialTheme.colorScheme.primary,
-                                activeTrackColor = MaterialTheme.colorScheme.primary,
-                                inactiveTrackColor = colors.fill,
-                                activeTickColor = Color.Transparent,
-                                inactiveTickColor = Color.Transparent,
-                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("earmagination_preamp_slider"),

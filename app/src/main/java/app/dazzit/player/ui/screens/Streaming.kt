@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.navMorphElement
 
 import android.content.Intent
@@ -54,8 +55,6 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AccountCircle
-import androidx.compose.material.icons.outlined.ArrowDownward
-import androidx.compose.material.icons.outlined.ArrowUpward
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
@@ -89,7 +88,6 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -2003,7 +2001,7 @@ internal fun StreamingSettings(
                     modifier = Modifier.testTag("streaming_buffer_seconds_value"),
                 )
             }
-            Slider(
+            HigSlider(
                 value = clampedBufSec.toFloat(),
                 onValueChange = { v ->
                     val sec = v.roundToInt().coerceIn(MIN_STREAM_BUFFER_SECONDS, MAX_STREAM_BUFFER_SECONDS)
@@ -2216,9 +2214,12 @@ private fun AddonSourcesCard(
                 )
             }
 
-            sources.forEachIndexed { index, entry ->
-                val isFirst = index == 0
-                val isLast = index == sources.lastIndex
+            app.dazzit.player.ui.hig.HigReorderColumn(
+                items = sources,
+                keyOf = { it.id },
+                labelOf = { it.name },
+                onMove = { from, to -> vm.moveAddonSource(sources[from].id, to - from) },
+            ) { index, entry, handle ->
                 val securityState = uiState.moduleSecurity.modules[entry.id]
                 val hasDeclared = securityState?.hasDeclaredDomains ?: (entry.declaredDomains != null)
                 val securityBadge = when {
@@ -2253,31 +2254,6 @@ private fun AddonSourcesCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            IconButton(
-                                onClick = { vm.moveAddonSource(entry.id, -1) },
-                                enabled = !isFirst,
-                                modifier = Modifier.testTag("addon_source_up_${entry.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowUpward,
-                                    contentDescription = "Move ${entry.name} higher",
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                            IconButton(
-                                onClick = { vm.moveAddonSource(entry.id, 1) },
-                                enabled = !isLast,
-                                modifier = Modifier.testTag("addon_source_down_${entry.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.ArrowDownward,
-                                    contentDescription = "Move ${entry.name} lower",
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -2325,6 +2301,7 @@ private fun AddonSourcesCard(
                             onCheckedChange = { vm.toggleAddonSource(entry.id, it) },
                             modifier = Modifier.testTag("addon_source_toggle_${entry.id}"),
                         )
+                        app.dazzit.player.ui.hig.HigDragHandle(handle.testTag("addon_source_drag_${entry.id}"))
                     }
 
                     val probeMsg = probeStatusMap[entry.id]
