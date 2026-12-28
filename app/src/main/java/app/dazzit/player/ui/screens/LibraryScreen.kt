@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.core.PlaylistSortOption
+import app.dazzit.player.core.PlaylistSorter
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 import app.dazzit.player.ui.components.navMorphElement
@@ -790,9 +793,23 @@ fun LibraryScreen(
                         }
                     },
                     label = "libraryDrillDownTransition",
-                ) { drillItem ->
-                    if (drillItem != null) {
+                ) { sourceItem ->
+                    if (sourceItem != null) {
+                        var drillSort by rememberSaveable(sourceItem.id) { mutableStateOf(PlaylistSortOption.MANUAL) }
+                        val drillItem = remember(sourceItem, drillSort) {
+                            if (drillSort == PlaylistSortOption.MANUAL) sourceItem else sourceItem.copy(
+                                tracks = PlaylistSorter.sort(
+                                    sourceItem.tracks, drillSort,
+                                    // Newest first for dates, A–Z and shortest first otherwise.
+                                    ascending = drillSort != PlaylistSortOption.ADDED_DATE &&
+                                        drillSort != PlaylistSortOption.RELEASE_DATE,
+                                    releaseDateById = sourceItem.tracks.associate { it.id to it.releaseDate },
+                                ),
+                            )
+                        }
                         LibraryDrillDownOverlay(
+                            sortOption = drillSort,
+                            onSortChange = { drillSort = it },
                             groupItem = drillItem,
                             activeTrackId = uiState.activeTrack?.id,
                             showExportButton = selectedCategory == LibraryCategory.PLAYLISTS && drillItem.tracks.isNotEmpty(),
@@ -1847,6 +1864,8 @@ fun LibraryScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LibraryDrillDownOverlay(
+    sortOption: PlaylistSortOption,
+    onSortChange: (PlaylistSortOption) -> Unit,
     groupItem: LibraryBrowserItem,
     activeTrackId: String?,
     showExportButton: Boolean,
@@ -1963,6 +1982,38 @@ private fun LibraryDrillDownOverlay(
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
+                }
+
+                if (groupItem.tracks.size > 1) {
+                    var sortMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        IconButton(
+                            onClick = { sortMenuOpen = true },
+                            modifier = Modifier.size(48.dp).testTag("drilldown_sort"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Sort,
+                                contentDescription = "Sort songs",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        app.dazzit.player.ui.hig.HigPopoverMenu(
+                            expanded = sortMenuOpen,
+                            onDismissRequest = { sortMenuOpen = false },
+                        ) {
+                            PlaylistSortOption.entries.forEach { option ->
+                                app.dazzit.player.ui.hig.HigMenuItem(
+                                    title = option.label,
+                                    checked = option == sortOption,
+                                    onClick = {
+                                        onSortChange(option)
+                                        sortMenuOpen = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (showExportButton) {
@@ -2116,7 +2167,7 @@ private fun LibraryDrillDownOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            if (isCustomPlaylist && tracks.size > 1 && !drillReverseSort) {
+                            if (isCustomPlaylist && tracks.size > 1 && !drillReverseSort && sortOption == PlaylistSortOption.MANUAL) {
                                 IconButton(
                                     enabled = idx > 0,
                                     onClick = { onMoveTrack(idx, idx - 1) },

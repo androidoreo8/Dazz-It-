@@ -53,6 +53,7 @@ data class LoadedTrackInfo(
     val bitrateKbps: Int,
     val audioDetected: Boolean = false,
     val genre: String? = null,
+    val releaseDate: String = "",
 )
 
 data class GaplessTrackCandidate(
@@ -155,6 +156,7 @@ class LocalAudioEngine(
         var album = "Local Storage"
         var albumArtist = ""
         var genre: String? = null
+        var releaseDate = ""
         var durationMs = 0L
         var bitrateKbps = 0
         var audioDetected = false
@@ -228,6 +230,7 @@ class LocalAudioEngine(
                     mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
                     mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
                     genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                    releaseDate = readReleaseDate(mmr)
                     durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                     bitrateKbps = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0) / 1000
                 } catch (_: Exception) {
@@ -290,6 +293,7 @@ class LocalAudioEngine(
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
                 genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
+                releaseDate = readReleaseDate(mmr)
                 durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                 bitrateKbps = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0) / 1000
             } catch (_: Exception) {
@@ -303,6 +307,7 @@ class LocalAudioEngine(
 
         val finalInfo = LoadedTrackInfo(
             genre = genre,
+            releaseDate = releaseDate,
             uri = uri,
             title = title,
             artist = artist,
@@ -2386,5 +2391,15 @@ class LocalAudioEngine(
         } catch (_: Exception) {
             uri.lastPathSegment
         }
+    }
+
+    /** Full tag date when present, else the year. MP4 reports dates as `yyyymmddT…`. */
+    private fun readReleaseDate(mmr: MediaMetadataRetriever): String {
+        val date = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE).orEmpty().trim()
+        val compact = Regex("""^(\d{4})(\d{2})(\d{2})""").find(date)?.destructured
+        val parsed = compact?.let { (y, m, d) -> "$y-$m-$d" } ?: date.take(10)
+        // Android fills unknown MP4 dates with the 1904 container epoch.
+        if (app.dazzit.player.core.ReleaseDateSort.parseSortKey(parsed) != null && !parsed.startsWith("1904")) return parsed
+        return mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR).orEmpty().trim()
     }
 }

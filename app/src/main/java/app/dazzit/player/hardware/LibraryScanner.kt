@@ -354,6 +354,7 @@ object LibraryScanner {
                                     album = repaired.album,
                                     albumArtist = repaired.albumArtist,
                                     genres = splitGenres(info.genre ?: cand.genreHint),
+                                    releaseDate = info.releaseDate,
                                     codec = info.codec,
                                     format = info.format,
                                     durationMs = if (info.durationMs > 0L) info.durationMs else cand.durationMsHint,

@@ -64,6 +64,7 @@ data class LibraryTrack(
     val needsTagFix: Boolean = false,
     val streamUnavailable: Boolean = false,
     val genres: List<String> = emptyList(),
+    val releaseDate: String = "",
 )
 
 data class AppUpdateState(

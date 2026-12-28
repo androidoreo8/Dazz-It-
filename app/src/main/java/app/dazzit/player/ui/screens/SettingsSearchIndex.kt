@@ -97,6 +97,7 @@ object SettingsSearchEngine {
         IndexedSetting("updates", "App Updates & Release Channel", "Check GitHub Releases (Nightly / Beta / Stable)", SettingsCategory.ADVANCED, listOf("update", "updater", "release", "nightly", "beta", "stable", "version", "download")),
         IndexedSetting("content_and_background", "Filter AI music", "Manage the artist allowlist", SettingsCategory.ADVANCED, listOf("ai", "artist", "allowlist", "content")),
         IndexedSetting("repair_tracks", "Repair unavailable tracks", "Find YouTube Music matches", SettingsCategory.ADVANCED, listOf("spotify", "match", "retry")),
+        IndexedSetting("lockscreen_player", "Lockscreen player", "Controls over the lock screen", SettingsCategory.PLAYER_UI, listOf("lock", "screen off")),
         IndexedSetting("background_playback", "Keep playing in the background", "Check battery limits", SettingsCategory.ADVANCED, listOf("battery", "unrestricted", "screen off")),
         IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
         IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),

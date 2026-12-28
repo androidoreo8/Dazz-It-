@@ -820,6 +820,7 @@ data class UserSettings(
     val previousThemeSnapshotJson: String? = null,
     val widditDisplayName: String = "",
     val deepPerformanceMode: Boolean = false,
+    val lockscreenPlayer: Boolean = false,
     val surfaceFinish: SurfaceFinish = SurfaceFinish.LIQUID,
     val woodSpecies: WoodSpecies = WoodSpecies.WALNUT,
     val woodGrain: WoodGrain = WoodGrain.MEDIUM,
@@ -1016,6 +1017,7 @@ class SettingsRepository(private val context: Context) {
         val PREVIOUS_THEME_SNAPSHOT_JSON = stringPreferencesKey("previous_theme_snapshot_json")
         val WIDDIT_DISPLAY_NAME = stringPreferencesKey("widdit_display_name")
         val DEEP_PERFORMANCE_MODE = booleanPreferencesKey("deep_performance_mode")
+        val LOCKSCREEN_PLAYER = booleanPreferencesKey("lockscreen_player")
         val FINISH = stringPreferencesKey("surface_finish")
         val WOOD_SPECIES = stringPreferencesKey("wood_species")
         val WOOD_GRAIN = stringPreferencesKey("wood_grain")
@@ -1271,6 +1273,7 @@ class SettingsRepository(private val context: Context) {
             previousThemeSnapshotJson = prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON]?.takeIf { it.isNotBlank() },
             widditDisplayName = prefs[Keys.WIDDIT_DISPLAY_NAME]?.trim()?.take(32).orEmpty(),
             deepPerformanceMode = prefs[Keys.DEEP_PERFORMANCE_MODE] ?: false,
+            lockscreenPlayer = prefs[Keys.LOCKSCREEN_PLAYER] ?: false,
             surfaceFinish = SurfaceFinish.fromName(prefs[Keys.FINISH]),
             woodSpecies = WoodSpecies.fromName(prefs[Keys.WOOD_SPECIES]),
             woodGrain = WoodGrain.fromName(prefs[Keys.WOOD_GRAIN]),
@@ -2140,6 +2143,10 @@ class SettingsRepository(private val context: Context) {
             if (previousSnapshotJson.isNullOrBlank()) prefs.remove(Keys.PREVIOUS_THEME_SNAPSHOT_JSON)
             else prefs[Keys.PREVIOUS_THEME_SNAPSHOT_JSON] = previousSnapshotJson
         }
+    }
+
+    suspend fun setLockscreenPlayer(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.LOCKSCREEN_PLAYER] = enabled }
     }
 
     suspend fun setDeepPerformanceMode(enabled: Boolean) {

@@ -645,7 +645,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
     val peqLibrary by lazy { PeqLibrary(application, ::activateProfile) }
-    private val perTrackLyricOffsets = PerTrackLyricOffsetStore()
+    private val lyricOffsetPrefs = application.getSharedPreferences("track_lyric_offsets", Context.MODE_PRIVATE)
+    private val perTrackLyricOffsets = PerTrackLyricOffsetStore(
+        lyricOffsetPrefs.all.mapNotNull { (key, value) -> (value as? Int)?.let { key to it } }.toMap(),
+    )
     private var preEarmaginationEq: Pair<Boolean, PeqPreset>? = null
 
     fun activateProfile(preset: PeqPreset) {
@@ -1168,6 +1171,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         runCatching { audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
         runCatching { registerSystemVolumeObserver() }
+        runCatching {
+            getApplication<Application>().contentResolver.registerContentObserver(
+                android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, true, mediaLibraryObserver,
+            )
+        }
         runCatching { syncSystemStreamVolume() }
         runCatching { refreshActiveOutputDevice(autoApplyEq = false) }
         runCatching { usbProbe.startHotPlugMonitor() }
@@ -1321,6 +1329,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         PlaybackSessionBridge.stopService(getApplication())
         runCatching { audioManager.unregisterAudioDeviceCallback(audioDeviceCallback) }
         runCatching { unregisterSystemVolumeObserver() }
+        runCatching { getApplication<Application>().contentResolver.unregisterContentObserver(mediaLibraryObserver) }
         smartDjVoice.release()
         pcmReceiverOutput.stop()
         receiverServer.stop()
@@ -4112,6 +4121,22 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    private var mediaRescanJob: kotlinx.coroutines.Job? = null
+
+    /** New or removed audio on the device triggers one quiet quick scan after changes settle. */
+    private val mediaLibraryObserver = object : android.database.ContentObserver(mainHandler) {
+        override fun onChange(selfChange: Boolean) {
+            mediaRescanJob?.cancel()
+            mediaRescanJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(8_000)
+                while (_uiState.value.isScanningLibrary) kotlinx.coroutines.delay(4_000)
+                if (indexState.includeAllStorage || indexState.folderEntries.isNotEmpty()) {
+                    scanLibrary(app.dazzit.player.data.LibraryScanDepth.QUICK)
+                }
+            }
+        }
+    }
+
     private fun registerSystemVolumeObserver() {
         if (systemVolumeReceiverRegistered) return
         val filter = android.content.IntentFilter("android.media.VOLUME_CHANGED_ACTION")
@@ -4933,6 +4958,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch { settingsRepo.setLyricsOffsetMs(clamped) }
     }
 
+    fun setLockscreenPlayer(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(lockscreenPlayer = enabled)) }
+        viewModelScope.launch { settingsRepo.setLockscreenPlayer(enabled) }
+    }
+
     fun setActiveTrackLyricsOffsetMs(offsetMs: Int) {
         val track = _uiState.value.activeTrack ?: return
         val uri = track.uri?.toString()
@@ -4941,6 +4971,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             0
         } else {
             perTrackLyricOffsets.setOffsetMs(track.id, uri, offsetMs)
+        }
+        val key = PerTrackLyricOffsetStore.trackKey(track.id, uri)
+        if (key.isNotEmpty()) {
+            lyricOffsetPrefs.edit().apply { if (next == 0) remove(key) else putInt(key, next) }.apply()
         }
         _uiState.update { it.copy(activeTrackLyricsOffsetMs = next) }
     }

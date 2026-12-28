@@ -243,7 +243,9 @@ fun sortLibraryTracks(
         DetailSortOption.ALPHABET -> compareBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         DetailSortOption.DATE_ADDED -> compareBy<LibraryTrack> { it.addedAtMs }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
-        DetailSortOption.YEAR -> compareBy<LibraryTrack> { inferTrackYear(it) }
+        DetailSortOption.YEAR -> compareBy<LibraryTrack> {
+            app.dazzit.player.core.ReleaseDateSort.parseSortKey(it.releaseDate) ?: (inferTrackYear(it) * 10_000)
+        }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.album }
             .thenBy(String.CASE_INSENSITIVE_ORDER) { it.title }
         DetailSortOption.PLAY_COUNT -> compareBy<LibraryTrack> {

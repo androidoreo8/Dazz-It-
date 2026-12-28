@@ -1173,6 +1173,9 @@ fun SettingsScreen(
                                     )
                                 }
                             }
+                            item(key = "grp_extra_features") {
+                                ExtraFeatureSettings(vm = playerModel())
+                            }
                         }
 
                         SettingsCategory.STREAMING -> {

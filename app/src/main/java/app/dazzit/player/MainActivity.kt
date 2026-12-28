@@ -270,7 +270,29 @@ class MainActivity : ComponentActivity() {
 
     private val player by lazy { PlaybackOwner.player(application) }
 
+    private var stoppedAtMs = 0L
+    private var screenOffRegistered = false
+
+    /** Puts the lockscreen player up when the screen is locked while Dazz It! is in front. */
+    private val screenOffReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context, intent: Intent) {
+            val state = player.uiState.value
+            if (!state.settings.lockscreenPlayer || !state.isPlaying) return
+            val inFront = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
+                android.os.SystemClock.elapsedRealtime() - stoppedAtMs < 2_000L
+            if (!inFront) return
+            runCatching {
+                startActivity(
+                    Intent(context, app.dazzit.player.ui.LockscreenPlayerActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            }
+        }
+    }
+
     override fun onDestroy() {
+        if (screenOffRegistered) runCatching { unregisterReceiver(screenOffReceiver) }
+        screenOffRegistered = false
         PlaybackOwner.detach(isChangingConfigurations)
         super.onDestroy()
     }
@@ -292,6 +314,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         freezeMonitor?.cancel(false)
+        stoppedAtMs = android.os.SystemClock.elapsedRealtime()
         if (!isChangingConfigurations) player.setAppVisible(false)
         super.onStop()
     }
@@ -333,6 +356,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         PlaybackOwner.attach()
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this, screenOffReceiver, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            screenOffRegistered = true
+        }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         intent?.data?.let { data ->
