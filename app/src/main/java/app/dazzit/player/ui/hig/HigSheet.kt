@@ -22,6 +22,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,6 +36,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.dazzit.player.sound.InterfaceSound
+import app.dazzit.player.sound.LocalInterfaceSound
 import kotlinx.coroutines.launch
 
 /**
@@ -61,6 +66,11 @@ fun HigSheet(
 
     val glass = popupGlassActive()
     val scope = rememberCoroutineScope()
+    val sound by rememberUpdatedState(LocalInterfaceSound.current)
+    DisposableEffect(Unit) {
+        sound(InterfaceSound.SHEET_OPEN)
+        onDispose { sound(InterfaceSound.SHEET_CLOSE) }
+    }
     val motionState = if (glass && policy.animateMotion && !policy.skipBlur) {
         remember { LiquidGlassMotionState() }
     } else null

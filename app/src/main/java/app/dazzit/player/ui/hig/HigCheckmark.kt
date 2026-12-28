@@ -27,6 +27,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.sound.InterfaceSound
+import app.dazzit.player.sound.LocalInterfaceSound
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**
@@ -101,6 +103,7 @@ fun HigCheckbox(
 ) {
     val colors = rememberHigColors()
     val haptics = LocalHapticFeedback.current
+    val sound = LocalInterfaceSound.current
     val fillColor by animateColorAsState(
         targetValue = if (checked) colors.accent else Color.Transparent,
         animationSpec = higSnappySpring(),
@@ -127,6 +130,7 @@ fun HigCheckbox(
                 indication = null,
             ) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sound(if (checked) InterfaceSound.TOGGLE_OFF else InterfaceSound.TOGGLE_ON)
                 onCheckedChange(!checked)
             },
         contentAlignment = Alignment.Center,

@@ -182,6 +182,7 @@ fun HigToggleRow(
 ) {
     val source = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
+    val sound = LocalInterfaceSound.current
     HigListRow(
         title = title,
         subtitle = subtitle,
@@ -196,6 +197,7 @@ fun HigToggleRow(
             role = Role.Switch,
             onValueChange = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                sound(if (it) InterfaceSound.TOGGLE_ON else InterfaceSound.TOGGLE_OFF)
                 onCheckedChange(it)
             },
         ),
@@ -222,6 +224,7 @@ fun HigSelectRow(
 ) {
     val source = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
+    val sound = LocalInterfaceSound.current
     HigListRow(
         title = title,
         subtitle = subtitle,
@@ -234,7 +237,10 @@ fun HigSelectRow(
             indication = null,
             role = Role.RadioButton,
             onClick = {
-                if (!selected) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                if (!selected) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    sound(InterfaceSound.SELECT)
+                }
                 onClick()
             },
         ),
