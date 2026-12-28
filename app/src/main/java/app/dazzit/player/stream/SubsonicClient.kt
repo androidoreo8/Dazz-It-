@@ -1,6 +1,7 @@
 package app.dazzit.player.stream
 
 import android.net.Uri
+import app.dazzit.player.stream.server.objects
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
@@ -9,7 +10,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -308,11 +308,8 @@ object SubsonicClient {
     fun parseAlbumList2Response(rawJson: String): List<SubsonicAlbum> {
         val root = parseResponseRoot(rawJson)
         requireOk(root)
-        val albums = (root["albumList2"] as? JsonObject)
-            ?.get("album") as? JsonArray
-            ?: return emptyList()
-        return albums.mapNotNull { entry ->
-            val obj = entry as? JsonObject ?: return@mapNotNull null
+        val albums = (root["albumList2"] as? JsonObject)?.get("album").objects()
+        return albums.mapNotNull { obj ->
             val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val title = obj.str("name").orEmpty().ifBlank { obj.str("title").orEmpty() }
             SubsonicAlbum(
@@ -329,10 +326,8 @@ object SubsonicClient {
     fun parseAlbumSongsResponse(rawJson: String): List<SubsonicTrack> {
         val root = parseResponseRoot(rawJson)
         requireOk(root)
-        val songs = (root["album"] as? JsonObject)
-            ?.get("song") as? JsonArray
-            ?: return emptyList()
-        return songs.mapNotNull { (it as? JsonObject)?.let(::parseSongObject) }
+        val songs = (root["album"] as? JsonObject)?.get("song").objects()
+        return songs.mapNotNull(::parseSongObject)
     }
 
     fun parseSongResponse(rawJson: String): SubsonicTrack? {
@@ -345,10 +340,8 @@ object SubsonicClient {
     fun parseSearch3SongsResponse(rawJson: String): List<SubsonicTrack> {
         val root = parseResponseRoot(rawJson)
         requireOk(root)
-        val songs = (root["searchResult3"] as? JsonObject)
-            ?.get("song") as? JsonArray
-            ?: return emptyList()
-        return songs.mapNotNull { (it as? JsonObject)?.let(::parseSongObject) }
+        val songs = (root["searchResult3"] as? JsonObject)?.get("song").objects()
+        return songs.mapNotNull(::parseSongObject)
     }
 
     suspend fun ping(config: SubsonicServerConfig): Result<String> = withContext(Dispatchers.IO) {
@@ -421,7 +414,7 @@ object SubsonicClient {
         )
     }
 
-    private fun parseSongObject(obj: JsonObject): SubsonicTrack? {
+    internal fun parseSongObject(obj: JsonObject): SubsonicTrack? {
         val id = obj.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val rg = obj["replayGain"] as? JsonObject
         return SubsonicTrack(

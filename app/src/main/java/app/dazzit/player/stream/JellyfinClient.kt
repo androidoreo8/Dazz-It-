@@ -20,7 +20,9 @@ data class JellyfinServerConfig(
     val username: String,
     val accessToken: String = "",
     val userId: String = "",
-)
+) {
+    override fun toString(): String = "JellyfinServerConfig(id=$id, name=$name, username=$username)"
+}
 
 data class JellyfinAuthResult(
     val accessToken: String,
@@ -52,7 +54,7 @@ data class JellyfinPage(
  * Streams original audio via `/Audio/{id}/stream?static=true` to avoid server transcoding.
  */
 object JellyfinClient {
-    private const val CLIENT_HEADER =
+    internal const val CLIENT_HEADER =
         """MediaBrowser Client="Dazzit", Device="Android", DeviceId="dazzit-android", Version="1.0.1""""
 
     fun buildStreamUrl(config: JellyfinServerConfig, itemId: String): String {
