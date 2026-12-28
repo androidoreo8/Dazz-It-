@@ -45,6 +45,7 @@ enum class PlayerUiStyle(
     CD_TRAY("CD Tray", "Deck"),
     DAZU_OSU("dazu!", "Rhythm"),
     DAZHU_GD("dazhu", "Dash"),
+    SPECTRUM("Spectrum", "Visual"),
     ;
 
     val isMechanicalGateStyle: Boolean

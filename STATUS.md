@@ -1,5 +1,15 @@
 # Status
 
+## Work in progress after build 147 (resume here)
+
+Owner wants every non-P3, non-iOS item from docs/NEXT-PHASE-HANDOFF.md in one test build, before a long trip. See docs/AUDIT.md. Update the owner only for failures, decisions, questions and completion.
+
+- Commit 3a25995 (local, not pushed; debug Kotlin compile passed): lockscreen player, playlist sorting, release dates, lyric timing memory, new-music detection.
+- Uncommitted, compile not yet confirmed: Subsonic album browsing, Spectrum player layout, per-DAC Direct USB memory.
+- Still open: notification add-to-playlist and Speed Dial, paste-link import, lyric posters, disc Flow view, player visuals review (Pipeline, spectrogram, lyrics), Secure DNS, casting, Qobuz browsing, widgets and animations. Japanese UI and a side-by-side nightly package need an owner decision.
+- Before release: compile, commit, push main and wait for CI tests, then bump to v1.0.16-nightly.7 (148), tag and publish.
+- Local compile: ./gradlew :app:compileDebugKotlin --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m" -Pkotlin.compiler.execution.strategy=in-process (about 8 minutes on this PC).
+
 ## v1.0.16-nightly.6 (147) — test build
 
 Build 146 failed CI on one new Clippy lint in a MixxIt! test (rustup stable moved to 1.101), so it never got APKs. Fixed it; `scripts/check.sh` passes locally with 167 Rust tests. Build 146 had already passed both APK builds and Android unit tests in CI. Same app code otherwise. Hardware listening, USB relock, live Spotify writes and frame rates remain unverified.

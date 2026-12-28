@@ -56,6 +56,14 @@ fun NowPlayingDeckHost(
         showFloatingTrigger = false,
     ) {
         when (style) {
+        PlayerUiStyle.SPECTRUM -> app.dazzit.player.ui.screens.SpectrumVisualizerLayout(
+            uiState = uiState,
+            onTogglePlayPause = { vm.togglePlayPause() },
+            onSkipPrevious = { vm.skipPrevious() },
+            onSkipNext = { vm.skipNext() },
+            onMinimize = onMinimize,
+        )
+
         PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
             uiState = uiState,
             onOpenAudioFile = onOpenAudioFile,

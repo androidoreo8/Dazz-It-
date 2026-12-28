@@ -140,7 +140,7 @@ object UiSoundEngine {
             sfx.name.startsWith("VINYL_") -> settings.vinylPlayerConfig.uiSoundsEnabled
             sfx.name.startsWith("CASSETTE_") || sfx.name.startsWith("REEL_") -> settings.cassettePlayerConfig.uiSoundsEnabled
             else -> when (settings.playerUiStyle) {
-                PlayerUiStyle.DEFAULT -> settings.defaultPlayerConfig.uiSoundsEnabled
+                PlayerUiStyle.DEFAULT, PlayerUiStyle.SPECTRUM -> settings.defaultPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.COVERFLOW -> settings.coverFlowPlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.CASSETTE -> settings.cassettePlayerConfig.uiSoundsEnabled
                 PlayerUiStyle.VINYL -> settings.vinylPlayerConfig.uiSoundsEnabled

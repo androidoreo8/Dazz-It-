@@ -809,6 +809,7 @@ fun PlayerUiStyle.usesAnalogOverlayLayers(): Boolean = when (this) {
     PlayerUiStyle.DAZU_OSU,
     PlayerUiStyle.DAZHU_GD,
     PlayerUiStyle.APPLE_MUSIC,
+    PlayerUiStyle.SPECTRUM,
     -> false
 }
 
@@ -878,7 +879,7 @@ fun computeMorphCornerRadiusPx(
         PlayerUiStyle.CASSETTE -> 8f * densityPx
         PlayerUiStyle.COVERFLOW -> 14f * densityPx
         PlayerUiStyle.DAZU_OSU, PlayerUiStyle.DAZHU_GD -> 22f * densityPx
-        PlayerUiStyle.DEFAULT, PlayerUiStyle.APPLE_MUSIC -> 0f
+        PlayerUiStyle.DEFAULT, PlayerUiStyle.APPLE_MUSIC, PlayerUiStyle.SPECTRUM -> 0f
     }
     return (startRadiusPx + (targetRadiusPx - startRadiusPx) * t).coerceIn(0f, minDim * 0.5f)
 }

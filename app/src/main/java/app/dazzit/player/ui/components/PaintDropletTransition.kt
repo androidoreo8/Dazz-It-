@@ -105,6 +105,7 @@ fun PlayerUiStyle.usesRotaryDiscMorph(): Boolean = when (this) {
     PlayerUiStyle.DAZU_OSU,
     PlayerUiStyle.DAZHU_GD,
     PlayerUiStyle.APPLE_MUSIC,
+    PlayerUiStyle.SPECTRUM,
     -> false
 }
 

@@ -238,6 +238,8 @@ fun AudiophileNetworkServersCard(
     var subsonicStatus by remember { mutableStateOf<String?>(null) }
     var subsonicBusy by remember { mutableStateOf(false) }
     var subsonicTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
+    var subsonicAlbums by remember { mutableStateOf<List<app.dazzit.player.stream.SubsonicAlbum>>(emptyList()) }
+    var subsonicSession by remember { mutableStateOf<SubsonicServerConfig?>(null) }
 
     // UPnP / DLNA state
     var upnpBusy by remember { mutableStateOf(false) }
@@ -346,16 +348,13 @@ fun AudiophileNetworkServersCard(
                             val ping = withContext(Dispatchers.IO) { SubsonicClient.ping(cfg) }
                             ping.onSuccess { ver ->
                                 subsonicStatus = "Connected (Subsonic API $ver) · loading albums…"
-                                val albumsRes = withContext(Dispatchers.IO) { SubsonicClient.getRecentAlbums(cfg, size = 10) }
-                                val firstAlbum = albumsRes.getOrNull()?.firstOrNull()
-                                if (firstAlbum != null) {
-                                    val songsRes = withContext(Dispatchers.IO) { SubsonicClient.getAlbumTracks(cfg, firstAlbum.id) }
-                                    val songs = songsRes.getOrDefault(emptyList())
-                                    subsonicTracks = songs.map { SubsonicClient.toLibraryTrack(cfg, it) }
-                                    subsonicStatus = "Connected ($ver) · ${songs.size} tracks ready from ${firstAlbum.title}"
-                                } else {
-                                    subsonicStatus = "Connected ($ver) · no albums returned"
-                                }
+                                val albums = withContext(Dispatchers.IO) { SubsonicClient.getRecentAlbums(cfg, size = 100) }
+                                    .getOrDefault(emptyList())
+                                subsonicSession = cfg
+                                subsonicTracks = emptyList()
+                                subsonicAlbums = albums
+                                subsonicStatus = if (albums.isEmpty()) "Connected ($ver) · no albums returned"
+                                    else "Connected ($ver) · tap an album"
                             }.onFailure { err ->
                                 subsonicStatus = err.message ?: "Connection failed"
                             }
@@ -375,7 +374,28 @@ fun AudiophileNetworkServersCard(
             subsonicStatus?.let { status ->
                 Text(status, style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
             }
-            subsonicTracks.take(4).forEach { track ->
+            if (subsonicTracks.isEmpty()) {
+                subsonicAlbums.forEach { album ->
+                    app.dazzit.player.ui.hig.HigListRow(
+                        title = album.title,
+                        subtitle = album.artist,
+                        showChevron = true,
+                        onClick = {
+                            val cfg = subsonicSession ?: return@HigListRow
+                            scope.launch {
+                                val songs = withContext(Dispatchers.IO) { SubsonicClient.getAlbumTracks(cfg, album.id) }
+                                    .getOrDefault(emptyList())
+                                subsonicTracks = songs.map { SubsonicClient.toLibraryTrack(cfg, it) }
+                                subsonicStatus = if (songs.isEmpty()) "Couldn’t load ${album.title}"
+                                    else "${album.title} · ${songs.size} tracks"
+                            }
+                        },
+                    )
+                }
+            } else if (subsonicAlbums.isNotEmpty()) {
+                OutlinedButton(onClick = { subsonicTracks = emptyList() }) { Text("Back to albums") }
+            }
+            subsonicTracks.forEach { track ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

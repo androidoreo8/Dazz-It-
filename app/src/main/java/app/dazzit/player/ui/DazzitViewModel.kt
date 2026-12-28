@@ -67,6 +67,8 @@ import app.dazzit.player.integrations.ScrobbleConfig
 import app.dazzit.player.integrations.ScrobbleManager
 import app.dazzit.player.integrations.ScrobbleServiceType
 import app.dazzit.player.data.PerformanceTelemetry
+import app.dazzit.player.data.DacUsbPreference
+import app.dazzit.player.data.PerDacUsbPrefs
 import app.dazzit.player.data.PerTrackLyricOffsetStore
 import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.PlayerUiStyle
@@ -375,6 +377,23 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (_uiState.value.receiverSnapshot.listening) stopStreamReceiver()
     }
 
+    /** Stable per-model key; serial numbers need USB permission, so they are left out. */
+    private fun dacPreferenceKey(): String? = runCatching {
+        val id = usbProbe.playbackDeviceId() ?: return@runCatching null
+        val manager = getApplication<Application>().getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+        val device = manager.deviceList.values.firstOrNull { it.deviceId == id } ?: return@runCatching null
+        PerDacUsbPrefs.deviceKey(device.vendorId, device.productId, deviceName = device.productName)
+    }.getOrNull()
+
+    /** Restores the Direct USB choice last made with this DAC connected. */
+    private fun applySavedDacPreference() {
+        val key = dacPreferenceKey() ?: return
+        val saved = PerDacUsbPrefs.loadAll(getApplication<Application>())[key] ?: return
+        if (saved.directModeEnabled != _uiState.value.settings.tierBUsbExclusiveEnabled) {
+            setTierBUsbExclusiveEnabled(saved.directModeEnabled)
+        }
+    }
+
     private fun checkDacConnection() {
         val id = usbProbe.playbackDeviceId()
         if (id != connectedDac) {
@@ -382,6 +401,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             connectedDac = id
             pendingConnect = id != null
             askedOnOpen = false
+            applySavedDacPreference()
             maybePromptForUsb()
         }
     }
@@ -4454,6 +4474,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             localEngine.releaseIdleUsb()
             approvedDac = null
             if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
+        }
+        dacPreferenceKey()?.let { key ->
+            PerDacUsbPrefs.save(getApplication<Application>(), key, DacUsbPreference(directModeEnabled = enabled))
         }
         _uiState.update { it.copy(settings = it.settings.copy(tierBUsbExclusiveEnabled = enabled)) }
         syncDspChain()

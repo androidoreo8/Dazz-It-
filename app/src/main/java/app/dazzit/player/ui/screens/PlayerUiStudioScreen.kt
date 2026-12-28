@@ -201,6 +201,7 @@ fun PlayerUiStudioScreen(
             PlayerUiStyle.DAZU_OSU -> onResetDazuVisualizerConfig()
             PlayerUiStyle.DAZHU_GD -> onResetDazhuVisualizerConfig()
             PlayerUiStyle.APPLE_MUSIC -> onResetAppleMusicPlayerConfig()
+            PlayerUiStyle.SPECTRUM -> Unit
         }
     }
 
@@ -509,6 +510,8 @@ fun PlayerUiStudioScreen(
                 item(key = "custom_controls") {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         when (activeStyle) {
+                            PlayerUiStyle.SPECTRUM -> Unit
+
                             PlayerUiStyle.DEFAULT -> {
                                 val cfg = settings.defaultPlayerConfig
                                 SettingsSwitchRow(
@@ -1522,7 +1525,7 @@ private fun PlayerUiLivePreviewCard(
                     PlayerUiStyle.CD_TRAY -> settings.cdTrayPlayerConfig.uiSize * settings.cdTrayPlayerConfig.uiScale
                     PlayerUiStyle.DAZU_OSU -> 1f
                     PlayerUiStyle.DAZHU_GD -> 1f
-                    PlayerUiStyle.APPLE_MUSIC -> 1f
+                    PlayerUiStyle.APPLE_MUSIC, PlayerUiStyle.SPECTRUM -> 1f
                 }.coerceIn(0.55f, 1.15f)
                 Box(
                     modifier = Modifier
@@ -1534,6 +1537,8 @@ private fun PlayerUiLivePreviewCard(
                     contentAlignment = Alignment.Center,
                 ) {
                 when (style) {
+                    PlayerUiStyle.SPECTRUM -> Text("Live spectrum bars", color = colorScheme.onSurfaceVariant)
+
                     PlayerUiStyle.DEFAULT -> {
                         val cfg = settings.defaultPlayerConfig
                         Box(
