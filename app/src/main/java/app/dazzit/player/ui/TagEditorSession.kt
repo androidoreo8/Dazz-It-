@@ -49,6 +49,7 @@ data class TagEditorState(
     val done: Int = 0,
     val total: Int = 0,
     val message: String? = null,
+    val recoveryPath: String? = null,
     /** Android's own "allow changes" window, waiting to be shown. */
     val permission: IntentSender? = null,
     val needsStoragePermission: Boolean = false,
@@ -113,6 +114,25 @@ class TagEditorSession internal constructor(
         job?.cancel()
         searchJob?.cancel()
         _state.value = null
+    }
+
+    fun exportOriginal(destination: Uri) {
+        val path = _state.value?.recoveryPath ?: return
+        scope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                val original = java.io.File(path)
+                original.inputStream().use { input ->
+                    val output = app.contentResolver.openOutputStream(destination, "wt")
+                        ?: throw java.io.IOException("Can't open destination")
+                    output.use { check(input.copyTo(it) == original.length()) }
+                }
+            }
+            _state.update { state ->
+                if (state?.recoveryPath != path) state
+                else state.copy(message = if (result.isSuccess) "Original exported. Backup kept at $path"
+                    else "Couldn't export. Original kept at $path")
+            }
+        }
     }
 
     fun type(field: TagField, text: String) {
@@ -217,6 +237,7 @@ class TagEditorSession internal constructor(
                     val result = AudioTagWriter.writeTags(app, uri, edit)
                     if (result.recoveryPath != null) {
                         blocked.clear()
+                        _state.update { it?.copy(recoveryPath = result.recoveryPath) }
                         problem = "${track.title}: ${result.message}"
                         break
                     }

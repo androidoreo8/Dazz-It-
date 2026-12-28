@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.animation.core.animateFloat
 import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -1656,6 +1657,35 @@ fun stitchDockTopPadding(
 /** Shared minimum height for the thumb-zone band (Home search bar / Library & Settings category tabs). */
 fun stitchDockThumbBandHeight(isCompactVertical: Boolean): androidx.compose.ui.unit.Dp =
     if (isCompactVertical) 48.dp else 56.dp
+
+/** Keep the field laid out at full width while the visible glass grows from the search button. */
+@Composable
+internal fun AnimatedVisibilityScope.searchReveal(): Modifier {
+    val motion = LocalDazzitMotion.current
+    if (!motion.enabled || LocalDeepPerformanceMode.current) return Modifier
+    val progress = transition.animateFloat(
+        transitionSpec = { motion.smoothSpringSpec() },
+        label = "searchReveal",
+    ) { if (it == androidx.compose.animation.EnterExitState.Visible) 1f else 0f }
+    return Modifier.graphicsLayer {
+        val fraction = progress.value.coerceIn(0f, 1f)
+        clip = true
+        shape = object : androidx.compose.ui.graphics.Shape {
+            override fun createOutline(
+                size: androidx.compose.ui.geometry.Size,
+                layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+                density: androidx.compose.ui.unit.Density,
+            ): androidx.compose.ui.graphics.Outline {
+                val radius = size.height / 2
+                val width = size.height + (size.width - size.height) * fraction
+                val left = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - width else 0f
+                return androidx.compose.ui.graphics.Outline.Rounded(androidx.compose.ui.geometry.RoundRect(
+                    left, 0f, left + width, size.height, androidx.compose.ui.geometry.CornerRadius(radius),
+                ))
+            }
+        }
+    }
+}
 
 /** Only the scrolling sibling is a source. A bar must never sample itself or another bar. */
 @Composable

@@ -92,7 +92,10 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
     val pickCover = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) session.pickCover(uri)
     }
-    val editable = !state.loading && !state.saving
+    val exportOriginal = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) {
+        if (it != null) session.exportOriginal(it)
+    }
+    val editable = !state.loading && !state.saving && state.recoveryPath == null
     HigSheet(onDismissRequest = session::close) {
         Column(
             Modifier
@@ -166,6 +169,10 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
                 }
             }
 
+            state.recoveryPath?.let { path ->
+                HigButton("Export original", { exportOriginal.launch(java.io.File(path).name) },
+                    Modifier.fillMaxWidth().padding(horizontal = HigSpacing.x2))
+            }
             state.message?.let {
                 Text(
                     it, style = HigType.footnote, color = colors.systemRed,

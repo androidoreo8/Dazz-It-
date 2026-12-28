@@ -226,13 +226,13 @@ object AudioTagWriter {
     internal fun overwrite(patched: File, backup: File, read: () -> InputStream, open: () -> OutputStream) {
         fun verify(expected: File) {
             expected.inputStream().use { src ->
-                read().buffered().use { dst ->
+                java.io.DataInputStream(read().buffered()).use { dst ->
                     val a = ByteArray(65536)
                     val b = ByteArray(a.size)
                     while (true) {
                         val n = src.read(a)
                         if (n < 0) break
-                        java.io.DataInputStream(dst).readFully(b, 0, n)
+                        dst.readFully(b, 0, n)
                         if (!a.contentEquals(b)) throw IOException("Saved file differs from original data")
                     }
                     if (dst.read() != -1) throw IOException("Unexpected trailing audio data")

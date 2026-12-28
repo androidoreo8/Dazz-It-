@@ -69,8 +69,10 @@ internal class LinkImportCommands(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: LinkImportException) {
+                ensureActive()
                 mutable.value = LinkImportState(error = e.message)
             } catch (e: Exception) {
+                ensureActive()
                 mutable.value = LinkImportState(error = "Import failed. Check the link and your connection.")
             }
         }

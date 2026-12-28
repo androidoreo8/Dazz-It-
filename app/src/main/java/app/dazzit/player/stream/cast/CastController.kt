@@ -20,6 +20,25 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
+internal data class SpeakerLevel(val actual: Int?, val confirmed: Boolean)
+
+internal fun updateSpeakerLevel(
+    read: () -> Int?,
+    write: (Int) -> Unit,
+    closed: () -> Boolean,
+    target: (Int) -> Int,
+): SpeakerLevel {
+    val unknown = SpeakerLevel(null, false)
+    if (closed()) return unknown
+    val before = runCatching { read() }.getOrNull() ?: return unknown
+    if (closed()) return unknown
+    val desired = target(before).coerceIn(0, 100)
+    val accepted = runCatching { write(desired) }.isSuccess
+    if (closed()) return unknown
+    val actual = runCatching { read() }.getOrNull()
+    return SpeakerLevel(actual, accepted && actual == desired)
+}
+
 internal data class CastUiState(
     val searching: Boolean = false,
     val searched: Boolean = false,
@@ -273,22 +292,15 @@ internal class CastController(
 
     // Read, change and confirm on the same serial lane. Never base a key press on cached volume.
     private suspend fun changeVolume(current: Session, target: (Int) -> Int, confirmed: (Int) -> Unit) {
-        var failed = false
-        val actual = withContext(commands) {
-            if (current.closed) return@withContext null
-            val before = runCatching { current.control.volume() }.getOrNull() ?: return@withContext null
-            if (current.closed) return@withContext null
-            val desired = target(before)
-            failed = runCatching { current.control.setVolume(desired) }.isFailure
-            if (current.closed) return@withContext null
-            runCatching { current.control.volume() }.getOrNull()
+        val (actual, accepted) = withContext(commands) {
+            updateSpeakerLevel(current.control::volume, current.control::setVolume, { current.closed }, target)
         }
         if (session !== current) return
         if (actual != null) {
             mutableState.update { it.copy(volume = actual) }
             confirmed(actual)
         }
-        if (failed || actual == null) host.castMessage("Couldn't confirm speaker volume")
+        if (!accepted) host.castMessage("Couldn't confirm speaker volume")
     }
 
     /** Ends casting and hands playback back to the phone, paused. */

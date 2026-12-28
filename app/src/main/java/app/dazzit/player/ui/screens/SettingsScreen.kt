@@ -232,6 +232,7 @@ import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
+import app.dazzit.player.ui.components.searchReveal
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
@@ -2477,7 +2478,8 @@ fun SettingsScreen(
                         exit = motion.shrinkVerticalExit(180),
                     ) {
                         val liquidSearch = liquidSurfaceActive()
-                        val searchShape = if (liquidSearch) CircleShape else RoundedCornerShape(14.dp)
+                        val searchShape = CircleShape
+                        val reveal = searchReveal()
                         val searchText = androidx.compose.material3.LocalTextStyle.current.let {
                             if (liquidSearch) it.copy(shadow = GlassTextShadow) else it
                         }
@@ -2488,7 +2490,7 @@ fun SettingsScreen(
                                 .padding(
                                     top = surfaceTopPadding + 2.dp,
                                     bottom = if (hideBottomChromeForKeyboard) 8.dp else 4.dp,
-                                ),
+                                ).then(reveal),
                             shape = searchShape,
                         ) {
                             OutlinedTextField(
@@ -2693,7 +2695,7 @@ fun SettingsScreen(
                         .testTag("settings_bottom_search_dock"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        modifier = Modifier.padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconButton(

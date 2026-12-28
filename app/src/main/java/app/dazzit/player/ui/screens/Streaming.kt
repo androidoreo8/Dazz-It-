@@ -1984,13 +1984,18 @@ internal fun MusicHomeBottomThumbDock(
                     unfocusedBorderColor = Color.Transparent,
                 ),
                 trailingIcon = {
-                    IconButton(
-                        onClick = {
-                            collapse()
-                        },
-                        modifier = Modifier.testTag("home_bottom_search_btn"),
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close search", modifier = Modifier.glassIconShadow())
+                    Row {
+                        if (feedState.input.isNotBlank()) {
+                            IconButton(
+                                onClick = { collapse(); feedState.triggerSearch() },
+                                modifier = Modifier.testTag("home_bottom_search_btn"),
+                            ) {
+                                Icon(Icons.Default.Search, contentDescription = "Submit search", modifier = Modifier.glassIconShadow())
+                            }
+                        }
+                        IconButton(onClick = { collapse() }, modifier = Modifier.testTag("home_search_close")) {
+                            Icon(Icons.Default.Close, contentDescription = "Close search", modifier = Modifier.glassIconShadow())
+                        }
                     }
                 },
             )
