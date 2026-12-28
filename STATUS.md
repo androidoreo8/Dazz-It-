@@ -2,7 +2,7 @@
 
 ## v1.0.16-nightly.3 (144)
 
-Fixes the v1.0.16-nightly.2 startup crashes. `LocalAudioEngine` no longer carries a captured nullable `MediaDataSource` across the MixxIt! preload path, avoiding an R8 register-allocation bug that emitted invalid DEX verified by ART 15, and stream-deck fields now initialize before `DazzitViewModel` starts its init collectors. Surface effects now defaults to off. Verified with local compact APK startup on the Lenovo TB321FU tablet (Android 15); CI unit tests and both APK builds pending.
+Fixes the v1.0.16-nightly.2 startup crashes. `LocalAudioEngine` no longer carries a captured nullable `MediaDataSource` across the MixxIt! preload path, avoiding an R8 register-allocation bug that emitted invalid DEX verified by ART 15, and stream-deck fields now initialize before `DazzitViewModel` starts its init collectors. Surface effects now defaults to off. Verified with 499 Android tests, 163 Rust tests, both CI APK builds, and startup of the final CI armv8 APK on the Lenovo TB321FU tablet (Android 15), with the Surface effects toggle confirmed off in Settings.
 
 ## v1.0.16-nightly.2 (143)
 
