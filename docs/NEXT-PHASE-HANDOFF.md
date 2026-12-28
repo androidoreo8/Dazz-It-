@@ -25,6 +25,9 @@
 | P3 | Android 7.0 | `minSdk` is 26. Weigh dependencies first |
 | P3 | Telegram streaming | Privacy and rate limits first |
 | P3 | Specialist DSD (DST, DSD1024 / DSD2048) | Labels exist through DSD512 only |
+| Next | Music server browser | Started on `next/148-servers`, never built. Rules are in STATUS.md |
+| Next | Small animations and interface sounds | Started on `next/148-motion`, never built. Rules are in STATUS.md |
+| Next | Google Cast | Not assessed. Only UPnP / DLNA speakers work now |
 | Open | Phone volume counted twice | On normal (non-exclusive) output the app lowers its own level to match the phone volume, so quiet settings are quieter than they should be. Changing it makes playback louder at the same phone volume, so ask the owner first |
 
 ## Existing Overlap (Already in Dazz It!)

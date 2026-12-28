@@ -1,14 +1,25 @@
 # Status
 
-## Work in progress after build 147 (resume here)
+## v1.0.16-nightly.7 (148) — last nightly with new features (resume here)
 
-Owner wants every non-P3, non-iOS item from docs/NEXT-PHASE-HANDOFF.md in one test build, before a long trip. See docs/AUDIT.md. Update the owner only for failures, decisions, questions and completion.
+**State on 28 Dec 2026.** All work is on `next/148`. What was built and every known limit is in docs/AUDIT.md. What to check on hardware and what is left is in docs/NEXT-PHASE-HANDOFF.md. Nothing in this build has been tried on a device yet. Report to the owner only for failures, decisions, questions and completion.
 
-- Commit 3a25995 (local, not pushed; debug Kotlin compile passed): lockscreen player, playlist sorting, release dates, lyric timing memory, new-music detection.
-- Uncommitted, compile not yet confirmed: Subsonic album browsing, Spectrum player layout, per-DAC Direct USB memory.
-- Still open: notification add-to-playlist and Speed Dial, paste-link import, lyric posters, disc Flow view, player visuals review (Pipeline, spectrogram, lyrics), Secure DNS, casting, Qobuz browsing, widgets and animations. Japanese UI and a side-by-side nightly package need an owner decision.
-- Before release: compile, commit, push main and wait for CI tests, then bump to v1.0.16-nightly.7 (148), tag and publish.
-- Local compile: ./gradlew :app:compileDebugKotlin --max-workers=2 -Dorg.gradle.jvmargs="-Xmx2560m" -Pkotlin.compiler.execution.strategy=in-process (about 8 minutes on this PC).
+Built: Apple-style sliders, drag-to-reorder lists, tag editor, easier seek bars, pipeline volume, faster glass popups, MixxIt! status line, navigation lens, card transparency, translucent vinyl, Discs style of Flow, 3D wall fly-home and faster covers, playlist link import, quick add, Speed Dial, lyric posters, live widgets, Secure DNS, casting to UPnP speakers, app volume per USB DAC.
+
+Release steps still to do, in order (skip any already done, check `git tag` and `gh release list` first):
+
+1. CI must pass on `next/148`: `gh workflow run CI --ref next/148` (about 15 minutes). Do not build on the owner's PC, it is short on memory.
+2. Fast-forward `main` to `next/148` and push.
+3. Tag `v1.0.16-nightly.7` and push the tag. That run builds and attaches both APKs.
+4. Check both APKs are attached, cold-start one on a device or emulator, then publish as a pre-release.
+
+Unfinished, not in this build. Both branches hold early code that was never built or tested:
+
+- `next/148-servers`: browse Navidrome / Subsonic and Jellyfin by artist and album. Server songs in playlists must not save sign-in values, and links with sign-in values must stay out of logs. Qobuz only through the existing addon system. Basic Subsonic album browsing is already in build 148.
+- `next/148-motion`: small icon animations and quiet interface sounds. Sounds must be off by default and silent during Bit-Perfect, Direct USB and casting.
+- Google Cast (Chromecast) was not assessed. Casting covers UPnP / DLNA speakers only.
+
+After this: fixes only, then `v2.0.0-beta.1` after about a week of trouble-free daily use.
 
 ## v1.0.16-nightly.6 (147) — test build
 
