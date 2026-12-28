@@ -1,4 +1,4 @@
-﻿package app.dazzit.player.hardware
+package app.dazzit.player.hardware
 
 import app.dazzit.player.data.DixxitMixConfig
 import app.dazzit.player.data.DixxitTempoMode
@@ -8,6 +8,13 @@ import org.junit.Test
 class ManualMixGateTest {
     private val pair = DixxitMixConfig("a", "b")
     private val gate = ManualMixGate()
+
+    @Test fun earlyDeckRespectsStartupAndConstrainedDevices() {
+        assertEquals(10_000L, localPreloadAtMs(200_000L, true, true))
+        assertEquals(172_000L, localPreloadAtMs(200_000L, true, false))
+        assertEquals(195_000L, localPreloadAtMs(200_000L, false, true))
+        assertEquals(1_000L, localPreloadAtMs(12_000L, true, true))
+    }
 
     @Test fun onlyTheBufferedPairCanStartOneShortBlend() {
         gate.update(pair, 152000, false)

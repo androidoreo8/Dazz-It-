@@ -38,3 +38,9 @@ internal class ManualMixGate {
         return null
     }
 }
+
+/** Avoid holding a second decoder during startup or on constrained devices. */
+internal fun localPreloadAtMs(duration: Long, mixing: Boolean, early: Boolean): Long {
+    val usual = (duration - if (mixing) 28_000L else 5_000L).coerceAtLeast(1_000L)
+    return if (mixing && early) minOf(usual, 10_000L) else usual
+}

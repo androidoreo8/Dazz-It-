@@ -1,5 +1,9 @@
 # Status
 
+## Next build after 141
+
+Eligible local MixxIt! playback can prepare a second deck after 10 seconds. Weak DAPs, deep performance, strict relock and exclusive outputs retain conservative timing. Pending queue candidates are checked every 500 ms before blending. A failed early open gets one normal outro retry. Local debug assembly and project checks passed. Test queue edits, decoder startup stalls, battery use and Next latency on physical devices before claiming a measured improvement. Streaming overlap remains open.
+
 ## After build 141
 
 Manual Next now requests a two-second smooth blend for an already buffered local pair before the automatic fade. Unprepared decks and mechanical players keep normal Next. The producer sleeps on a full ring until consumption or interruption. Verified 495 Android tests, debug assembly and 163 Rust tests. Device latency, audible smoothness, earlier mid-track preparation and streamed overlaps remain unverified or pending. This change is outside nightly.9.

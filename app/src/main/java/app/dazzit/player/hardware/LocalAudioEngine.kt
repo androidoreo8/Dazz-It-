@@ -71,6 +71,7 @@ interface GaplessQueueBridge {
 interface AutomixBridge {
     fun isEnabled(): Boolean
     fun onMixActive(active: Boolean) {}
+    fun allowEarlyDeck(): Boolean = false
     fun strictNativeRelock(): Boolean = false
     fun getMixConfig(
         song1Id: String,
@@ -793,6 +794,8 @@ class LocalAudioEngine(
                 var sawInputEos = false
                 var sawOutputEos = false
                 var preloadAttempted = false
+                var earlyAttempt = false
+                var nextQueueCheck = 0L
                 var lastPosReport = 0L
                 var lastStatsReport = 0L
                 var lastAutomixReport = 0L
@@ -857,6 +860,8 @@ class LocalAudioEngine(
                 }
                 stopDeckOnExit = {
                     manualMix.clear()
+                    earlyAttempt = false
+                    nextQueueCheck = 0L
                     stopMixProducer()
                     mixWsola?.close()
                     reportMix(false)
@@ -909,6 +914,8 @@ class LocalAudioEngine(
 
                 fun resetAutomixState() {
                     manualMix.clear()
+                    earlyAttempt = false
+                    nextQueueCheck = 0L
                     stopMixProducer()
                     activeMixConfig = null
                     reportMix(false)
@@ -1480,7 +1487,15 @@ class LocalAudioEngine(
                                     // Dixxit! live dual-deck Automix (bass swap + swept filter + equal-power blend)
                                     val mixPosMs = ((bufferInfo.presentationTimeUs / 1000L) - activeCueStart).coerceAtLeast(0L)
                                     val activeAutomix = automixBridge
-                                    if (mixProducerThread != null && activeAutomix?.isEnabled() != true) {
+                                    val canPrimeEarly = !isLightDapTier && activeAutomix?.allowEarlyDeck() == true &&
+                                        !strictRelockNow && resolvedUsbSink == null && tierABitPerfectEncoding == null
+                                    val pending = preloaded
+                                    val checkQueue = pending != null && !mixDeck2Started && mixPosMs >= nextQueueCheck
+                                    if (checkQueue) nextQueueCheck = mixPosMs + 500L
+                                    val stale = checkQueue && gaplessBridge?.peekNextCandidate(activeTrackId) != pending?.candidate
+                                    if (stale || (mixProducerThread != null && !automixEnabledNow) ||
+                                        (earlyAttempt && !mixDeck2Started && !canPrimeEarly)) {
+                                        if (!stopMixProducer()) break
                                         resetAutomixState()
                                         preloaded?.releaseQuietly()
                                         preloaded = null
@@ -1568,7 +1583,7 @@ class LocalAudioEngine(
                                             }
                                         }
                                         // Normal devices can offer a manual blend as soon as the local deck is primed.
-                                        val primeLead = if (isLightDapTier) 1_500L else 35_000L
+                                        val primeLead = if (canPrimeEarly) durationMs else 1_500L
                                         if (cfg != null && (mixPosMs >= cfg.mixStartMs - primeLead || earlyTailPromptStart) && mixProducerThread == null) {
                                             if (gaplessBridge?.peekNextCandidate(activeTrackId) == mixReady.candidate) {
                                                 ensureMixProducerStarted(mixReady)
@@ -1753,9 +1768,17 @@ class LocalAudioEngine(
                             val relPosMs = (rawRelPosMs - latencyMs).coerceAtLeast(0L)
                             // Early gapless / Mixxit! pre-buffer (28s early when Mixxit! is enabled so fade-outs can be trimmed)
                             val automixOn = automixBridge?.isEnabled() == true
-                            val preloadLeadMs = if (automixOn) 28_000L else 5_000L
+                            val early = automixOn && !isLightDapTier && automixBridge?.allowEarlyDeck() == true &&
+                                automixBridge.strictNativeRelock().not() && resolvedUsbSink == null && tierABitPerfectEncoding == null
+                            val normalAt = localPreloadAtMs(durationMs, automixOn, false)
+                            // Give a failed speculative open one normal retry near the outro.
+                            if (earlyAttempt && preloaded == null && rawRelPosMs >= normalAt) {
+                                earlyAttempt = false
+                                preloadAttempted = false
+                            }
                             if (!preloadAttempted && (gaplessEnabledRef.get() || automixOn) && durationMs > 6_000L &&
-                                rawRelPosMs >= (durationMs - preloadLeadMs).coerceAtLeast(1_000L)) {
+                                rawRelPosMs >= localPreloadAtMs(durationMs, automixOn, early)) {
+                                earlyAttempt = rawRelPosMs < normalAt
                                 preloadAttempted = true
                                 maybePreloadNext()
                             }

@@ -1283,6 +1283,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             mainHandler.post { _uiState.update { it.copy(outputStatus = corePlayer.currentStatus()) } }
         }
 
+        override fun allowEarlyDeck(): Boolean = !_uiState.value.settings.deepPerformanceMode
+
         override fun strictNativeRelock(): Boolean = app.dazzit.player.data.DixxitMixStore.strictNativeFlow.value
 
         override fun introCueMs(trackId: String): Long {
