@@ -247,8 +247,8 @@ internal fun resolveHigSurfaceColor(
     minTranslucentAlpha: Float = 0.55f,
 ): Color {
     if (policy.solidSurface) return material.tintColor(isDark, 1f).copy(alpha = 1f)
-    val base = material.tintColor(isDark, policy.glassTransparency)
-    return base.copy(alpha = base.alpha.coerceAtLeast(minTranslucentAlpha))
+    val base = material.tintColor(isDark, 0.7f)
+    return base.copy(alpha = cardOpacity(base.alpha.coerceAtLeast(minTranslucentAlpha), policy.cardTransparency))
 }
 
 /**

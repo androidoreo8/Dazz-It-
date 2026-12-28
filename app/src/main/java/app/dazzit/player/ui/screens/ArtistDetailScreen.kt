@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -314,7 +315,7 @@ fun ArtistDetailScreen(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                                     modifier = Modifier.border(
                                         0.75.dp,
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -444,7 +445,7 @@ fun ArtistDetailScreen(
                                     var showDiscographySheet by remember { mutableStateOf(false) }
                                     Surface(
                                         shape = MetaPillShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.88f),
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .applePressScale(0.94f)
@@ -474,7 +475,7 @@ fun ArtistDetailScreen(
                                     }
                                     Surface(
                                         shape = MetaPillShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.88f),
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .border(
@@ -510,7 +511,7 @@ fun ArtistDetailScreen(
                                 if (cloudTracks.isNotEmpty()) {
                                     Surface(
                                         shape = MetaPillShape,
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.88f),
                                         modifier = Modifier.testTag("artist_in_cloud_badge"),
                                     ) {
                                         Row(

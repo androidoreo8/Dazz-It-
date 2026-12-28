@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.cardVeil
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -386,7 +387,7 @@ fun BatchSelectionFloatingBar(
     ) {
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.96f),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest.cardVeil(0.96f),
             tonalElevation = 10.dp,
             shadowElevation = 14.dp,
             modifier = Modifier
@@ -524,7 +525,7 @@ fun BatchActionPopupHost(
         ) {
             Surface(
                 shape = RoundedCornerShape(26.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.98f),
                 tonalElevation = 14.dp,
                 shadowElevation = 24.dp,
                 modifier = Modifier
@@ -846,7 +847,7 @@ private fun BatchCommandTile(
     val alpha = if (enabled) 1f else 0.45f
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
+        color = MaterialTheme.colorScheme.surfaceContainer.cardVeil(0.92f),
         modifier = modifier
             .defaultMinSize(minHeight = 92.dp)
             .border(

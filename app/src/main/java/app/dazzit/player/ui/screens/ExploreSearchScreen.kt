@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -429,8 +430,8 @@ fun ExploreSearchScreen(
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = { submitQuery(draft) }),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.86f),
+                                focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.92f),
+                                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer.cardVeil(0.86f),
                                 focusedBorderColor = MaterialTheme.colorScheme.primary,
                                 unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                             ),
@@ -679,7 +680,7 @@ fun ExploreSearchScreen(
                                                 Brush.horizontalGradient(
                                                     listOf(
                                                         MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
-                                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+                                                        MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.85f),
                                                     ),
                                                 ),
                                             ),

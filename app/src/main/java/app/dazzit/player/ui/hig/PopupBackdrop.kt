@@ -71,7 +71,7 @@ internal fun PopupGlass(
     }
     val dark = rememberHigColors().isDark
     val base = glassSceneColor()
-    val tint = popupTint(dark, LocalGlassTransparency.current)
+    val tint = popupTint(dark, LocalCardTransparency.current)
     var position by remember { mutableStateOf(Offset.Zero) }
     Box(
         modifier
@@ -96,11 +96,9 @@ internal fun popupGlassActive(): Boolean =
     LocalSurfaceFinish.current.usesBlur && !rememberHigSurfacePolicy().solidSurface
 
 /** Strong enough to read plain text over bright artwork, so popups need no text shadows. */
-internal fun popupTint(dark: Boolean, transparency: Float): Color {
-    val strength = 0.55f + 0.45f * transparency.coerceIn(0.2f, 1f)
-    return if (dark) Color(0xFF121216).copy(alpha = 0.76f * strength)
-    else Color(0xFFF7F7FC).copy(alpha = 0.86f * strength)
-}
+internal fun popupTint(dark: Boolean, transparency: Float): Color =
+    if (dark) Color(0xFF121216).copy(alpha = cardOpacity(0.55f, transparency).coerceAtLeast(0.45f))
+    else Color(0xFFF7F7FC).copy(alpha = cardOpacity(0.64f, transparency).coerceAtLeast(0.5f))
 
 private suspend fun capture(host: View, blurPx: Float): PopupBackdrop? {
     val window = host.hostWindow() ?: return null

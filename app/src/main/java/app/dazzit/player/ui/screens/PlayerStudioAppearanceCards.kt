@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -97,7 +98,7 @@ internal fun TapeDeckAppearanceCard(
             .fillMaxWidth()
             .testTag("tape_deck_appearance_card"),
         shape = RoundedCornerShape(18.dp),
-        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        color = colorScheme.surfaceContainerHigh.cardVeil(0.72f),
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.50f)),
     ) {
         Column(
@@ -249,7 +250,7 @@ internal fun VinylAppearanceCard(
             .fillMaxWidth()
             .testTag("vinyl_appearance_card"),
         shape = RoundedCornerShape(18.dp),
-        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        color = colorScheme.surfaceContainerHigh.cardVeil(0.72f),
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.50f)),
     ) {
         Column(
@@ -410,7 +411,7 @@ internal fun VisualizerBlurControlsCard(
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.65f),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
         ) {
             Column(
@@ -580,7 +581,7 @@ internal fun ArtworkStylingAndDisplayCard(
             .fillMaxWidth()
             .testTag("artwork_styling_display_card"),
         shape = RoundedCornerShape(18.dp),
-        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        color = colorScheme.surfaceContainerHigh.cardVeil(0.72f),
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.50f)),
     ) {
         Column(
@@ -666,7 +667,7 @@ internal fun DeclarativeThemePackCard(
             .fillMaxWidth()
             .testTag("declarative_theme_pack_card"),
         shape = RoundedCornerShape(18.dp),
-        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        color = colorScheme.surfaceContainerHigh.cardVeil(0.72f),
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.50f)),
     ) {
         Column(

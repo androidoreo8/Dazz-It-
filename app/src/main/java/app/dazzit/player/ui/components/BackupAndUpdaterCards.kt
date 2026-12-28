@@ -93,6 +93,30 @@ fun QualityUpgradeSettingsCard(
     }
 }
 
+@Composable
+private fun TransparencyRow(title: String, hint: String, value: Float, onChange: (Float) -> Unit, testTag: String) {
+    Spacer(Modifier.height(10.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            text = "${(value * 100f).roundToInt()}%",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    HigSlider(
+        value = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
+        onValueChange = onChange,
+        valueRange = 0f..app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY,
+        modifier = Modifier.fillMaxWidth().testTag(testTag),
+    )
+}
+
 /**
  * Deep Performance Mode & 30–185 Hz FPS selector card for smooth battery/low-end tuning.
  */
@@ -105,6 +129,8 @@ fun PerformanceAndFpsSettingsCard(
     onSelectRefreshRate: (DisplayRefreshRateTarget) -> Unit,
     liquidGlassEnabled: Boolean = false,
     glassTransparency: Float = 0.7f,
+    cardTransparency: Float = app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY,
+    onCardTransparencyChange: (Float) -> Unit = {},
     onSelectFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit = {},
     onSelectWoodSpecies: (app.dazzit.player.data.WoodSpecies) -> Unit = {},
     onSelectWoodGrain: (app.dazzit.player.data.WoodGrain) -> Unit = {},
@@ -146,38 +172,22 @@ fun PerformanceAndFpsSettingsCard(
                     onSelectWoodTint = onSelectWoodTint,
                 )
                 if (activeFinish.usesTransparencySlider) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Transparency",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium,
-                        )
-                        Text(
-                            text = "${(glassTransparency.coerceIn(0.2f, 1.0f) * 100f).roundToInt()}%",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Text(
-                        text = "Lower values let more background show through bars and overlays.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    HigSlider(
-                        value = glassTransparency.coerceIn(0.2f, 1.0f),
-                        onValueChange = { onGlassTransparencyChange(it.coerceIn(0.2f, 1.0f)) },
-                        valueRange = 0.2f..1.0f,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("glass_transparency_slider"),
+                    TransparencyRow(
+                        title = "Bar transparency",
+                        hint = "Navigation bar and miniplayer.",
+                        value = 1f - glassTransparency.coerceIn(0.2f, 1.0f),
+                        onChange = { onGlassTransparencyChange((1f - it).coerceIn(0.2f, 1.0f)) },
+                        testTag = "glass_transparency_slider",
                     )
                 }
             }
+            TransparencyRow(
+                title = "Card transparency",
+                hint = "Lower it if text behind a card gets in the way.",
+                value = cardTransparency,
+                onChange = onCardTransparencyChange,
+                testTag = "card_transparency_slider",
+            )
             HorizontalDivider(
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),

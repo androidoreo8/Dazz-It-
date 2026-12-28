@@ -5424,6 +5424,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    fun setCardTransparency(value: Float) {
+        val clamped = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY)
+        _uiState.update { it.copy(settings = it.settings.copy(cardTransparency = clamped)) }
+        viewModelScope.launch { settingsRepo.setCardTransparency(clamped) }
+    }
+
     fun setGlassTransparency(value: Float) {
         val clamped = value.coerceIn(0.2f, 1.0f)
         _uiState.update { it.copy(settings = it.settings.copy(glassTransparency = clamped)) }

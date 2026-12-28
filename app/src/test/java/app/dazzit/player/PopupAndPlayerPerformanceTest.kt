@@ -28,11 +28,12 @@ class PopupAndPlayerPerformanceTest {
 
     @Test
     fun popupTintStaysReadableAtEveryTransparency() {
-        listOf(0.2f, 0.7f, 1f).forEach { transparency ->
+        listOf(0f, 0.2f, 0.5f, 0.8f).forEach { transparency ->
             assertTrue(popupTint(dark = true, transparency).alpha >= 0.45f)
             assertTrue(popupTint(dark = false, transparency).alpha >= 0.5f)
         }
-        assertTrue(popupTint(true, 1f).alpha > popupTint(true, 0.2f).alpha)
+        assertTrue(popupTint(true, 0.2f).alpha > popupTint(true, 0.8f).alpha)
+        assertTrue(popupTint(true, 0f).alpha > 0.99f)
     }
 
     @Test

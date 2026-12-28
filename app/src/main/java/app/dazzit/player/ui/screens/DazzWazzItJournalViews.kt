@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -211,7 +212,7 @@ private fun TimelineEntryRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 56.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.88f))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.88f))
             .clickable(enabled = matchingTrack != null) { matchingTrack?.let(onSelectTrack) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -286,7 +287,7 @@ internal fun JournalHeatmapView(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -313,7 +314,7 @@ internal fun JournalHeatmapView(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -343,7 +344,7 @@ internal fun JournalHeatmapView(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -413,7 +414,7 @@ internal fun JournalHeatmapView(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -491,7 +492,7 @@ internal fun JournalTrendsView(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(16.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -552,7 +553,7 @@ internal fun JournalTrendsView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -603,7 +604,7 @@ internal fun JournalTrendsView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {

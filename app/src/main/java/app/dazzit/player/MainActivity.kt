@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import app.dazzit.player.ui.hig.cardVeil
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -658,6 +659,7 @@ class MainActivity : ComponentActivity() {
                     ),
                     app.dazzit.player.ui.hig.LocalLiquidGlassEnabled provides uiState.settings.liquidGlassEnabled,
                     app.dazzit.player.ui.hig.LocalGlassTransparency provides uiState.settings.glassTransparency,
+                    app.dazzit.player.ui.hig.LocalCardTransparency provides uiState.settings.cardTransparency,
                     app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
                     app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
                 ) {
@@ -1803,7 +1805,7 @@ class MainActivity : ComponentActivity() {
                                 .higPressable(onClick = { pillExpanded = !pillExpanded })
                                 .testTag("top_notification_pill"),
                             shape = pillShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.94f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.94f),
                             shadowElevation = 6.dp,
                         ) {
                             if (pillExpanded) {
@@ -2349,6 +2351,7 @@ private fun renderSettingsScreen(
         onSetWoodTint = vm::setWoodTint,
         onSetLiquidGlassEnabled = vm::setLiquidGlassEnabled,
         onSetGlassTransparency = vm::setGlassTransparency,
+        onSetCardTransparency = vm::setCardTransparency,
         onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
         onSetSeamlessQualityUpgrade = vm::setSeamlessQualityUpgradeEnabled,
         onSetDirectSourceStream = vm::setDirectSourceStreamEnabled,

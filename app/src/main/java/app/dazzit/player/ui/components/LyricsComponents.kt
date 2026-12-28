@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.cardVeil
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -260,10 +261,10 @@ fun BottomLyricsCaptionStrip(
     val bgModifier = when (miniLyricsStyle) {
         MiniLyricsStyle.SEAMLESS_BORDERLESS -> Modifier
         MiniLyricsStyle.BORDERED -> Modifier
-            .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+            .background(colorScheme.surfaceContainerHigh.cardVeil(0.72f))
             .border(1.dp, colorScheme.primary.copy(alpha = 0.34f), containerShape)
         MiniLyricsStyle.FROSTED_CARD -> Modifier
-            .background(colorScheme.surfaceContainerHigh.copy(alpha = 0.66f))
+            .background(colorScheme.surfaceContainerHigh.cardVeil(0.66f))
             .border(0.75.dp, colorScheme.outlineVariant.copy(alpha = 0.32f), containerShape)
         MiniLyricsStyle.ARTWORK_GRADIENT_PILL -> Modifier
             .background(
@@ -676,7 +677,7 @@ fun CanvasLyricsStage(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.65f))
                                 .padding(horizontal = 9.dp, vertical = 4.dp)
                                 .testTag("lyrics_window_style_badge"),
                         )
@@ -694,7 +695,7 @@ fun CanvasLyricsStage(
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f))
                                     .padding(horizontal = 10.dp, vertical = 4.dp),
                             )
                         }
@@ -1077,8 +1078,8 @@ private fun PreIntroQuipPill(
     }
     val container = when (quip.rarity) {
         QuipRarity.MYTHIC -> Color(0xFF2B210B).copy(alpha = 0.88f)
-        QuipRarity.EPIC, QuipRarity.RARE -> MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.86f)
-        else -> MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.78f)
+        QuipRarity.EPIC, QuipRarity.RARE -> MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.86f)
+        else -> MaterialTheme.colorScheme.surfaceContainer.cardVeil(0.78f)
     }
     Row(
         modifier = modifier
@@ -2340,7 +2341,7 @@ private fun LyricsBottomActionBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.52f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.52f))
                     .clickable { showWhyLyricsDetail = !showWhyLyricsDetail }
                     .padding(horizontal = 10.dp, vertical = 6.dp)
                     .testTag("lyrics_why_these_lyrics_row"),
@@ -2431,7 +2432,7 @@ private fun LyricsBottomActionBar(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(999.dp)),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -2499,7 +2500,7 @@ private fun LyricsBottomActionBar(
                             .size(48.dp)
                             .applePressScale(0.90f)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.74f))
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
                             .clickable(onClick = onCloseLyrics)
                             .testTag("now_playing_lyrics_close"),
@@ -2528,7 +2529,7 @@ private fun LyricsBottomActionBar(
                         .size(48.dp)
                         .applePressScale(0.90f)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.74f))
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
                         .testTag("lyrics_load_lrc_button"),
                 ) {
@@ -2547,7 +2548,7 @@ private fun LyricsBottomActionBar(
                                 .size(48.dp)
                                 .applePressScale(0.90f)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.74f))
                                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
                                 .testTag("lyrics_edit_tags_button"),
                         ) {
@@ -2565,7 +2566,7 @@ private fun LyricsBottomActionBar(
                             .size(48.dp)
                             .applePressScale(0.90f)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.74f))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.74f))
                             .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
                             .testTag("lyrics_refresh_button"),
                     ) {

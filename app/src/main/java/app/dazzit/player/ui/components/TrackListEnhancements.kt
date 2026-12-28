@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -176,7 +177,7 @@ fun DetailSortBar(
                     val containerColor = if (isSelected) {
                         MaterialTheme.colorScheme.primaryContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                        MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
                     }
                     val contentColor = if (isSelected) {
                         MaterialTheme.colorScheme.onPrimaryContainer

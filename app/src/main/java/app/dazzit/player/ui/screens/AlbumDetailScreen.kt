@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -292,7 +293,7 @@ fun AlbumDetailScreen(
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                                     modifier = Modifier.border(
                                         0.75.dp,
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -318,7 +319,7 @@ fun AlbumDetailScreen(
                                 var showTagEditor by remember { mutableStateOf(false) }
                                 Surface(
                                     shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                                     modifier = Modifier.border(
                                         0.75.dp,
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
@@ -409,7 +410,7 @@ fun AlbumDetailScreen(
                             if (tracks.isNotEmpty()) {
                                 Surface(
                                     shape = RoundedCornerShape(14.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .border(

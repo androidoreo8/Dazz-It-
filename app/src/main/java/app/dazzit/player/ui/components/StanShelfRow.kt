@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -150,7 +151,7 @@ fun StanShelfSection(
                                 modifier = Modifier
                                     .size(28.dp)
                                     .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f)),
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.cardVeil(0.88f)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.core.PlaylistSortOption
 import app.dazzit.player.core.PlaylistSorter
@@ -708,7 +709,7 @@ fun LibraryScreen(
                                                     .clip(CircleShape)
                                                     .background(
                                                         if (isSelected) MaterialTheme.colorScheme.primaryContainer
-                                                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+                                                        else MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.65f),
                                                     )
                                                     .padding(horizontal = 11.dp, vertical = 5.dp),
                                             ) {

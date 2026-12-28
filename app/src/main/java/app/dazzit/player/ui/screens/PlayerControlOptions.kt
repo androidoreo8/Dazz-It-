@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
 import android.content.Context
 import android.content.SharedPreferences
@@ -171,7 +172,7 @@ internal fun BoxScope.PlayerMinimizeButton(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
     avoidBottomConflictDp: Dp = 64.dp,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f),
     tint: Color = MaterialTheme.colorScheme.onSurface,
     testTag: String = "analog_player_minimize",
 ) {

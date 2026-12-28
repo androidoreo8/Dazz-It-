@@ -827,6 +827,7 @@ data class UserSettings(
     val woodTint: WoodTint = WoodTint.NATURAL,
     val liquidGlassEnabled: Boolean = false,
     val glassTransparency: Float = 0.7f,
+    val cardTransparency: Float = app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY,
     val seamlessQualityUpgradeEnabled: Boolean = false,
     val directSourceStreamEnabled: Boolean = false,
     val smartLyricSyncEnabled: Boolean = false,
@@ -1024,6 +1025,7 @@ class SettingsRepository(private val context: Context) {
         val WOOD_TINT = stringPreferencesKey("wood_tint")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
         val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
+        val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
         val DIRECT_SOURCE_STREAM_ENABLED = booleanPreferencesKey("direct_source_stream_enabled")
         val SMART_LYRIC_SYNC_ENABLED = booleanPreferencesKey("smart_lyric_sync_enabled")
@@ -1280,6 +1282,8 @@ class SettingsRepository(private val context: Context) {
             woodTint = WoodTint.fromName(prefs[Keys.WOOD_TINT]),
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false,
             glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.7f).coerceIn(0.2f, 1.0f),
+            cardTransparency = (prefs[Keys.CARD_TRANSPARENCY] ?: app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY)
+                .coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
             seamlessQualityUpgradeEnabled = prefs[Keys.SEAMLESS_QUALITY_UPGRADE_ENABLED] ?: false,
             directSourceStreamEnabled = prefs[Keys.DIRECT_SOURCE_STREAM_ENABLED] ?: false,
             smartLyricSyncEnabled = prefs[Keys.SMART_LYRIC_SYNC_ENABLED] ?: false,
@@ -2171,6 +2175,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.LIQUID_GLASS_ENABLED] = enabled }
+    }
+
+    suspend fun setCardTransparency(value: Float) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.CARD_TRANSPARENCY] = value }
     }
 
     suspend fun setGlassTransparency(value: Float) {

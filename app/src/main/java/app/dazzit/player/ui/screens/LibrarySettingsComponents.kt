@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -148,7 +149,7 @@ internal fun ExpandableLibraryThemeCard(
                     .fillMaxWidth()
                     .padding(start = 10.dp, end = 2.dp, bottom = 6.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.72f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.72f))
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1021,7 +1022,7 @@ private fun ResetConfigButton(
             .defaultMinSize(minHeight = 48.dp)
             .applePressScale(0.97f)
             .clip(RoundedCornerShape(10.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.65f))
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest.cardVeil(0.65f))
             .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp)

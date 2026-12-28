@@ -645,14 +645,16 @@ fun Modifier.higLiquidGlass(
         LowEndChipsetProfile.detect(ctx).disableHeavyBlur
     }
     val glassEnabled = LocalLiquidGlassEnabled.current
-    val glassTransparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
+    val isOverlay = style == LiquidGlassStyle.Overlay
+    val cardTransparency = LocalCardTransparency.current
+    // Bars follow their own setting. Cards and popups follow Card transparency.
+    val glassTransparency = if (isOverlay) 0.7f else LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     val finish = LocalSurfaceFinish.current
     val woodConfig = LocalWoodFinish.current
     val palette = MaterialTheme.colorScheme
     val accent = palette.primary
     val base = palette.surface
 
-    val isOverlay = style == LiquidGlassStyle.Overlay
     val solidFallback = !glassEnabled || deepPerf || finish.isSolid
     val skipBlur = solidFallback || weakChip || !finish.usesBlur
     val hasBackdrop = activeHaze != null && !skipBlur
@@ -665,7 +667,7 @@ fun Modifier.higLiquidGlass(
         transparency = glassTransparency,
         hasBackdrop = hasBackdrop,
         isSolidFallback = solidFallback,
-    )
+    ).let { if (isOverlay && !solidFallback) cardOpacity(it, cardTransparency) else it }
 
     if (finish == SurfaceFinish.LIQUID && !solidFallback) {
         val scene = glassSceneColor()
@@ -673,7 +675,7 @@ fun Modifier.higLiquidGlass(
             luminance = if (colors.isDark) 0.55f else 0.45f,
             isDark = colors.isDark,
             transparency = glassTransparency,
-        )
+        ).let { if (isOverlay) cardOpacity(it, cardTransparency) else it }
         val face = tintOverride ?: (if (colors.isDark) Color(0xFF0A0A0F) else Color(0xFFF7F7FC))
             .copy(alpha = adaptiveAlpha)
         val rim = liquidRimBrush(colors.isDark)

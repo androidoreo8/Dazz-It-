@@ -10,7 +10,9 @@ import app.dazzit.player.data.resolveWoodPalette
 import app.dazzit.player.ui.hig.LIQUID_MAX_STRETCH
 import app.dazzit.player.ui.hig.LIQUID_MIN_COMPRESS
 import app.dazzit.player.ui.hig.LiquidGlassStyle
+import app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY
 import app.dazzit.player.ui.hig.adaptiveLiquidTintAlpha
+import app.dazzit.player.ui.hig.cardOpacity
 import app.dazzit.player.ui.hig.blurRadiusForFinish
 import app.dazzit.player.ui.hig.carbonWeavePixel
 import app.dazzit.player.ui.hig.liquidDeformation
@@ -68,6 +70,16 @@ class SurfaceMaterialTest {
         val high = resolveMaterialTintAlpha(t, 0.6f, 1.0f, hasBackdrop = false, isSolidFallback = false)
         assertTrue("Expected low translucent alpha < 0.25, got $low", low < 0.25f)
         assertTrue("Expected monotonic alpha: $low < $mid < $high", low < mid && mid < high)
+    }
+
+    @Test
+    fun cardTransparencyRunsFromSolidToClearAndDefaultsToReadable() {
+        assertEquals(1f, cardOpacity(0.6f, 0f), 0.001f)
+        assertEquals(0.6f, cardOpacity(0.6f, 0.5f), 0.001f)
+        assertTrue(cardOpacity(0.6f, 0.8f) < 0.6f)
+        // Even the clearest glass face hides most of the text behind it by default.
+        assertTrue(cardOpacity(0.15f, DEFAULT_CARD_TRANSPARENCY) >= 0.65f)
+        assertTrue(cardOpacity(0f, 5f) >= 0.12f)
     }
 
     @Test

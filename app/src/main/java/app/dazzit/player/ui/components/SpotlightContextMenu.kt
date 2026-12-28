@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.hig.cardVeil
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -638,7 +639,7 @@ fun SpotlightContextMenuHost(
                 // Attached Apple-smooth popup menu emerging from the shared edge
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.96f),
                     tonalElevation = 12.dp,
                     shadowElevation = (22f * clampedP).dp,
                     modifier = Modifier

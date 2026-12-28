@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -296,7 +297,7 @@ internal fun VerificationCockpitCard(
                                 Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.55f))
+                                        .background(MaterialTheme.colorScheme.surfaceContainer.cardVeil(0.55f))
                                         .padding(horizontal = 12.dp, vertical = 10.dp)
                                         .testTag("probe_p41_readiness_strip"),
                                     verticalArrangement = Arrangement.spacedBy(8.dp),

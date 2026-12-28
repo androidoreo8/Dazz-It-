@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.ui.graphics.StrokeCap
 
 import android.content.Intent
@@ -1625,7 +1626,7 @@ private fun ExpandableAnalysisSectionCard(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.7f))
                         .clickable { expanded = !expanded }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("stream_info_show_more_$sectionKey"),
@@ -1655,7 +1656,7 @@ private fun InfoRow(item: StreamInfoRowItem) {
     if (clickAction != null) {
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.85f),
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = 48.dp)
@@ -1857,7 +1858,7 @@ fun SmartDjSheet(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.65f))
                         .clickable { onSelectTrack(track) }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -2071,7 +2072,7 @@ fun QueueSheet(
                                     )
                                 }
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2514,7 +2515,7 @@ fun PlayerMoreActionsSheet(
                         .fillMaxWidth()
                         .defaultMinSize(minHeight = 52.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f))
                         .clickable {
                             onDismiss()
                             onExecuteAction(action)

@@ -26,6 +26,7 @@ internal data class HigSurfacePolicy(
     val animateMotion: Boolean,
     val backdropDepthEnabled: Boolean,
     val glassTransparency: Float,
+    val cardTransparency: Float = DEFAULT_CARD_TRANSPARENCY,
 )
 
 /**
@@ -52,6 +53,7 @@ internal fun rememberHigSurfacePolicy(): HigSurfacePolicy {
         animateMotion = animateMotion,
         backdropDepthEnabled = animateMotion && !skipBlur,
         glassTransparency = if (solidSurface) 1f else glassTransparency,
+        cardTransparency = LocalCardTransparency.current,
     )
 }
 

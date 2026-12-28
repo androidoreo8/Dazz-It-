@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -131,7 +132,7 @@ internal fun DazzWazzitLeaderboardTab(
         // Wrapped-style Top XX.X% Listener hero card
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.85f),
             border = androidx.compose.foundation.BorderStroke(
                 1.dp,
                 MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
@@ -214,7 +215,7 @@ internal fun DazzWazzitLeaderboardTab(
                 color = if (isSelf) {
                     MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
                 } else {
-                    MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.85f)
+                    MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.85f)
                 },
                 border = if (isSelf) {
                     androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.moved
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.animation.core.animateFloatAsState
@@ -299,7 +300,7 @@ fun PlayerUiStudioScreen(
                         color = if (selected) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
                         },
                         border = androidx.compose.foundation.BorderStroke(
                             width = if (selected) 1.5.dp else 1.dp,
@@ -344,7 +345,7 @@ fun PlayerUiStudioScreen(
                         color = if (showThemePackTab) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
                         },
                         border = androidx.compose.foundation.BorderStroke(
                             width = if (showThemePackTab) 1.5.dp else 1.dp,
@@ -420,7 +421,7 @@ fun PlayerUiStudioScreen(
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f),
                         ) {
                             Column(
                                 modifier = Modifier.padding(14.dp),
@@ -1487,7 +1488,7 @@ private fun PlayerUiLivePreviewCard(
             .fillMaxWidth()
             .testTag("player_studio_preview"),
         shape = RoundedCornerShape(22.dp),
-        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+        color = colorScheme.surfaceContainerHigh.cardVeil(0.85f),
         border = androidx.compose.foundation.BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.7f)),
     ) {
         Column(
@@ -2446,7 +2447,7 @@ internal fun StudioSliderCard(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.65f),
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
         Column(
@@ -2502,7 +2503,7 @@ private fun PlayerDockActionsCustomizerCard(
             .fillMaxWidth()
             .testTag("player_studio_dock_customizer_card"),
         shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),

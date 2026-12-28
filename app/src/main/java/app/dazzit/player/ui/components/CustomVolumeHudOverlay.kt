@@ -87,8 +87,8 @@ fun CustomVolumeHudOverlay(
     val colors = MaterialTheme.colorScheme
     val animate = app.dazzit.player.ui.theme.LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val glassEnabled = app.dazzit.player.ui.hig.LocalLiquidGlassEnabled.current
-    val glassTransparency = app.dazzit.player.ui.hig.LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
-    val hudBgAlpha = if (glassEnabled) app.dazzit.player.ui.hig.scaleGlassAlpha(0.95f, glassTransparency).coerceAtLeast(0.45f) else 1f
+    val cardTransparency = app.dazzit.player.ui.hig.LocalCardTransparency.current
+    val hudBgAlpha = if (glassEnabled) app.dazzit.player.ui.hig.cardOpacity(0.66f, cardTransparency) else 1f
     val ctx = LocalContext.current
     val event by CustomVolumeHudBus.events.collectAsState()
     var visible by remember { mutableStateOf(false) }

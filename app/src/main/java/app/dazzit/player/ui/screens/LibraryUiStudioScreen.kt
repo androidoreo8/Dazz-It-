@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -225,7 +226,7 @@ fun LibraryUiStudioScreen(
                         color = if (selected) {
                             MaterialTheme.colorScheme.primaryContainer
                         } else {
-                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
                         },
                         border = BorderStroke(
                             width = if (selected) 1.5.dp else 1.dp,
@@ -290,7 +291,7 @@ fun LibraryUiStudioScreen(
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.58f),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                     ) {
                         Column(
@@ -407,7 +408,7 @@ private fun LibraryUiLivePreviewCard(
             .fillMaxWidth()
             .testTag("library_studio_preview"),
         shape = RoundedCornerShape(22.dp),
-        color = colorScheme.surfaceContainerHigh.copy(alpha = 0.85f),
+        color = colorScheme.surfaceContainerHigh.cardVeil(0.85f),
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.7f)),
     ) {
         Column(

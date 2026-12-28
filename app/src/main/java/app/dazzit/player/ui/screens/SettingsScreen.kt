@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.BuildConfig
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
@@ -411,6 +412,7 @@ fun SettingsScreen(
     onSetWoodTint: (app.dazzit.player.data.WoodTint) -> Unit = {},
     onSetLiquidGlassEnabled: (Boolean) -> Unit = {},
     onSetGlassTransparency: (Float) -> Unit = {},
+    onSetCardTransparency: (Float) -> Unit = {},
     onSetDisplayRefreshRateTarget: (app.dazzit.player.data.DisplayRefreshRateTarget) -> Unit = {},
     onSetSeamlessQualityUpgrade: (Boolean) -> Unit = {},
     onSetDirectSourceStream: (Boolean) -> Unit = {},
@@ -1779,7 +1781,7 @@ fun SettingsScreen(
                                                             if (isSelected) {
                                                                 MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
                                                             } else {
-                                                                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.72f)
+                                                                MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
                                                             },
                                                         )
                                                         .border(
@@ -1858,7 +1860,7 @@ fun SettingsScreen(
                                                         if (isSelected) {
                                                             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
                                                         } else {
-                                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.55f)
+                                                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.55f)
                                                         },
                                                     )
                                                     .border(
@@ -2021,6 +2023,8 @@ fun SettingsScreen(
                                     deepPerformanceMode = settings.deepPerformanceMode,
                                     liquidGlassEnabled = settings.liquidGlassEnabled,
                                     glassTransparency = settings.glassTransparency,
+                                    cardTransparency = settings.cardTransparency,
+                                    onCardTransparencyChange = onSetCardTransparency,
                                     refreshRateTarget = settings.displayRefreshRateTarget,
                                     onToggleDeepPerformance = onSetDeepPerformanceMode,
                                     onSelectFinish = onSetSurfaceFinish,
@@ -3524,7 +3528,7 @@ private fun SettingsSubmenuGroupCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.7f))
                     .border(
                         1.dp,
                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),

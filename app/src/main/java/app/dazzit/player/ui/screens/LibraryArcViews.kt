@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1430,7 +1431,7 @@ internal fun VerticalAzRail(
                     .width(28.dp)
                     .fillMaxHeight()
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.90f))
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.90f))
                     .border(
                         width = 1.dp,
                         color = if (isScrubbing) MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)

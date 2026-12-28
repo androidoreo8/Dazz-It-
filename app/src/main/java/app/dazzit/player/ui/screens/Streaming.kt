@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.navMorphElement
 
@@ -640,7 +641,7 @@ internal fun MusicHomeFeedList(
                     Box {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                             modifier = Modifier
                                 .size(48.dp)
                                 .applePressScale(0.92f)
@@ -1511,7 +1512,7 @@ private fun HomeRecommendationCardPage(
             if (!slide.isDazzWazzIt) {
                 Surface(
                     shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                 ) {
                     Text(
                         text = slide.sourceTag.uppercase(),
@@ -1667,7 +1668,7 @@ private fun HomeAccountAndUpdateControl(
     Box {
         Surface(
             shape = RoundedCornerShape(999.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.88f),
             modifier = Modifier
                 .animateContentSize(motion.microSpringSpec())
                 .border(
