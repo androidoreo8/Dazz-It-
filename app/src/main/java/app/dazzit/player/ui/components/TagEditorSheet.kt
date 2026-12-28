@@ -85,6 +85,7 @@ internal fun TagEditorHost(session: TagEditorSession, online: Boolean) {
     if (!now.hidden) TagEditorSheet(now, session, online)
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, online: Boolean) {
     val colors = rememberHigColors()

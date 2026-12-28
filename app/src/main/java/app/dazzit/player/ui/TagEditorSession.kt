@@ -18,7 +18,7 @@ import app.dazzit.player.core.sharedTags
 import app.dazzit.player.core.tagEditOf
 import app.dazzit.player.hardware.ArtworkLoader
 import app.dazzit.player.hardware.AudioTagWriter
-import app.dazzit.player.hardware.EmbeddedArtCache
+import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.hardware.MetadataAndArtResolver
 import app.dazzit.player.hardware.OnlineMetadataCandidate
 import app.dazzit.player.hardware.TagReader
