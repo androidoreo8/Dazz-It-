@@ -437,11 +437,12 @@ class PlaybackService : Service() {
                     override fun onSetVolumeTo(volume: Int) {
                         val next = volume.coerceIn(0, 100)
                         cast.setVolume(next)
-                        currentVolume = next
                     }
 
                     override fun onAdjustVolume(direction: Int) {
-                        if (direction != 0) onSetVolumeTo(currentVolume + direction * 4)
+                        if (direction == -1 || direction == 1) {
+                            cast.adjustVolume(direction * 4) { currentVolume = it }
+                        }
                     }
                 }
                 speakerVolume = provider

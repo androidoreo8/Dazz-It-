@@ -31,6 +31,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -1154,6 +1157,11 @@ fun StitchMiniplayerCard(
     shareTransitionEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
+    val adaptive = LocalDazzitAdaptive.current
+    val miniFrame = if (adaptive.isLandscape) {
+        modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)
+            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3).fillMaxWidth(0.25f)
+    } else modifier
     if (LocalAppUiShell.current == AppUiShell.OBBY) {
         ObbyFloatingMiniplayer(
             track = track,
@@ -1167,15 +1175,14 @@ fun StitchMiniplayerCard(
             onDismissMiniplayer = onDismissMiniplayer,
             coverUrl = track?.coverUrl.orEmpty(),
             isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
-            modifier = modifier,
+            modifier = miniFrame,
         )
         return
     }
     val motion = LocalDazzitMotion.current
     val haptic = LocalHapticFeedback.current
-    val adaptive = LocalDazzitAdaptive.current
     val sharedCtx = LocalSharedPlayerTransition.current
-    val isMini = adaptive.miniplayerMinHeight < 58.dp
+    val isMini = adaptive.isLandscape || adaptive.miniplayerMinHeight < 58.dp
     val contentPadding = if (isMini) 6.dp else 8.dp
     val actionWidth = if (isMini) 48.dp else 56.dp
     val artSize = if (isMini) 38.dp else 48.dp
@@ -1244,7 +1251,7 @@ fun StitchMiniplayerCard(
         )
 
         NavigationGlass(
-            modifier = modifier
+            modifier = miniFrame
                 .then(containerSharedMod)
                 .fillMaxWidth()
                 .testTag("miniplayer_card"),
@@ -1391,7 +1398,7 @@ fun StitchMiniplayerCard(
                 }
 
                 // Shuffle button (tap = shuffle, swipe left = prev, swipe right = next)
-                Box(
+                if (!adaptive.isLandscape) Box(
                     modifier = Modifier
                         .width(actionWidth)
                         .fillMaxHeight()
@@ -2298,17 +2305,27 @@ fun StitchPrimaryNavRail(
     modifier: Modifier = Modifier,
 ) {
     val motion = LocalDazzitMotion.current
-    val railShape = RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
-    Column(
+    val landscape = LocalDazzitAdaptive.current.isLandscape
+    val railShape = if (landscape) CircleShape else RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
+    Box(
         modifier = modifier
-            .width(76.dp)
             .fillMaxHeight()
-            .higLiquidGlass(style = LiquidGlassStyle.NavPill, shape = railShape)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(vertical = 20.dp, horizontal = 8.dp),
+            .then(if (landscape) Modifier.padding(HigSpacing.x1) else Modifier),
+        contentAlignment = if (landscape) Alignment.BottomStart else Alignment.CenterStart,
+    ) {
+    NavigationGlass(
+        modifier = if (landscape) Modifier.width(HigSpacing.x6 + HigSpacing.x1)
+            else Modifier.width(76.dp).fillMaxHeight(),
+        shape = railShape,
+        hazeState = LocalRailBackdrop.current,
+        contentAlignment = Alignment.Center,
+    ) {
+    Column(
+        modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(if (landscape) HigSpacing.half else 12.dp, Alignment.CenterVertically),
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = tab == activeTab
@@ -2336,9 +2353,9 @@ fun StitchPrimaryNavRail(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 56.dp)
-                    .navDroplet(visibility = dropletVisibility, cornerRadius = 14.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .defaultMinSize(minHeight = if (landscape) HigSpacing.x6 else 56.dp)
+                    .navDroplet(visibility = dropletVisibility, cornerRadius = if (landscape) HigSpacing.x3 else 14.dp)
+                    .clip(if (landscape) CircleShape else RoundedCornerShape(14.dp))
                     .applePressScale(0.97f)
                     .clickable(
                         interactionSource = interactionSource,
@@ -2352,7 +2369,7 @@ fun StitchPrimaryNavRail(
                     .padding(vertical = 8.dp, horizontal = 4.dp)
                     .testTag("nav_rail_${tab.name.lowercase()}"),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.half, Alignment.CenterVertically),
             ) {
                 StitchPrimaryNavIcon(
                     tab = tab,
@@ -2366,7 +2383,7 @@ fun StitchPrimaryNavRail(
                         }
                         .glassIconShadow(),
                 )
-                Text(
+                if (!landscape) Text(
                     text = if (selected && morphProgress.value > 0.55f) "Player" else tab.label,
                     style = MonoSmStyle.copy(shadow = GlassTextShadow),
                     color = tint,
@@ -2375,6 +2392,8 @@ fun StitchPrimaryNavRail(
                 )
             }
         }
+    }
+    }
     }
 }
 

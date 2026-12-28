@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 
 internal data class CastUiState(
@@ -89,6 +90,13 @@ internal class CastController(
     val state: StateFlow<CastUiState> = mutableState.asStateFlow()
     private var session: Session? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var discovery: Job? = null
+
+    fun enterLocalMode() {
+        discovery?.cancel()
+        mutableState.update { it.copy(searching = false, searched = false, renderers = emptyList()) }
+        stop(LOCAL_MODE)
+    }
 
     val active: Boolean get() = session != null
 
@@ -104,9 +112,9 @@ internal class CastController(
             return
         }
         mutableState.update { it.copy(searching = true, message = null) }
-        scope.launch {
+        discovery = scope.launch {
             val found = withContext(Dispatchers.IO) {
-                runCatching { RendererDiscovery.discover(app) }.getOrDefault(emptyList())
+                runCatching { RendererDiscovery.discover(app) { isActive && !host.localOnly } }.getOrDefault(emptyList())
             }
             mutableState.update { it.copy(searching = false, searched = true, renderers = found) }
         }
@@ -136,7 +144,7 @@ internal class CastController(
             }
         }
         scope.launch {
-            val volume = runCatching { withContext(commands) { next.control.volume() } }.getOrNull()
+            val volume = runCatching { withContext(commands) { if (next.closed) null else next.control.volume() } }.getOrNull()
             if (session === next) mutableState.update { it.copy(volume = volume) }
         }
         next.pollJob = scope.launch { poll(next) }
@@ -248,12 +256,39 @@ internal class CastController(
     fun setVolume(percent: Int) {
         val current = session ?: return
         val level = percent.coerceIn(0, 100)
-        mutableState.update { it.copy(volume = level) }
         current.volumeJob?.cancel()
         current.volumeJob = scope.launch {
             delay(120)
-            command(current) { current.control.setVolume(level) }.join()
+            changeVolume(current, { level }, {})
         }
+    }
+
+    fun adjustVolume(step: Int, onConfirmed: (Int) -> Unit = {}) {
+        val current = session ?: return
+        current.volumeJob?.cancel()
+        scope.launch {
+            changeVolume(current, { (it + step).coerceIn(0, 100) }, onConfirmed)
+        }
+    }
+
+    // Read, change and confirm on the same serial lane. Never base a key press on cached volume.
+    private suspend fun changeVolume(current: Session, target: (Int) -> Int, confirmed: (Int) -> Unit) {
+        var failed = false
+        val actual = withContext(commands) {
+            if (current.closed) return@withContext null
+            val before = runCatching { current.control.volume() }.getOrNull() ?: return@withContext null
+            if (current.closed) return@withContext null
+            val desired = target(before)
+            failed = runCatching { current.control.setVolume(desired) }.isFailure
+            if (current.closed) return@withContext null
+            runCatching { current.control.volume() }.getOrNull()
+        }
+        if (session !== current) return
+        if (actual != null) {
+            mutableState.update { it.copy(volume = actual) }
+            confirmed(actual)
+        }
+        if (failed || actual == null) host.castMessage("Couldn't confirm speaker volume")
     }
 
     /** Ends casting and hands playback back to the phone, paused. */
@@ -290,10 +325,13 @@ internal class CastController(
 
     /** Runs on the command lane. Returns true when the renderer would not seek. */
     private suspend fun send(current: Session, item: CastItem, positionMs: Long): Boolean {
+        if (current.closed) throw CancellationException()
         runCatching { current.control.stop() }
+        if (current.closed) throw CancellationException()
         val url = item.directUrl ?: server(current).publish(requireNotNull(item.source))
         current.url = url
         current.control.setUri(url, item.metadata)
+        if (current.closed) throw CancellationException()
         current.control.play()
         if (positionMs <= 2_000) return false
         var attempts = 0
@@ -334,7 +372,7 @@ internal class CastController(
 
     private fun command(current: Session, block: () -> Unit): Job = scope.launch {
         try {
-            withContext(commands) { block() }
+            withContext(commands) { if (!current.closed) block() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: RendererRefused) {
@@ -366,8 +404,9 @@ internal class CastController(
             val reading = try {
                 withContext(commands) {
                     val transport = current.control.state()
-                    val position = if (loaded) runCatching { current.control.position() }.getOrNull() else null
-                    transport to position
+                    val position = if (loaded && !current.closed) runCatching { current.control.position() }.getOrNull() else null
+                    val level = if (current.closed) null else runCatching { current.control.volume() }.getOrNull()
+                    Triple(transport, position, level)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -378,6 +417,7 @@ internal class CastController(
                 continue
             }
             current.failures = 0
+            if (session === current && reading.third != null) mutableState.update { it.copy(volume = reading.third) }
             if (!loaded || stamp != current.stamp || session !== current) continue
             if (SystemClock.elapsedRealtime() < current.quietUntil) continue
             follow(current, reading.first, reading.second)

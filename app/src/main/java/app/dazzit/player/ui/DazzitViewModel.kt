@@ -4823,6 +4823,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
         if (wasLocal) return
+        linkImport.reset()
+        cast.enterLocalMode()
         matchTarget.value = null
         spotifyTarget.value = null
         spotify.onDisabled()

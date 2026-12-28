@@ -15,6 +15,37 @@ import java.io.ByteArrayOutputStream
 
 /** Edits short real files made with ffmpeg and checks that the audio comes through unchanged. */
 class TagContainersTest {
+    @Test fun failedSaveVerifiesRecoveryAndRetainsOriginalIfRestoreAlsoFails() {
+        val backup = java.io.File.createTempFile("original", ".bak")
+        val patch = java.io.File.createTempFile("edited", ".tmp")
+        try {
+            val bytes = ByteArray(70001) { it.toByte() }
+            backup.writeBytes(bytes)
+            patch.writeBytes(byteArrayOf(1, 2, 3))
+            for (failRestore in listOf(false, true)) {
+                var attempts = 0
+                val destination = ByteArrayOutputStream()
+                val error = runCatching {
+                    AudioTagWriter.overwrite(patch, backup, { destination.toByteArray().inputStream() }) {
+                        attempts++
+                        destination.reset()
+                        if (attempts == 1 || failRestore) object : java.io.OutputStream() {
+                            override fun write(b: Int) = throw java.io.IOException("Disk full")
+                        } else destination
+                    }
+                }.exceptionOrNull()
+                assertEquals(2, attempts)
+                assertTrue(error is java.io.IOException)
+                if (failRestore) {
+                    assertArrayEquals(bytes, (error as AudioTagWriter.RecoveryRequired).original.readBytes())
+                } else assertArrayEquals(bytes, destination.toByteArray())
+            }
+        } finally {
+            backup.delete()
+            patch.delete()
+        }
+    }
+
     private val lyrics = "[00:01.00]First line\n[00:05.50]Second line"
     private val cover = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()) + ByteArray(90_000) { (it % 251).toByte() }
 

@@ -8,6 +8,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Modifier
 
+internal val LocalRailBackdrop = compositionLocalOf<dev.chrisbanes.haze.HazeState?> { null }
+
 /**
  * Modular top-level App UI Shell registry.
  * Keeps Daxx as the active flagship shell while providing a clean, decoupled
@@ -59,7 +61,8 @@ fun AppUiShellHost(
     xmbContent: @Composable () -> Unit,
 ) {
     val resolvedShell = if (activeShell.isAvailable) activeShell else AppUiShell.XROSS_MEDIA_BAR
-    CompositionLocalProvider(LocalAppUiShell provides resolvedShell) {
+    val railSource = if (app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.useNavigationRail) rememberDockBackdrop() else null
+    CompositionLocalProvider(LocalAppUiShell provides resolvedShell, LocalRailBackdrop provides railSource) {
         val backdrop = if (resolvedShell == AppUiShell.OBBY) {
             Modifier.background(app.dazzit.player.ui.hig.rememberHigColors().groupedBackground)
         } else Modifier

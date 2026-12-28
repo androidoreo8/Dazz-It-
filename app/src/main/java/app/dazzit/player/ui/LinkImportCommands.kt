@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 internal data class LinkImportResult(
     val playlistName: String,
     val total: Int,
+    val added: Int,
     /** Songs found in the local library. */
     val matched: Int,
     /** "Artist - Title" of songs added as online tracks instead. */
@@ -120,24 +121,34 @@ internal class LinkImportCommands(
     }
 
     private suspend fun addToLibrary(source: LinkPlaylist, targetId: String?): LinkImportResult {
+        fun requireOnline() {
+            if (uiState.value.localOnly) throw LinkImportException("Import stopped in Local mode.")
+        }
+        requireOnline()
         if (source.tracks.isEmpty()) throw LinkImportException("No tracks found in that playlist.")
         val local = uiState.value.queue.filter { it.uri != null && it.videoId == null && !it.isReferenceTone }
         val match = withContext(Dispatchers.Default) { matchLinkedTracks(source.tracks, local) }
         // Save the online songs before the playlist that points at them.
+        requireOnline()
         keepOnlineTracks(match.misses)
+        requireOnline()
         val ids = match.entries.map { it.id }.distinct()
+        var added = ids.size
         val name = if (targetId == null) {
             playlists().importPlaylist(source.name, ids)
             source.name
         } else {
             val target = uiState.value.customPlaylists.firstOrNull { it.id == targetId }
                 ?: throw LinkImportException("That playlist was deleted.")
+            val existing = target.trackIds.toHashSet()
+            added = ids.count { it !in existing }
             playlists().appendTrackIds(targetId, ids)
             target.name
         }
         return LinkImportResult(
             playlistName = name,
             total = source.tracks.size,
+            added = added,
             matched = match.matched,
             misses = match.misses.map { "${it.artist} - ${it.title}" },
             truncated = source.truncated,

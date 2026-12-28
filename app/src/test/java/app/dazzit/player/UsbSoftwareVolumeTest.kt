@@ -52,6 +52,15 @@ class UsbSoftwareVolumeTest {
 
     @Test
     fun zeroIsSilentAndBadValuesAreTreatedAsZero() {
+        for (bits in listOf(16, 24, 32)) {
+            val volume = UsbSoftwareVolume(bits)
+            volume.apply(tone.copyOf(), 0.8f)
+            for (level in listOf(0f, 0f, Float.NaN)) {
+                val muted = tone.copyOf()
+                volume.apply(muted, level)
+                assertEquals(0, muted.count { it != 0 })
+            }
+        }
         val samples = tone.copyOf()
         UsbSoftwareVolume(32).apply(samples, Float.NaN)
         assertEquals(0, samples.maxOf { abs(it) })

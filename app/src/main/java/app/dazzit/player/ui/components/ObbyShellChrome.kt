@@ -428,7 +428,7 @@ fun ObbyFloatingMiniplayer(
         resolveTransportPlayTint(primary, playCircleComposite)
     }
     val barHeight = if (isArtFocus) maxOf(adaptive.miniplayerMinHeight, 68.dp) else adaptive.miniplayerMinHeight
-    val artworkSize = if (isArtFocus) 50.dp else 44.dp
+    val artworkSize = if (adaptive.isLandscape) HigSpacing.x5 else if (isArtFocus) 50.dp else 44.dp
     val resolvedPillHeight = maxOf(
         barHeight,
         maxOf(HigSpacing.minTouch, if (mpCfg.showArtwork) artworkSize else HigSpacing.minTouch) + 16.dp,
@@ -539,7 +539,7 @@ fun ObbyFloatingMiniplayer(
                             .size(artworkSize)
                             .clip(artShape),
                     )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Spacer(modifier = Modifier.width(if (adaptive.isLandscape) HigSpacing.half else 12.dp))
                 }
                 Column(
                     modifier = Modifier.weight(1f),
@@ -549,7 +549,7 @@ fun ObbyFloatingMiniplayer(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        if (mpCfg.showOutputDot) {
+                        if (mpCfg.showOutputDot && !adaptive.isLandscape) {
                             Box(
                                 modifier = Modifier
                                     .size(6.dp)

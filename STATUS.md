@@ -1,5 +1,9 @@
 # Status
 
+## v1.0.16-nightly.9 (150) — candidate
+
+Seven audit fixes: retained tag recovery on failed restore, confirmed speaker volume, Local mode cancellation for imports and casts, exact USB mute, explicit skipped repeat counts for unique playlists, and reset wall selection on reorder. One full-size silk wallpaper, landscape navigation island with a dedicated glass source, compact landscape miniplayer and expanding Home search. Verify GitHub CI and startup before release.
+
 ## v1.0.16-nightly.8 (149) — published prerelease
 
 Stabilization review: see [docs/AUDIT.md](docs/AUDIT.md) for seven source findings and reproduction checks. Prioritize tag recovery, stale speaker volume and ongoing imports after switching to Local. No runtime changes in this audit.

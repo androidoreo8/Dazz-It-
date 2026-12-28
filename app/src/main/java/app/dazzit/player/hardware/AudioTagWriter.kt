@@ -23,6 +23,7 @@ data class TagWriteResult(
     val writtenEmbedded: Boolean = false,
     val recoverableIntent: IntentSender? = null,
     val needsPermission: Boolean = false,
+    val recoveryPath: String? = null,
     val message: String,
 )
 
@@ -154,23 +155,33 @@ object AudioTagWriter {
         if (edit.isEmpty) return@withContext TagWriteResult(succeeded = true, message = "No tag changes requested")
         val localFile = audioUri.takeIf { it.scheme.equals("file", ignoreCase = true) }?.path?.let(::File)
         val scratch = mutableListOf<File>()
-        fun scratchFile() = File.createTempFile("dazzit_tag_", ".tmp", context.cacheDir).also(scratch::add)
+        fun backupFile(): File {
+            val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "Tag recovery")
+            dir.mkdirs()
+            return File.createTempFile("original_", ".bak", dir).also(scratch::add)
+        }
         try {
-            val original = localFile ?: scratchFile().also { copy ->
+            val original = localFile ?: backupFile().also { copy ->
                 val input = context.contentResolver.openInputStream(audioUri)
                     ?: return@withContext TagWriteResult(succeeded = false, message = "Can't open this file")
                 input.use { src -> copy.outputStream().use(src::copyTo) }
             }
-            val patched = scratchFile()
+            val patched = File.createTempFile("dazzit_tag_", ".tmp", context.cacheDir).also(scratch::add)
             patchFile(original, patched, edit)
             if (localFile != null) {
-                replaceLocalFile(localFile, patched, ::scratchFile)
+                replaceLocalFile(localFile, patched, ::backupFile)
             } else {
-                overwrite(patched, original) {
+                overwrite(patched, original, {
+                    context.contentResolver.openInputStream(audioUri) ?: throw IOException("Can't verify the saved file")
+                }) {
                     context.contentResolver.openOutputStream(audioUri, "wt") ?: throw IOException("This file is read-only")
                 }
             }
             TagWriteResult(succeeded = true, writtenEmbedded = true, message = "Updated embedded audio tags")
+        } catch (failure: RecoveryRequired) {
+            scratch.remove(failure.original)
+            TagWriteResult(false, recoveryPath = failure.original.path,
+                message = "Save and restore failed. Original saved at ${failure.original.path}")
         } catch (sec: SecurityException) {
             TagWriteResult(
                 succeeded = false,
@@ -205,17 +216,41 @@ object AudioTagWriter {
             }
         }
         val backup = scratchFile()
-        target.copyTo(backup, overwrite = true)
-        overwrite(patched, backup) { target.outputStream() }
+        target.inputStream().use { input -> backup.outputStream().use { input.copyTo(it) } }
+        overwrite(patched, backup, { target.inputStream() }) { target.outputStream() }
     }
 
     /** Writes over the song in place, putting the original back if that fails part way. */
-    private fun overwrite(patched: File, backup: File, open: () -> OutputStream) {
+    internal class RecoveryRequired(val original: File, cause: Exception) : IOException(cause)
+
+    internal fun overwrite(patched: File, backup: File, read: () -> InputStream, open: () -> OutputStream) {
+        fun verify(expected: File) {
+            expected.inputStream().use { src ->
+                read().buffered().use { dst ->
+                    val a = ByteArray(65536)
+                    val b = ByteArray(a.size)
+                    while (true) {
+                        val n = src.read(a)
+                        if (n < 0) break
+                        java.io.DataInputStream(dst).readFully(b, 0, n)
+                        if (!a.contentEquals(b)) throw IOException("Saved file differs from original data")
+                    }
+                    if (dst.read() != -1) throw IOException("Unexpected trailing audio data")
+                }
+            }
+        }
+        // Permission denial on open must still go through Android's permission flow.
         val out = open()
         try {
             out.use { dst -> patched.inputStream().use { it.copyTo(dst) } }
-        } catch (e: IOException) {
-            runCatching { open().use { dst -> backup.inputStream().use { it.copyTo(dst) } } }
+            verify(patched)
+        } catch (e: Exception) {
+            try {
+                open().use { dst -> backup.inputStream().use { it.copyTo(dst) } }
+                verify(backup)
+            } catch (restore: Exception) {
+                throw RecoveryRequired(backup, restore)
+            }
             throw e
         }
     }

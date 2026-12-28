@@ -318,11 +318,12 @@ fun XmbPspGoWallpaper(
                 }
             }
 
-            // 2) Clean-slate 4-layer twisting single-frequency silk ribbon + 32 upward light motes
+            // The former header used the same silk geometry at 0.07 opacity.
+            // Draw it once at wallpaper size with the playback/splash clock and active palette.
             val tSec = waveState.travelPhase.toDouble() + animatedPageOffset.toDouble() * 1.12
             drawXmbTwistingSilkRibbonsAndMotes(
                 t = tSec,
-                opacityMul = if (palette.isSoftWhiteMode) 0.95f else 1.0f,
+                opacityMul = silkOpacity(0.07f) * if (palette.isSoftWhiteMode) 0.95f else 1f,
                 topPath = topPath,
                 bottomPath = bottomPath,
                 ribbonPath = ribbonPath,
@@ -468,7 +469,7 @@ fun XmbSilkWaveBackdrop(
         }
     }
 
-    val opacityMul = (alpha / 0.28f).coerceIn(0.45f, 1.15f)
+    val opacityMul = silkOpacity(alpha)
 
     val topPath = remember { Path() }
     val bottomPath = remember { Path() }
@@ -503,6 +504,8 @@ fun XmbSilkWaveBackdrop(
         )
     }
 }
+
+private fun silkOpacity(alpha: Float) = (alpha / 0.28f).coerceIn(0.45f, 1.15f)
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilkRibbonsAndMotes(
     t: Double,

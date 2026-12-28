@@ -201,14 +201,16 @@ fun Wall3DLibraryStage(
     val density = LocalDensity.current
     val emitUiTick = LocalUiSoundTick.current
 
-    var selectedIdx by remember(visibleCount) { mutableStateOf<Int?>(null) }
-    var activeOverlayIdx by remember(visibleCount) { mutableStateOf<Int?>(null) }
-    val pickupAnim = remember(visibleCount) { Animatable(0f) }
+    // Index-based overlays must never survive a reorder or same-size filter change.
+    val order = remember(items) { items.map { it.id } }
+    var selectedIdx by remember(order, visibleCount) { mutableStateOf<Int?>(null) }
+    var activeOverlayIdx by remember(order, visibleCount) { mutableStateOf<Int?>(null) }
+    val pickupAnim = remember(order, visibleCount) { Animatable(0f) }
 
     val selectedItem = selectedIdx?.takeIf { it in 0 until visibleCount }?.let { items[it] }
     val showLeftSidebar = !firstTapInstaPlay && safeConfig.showDetailsPanel && selectedItem != null
     // The panel still needs its song while it slides away.
-    val panelItem = remember(visibleCount) { mutableStateOf<LibraryBrowserItem?>(null) }
+    val panelItem = remember(order, visibleCount) { mutableStateOf<LibraryBrowserItem?>(null) }
     if (selectedItem != null) panelItem.value = selectedItem
 
     val latestScrollMode by rememberUpdatedState(scrollMode)
@@ -563,7 +565,7 @@ fun Wall3DLibraryStage(
             modifier = Modifier
                 .fillMaxSize()
                 .clipToBounds()
-                .pointerInput(maxPanX, maxPanY, cellPx, isHorizontal, safeConfig.minZoom, safeConfig.maxZoom) {
+                .pointerInput(order, maxPanX, maxPanY, cellPx, isHorizontal, safeConfig.minZoom, safeConfig.maxZoom) {
                     val velocityTracker = VelocityTracker()
                     awaitEachGesture {
                         awaitFirstDown(requireUnconsumed = false)
@@ -765,7 +767,7 @@ fun Wall3DLibraryStage(
                     if (backwards) before + after else after + before
                 }
                 WarmSpatialCovers(items, ahead, pixels)
-                val pickedUp by remember { derivedStateOf { pickupAnim.value > 0.02f } }
+                val pickedUp by remember(pickupAnim) { derivedStateOf { pickupAnim.value > 0.02f } }
                 // One moving layer carries every tile, so a swipe shifts the wall without placing tiles again.
                 Box(
                     modifier = Modifier.fillMaxSize().graphicsLayer {

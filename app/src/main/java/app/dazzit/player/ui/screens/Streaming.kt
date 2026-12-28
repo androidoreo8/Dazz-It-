@@ -20,6 +20,12 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.filled.Close
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1840,6 +1846,16 @@ internal fun MusicHomeBottomThumbDock(
     modifier: Modifier = Modifier,
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
+    val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val requester = remember { FocusRequester() }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    fun collapse() {
+        keyboard?.hide()
+        onFocusChanged(false)
+        expanded = false
+    }
+    androidx.activity.compose.BackHandler(enabled = expanded) { collapse() }
     val localOnly = uiState?.localOnly == true
     val previewPills = remember(feedState.input, uiState?.queue, localOnly) {
         val q = feedState.input.trim()
@@ -1860,7 +1876,7 @@ internal fun MusicHomeBottomThumbDock(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        if ((isFocused || feedState.input.isNotBlank()) && previewPills.isNotEmpty()) {
+        if (expanded && (isFocused || feedState.input.isNotBlank()) && previewPills.isNotEmpty()) {
             LazyRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier
@@ -1900,25 +1916,44 @@ internal fun MusicHomeBottomThumbDock(
         val searchText = androidx.compose.material3.LocalTextStyle.current.let {
             if (liquidSearch) it.copy(shadow = GlassTextShadow) else it
         }
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+        val diameter = HigSpacing.x6 + HigSpacing.x1
+        val width by animateDpAsState(
+            if (expanded) maxWidth else diameter,
+            animationSpec = if (animate) motion.smoothSpringSpec() else androidx.compose.animation.core.snap(),
+            label = "homeSearchWidth",
+        )
         NavigationGlass(
             modifier = Modifier
-                .fillMaxWidth()
+                .width(width).height(diameter)
                 .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL),
-            shape = MetaPillShape,
+            shape = CircleShape,
+            contentAlignment = Alignment.CenterStart,
         ) {
+            if (!expanded) {
+                IconButton(
+                    onClick = { expanded = true },
+                    modifier = Modifier.size(diameter).testTag("home_search_toggle"),
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.glassIconShadow())
+                }
+            } else {
+            LaunchedEffect(Unit) { requester.requestFocus() }
             OutlinedTextField(
                 value = feedState.input,
                 onValueChange = { feedState.input = it },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .focusRequester(requester)
                     .onFocusChanged { onFocusChanged(it.isFocused) }
                     .testTag("home_bottom_search_field"),
                 singleLine = true,
                 textStyle = searchText,
-                shape = MetaPillShape,
+                shape = CircleShape,
                 placeholder = { Text(style = searchText, text = if (localOnly) "Search local music" else "Search or explore") },
                 leadingIcon = {
-                    if (!localOnly) IconButton(
+                    if (localOnly) Icon(Icons.Default.Search, contentDescription = null)
+                    else IconButton(
                         onClick = {
                             keyboard?.hide()
                             onOpenExplore(feedState.input.trim())
@@ -1938,7 +1973,7 @@ internal fun MusicHomeBottomThumbDock(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(
                     onSearch = {
-                        keyboard?.hide()
+                        collapse()
                         feedState.triggerSearch()
                     },
                 ),
@@ -1951,15 +1986,16 @@ internal fun MusicHomeBottomThumbDock(
                 trailingIcon = {
                     IconButton(
                         onClick = {
-                            keyboard?.hide()
-                            feedState.triggerSearch()
+                            collapse()
                         },
                         modifier = Modifier.testTag("home_bottom_search_btn"),
                     ) {
-                        Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.glassIconShadow())
+                        Icon(Icons.Default.Close, contentDescription = "Close search", modifier = Modifier.glassIconShadow())
                     }
                 },
             )
+            }
+        }
         }
     }
 }

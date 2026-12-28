@@ -219,7 +219,6 @@ import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavIcon
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
-import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.core.dsp.DitherSettings
@@ -471,7 +470,6 @@ fun SettingsScreen(
         }
     }
 
-    val isObbyShell = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -495,16 +493,6 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .background(Color.Transparent),
         ) {
-            if (!isObbyShell) {
-                XmbSilkWaveBackdrop(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(320.dp)
-                        .align(Alignment.TopCenter),
-                    alpha = 0.07f,
-                )
-            }
-
             Column(
                 modifier = Modifier
                     .fillMaxSize()

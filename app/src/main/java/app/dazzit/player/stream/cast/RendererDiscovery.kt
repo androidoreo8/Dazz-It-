@@ -33,7 +33,7 @@ internal object RendererDiscovery {
         }
     }.getOrNull()
 
-    fun discover(context: Context, timeoutMs: Int = 3_000): List<MediaRenderer> {
+    fun discover(context: Context, timeoutMs: Int = 3_000, active: () -> Boolean = { true }): List<MediaRenderer> {
         val local = lanAddress(context) ?: return emptyList()
         val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
         val lock = runCatching {
@@ -44,12 +44,13 @@ internal object RendererDiscovery {
         }.getOrNull()
         val locations = LinkedHashSet<String>()
         try {
-            runCatching { search(local, timeoutMs, locations) }
+            runCatching { search(local, timeoutMs, locations, active) }
         } finally {
             runCatching { lock?.release() }
         }
         return locations.take(24)
             .mapNotNull { location ->
+                if (!active()) return emptyList()
                 runCatching {
                     val url = URL(location)
                     val reply = LanHttp.get(url, 3_000)
@@ -60,7 +61,7 @@ internal object RendererDiscovery {
             .sortedBy { it.name.lowercase() }
     }
 
-    private fun search(local: Inet4Address, timeoutMs: Int, locations: MutableSet<String>) {
+    private fun search(local: Inet4Address, timeoutMs: Int, locations: MutableSet<String>, active: () -> Boolean) {
         MulticastSocket(null).use { socket ->
             socket.bind(InetSocketAddress(local, 0))
             runCatching { NetworkInterface.getByInetAddress(local)?.let { socket.networkInterface = it } }
@@ -71,13 +72,14 @@ internal object RendererDiscovery {
             // UDP may be lost, so ask twice.
             repeat(2) {
                 targets.forEach { target ->
+                    if (!active()) return
                     val bytes = UpnpProtocol.searchRequest(target).toByteArray(Charsets.US_ASCII)
                     socket.send(DatagramPacket(bytes, bytes.size, group, UpnpProtocol.SSDP_PORT))
                 }
             }
             val buffer = ByteArray(4096)
             val deadline = System.nanoTime() + timeoutMs * 1_000_000L
-            while (System.nanoTime() < deadline && locations.size < 48) {
+            while (active() && System.nanoTime() < deadline && locations.size < 48) {
                 val packet = DatagramPacket(buffer, buffer.size)
                 try {
                     socket.receive(packet)

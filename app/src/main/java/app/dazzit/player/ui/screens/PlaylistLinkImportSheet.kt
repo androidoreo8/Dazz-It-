@@ -145,10 +145,11 @@ private fun ImportSummary(result: LinkImportResult, onDone: () -> Unit) {
     val context = LocalContext.current
     Text(result.playlistName, style = MaterialTheme.typography.titleMedium)
     Text("${result.matched} of ${result.total} found in your library.")
+    Text("${result.added} added · ${result.total - result.added} repeated or already in playlist")
     if (result.truncated) Text("Long playlist: only the first part was read.")
     if (result.misses.isNotEmpty()) {
         Text(
-            "Not in your library (added to stream):",
+            "Not in your library:",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

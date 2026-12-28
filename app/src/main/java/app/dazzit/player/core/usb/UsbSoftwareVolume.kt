@@ -18,6 +18,11 @@ internal class UsbSoftwareVolume(outputBits: Int) {
         // The first block starts at the wanted level, never above it.
         if (current.isNaN()) current = target
         if (current == 1f && target == 1f) return
+        if (target == 0f) {
+            current = 0f
+            samples.fill(0)
+            return
+        }
         for (i in samples.indices) {
             current += (target - current) * SMOOTHING
             var scaled = samples[i].toDouble() * current

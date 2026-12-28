@@ -215,6 +215,11 @@ class TagEditorSession internal constructor(
                     problem = "“${track.title}” is loaded in the player. Play something else, then save again."
                 } else {
                     val result = AudioTagWriter.writeTags(app, uri, edit)
+                    if (result.recoveryPath != null) {
+                        blocked.clear()
+                        problem = "${track.title}: ${result.message}"
+                        break
+                    }
                     when {
                         result.needsPermission -> {
                             blocked += track

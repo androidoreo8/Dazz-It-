@@ -39,8 +39,7 @@ data class DazzitAdaptiveMetrics(
         get() = screenClass == DazzitScreenClass.MICRO_COMPACT
 
     val useNavigationRail: Boolean
-        get() = screenClass == DazzitScreenClass.EXPANDED_TABLET ||
-            (isLandscape && widthDp >= 700.dp)
+        get() = screenClass == DazzitScreenClass.EXPANDED_TABLET || isLandscape
 
     val useSplitLandscapeLayout: Boolean
         get() = isLandscape

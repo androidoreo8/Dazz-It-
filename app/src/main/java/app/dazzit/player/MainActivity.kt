@@ -94,6 +94,7 @@ import app.dazzit.player.data.AttachFrameMetricsTelemetry
 import app.dazzit.player.ui.hig.HigSimpleAlertDialog
 import app.dazzit.player.ui.hig.LocalPopupHost
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.hig.higPressable
@@ -239,11 +240,11 @@ class MainActivity : ComponentActivity() {
             else -> return false
         }
         if (dapControls.isNavMode() || !player.cast.active) return false
-        val level = player.cast.state.value.volume ?: return false
+        if (player.cast.state.value.volume == null) return false
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-            val next = (level + step).coerceIn(0, 100)
-            player.cast.setVolume(next)
-            app.dazzit.player.ui.components.CustomVolumeHudBus.show(next / 100f)
+            player.cast.adjustVolume(step) { level ->
+                app.dazzit.player.ui.components.CustomVolumeHudBus.show(level / 100f)
+            }
         }
         return true
     }
@@ -896,6 +897,10 @@ class MainActivity : ComponentActivity() {
                         label = "splashRevealAlpha",
                     )
 
+                    val railSource = app.dazzit.player.ui.components.LocalRailBackdrop.current
+                    val wallpaper = Modifier.fillMaxSize().then(
+                        if (railSource != null) Modifier.higBlurSource(railSource) else Modifier
+                    )
                     if (uiState.settings.appUiShell == app.dazzit.player.ui.components.AppUiShell.XROSS_MEDIA_BAR) {
                         XmbPspGoWallpaper(
                             pageIndex = xmbPageIndex,
@@ -904,8 +909,10 @@ class MainActivity : ComponentActivity() {
                             waveState = waveState,
                             xmbColorTheme = uiState.settings.xmbColorTheme,
                             xmbGradientVariant = uiState.settings.xmbGradientVariant,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = wallpaper,
                         )
+                    } else if (railSource != null) {
+                        Box(wallpaper.background(MaterialTheme.colorScheme.background))
                     }
 
                     val clusterLaunch = remember { app.dazzit.player.ui.components.ClusterLaunch() }
