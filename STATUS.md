@@ -1,6 +1,8 @@
 # Status
 
-## v1.0.16-nightly.9 (150) — candidate
+## v1.0.16-nightly.9 (150) — published prerelease
+
+Published 29 Dec 2026. The tag run (52334807833) passed Rust checks, Android tests and both APK builds. The attached ARMv8 APK matched GitHub's SHA-256, installed on the Android 17 emulator and cold-started to Settings with no crash. ARMv7 startup and hardware playback were not tested.
 
 Verified 29 Dec 2026: Rust checks, Android tests and both APK builds passed on `next/150` (bba9806). The ARMv8 APK from that run installed and cold-started to shell selection on the Android 17 emulator with no crash. ARMv7 startup and everything on hardware remain untested. DESIGN.md section 13 lists which of ten reviewed design skills apply; documentation only.
 
