@@ -992,6 +992,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 }
                 if (enabled) {
                     scheduleAutomixBpmAnalysis(_uiState.value.activeTrack)
+                } else {
+                    automixBpmJob?.cancel()
                 }
             }
         }
@@ -1221,15 +1223,19 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val cur = currentTrack ?: st.activeTrack ?: return
         val next = transitionPreview.peek(st, cur.id, smartMemory)
         automixBpmJob?.cancel()
+        _uiState.update { it.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = true)) }
         automixBpmJob = viewModelScope.launch(Dispatchers.IO) {
+            val analysis = coroutineContext[Job]
             val ctx = getApplication<Application>()
             val curUri = cur.uri
             val nextUri = next?.uri
             val needsNext = nextUri != null && next.videoId == null &&
                 app.dazzit.player.core.AutomixBpmAnalyzer.getCachedBpm(nextUri) == null
             if (needsNext) {
-                mainHandler.post {
-                    _uiState.update { it.copy(automixStatus = it.automixStatus.copy(enabled = true, nextAnalyzing = true)) }
+                _uiState.update { state ->
+                    if (analysis?.isActive == true && state.activeTrack?.id == cur.id && state.automixStatus.enabled)
+                        state.copy(automixStatus = state.automixStatus.copy(nextAnalyzing = true))
+                    else state
                 }
             }
             val curProf = if (curUri != null) {
@@ -1243,6 +1249,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             } else null
             mainHandler.post {
                 _uiState.update { st ->
+                    if (analysis?.isCancelled == true || st.activeTrack?.id != cur.id) return@update st
                     val enabledNow = app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
                     if (!enabledNow) return@update st.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = false))
                     val p = if (curProf != null && nextProf != null) {
@@ -1253,7 +1260,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     st.copy(
                         automixStatus = st.automixStatus.copy(
                             enabled = true,
-                            ready = next != null,
+                            // Only the playback engine knows whether the next deck is primed.
                             nextAnalyzing = false,
                             bpmFrom = curProf?.bpm ?: st.automixStatus.bpmFrom,
                             bpmTo = nextProf?.bpm ?: st.automixStatus.bpmTo,
@@ -1270,6 +1277,21 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val automixBridge = object : app.dazzit.player.hardware.AutomixBridge {
         override fun isEnabled(): Boolean =
             app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+
+        override fun onMixActive(active: Boolean) {
+            corePlayer.setAutomixActive(active)
+            mainHandler.post { _uiState.update { it.copy(outputStatus = corePlayer.currentStatus()) } }
+        }
+
+        override fun strictNativeRelock(): Boolean = app.dazzit.player.data.DixxitMixStore.strictNativeFlow.value
+
+        override fun introCueMs(trackId: String): Long {
+            val state = _uiState.value
+            val track = state.queue.firstOrNull { it.id == trackId }
+                ?: state.upNextQueue.firstOrNull { it.id == trackId } ?: return 0L
+            if (track.cueStartMs > 0 || (track.cueEndMs ?: 0L) > 0) return 0L
+            return app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(track.uri)?.trimStartMs ?: 0L
+        }
 
         override fun getMixConfig(
             song1Id: String,
@@ -1301,17 +1323,24 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             } else {
                 app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
             }
-            val d1 = song1DurationMs.coerceAtLeast(1_000L)
+            val fullDuration = song1DurationMs.coerceAtLeast(1_000L)
+            val d1 = p1?.trimEndMs?.takeIf {
+                it in 5_000L until fullDuration && t1?.cueStartMs == 0L && (t1.cueEndMs ?: 0L) == 0L &&
+                    app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(ctx)
+            } ?: fullDuration
             val overlap = minOf(10_000L, (d1 * 0.25f).toLong().coerceAtLeast(2_500L))
             val rawStart = (d1 - overlap).coerceAtLeast(0L)
             val snappedStart = if (p1 != null) {
-                app.dazzit.player.core.snapToNearestBeatMs(rawStart, b1, p1.firstBeatOffsetMs)
+                uniffi.dazzit_core.automixSnapToPhraseMs(
+                    rawStart.toULong(), d1.toULong(), b1, p1.firstBeatOffsetMs.coerceAtLeast(0L).toULong(),
+                    if (b1 >= 160f) 8u else 4u,
+                ).toLong()
                     .coerceIn(0L, (d1 - 1_200L).coerceAtLeast(0L))
             } else rawStart
             return app.dazzit.player.data.DixxitMixConfig.defaultForPair(
                 song1Id = song1Id,
                 song2Id = song2Id,
-                song1DurationMs = d1,
+                song1DurationMs = fullDuration,
                 song2DurationMs = song2DurationMs.coerceAtLeast(1_000L),
                 song1Bpm = b1,
                 song2Bpm = b2,
@@ -1344,7 +1373,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onStatus(status: app.dazzit.player.core.AutomixStatus) {
             mainHandler.post {
+                if (!isEnabled()) return@post
                 _uiState.update { it.copy(automixStatus = status) }
+                if (status.phaseLabel == "Mix Skipped (Native Rate)") {
+                    mainHandler.postDelayed({
+                        _uiState.update { state ->
+                            if (state.automixStatus === status) state.copy(automixStatus = status.copy(phaseLabel = ""))
+                            else state
+                        }
+                    }, 2_000L)
+                }
             }
         }
     }

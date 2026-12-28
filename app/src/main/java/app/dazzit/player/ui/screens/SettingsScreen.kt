@@ -4,6 +4,7 @@ import app.dazzit.player.BuildConfig
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigCheckmark
 import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigSwitch
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higPressable
@@ -1163,13 +1164,6 @@ fun SettingsScreen(
                                         tag = "settings_smart_transitions_toggle",
                                         onToggle = onSetSmartTransitions,
                                     )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.GraphicEq,
-                                        title = "MixxIt!",
-                                        value = "Auto & Custom",
-                                        onClick = { showDixxitSheet = true },
-                                        tag = "settings_open_dixxit_button",
-                                    )
                                     SettingsSwitchRow(
                                         icon = Icons.Outlined.RecordVoiceOver,
                                         title = "Smart DJ Voice",
@@ -1283,6 +1277,15 @@ fun SettingsScreen(
                                     },
                                     onClick = onOpenStreamReceiver,
                                     tag = "settings_open_stream_receiver",
+                                )
+                            }
+                            item(key = "mixxit_audio") {
+                                SettingsNavRow(
+                                    icon = Icons.Outlined.GraphicEq,
+                                    title = "MixxIt!",
+                                    value = "Auto & Custom",
+                                    onClick = { showDixxitSheet = true },
+                                    tag = "settings_open_dixxit_button",
                                 )
                             }
                             item(key = "card_gapless_replaygain") {
@@ -3332,7 +3335,7 @@ internal fun FadeTargetChip(
     )
     Row(
         modifier = Modifier
-            .defaultMinSize(minHeight = 42.dp)
+            .defaultMinSize(minHeight = HigSpacing.minTouch)
             .applePressScale(0.95f)
             .clip(RoundedCornerShape(12.dp))
             .background(bgColor)
@@ -3899,7 +3902,7 @@ private fun StartupPageRow(
                 )
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minHeight = 40.dp)
+                        .defaultMinSize(minHeight = HigSpacing.minTouch)
                         .applePressScale(0.95f)
                         .clip(RoundedCornerShape(10.dp))
                         .background(bgColor)

@@ -17,6 +17,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,6 +54,7 @@ fun HigButton(
 ) {
     val colors = rememberHigColors()
     val tint = if (destructive) colors.systemRed else colors.accent
+    val minTargetPx = with(LocalDensity.current) { HigSpacing.minTouch.roundToPx() }
 
     val containerColor = when (style) {
         HigButtonStyle.Filled -> tint
@@ -93,6 +96,17 @@ fun HigButton(
                 enabled = enabled,
                 role = Role.Button,
             )
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val width = maxOf(placeable.width, minOf(minTargetPx, constraints.maxWidth))
+                val height = maxOf(placeable.height, minOf(minTargetPx, constraints.maxHeight))
+                layout(width, height) {
+                    placeable.placeRelative(
+                        x = (width - placeable.width) / 2,
+                        y = (height - placeable.height) / 2,
+                    )
+                }
+            }
             .heightIn(min = size.height)
             .clip(shape)
             .background(color = containerColor, shape = shape)

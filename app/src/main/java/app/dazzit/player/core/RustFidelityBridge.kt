@@ -36,6 +36,7 @@ interface FidelityAuthority : AutoCloseable {
     fun setDitherActive(active: Boolean)
     fun setDsdDecimating(active: Boolean)
     fun clearSource()
+    fun setAutomixActive(active: Boolean) {}
     fun currentStatus(): OutputStatus
     fun emitTestEvents()
     override fun close() = Unit
@@ -230,6 +231,8 @@ internal class UniffiRustFidelityAuthority(
     override fun clearSource() {
         rustPlayer.clearSource()
     }
+
+    override fun setAutomixActive(active: Boolean) = rustPlayer.setAutomixActive(active)
 
     override fun currentStatus(): OutputStatus =
         with(RustFidelityBridge) { rustPlayer.currentStatus().toDomain() }

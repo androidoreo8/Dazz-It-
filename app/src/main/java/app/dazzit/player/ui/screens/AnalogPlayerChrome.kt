@@ -664,6 +664,7 @@ internal fun AnalogNowPlayingShell(
                     FreeformEditableModule(id = FreeformModuleId.PROGRESS) {
                     Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                         SeekbarWithVolumeHud(
+                            outroCueMs = uiState.automixStatus.outroCueMs,
                             positionMs = uiState.positionMs,
                             durationMs = uiState.durationMs,
                             volume = uiState.volume,

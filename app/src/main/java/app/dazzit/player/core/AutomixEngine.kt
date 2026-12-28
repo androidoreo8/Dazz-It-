@@ -36,69 +36,19 @@ data class TrackMixProfile(
     val key: CamelotKey? = null,
     val rmsDb: Float = -14f,
     val firstBeatOffsetMs: Long = 0L,
+    val trimStartMs: Long = 0L,
+    val trimEndMs: Long = 0L,
 )
 
-/**
- * Clean-room overlap-add WSOLA pitch-preserving time-stretcher (Hann window, stereo-interleaved).
- * Adjusts Deck 2 playback tempo toward Deck 1 without changing pitch during Mixxit! blends.
- * Automatically bypassed when ratio is within ±1.5% of unity or on weak DAP chipsets.
- */
-class AutomixWsolaStretcher(
-    private val sampleRateHz: Int,
-    private val channels: Int,
-) {
-    private val ch = channels.coerceIn(1, 2)
-    private val windowFrames = (sampleRateHz * 0.045f).toInt().coerceIn(512, 4_096)
-    private val synthesisHop = windowFrames / 2
-    private val hann = FloatArray(windowFrames) { i ->
-        (0.5 - 0.5 * cos(2.0 * PI * i / (windowFrames - 1))).toFloat()
-    }
+typealias AutoMixRateMismatchPolicy = uniffi.dazzit_core.AutoMixRateMismatchPolicy
 
-    /**
-     * Stretches [src] interleaved float samples by [tempoRatio] (> 1.0 speeds up, < 1.0 slows down)
-     * preserving pitch, returning an array of [outputCount] floats.
-     */
-    fun stretch(src: FloatArray, srcCount: Int, outputCount: Int, tempoRatio: Float): FloatArray {
-        val ratio = tempoRatio.coerceIn(0.84f, 1.18f)
-        if (abs(ratio - 1f) < 0.015f || srcCount < windowFrames * ch) {
-            return src.copyOf(minOf(srcCount, outputCount))
-        }
-        val srcFrames = srcCount / ch
-        val outFrames = outputCount / ch
-        val out = FloatArray(outputCount)
-        val norm = FloatArray(outFrames)
-        val analysisHop = (synthesisHop * ratio).coerceIn(128f, windowFrames * 1.2f)
-        var inPos = 0f
-        var outPos = 0
-        while (outPos + windowFrames <= outFrames) {
-            val baseIn = inPos.toInt().coerceIn(0, (srcFrames - windowFrames).coerceAtLeast(0))
-            for (w in 0 until windowFrames) {
-                val gain = hann[w]
-                val oIdx = (outPos + w) * ch
-                val iIdx = (baseIn + w) * ch
-                for (c in 0 until ch) {
-                    if (iIdx + c < srcCount && oIdx + c < outputCount) {
-                        out[oIdx + c] += src[iIdx + c] * gain
-                    }
-                }
-                norm[outPos + w] += gain
-            }
-            outPos += synthesisHop
-            inPos += analysisHop
-        }
-        for (f in 0 until outFrames) {
-            val n = norm[f]
-            if (n > 1e-4f) {
-                val inv = 1f / n
-                val oIdx = f * ch
-                for (c in 0 until ch) {
-                    if (oIdx + c < outputCount) out[oIdx + c] *= inv
-                }
-            }
-        }
-        return out
-    }
-}
+private fun AudioFormat.nativeFormat() = uniffi.dazzit_core.AudioFormat(
+    sampleRate.toUInt(), bitDepth.toUShort(), channels.toUByte(),
+)
+
+fun decideMixRatePolicy(
+    policy: AutoMixRateMismatchPolicy, deckA: AudioFormat, deckB: AudioFormat, exclusiveHardwareSink: Boolean,
+) = uniffi.dazzit_core.automixDecideRatePolicy(policy, deckA.nativeFormat(), deckB.nativeFormat(), exclusiveHardwareSink)
 
 /**
  * Live state reported by [LocalAudioEngine] during Dixxit! Automix transitions
@@ -118,6 +68,8 @@ data class AutomixStatus(
     val progress: Float = 0f,
     val nextAnalyzing: Boolean = false,
     val preset: DixxitPreset = DixxitPreset.CLUB_BASS_SWAP,
+    val outroCueMs: Long? = null,
+    val buffering: Boolean = false,
 )
 
 /**
@@ -612,10 +564,12 @@ object AutomixBpmAnalyzer {
     suspend fun analyzeProfile(context: Context, uri: Uri, durationMs: Long): TrackMixProfile? =
         withContext(Dispatchers.IO) {
             val key = uri.toString()
-            cache.get(key)?.let { return@withContext it }
+            app.dazzit.player.core.MixCueCache.load(context, uri, durationMs)?.let { cache.put(key, it); return@withContext it }
             val profile = runCatching { estimateProfileFromAudio(context, uri, durationMs) }.getOrNull()
+                ?.let { MixCueCache.withEdges(context, uri, it) }
             if (profile != null && profile.bpm in 60f..200f) {
                 cache.put(key, profile)
+                app.dazzit.player.core.MixCueCache.save(context, uri, durationMs, profile)
                 profile
             } else {
                 null

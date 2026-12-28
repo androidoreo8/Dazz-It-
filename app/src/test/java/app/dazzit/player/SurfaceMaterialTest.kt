@@ -7,11 +7,16 @@ import app.dazzit.player.data.WoodSpecies
 import app.dazzit.player.data.WoodTint
 import app.dazzit.player.data.blendOpaqueArgb
 import app.dazzit.player.data.resolveWoodPalette
+import app.dazzit.player.ui.hig.LIQUID_MAX_STRETCH
+import app.dazzit.player.ui.hig.LIQUID_MIN_COMPRESS
 import app.dazzit.player.ui.hig.LiquidGlassStyle
+import app.dazzit.player.ui.hig.adaptiveLiquidTintAlpha
 import app.dazzit.player.ui.hig.blurRadiusForFinish
 import app.dazzit.player.ui.hig.carbonWeavePixel
+import app.dazzit.player.ui.hig.liquidDeformation
 import app.dazzit.player.ui.hig.noiseFactorForFinish
 import app.dazzit.player.ui.hig.resolveMaterialTintAlpha
+import app.dazzit.player.ui.hig.velocityToLightTilt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -161,5 +166,43 @@ class SurfaceMaterialTest {
         // Tile period repeats every 16 px.
         assertEquals(carbonWeavePixel(3, 5, isDark = true), carbonWeavePixel(19, 21, isDark = true))
         assertNotEquals(carbonWeavePixel(1, 1, isDark = true), carbonWeavePixel(1, 1, isDark = false))
+    }
+
+    @Test
+    fun adaptiveLiquidTintStaysWithinWcagBandAndRespondsToArtLuminance() {
+        val darkOnDark = adaptiveLiquidTintAlpha(luminance = 0.1f, isDark = true, transparency = 0.7f)
+        val darkOnBright = adaptiveLiquidTintAlpha(luminance = 0.95f, isDark = true, transparency = 0.7f)
+        assertEquals(0.12f, darkOnDark, 0.001f)
+        assertEquals(0.18f, darkOnBright, 0.001f)
+        assertTrue(darkOnBright > darkOnDark)
+
+        val lightOnBright = adaptiveLiquidTintAlpha(luminance = 0.9f, isDark = false, transparency = 0.7f)
+        val lightOnDark = adaptiveLiquidTintAlpha(luminance = 0.05f, isDark = false, transparency = 0.7f)
+        assertEquals(0.12f, lightOnBright, 0.001f)
+        assertEquals(0.18f, lightOnDark, 0.001f)
+        assertTrue(lightOnDark > lightOnBright)
+    }
+
+    @Test
+    fun velocityTiltAndSquashStretchClampWithinExpressiveBounds() {
+        val rest = liquidDeformation(0f, 0f, 200f)
+        assertEquals(1f, rest.scaleX, 0f)
+        assertEquals(1f, rest.scaleY, 0f)
+
+        val horizontal = liquidDeformation(800f, 0f, 200f)
+        assertEquals(LIQUID_MAX_STRETCH, horizontal.scaleX, 0.001f)
+        assertEquals(LIQUID_MIN_COMPRESS, horizontal.scaleY, 0.001f)
+
+        val vertical = liquidDeformation(0f, -800f, 200f)
+        assertEquals(LIQUID_MIN_COMPRESS, vertical.scaleX, 0.001f)
+        assertEquals(LIQUID_MAX_STRETCH, vertical.scaleY, 0.001f)
+
+        val zeroTilt = velocityToLightTilt(0f, 0f)
+        assertEquals(0f, zeroTilt.x, 0f)
+        assertEquals(0f, zeroTilt.y, 0f)
+
+        val fastTilt = velocityToLightTilt(5000f, -5000f)
+        assertTrue(kotlin.math.hypot(fastTilt.x, fastTilt.y) <= 1.001f)
+        assertTrue(fastTilt.x > 0f && fastTilt.y < 0f)
     }
 }

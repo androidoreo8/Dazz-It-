@@ -1,12 +1,19 @@
 package app.dazzit.player.ui.hig
 
 import android.os.Build
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SnapSpec
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RenderEffect
@@ -21,6 +28,8 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.abs
 
 @Immutable
@@ -89,10 +98,13 @@ internal class LayerDepth {
 }
 
 @Composable
-internal fun Modifier.popupSource(depth: LayerDepth): Modifier =
-    if (liquidSurfaceActive() && !rememberHigSurfacePolicy().skipBlur && depth.amount() > 0f) {
-        higBlurSource(depth.backdrop)
-    } else this
+internal fun Modifier.popupSource(depth: LayerDepth): Modifier {
+    val liquid = liquidSurfaceActive()
+    val policy = rememberHigSurfacePolicy()
+    if (!liquid || policy.skipBlur) return this
+    val active by remember(depth) { derivedStateOf { depth.amount() > 0f } }
+    return if (active) higBlurSource(depth.backdrop) else this
+}
 
 internal val LocalLayerDepth = staticCompositionLocalOf<LayerDepth?> { null }
 
@@ -106,16 +118,27 @@ internal fun TrackOverlay() {
     }
 }
 
-// Animate one filter for the window, independent of each popup's layout and scrim.
+// Animate one interruptible filter for the window off-composition so popups never recompose the host.
 @Composable
 internal fun Modifier.focusBehind(maxDp: Float, progress: () -> Float): Modifier {
     val policy = rememberHigSurfacePolicy()
     if (!policy.backdropDepthEnabled) return this
-    val level = androidx.compose.animation.core.animateFloatAsState(
-        targetValue = progress().coerceIn(0f, 1f),
-        animationSpec = higDepthSpring(),
-        label = "windowFocus",
-    )
+    val latestProgress by rememberUpdatedState(progress)
+    val level = remember { Animatable(latestProgress().coerceIn(0f, 1f)) }
+    val spec = higDepthSpring<Float>(visibilityThreshold = 0.01f)
+    val latestSpec by rememberUpdatedState(spec)
+    LaunchedEffect(Unit) {
+        snapshotFlow { latestProgress().coerceIn(0f, 1f) }
+            .distinctUntilChanged()
+            .collectLatest { target ->
+                val currentSpec = latestSpec
+                if (currentSpec is SnapSpec || target == level.value) {
+                    level.snapTo(target)
+                } else {
+                    level.animateTo(target, currentSpec)
+                }
+            }
+    }
     val density = LocalDensity.current
     val steps = 6
     val effects = remember(density, maxDp) { arrayOfNulls<RenderEffect>(steps + 1) }

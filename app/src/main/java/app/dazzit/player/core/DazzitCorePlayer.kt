@@ -194,6 +194,8 @@ class DazzitCorePlayer(
         authority.clearSource()
     }
 
+    fun setAutomixActive(active: Boolean) = authority.setAutomixActive(active)
+
     fun currentStatus(): OutputStatus = authority.currentStatus()
 
     fun currentFacts(): OutputFacts? = synchronized(lock) { facts }

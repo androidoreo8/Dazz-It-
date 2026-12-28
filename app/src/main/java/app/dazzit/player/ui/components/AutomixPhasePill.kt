@@ -19,9 +19,22 @@ import app.dazzit.player.ui.hig.*
 internal val AutomixStatus.showTransition: Boolean
     get() = enabled && inMix && !handedOver
 
+internal fun AutomixStatus.mixNotice(): String? {
+    if (!enabled || handedOver) return null
+    return when {
+        inMix -> "AutoMixing"
+        phaseLabel == "Mix Skipped (Native Rate)" -> phaseLabel
+        buffering -> "Buffering Mix..."
+        nextAnalyzing -> "Analyzing Mix..."
+        ready && startsInSec != null && startsInSec in 1..35 ->
+            "Mix Ready ? -0:" + startsInSec.toString().padStart(2, '0')
+        else -> null
+    }
+}
+
 @Composable
 fun AutomixPhasePill(status: AutomixStatus, modifier: Modifier = Modifier) {
-    if (!status.showTransition) return
+    val notice = status.mixNotice() ?: return
     Row(
         modifier.higLiquidGlass(LiquidGlassStyle.Overlay, CircleShape)
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -30,7 +43,7 @@ fun AutomixPhasePill(status: AutomixStatus, modifier: Modifier = Modifier) {
     ) {
         Icon(Icons.Outlined.AllInclusive, null, Modifier.size(18.dp).glassIconShadow(), tint = MaterialTheme.colorScheme.primary)
         Text(
-            status.phaseLabel.takeIf { it.isNotBlank() }?.let { "Mixxit!  /  $it" } ?: "Mixxit!",
+            notice,
             style = if (liquidSurfaceActive()) HigType.footnote.copy(shadow = GlassTextShadow) else HigType.footnote, color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1, overflow = TextOverflow.Ellipsis,
         )

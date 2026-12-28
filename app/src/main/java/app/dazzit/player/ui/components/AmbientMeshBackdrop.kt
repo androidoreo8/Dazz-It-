@@ -26,8 +26,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.LiveAudioTelemetryBus
+import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.data.PlayerBackdropStyle
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.rememberArtworkPalette
@@ -55,6 +57,9 @@ fun AmbientAlbumMeshBackdrop(
     energyHint: Float? = null,
 ) {
     val motion = LocalDazzitMotion.current
+    val context = LocalContext.current
+    val weakChip = remember(context) { LowEndChipsetProfile.detect(context).disableHeavyBlur }
+    val deepPerf = LocalDeepPerformanceMode.current
     val surfaceColor = MaterialTheme.colorScheme.surface
     val palette = rememberArtworkPalette(
         artworkUri = trackUri,
@@ -84,7 +89,7 @@ fun AmbientAlbumMeshBackdrop(
     )
 
     val isCider = backdropStyle == PlayerBackdropStyle.CIDER
-    val animate = motion.enabled && !LocalDeepPerformanceMode.current
+    val animate = motion.enabled && !deepPerf
     val tempoScale = remember(bpm) {
         if (bpm != null && bpm.isFinite() && bpm > 0f) {
             (bpm / 118f).coerceIn(0.65f, 1.55f)
@@ -132,7 +137,7 @@ fun AmbientAlbumMeshBackdrop(
         null
     }
 
-    val blurMod = if (!LocalDeepPerformanceMode.current && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    val blurMod = if (!deepPerf && !weakChip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         modifier.blur(if (isCider) 34.dp else 44.dp)
     } else {
         modifier

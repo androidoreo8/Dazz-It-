@@ -2,6 +2,7 @@
 //! Rust and Kotlin. Everything else is internal.
 
 pub mod api;
+pub mod automix;
 pub mod beatmap;
 mod bt;
 mod byos;
@@ -14,6 +15,7 @@ mod library;
 mod link;
 mod local;
 pub mod lyric_sync;
+mod mix_cues;
 pub mod module_sandbox;
 pub mod quality_upgrade;
 mod remote;

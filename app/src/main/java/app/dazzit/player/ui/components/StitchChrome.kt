@@ -1769,7 +1769,7 @@ fun StitchPrimaryNavBar(
     modifier: Modifier = Modifier,
 ) {
     if (LocalAppUiShell.current == AppUiShell.PIXEL) {
-        PixelTaskbar(activeTab, onSelectTab, modifier)
+        PixelTaskbar(activeTab, onSelectTab, modifier, batteryBarEnabled, hideStatusBar)
         return
     }
     if (LocalAppUiShell.current == AppUiShell.OBBY) {

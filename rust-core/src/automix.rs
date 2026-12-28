@@ -1,0 +1,917 @@
+//! MixxIt! dual-deck automix core: rate-mismatch policy, phase state machine,
+//! equal-power crossfade with 120 Hz bass-swap high-pass, stateful cross-buffer
+//! WSOLA v2 time-stretching, 4/8-bar phrase snapping, and streaming resampler.
+//!
+//! Fidelity rule: this module NEVER produces `OutputStatus`. It only reports
+//! whether mixing/processing is active; `fidelity.rs` remains the sole authority.
+
+use std::collections::VecDeque;
+use std::f32::consts::{FRAC_PI_2, PI};
+use std::f64::consts::FRAC_1_SQRT_2;
+
+use crate::api::{AudioFormat, FilterKind};
+use crate::dsp::biquad::{Biquad, BiquadState};
+
+/// Cutoff frequency (Hz) for the optional high-pass bass-swap during crossfades.
+pub const BASS_SWAP_HPF_HZ: f64 = 120.0;
+
+/// Skip WSOLA processing when tempo ratio is within this tolerance of unity.
+pub const WSOLA_UNITY_EPS: f32 = 0.015;
+
+/// Policy when Track A and Track B have different audio formats during MixxIt!.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AutoMixRateMismatchPolicy {
+    /// Keep the output locked at Track A's clock rate and resample Track B.
+    /// Forces `OutputStatus::Processing` until natural boundary / relock.
+    SeamlessResample,
+    /// On exclusive hardware sinks, skip crossfading on format mismatch, tear
+    /// down and relock natively at 0:00, and return to `BitPerfect` immediately.
+    StrictNativeRelock,
+}
+
+/// Lifecycle phase of the dual-deck MixxIt! state machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum AutoMixPhase {
+    SoloBitPerfect,
+    BufferingMix,
+    PreCueing,
+    Crossfading,
+    PostMixHandoff,
+    MixSkippedNativeRate,
+}
+
+/// Pure policy decision for transitioning from `deck_a` to `deck_b`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct MixRateDecision {
+    pub allow_crossfade: bool,
+    pub needs_resample: bool,
+    pub skip_for_native_rate: bool,
+    pub force_processing: bool,
+    pub phase: AutoMixPhase,
+}
+
+/// Evaluates whether two tracks may be crossfaded on the current sink.
+pub fn decide_mix_rate_policy(
+    policy: AutoMixRateMismatchPolicy,
+    deck_a: AudioFormat,
+    deck_b: AudioFormat,
+    exclusive_hardware_sink: bool,
+) -> MixRateDecision {
+    // 1-bit DSD streams cannot be summed in PCM without decimation.
+    if deck_a.bit_depth == 1 || deck_b.bit_depth == 1 {
+        let skipped = exclusive_hardware_sink;
+        return MixRateDecision {
+            allow_crossfade: false,
+            needs_resample: false,
+            skip_for_native_rate: skipped,
+            force_processing: false,
+            phase: if skipped {
+                AutoMixPhase::MixSkippedNativeRate
+            } else {
+                AutoMixPhase::SoloBitPerfect
+            },
+        };
+    }
+
+    let format_differs = deck_a.sample_rate != deck_b.sample_rate
+        || deck_a.bit_depth != deck_b.bit_depth
+        || deck_a.channels != deck_b.channels;
+    let needs_resample =
+        deck_a.sample_rate != deck_b.sample_rate || deck_a.channels != deck_b.channels;
+
+    if policy == AutoMixRateMismatchPolicy::StrictNativeRelock
+        && exclusive_hardware_sink
+        && format_differs
+    {
+        return MixRateDecision {
+            allow_crossfade: false,
+            needs_resample: false,
+            skip_for_native_rate: true,
+            force_processing: false,
+            phase: AutoMixPhase::MixSkippedNativeRate,
+        };
+    }
+
+    MixRateDecision {
+        allow_crossfade: true,
+        needs_resample,
+        skip_for_native_rate: false,
+        force_processing: true,
+        phase: AutoMixPhase::Crossfading,
+    }
+}
+
+/// Equal-power crossfade gains `(gain_a, gain_b)` = `(cos(t*PI/2), sin(t*PI/2))`.
+#[inline]
+pub fn equal_power_gains(progress: f32) -> (f32, f32) {
+    let t = progress.clamp(0.0, 1.0) * FRAC_PI_2;
+    (t.cos(), t.sin())
+}
+
+/// Snaps `target_ms` to the nearest 4-bar or 8-bar musical phrase boundary (4/4 time).
+/// Falls back from 8-bar -> 4-bar -> single beat when the track is too short to hold
+/// a full phrase before the end of the track.
+pub fn snap_outro_to_phrase_ms(
+    target_ms: u64,
+    duration_ms: u64,
+    bpm: f32,
+    first_beat_offset_ms: u64,
+    phrase_bars: u8,
+) -> u64 {
+    let clamped_bpm = if bpm.is_finite() {
+        bpm.clamp(60.0, 190.0)
+    } else {
+        120.0
+    };
+    let beat_ms = 60_000.0 / clamped_bpm as f64;
+    let offset = first_beat_offset_ms.min(duration_ms.saturating_sub(250));
+    let min_tail_ms = (beat_ms.round() as u64).max(1_000).min(duration_ms / 4);
+    let max_cue = duration_ms.saturating_sub(min_tail_ms).max(offset);
+
+    if max_cue <= offset {
+        return target_ms.min(duration_ms);
+    }
+
+    let requested_bars = if phrase_bars >= 8 { 8u64 } else { 4u64 };
+    let candidates: [u64; 3] = if requested_bars == 8 {
+        [32, 16, 1]
+    } else {
+        [16, 1, 1]
+    };
+
+    let target = target_ms.clamp(offset, max_cue);
+    for beats_per_step in candidates {
+        let step_ms = beat_ms * beats_per_step as f64;
+        if step_ms < 1.0 {
+            continue;
+        }
+        let span = max_cue.saturating_sub(offset) as f64;
+        if span < step_ms {
+            continue;
+        }
+        let rel = target.saturating_sub(offset) as f64;
+        let idx_floor = (rel / step_ms).floor() as u64;
+        let idx_ceil = (rel / step_ms).ceil() as u64;
+
+        let mut best: Option<u64> = None;
+        let mut best_dist = u64::MAX;
+        for idx in [idx_floor, idx_ceil] {
+            let cand = offset.saturating_add((idx as f64 * step_ms).round() as u64);
+            if cand >= offset && cand <= max_cue {
+                let dist = cand.abs_diff(target);
+                if dist < best_dist {
+                    best_dist = dist;
+                    best = Some(cand);
+                }
+            }
+        }
+        if let Some(snapped) = best {
+            return snapped;
+        }
+    }
+    target
+}
+
+/// Stateful cross-buffer WSOLA v2 pitch-preserving time-stretcher.
+///
+/// Uses a periodic Hann window at 50% overlap (exact COLA = 1.0), persistent
+/// input history and overlap-add tail across buffer calls, and normalized
+/// cross-correlation search around the nominal analysis hop to eliminate
+/// periodic clicks and pitch flutter.
+pub struct WsolaStretcher {
+    channels: usize,
+    window_frames: usize,
+    synthesis_hop: usize,
+    search_radius: usize,
+    hann: Vec<f32>,
+    /// Unconsumed interleaved input frames retained across calls.
+    in_buf: Vec<f32>,
+    /// Nominal fractional analysis read cursor inside `in_buf` (in frames).
+    in_cursor: f64,
+    /// Natural continuation template following the previous grain's hop (interleaved).
+    natural_tail: Vec<f32>,
+    /// Second half of the previous Hann-windowed synthesis grain (interleaved).
+    ola_tail: Vec<f32>,
+    /// Pending output samples ready to be drained (interleaved).
+    out_fifo: VecDeque<f32>,
+    has_prev: bool,
+    active: bool,
+    last_sample: [f32; 2],
+    consumed_source_frames: u64,
+}
+
+impl WsolaStretcher {
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        let sr = sample_rate.clamp(8_000, 768_000) as usize;
+        let ch = (channels as usize).clamp(1, 2);
+        let mut window_frames = (sr * 44 / 1000).clamp(512, 4_096);
+        if !window_frames.is_multiple_of(2) {
+            window_frames += 1;
+        }
+        let synthesis_hop = window_frames / 2;
+        let search_radius = (sr * 12 / 1000).clamp(64, synthesis_hop);
+
+        // Periodic Hann satisfies hann[i] + hann[i + N/2] == 1.0 exactly.
+        let hann: Vec<f32> = (0..window_frames)
+            .map(|i| 0.5 * (1.0 - (2.0 * PI * i as f32 / window_frames as f32).cos()))
+            .collect();
+
+        Self {
+            channels: ch,
+            window_frames,
+            synthesis_hop,
+            search_radius,
+            hann,
+            in_buf: Vec::new(),
+            in_cursor: 0.0,
+            natural_tail: vec![0.0; synthesis_hop * ch],
+            ola_tail: vec![0.0; synthesis_hop * ch],
+            out_fifo: VecDeque::new(),
+            has_prev: false,
+            active: false,
+            last_sample: [0.0; 2],
+            consumed_source_frames: 0,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.in_buf.clear();
+        self.in_cursor = 0.0;
+        self.natural_tail.fill(0.0);
+        self.ola_tail.fill(0.0);
+        self.out_fifo.clear();
+        self.has_prev = false;
+        self.active = false;
+        self.last_sample = [0.0; 2];
+        self.consumed_source_frames = 0;
+    }
+
+    /// Returns how many new interleaved input frames should be pushed to produce
+    /// `output_frames` without starving the overlap-add lookahead window.
+    pub fn recommended_input_frames(&self, output_frames: usize, tempo_ratio: f32) -> usize {
+        if output_frames == 0 {
+            return 0;
+        }
+        let ratio = if tempo_ratio.is_finite() {
+            tempo_ratio.clamp(0.75, 1.35)
+        } else {
+            1.0
+        };
+        if (ratio - 1.0).abs() < WSOLA_UNITY_EPS && !self.active && self.out_fifo.is_empty() {
+            return output_frames;
+        }
+        let have_out = self.out_fifo.len() / self.channels;
+        let need_out = output_frames.saturating_sub(have_out);
+        let grains = need_out.div_ceil(self.synthesis_hop);
+        let analysis_hop = self.synthesis_hop as f64 * ratio as f64;
+        let target_end = (self.in_cursor + grains as f64 * analysis_hop).ceil() as usize
+            + self.window_frames
+            + self.synthesis_hop
+            + self.search_radius;
+        let have_in = self.in_buf.len() / self.channels;
+        target_end.saturating_sub(have_in)
+    }
+
+    pub fn consumed_source_frames(&self) -> u64 {
+        self.consumed_source_frames
+    }
+
+    /// Pushes interleaved `input` frames and returns exactly `output_frames * channels`
+    /// time-stretched interleaved frames at `tempo_ratio` (> 1.0 speeds up).
+    pub fn push_and_stretch(
+        &mut self,
+        input: &[f32],
+        output_frames: usize,
+        tempo_ratio: f32,
+    ) -> Vec<f32> {
+        let ch = self.channels;
+        let target_samples = output_frames.saturating_mul(ch);
+        if target_samples == 0 {
+            return Vec::new();
+        }
+
+        let ratio = if tempo_ratio.is_finite() {
+            tempo_ratio.clamp(0.75, 1.35)
+        } else {
+            1.0
+        };
+
+        // Bypass cleanly when near unity and no stretch grain is already in flight.
+        if (ratio - 1.0).abs() < WSOLA_UNITY_EPS && !self.active && self.out_fifo.is_empty() {
+            let aligned = (input.len() / ch) * ch;
+            self.consumed_source_frames += (aligned / ch) as u64;
+            let mut out = Vec::with_capacity(target_samples);
+            let copy_len = aligned.min(target_samples);
+            out.extend_from_slice(&input[..copy_len]);
+            out.resize(target_samples, 0.0);
+            return out;
+        }
+
+        self.active = true;
+        let aligned_in = (input.len() / ch) * ch;
+        self.in_buf.extend_from_slice(&input[..aligned_in]);
+
+        let analysis_hop = (self.synthesis_hop as f64) * ratio as f64;
+        while self.out_fifo.len() < target_samples {
+            if !self.synthesize_next_grain(analysis_hop) {
+                break;
+            }
+        }
+
+        let mut out = Vec::with_capacity(target_samples);
+        let avail = target_samples.min(self.out_fifo.len());
+        out.extend(self.out_fifo.drain(..avail));
+        if avail >= ch {
+            for c in 0..ch {
+                self.last_sample[c] = out[avail - ch + c];
+            }
+        }
+        // Smooth decay on underrun prevents hard-step clicks if input starves.
+        let mut rem_frames = (target_samples - avail) / ch;
+        while rem_frames > 0 {
+            for sample in self.last_sample.iter_mut().take(ch) {
+                *sample *= 0.85;
+                out.push(*sample);
+            }
+            rem_frames -= 1;
+        }
+        out
+    }
+
+    fn synthesize_next_grain(&mut self, analysis_hop: f64) -> bool {
+        let ch = self.channels;
+        let win = self.window_frames;
+        let hop = self.synthesis_hop;
+        let total_frames = self.in_buf.len() / ch;
+
+        let nominal = self.in_cursor.round().max(0.0) as usize;
+        let need_end = nominal.saturating_add(win).saturating_add(hop);
+        if total_frames < need_end {
+            return false;
+        }
+        let max_start = total_frames.saturating_sub(win + hop);
+
+        let best_start = if !self.has_prev {
+            nominal.min(max_start)
+        } else {
+            let min_s = nominal.saturating_sub(self.search_radius);
+            let max_s = (nominal + self.search_radius).min(max_start);
+            self.find_best_offset(min_s, max_s)
+        };
+
+        // Overlap-add first half with previous grain's tail (exact COLA = 1.0).
+        for w in 0..hop {
+            let gain = self.hann[w];
+            let in_off = (best_start + w) * ch;
+            let tail_off = w * ch;
+            for c in 0..ch {
+                let s = self.ola_tail[tail_off + c] + self.in_buf[in_off + c] * gain;
+                self.out_fifo.push_back(s);
+            }
+        }
+
+        // Store second half windowed into ola_tail for the next synthesis hop.
+        for w in 0..hop {
+            let gain = self.hann[hop + w];
+            let in_off = (best_start + hop + w) * ch;
+            let tail_off = w * ch;
+            for c in 0..ch {
+                self.ola_tail[tail_off + c] = self.in_buf[in_off + c] * gain;
+            }
+        }
+
+        // Capture natural continuation directly following this grain's first hop.
+        let tail_start = (best_start + hop) * ch;
+        let tail_end = tail_start + hop * ch;
+        self.natural_tail
+            .copy_from_slice(&self.in_buf[tail_start..tail_end]);
+        self.has_prev = true;
+
+        self.in_cursor += analysis_hop;
+        self.consumed_source_frames += analysis_hop.round().max(0.0) as u64;
+
+        // Safely prune frames strictly before the next search window minimum.
+        let next_nominal = self.in_cursor.floor().max(0.0) as usize;
+        let prune = next_nominal.saturating_sub(self.search_radius + 2);
+        if prune > 0 {
+            let prune_samples = (prune * ch).min(self.in_buf.len());
+            self.in_buf.drain(..prune_samples);
+            self.in_cursor = (self.in_cursor - prune as f64).max(0.0);
+        }
+        true
+    }
+
+    fn find_best_offset(&self, min_s: usize, max_s: usize) -> usize {
+        if min_s >= max_s {
+            return min_s;
+        }
+        let ch = self.channels;
+        let hop = self.synthesis_hop;
+        // Subsample long windows for deterministic low CPU while preserving phase lock.
+        let step = (hop / 256).max(1);
+        let mut best_pos = min_s;
+        let mut best_score = f32::NEG_INFINITY;
+
+        let mut cand = min_s;
+        while cand <= max_s {
+            let mut dot = 0.0f32;
+            let mut energy = 1e-9f32;
+            let base = cand * ch;
+            let mut w = 0;
+            while w < hop {
+                let s_off = base + w * ch;
+                let t_off = w * ch;
+                for c in 0..ch {
+                    let a = self.in_buf[s_off + c];
+                    let b = self.natural_tail[t_off + c];
+                    dot += a * b;
+                    energy += a * a;
+                }
+                w += step;
+            }
+            let score = dot / energy.sqrt();
+            if score > best_score {
+                best_score = score;
+                best_pos = cand;
+            }
+            cand += 1;
+        }
+        best_pos
+    }
+}
+
+/// Phase-continuous streaming resampler (4-point cubic Hermite or linear).
+/// Retains tail frames across chunk boundaries so cross-rate overlaps stay smooth.
+pub struct DualDeckResampler {
+    src_sr: u32,
+    dst_sr: u32,
+    src_ch: usize,
+    dst_ch: usize,
+    cubic: bool,
+    step: f64,
+    phase: f64,
+    history: Vec<f32>,
+    consumed_src_frames: u64,
+}
+
+impl DualDeckResampler {
+    pub fn new(src_sr: u32, dst_sr: u32, src_ch: u8, dst_ch: u8, cubic: bool) -> Self {
+        let s_sr = src_sr.max(8_000);
+        let d_sr = dst_sr.max(8_000);
+        Self {
+            src_sr: s_sr,
+            dst_sr: d_sr,
+            src_ch: (src_ch as usize).max(1),
+            dst_ch: (dst_ch as usize).clamp(1, 2),
+            cubic,
+            step: s_sr as f64 / d_sr as f64,
+            phase: 0.0,
+            history: Vec::new(),
+            consumed_src_frames: 0,
+        }
+    }
+
+    pub fn needs_resample(&self) -> bool {
+        self.src_sr != self.dst_sr || self.src_ch != self.dst_ch
+    }
+
+    pub fn consumed_src_frames(&self) -> u64 {
+        self.consumed_src_frames
+    }
+
+    pub fn reset(&mut self) {
+        self.phase = 0.0;
+        self.history.clear();
+        self.consumed_src_frames = 0;
+    }
+
+    pub fn process(&mut self, input: &[f32], max_dst_frames: usize) -> Vec<f32> {
+        let s_ch = self.src_ch;
+        let d_ch = self.dst_ch;
+        let aligned = (input.len() / s_ch) * s_ch;
+        self.history.extend_from_slice(&input[..aligned]);
+
+        let avail_frames = self.history.len() / s_ch;
+        if avail_frames == 0 || max_dst_frames == 0 {
+            return Vec::new();
+        }
+
+        if !self.needs_resample() {
+            let take_frames = avail_frames.min(max_dst_frames);
+            let take_samples = take_frames * d_ch;
+            let out: Vec<f32> = self.history.drain(..take_samples).collect();
+            self.consumed_src_frames += take_frames as u64;
+            return out;
+        }
+
+        let min_tail = if self.cubic { 3 } else { 1 };
+        let mut out = Vec::with_capacity(max_dst_frames * d_ch);
+        let mut produced = 0usize;
+
+        while produced < max_dst_frames {
+            let idx = self.phase.floor() as usize;
+            if idx + min_tail >= avail_frames {
+                break;
+            }
+            let frac = (self.phase - idx as f64) as f32;
+            for c in 0..d_ch {
+                let sc = if c < s_ch { c } else { 0 };
+                let sample = if self.cubic && idx >= 1 {
+                    let y0 = self.history[(idx - 1) * s_ch + sc];
+                    let y1 = self.history[idx * s_ch + sc];
+                    let y2 = self.history[(idx + 1) * s_ch + sc];
+                    let y3 = self.history[(idx + 2) * s_ch + sc];
+                    hermite(y0, y1, y2, y3, frac)
+                } else {
+                    let y1 = self.history[idx * s_ch + sc];
+                    let y2 = self.history[(idx + 1).min(avail_frames - 1) * s_ch + sc];
+                    y1 + (y2 - y1) * frac
+                };
+                out.push(sample);
+            }
+            produced += 1;
+            self.phase += self.step;
+        }
+
+        let drop_frames = if self.cubic {
+            (self.phase.floor() as usize).saturating_sub(1)
+        } else {
+            self.phase.floor() as usize
+        }
+        .min(avail_frames);
+
+        if drop_frames > 0 {
+            self.history.drain(..drop_frames * s_ch);
+            self.phase -= drop_frames as f64;
+            self.consumed_src_frames += drop_frames as u64;
+        }
+        out
+    }
+}
+
+#[inline]
+fn hermite(y0: f32, y1: f32, y2: f32, y3: f32, t: f32) -> f32 {
+    let c0 = y1;
+    let c1 = 0.5 * (y2 - y0);
+    let c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
+    let c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+    ((c3 * t + c2) * t + c1) * t + c0
+}
+
+/// Dual-deck MixxIt! DSP engine & phase tracker.
+/// Reuses `crate::dsp::biquad::Biquad` for the 120 Hz high-pass bass swap.
+pub struct DualDeckMixer {
+    channels: usize,
+    phase: AutoMixPhase,
+    hpf: Biquad,
+    state_a: [BiquadState; 2],
+    state_b: [BiquadState; 2],
+}
+
+impl DualDeckMixer {
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        let fs = sample_rate.max(8_000) as f64;
+        let hpf = Biquad::design(
+            FilterKind::HighPass,
+            fs,
+            BASS_SWAP_HPF_HZ.min(fs * 0.25),
+            0.0,
+            FRAC_1_SQRT_2,
+        )
+        .expect("valid 120 Hz high-pass biquad");
+        Self {
+            channels: (channels as usize).clamp(1, 2),
+            phase: AutoMixPhase::SoloBitPerfect,
+            hpf,
+            state_a: [BiquadState::default(); 2],
+            state_b: [BiquadState::default(); 2],
+        }
+    }
+
+    pub fn phase(&self) -> AutoMixPhase {
+        self.phase
+    }
+
+    pub fn set_phase(&mut self, phase: AutoMixPhase) {
+        if phase != AutoMixPhase::Crossfading {
+            self.state_a = [BiquadState::default(); 2];
+            self.state_b = [BiquadState::default(); 2];
+        }
+        self.phase = phase;
+    }
+
+    /// True only while dual-deck summing modifies audio samples.
+    pub fn is_forcing_processing(&self) -> bool {
+        self.phase == AutoMixPhase::Crossfading
+    }
+
+    pub fn reset(&mut self) {
+        self.phase = AutoMixPhase::SoloBitPerfect;
+        self.state_a = [BiquadState::default(); 2];
+        self.state_b = [BiquadState::default(); 2];
+    }
+
+    /// Mixes interleaved `deck_a` and `deck_b` blocks using equal-power gains and
+    /// optional 120 Hz high-pass bass swap (cuts incoming lows for `progress < 0.5`,
+    /// then swaps to cutting outgoing lows for `progress >= 0.5`).
+    pub fn mix_block(
+        &mut self,
+        deck_a: &[f32],
+        deck_b: &[f32],
+        progress: f32,
+        bass_swap: bool,
+    ) -> Vec<f32> {
+        let p = progress.clamp(0.0, 1.0);
+        if p <= 0.0 || deck_b.is_empty() {
+            return deck_a.to_vec();
+        }
+        if p >= 1.0 {
+            self.set_phase(AutoMixPhase::PostMixHandoff);
+            return deck_b.to_vec();
+        }
+
+        self.phase = AutoMixPhase::Crossfading;
+        let (gain_a, gain_b) = equal_power_gains(p);
+        let cut_a_lows = bass_swap && p >= 0.5;
+        let cut_b_lows = bass_swap && p < 0.5;
+        let ch = self.channels;
+        let len = deck_a.len();
+        let mut out = Vec::with_capacity(len);
+
+        for (i, &sa_raw) in deck_a.iter().enumerate() {
+            let c = i % ch;
+            let sb_raw = deck_b.get(i).copied().unwrap_or(0.0);
+            let sa = if cut_a_lows {
+                self.state_a[c].process(&self.hpf, sa_raw)
+            } else {
+                sa_raw
+            };
+            let sb = if cut_b_lows {
+                self.state_b[c].process(&self.hpf, sb_raw)
+            } else {
+                sb_raw
+            };
+            let sum = sa * gain_a + sb * gain_b;
+            let limited = if sum.abs() > 0.96 { sum.tanh() } else { sum };
+            out.push(limited);
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pcm(rate: u32, bits: u16, ch: u8) -> AudioFormat {
+        AudioFormat {
+            sample_rate: rate,
+            bit_depth: bits,
+            channels: ch,
+        }
+    }
+
+    #[test]
+    fn rate_policy_enforces_seamless_vs_strict_native_relock() {
+        let f44 = pcm(44_100, 16, 2);
+        let f96 = pcm(96_000, 24, 2);
+        let dsd64 = pcm(2_822_400, 1, 2);
+
+        // Same format always allows crossfade (still marks processing while summed).
+        let same = decide_mix_rate_policy(
+            AutoMixRateMismatchPolicy::StrictNativeRelock,
+            f44,
+            f44,
+            true,
+        );
+        assert!(same.allow_crossfade);
+        assert!(!same.needs_resample);
+        assert!(!same.skip_for_native_rate);
+        assert!(same.force_processing);
+        assert_eq!(same.phase, AutoMixPhase::Crossfading);
+
+        // SEAMLESS_RESAMPLE keeps crossfading and resamples Deck B.
+        let seamless =
+            decide_mix_rate_policy(AutoMixRateMismatchPolicy::SeamlessResample, f44, f96, true);
+        assert!(seamless.allow_crossfade);
+        assert!(seamless.needs_resample);
+        assert!(!seamless.skip_for_native_rate);
+        assert!(seamless.force_processing);
+        assert_eq!(seamless.phase, AutoMixPhase::Crossfading);
+
+        // STRICT_NATIVE_RELOCK skips crossfade on exclusive hardware sink with mismatch.
+        let strict = decide_mix_rate_policy(
+            AutoMixRateMismatchPolicy::StrictNativeRelock,
+            f44,
+            f96,
+            true,
+        );
+        assert!(!strict.allow_crossfade);
+        assert!(!strict.needs_resample);
+        assert!(strict.skip_for_native_rate);
+        assert!(!strict.force_processing);
+        assert_eq!(strict.phase, AutoMixPhase::MixSkippedNativeRate);
+
+        // Non-exclusive sink still allows crossfade even if toggle is on.
+        let non_excl = decide_mix_rate_policy(
+            AutoMixRateMismatchPolicy::StrictNativeRelock,
+            f44,
+            f96,
+            false,
+        );
+        assert!(non_excl.allow_crossfade);
+        assert!(non_excl.needs_resample);
+        assert!(!non_excl.skip_for_native_rate);
+
+        // Bit depth mismatch alone triggers strict relock on exclusive sink.
+        let depth_diff = decide_mix_rate_policy(
+            AutoMixRateMismatchPolicy::StrictNativeRelock,
+            pcm(44_100, 16, 2),
+            pcm(44_100, 24, 2),
+            true,
+        );
+        assert!(depth_diff.skip_for_native_rate);
+        assert_eq!(depth_diff.phase, AutoMixPhase::MixSkippedNativeRate);
+
+        // DSD never PCM-crossfades.
+        let dsd_mix = decide_mix_rate_policy(
+            AutoMixRateMismatchPolicy::SeamlessResample,
+            dsd64,
+            f44,
+            true,
+        );
+        assert!(!dsd_mix.allow_crossfade);
+        assert!(dsd_mix.skip_for_native_rate);
+    }
+
+    #[test]
+    fn equal_power_gains_preserve_power() {
+        for i in 0..=100 {
+            let p = i as f32 / 100.0;
+            let (ga, gb) = equal_power_gains(p);
+            let power = ga * ga + gb * gb;
+            assert!((power - 1.0).abs() < 1e-5, "p={p} power={power}");
+        }
+    }
+
+    #[test]
+    fn phrase_snapping_aligns_to_4_and_8_bar_boundaries() {
+        // 120 BPM => 500 ms/beat => 4 bars = 8_000 ms, 8 bars = 16_000 ms.
+        let s4 = snap_outro_to_phrase_ms(165_200, 180_000, 120.0, 0, 4);
+        assert_eq!(s4 % 8_000, 0);
+        assert_eq!(s4, 168_000);
+
+        let s8 = snap_outro_to_phrase_ms(163_000, 180_000, 120.0, 0, 8);
+        assert_eq!(s8 % 16_000, 0);
+        assert_eq!(s8, 160_000);
+
+        // Respects downbeat offset.
+        let offset = 250;
+        let so = snap_outro_to_phrase_ms(165_200, 180_000, 120.0, offset, 4);
+        assert_eq!((so - offset) % 8_000, 0);
+
+        // Short track falls back gracefully without exceeding duration.
+        let short = snap_outro_to_phrase_ms(5_500, 6_000, 120.0, 0, 8);
+        assert!(short <= 6_000);
+        assert!(short < 5_500 || (short - 5_500) <= 500);
+    }
+
+    #[test]
+    fn dual_deck_mixer_transitions_and_120hz_bass_swap() {
+        let sr = 48_000u32;
+        let mut mixer = DualDeckMixer::new(sr, 2);
+        assert_eq!(mixer.phase(), AutoMixPhase::SoloBitPerfect);
+        assert!(!mixer.is_forcing_processing());
+
+        mixer.set_phase(AutoMixPhase::BufferingMix);
+        assert!(!mixer.is_forcing_processing());
+        mixer.set_phase(AutoMixPhase::PreCueing);
+        assert!(!mixer.is_forcing_processing());
+
+        // 50 Hz bass sine on Deck A, silence on Deck B.
+        let frames = 24_000usize;
+        let mut low_a = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let s = (2.0 * std::f32::consts::PI * 50.0 * n as f32 / sr as f32).sin() * 0.5;
+            low_a.push(s);
+            low_a.push(s);
+        }
+        let silence = vec![0.0f32; frames * 2];
+
+        // At progress=0.0, Deck A passes through unchanged.
+        let solo_out = mixer.mix_block(&low_a, &silence, 0.0, true);
+        assert_eq!(solo_out, low_a);
+
+        // At progress=0.75 with bass_swap=true, 120 Hz HPF strongly attenuates 50 Hz on Deck A.
+        let mixed_cut = mixer.mix_block(&low_a, &silence, 0.75, true);
+        assert_eq!(mixer.phase(), AutoMixPhase::Crossfading);
+        assert!(mixer.is_forcing_processing());
+        let (ga_cut, _) = equal_power_gains(0.75);
+        let tail_peak = mixed_cut[mixed_cut.len() / 2..]
+            .iter()
+            .fold(0.0f32, |m, v| m.max(v.abs()));
+        let uncut_peak = 0.5 * ga_cut;
+        assert!(
+            tail_peak < uncut_peak * 0.35,
+            "expected 50 Hz attenuation: tail_peak={tail_peak}, uncut_peak={uncut_peak}"
+        );
+
+        // At progress=1.0, PostMixHandoff returns Deck B cleanly and stops forcing Processing.
+        let handoff = mixer.mix_block(&low_a, &silence, 1.0, true);
+        assert_eq!(handoff, silence);
+        assert_eq!(mixer.phase(), AutoMixPhase::PostMixHandoff);
+        assert!(!mixer.is_forcing_processing());
+
+        mixer.reset();
+        assert_eq!(mixer.phase(), AutoMixPhase::SoloBitPerfect);
+    }
+
+    #[test]
+    fn wsola_v2_streams_without_clicks_and_preserves_pitch() {
+        let sr = 44_100u32;
+        let ch = 2u8;
+        let freq = 440.0f32;
+        let ratio = 128.0f32 / 122.0f32; // ~1.049 (122 -> 128 BPM)
+        let mut wsola = WsolaStretcher::new(sr, ch);
+
+        let total_out_frames = 44_100usize; // 1.0 s output
+        let out_chunk_frames = 1_024usize;
+
+        let mut in_frame = 0usize;
+        let mut out_all = Vec::new();
+        while out_all.len() / (ch as usize) < total_out_frames {
+            let need_in = wsola.recommended_input_frames(out_chunk_frames, ratio);
+            let mut in_chunk = Vec::with_capacity(need_in * 2);
+            for _ in 0..need_in {
+                let s = (2.0 * PI * freq * in_frame as f32 / sr as f32).sin() * 0.5;
+                in_chunk.push(s);
+                in_chunk.push(s);
+                in_frame += 1;
+            }
+            let chunk = wsola.push_and_stretch(&in_chunk, out_chunk_frames, ratio);
+            out_all.extend(chunk);
+        }
+
+        // Skip initial warm-up silence before first full grain emits.
+        let start = out_all
+            .iter()
+            .position(|&s| s.abs() > 0.05)
+            .expect("wsola produced audio");
+        let steady_start = start + 4_000 * 2;
+        let steady = &out_all[steady_start..steady_start + 30_000 * 2];
+
+        let mut max_step = 0.0f32;
+        let mut max_amp = 0.0f32;
+        let mut zero_crossings = 0usize;
+        for f in 1..(steady.len() / 2) {
+            let prev = steady[(f - 1) * 2];
+            let curr = steady[f * 2];
+            assert!(curr.is_finite());
+            max_amp = max_amp.max(curr.abs());
+            max_step = max_step.max((curr - prev).abs());
+            if prev < 0.0 && curr >= 0.0 {
+                zero_crossings += 1;
+            }
+        }
+
+        // Theoretical max sample step for 440 Hz @ 0.5 amp @ 44.1 kHz is ~0.0314.
+        assert!(max_amp <= 0.65, "unexpected peak amp {max_amp}");
+        assert!(
+            max_step < 0.09,
+            "detected click/discontinuity max_step={max_step}"
+        );
+        let dur_sec = 30_000.0 / sr as f32;
+        let est_hz = zero_crossings as f32 / dur_sec;
+        assert!(
+            (est_hz - freq).abs() < 20.0,
+            "pitch drifted: est_hz={est_hz}, expected={freq}"
+        );
+    }
+
+    #[test]
+    fn wsola_unity_bypass_passes_samples_unchanged() {
+        let mut wsola = WsolaStretcher::new(48_000, 2);
+        let input: Vec<f32> = (0..256).map(|i| (i as f32 * 0.01).sin()).collect();
+        let out = wsola.push_and_stretch(&input, 128, 1.005);
+        assert_eq!(out, input);
+    }
+
+    #[test]
+    fn resampler_matches_44100_to_48000_ratio() {
+        let mut r = DualDeckResampler::new(44_100, 48_000, 2, 2, true);
+        let in_frames = 4_410usize;
+        let mut src = Vec::with_capacity(in_frames * 2);
+        for n in 0..in_frames {
+            let s = (2.0 * PI * 1_000.0 * n as f32 / 44_100.0).sin() * 0.5;
+            src.push(s);
+            src.push(s);
+        }
+        let out = r.process(&src, 5_000);
+        let out_frames = out.len() / 2;
+        assert!(
+            (out_frames as i64 - 4_800).abs() <= 16,
+            "expected ~4800 frames, got {out_frames}"
+        );
+        assert!(r.consumed_src_frames() > 4_390);
+    }
+}

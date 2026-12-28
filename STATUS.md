@@ -1,5 +1,15 @@
 # Status
 
+## Design fixes and P0 progress on 81e8e44
+
+Local changes only. See docs/DESIGN-COMPLIANCE-AUDIT.md for UI coverage. Added local cue caching with revision checks, native silence edge analysis, phrase snapping, stateful Rust tempo stretching, rate policy and mix fidelity reporting. Android still coordinates local deck playback. Streaming prebuffer, manual Next emergency fade and full native deck handoff remain open. Do not mark P0 complete or advance to lockscreen work yet.
+
+Verified scripts/check.sh (162 Rust tests), arm64 native build and generated bindings, 491 Android tests and assembleDebug. No device frame measurements, live listening, USB relock or Surfans wheel verification in this pass.
+
+## Design review at 81e8e44
+
+See [the compliance audit](docs/DESIGN-COMPLIANCE-AUDIT.md) for menu reachability, touch sizing, motion and glass findings. Documentation only. The next-phase testing gate and priority order remain in force.
+
 ## v1.0.15-nightly.8 - Liquid Glass dock and popups (code 140)
 
 Removed the dock backing card. The mini-player, search and navigation share a live backdrop with a thin diagonal rim. On supported Android 13+ devices the shader bends only the outer 10 dp and boosts saturation. Menus, dialogs and sheets sample the window beneath them. Deep Performance Mode and low-end devices skip the expensive lens. Restored the optional fading battery indicator with a hard limit at the current charge.

@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import app.dazzit.player.ui.hig.HigCheckmark
 import app.dazzit.player.ui.hig.HigSheet
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -569,9 +572,9 @@ fun LibraryImportSheet(
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                     RoundedCornerShape(999.dp),
                                 )
-                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                                .padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Folder,
@@ -585,16 +588,22 @@ fun LibraryImportSheet(
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
                             )
-                            Icon(
-                                imageVector = Icons.Outlined.Close,
-                                contentDescription = "Remove ${folder.displayName}",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Box(
                                 modifier = Modifier
-                                    .size(18.dp)
+                                    .size(HigSpacing.minTouch)
                                     .clip(CircleShape)
-                                    .clickable { onRemoveFolder(folder.uriString) },
-                            )
+                                    .clickable(role = Role.Button) { onRemoveFolder(folder.uriString) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Remove ${folder.displayName}",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
                         }
                     }
                 }

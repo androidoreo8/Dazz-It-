@@ -48,6 +48,7 @@ import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 
@@ -128,16 +129,22 @@ fun AbCompareResultsCard(
             color = colors.label,
         )
         if (state.accuracyPercent == 67) {
-            val seesaw = rememberInfiniteTransition(label = "abx67Seesaw")
-            val phase by seesaw.animateFloat(
-                initialValue = -1f,
-                targetValue = 1f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 600, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse,
-                ),
-                label = "abx67Phase",
-            )
+            val animateSeesaw = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
+            val phase = if (animateSeesaw) {
+                val seesaw = rememberInfiniteTransition(label = "abx67Seesaw")
+                val animatedPhase by seesaw.animateFloat(
+                    initialValue = -1f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 600, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "abx67Phase",
+                )
+                animatedPhase
+            } else {
+                0f
+            }
             // Right hand goes up first (negative Y), left hand goes up as right goes down; right hand flipped horizontally.
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

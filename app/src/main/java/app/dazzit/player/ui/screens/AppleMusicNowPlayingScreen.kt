@@ -575,7 +575,7 @@ fun AppleMusicNowPlayingScreen(
                             activeTrackColor = elementColors.primaryAccent,
                             inactiveTrackColor = Color.White.copy(alpha = 0.24f),
                         ),
-                        modifier = Modifier.testTag("apple_music_seekbar"),
+                        modifier = Modifier.mixCueTick(uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 10).testTag("apple_music_seekbar"),
                     )
                 }
                 Row(

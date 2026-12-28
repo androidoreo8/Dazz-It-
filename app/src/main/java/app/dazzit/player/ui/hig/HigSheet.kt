@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 internal fun PopupGlass(
     modifier: Modifier,
     shape: Shape,
+    motionState: LiquidGlassMotionState? = null,
     content: @Composable () -> Unit,
 ) {
     if (liquidSurfaceActive()) {
@@ -46,6 +47,7 @@ internal fun PopupGlass(
             shape = shape,
             style = LiquidGlassStyle.Overlay,
             hazeState = LocalLayerDepth.current?.backdrop,
+            lightVelocity = motionState?.lightVelocity ?: { androidx.compose.ui.geometry.Offset.Zero },
         ) { content() }
     } else {
         Box(modifier.higMaterial(HigMaterial.Thick, shape)) { content() }
@@ -79,6 +81,9 @@ fun HigSheet(
     val liquid = liquidSurfaceActive()
     val scope = rememberCoroutineScope()
     val childDepth = remember { LayerDepth() }
+    val motionState = if (liquid && policy.animateMotion && !policy.skipBlur) {
+        remember { LiquidGlassMotionState() }
+    } else null
     TrackOverlay()
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -91,7 +96,10 @@ fun HigSheet(
         dragHandle = if (liquid) null else ({ HigGrabber() }),
         content = {
             if (liquid) {
-                PopupGlass(Modifier.fillMaxWidth(), shape) {
+                val motionModifier = if (motionState != null) {
+                    Modifier.observeLiquidGlassMotion(motionState, applyTranslation = false)
+                } else Modifier
+                PopupGlass(Modifier.fillMaxWidth().then(motionModifier), shape, motionState = motionState) {
                     Column(Modifier.fillMaxWidth()) {
                         val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
                         HigGrabber(
@@ -140,14 +148,20 @@ fun HigOverlayDialog(
     content: @Composable (progress: Float) -> Unit,
 ) {
     val policy = rememberHigSurfacePolicy()
-    val scale = remember { Animatable(if (policy.animateMotion) 0.92f else 1f) }
+    val liquid = liquidSurfaceActive()
+    val scale = remember { Animatable(if (policy.animateMotion) 0.94f else 1f) }
     val alpha = remember { Animatable(if (policy.animateMotion) 0f else 1f) }
-    val enterSpring = higSnappySpring<Float>()
+    val enterScaleSpring = if (liquid) {
+        liquidGlassSpring<Float>(visibilityThreshold = 0.005f)
+    } else {
+        higSnappySpring<Float>(visibilityThreshold = 0.005f)
+    }
+    val enterAlphaSpring = higSnappySpring<Float>(visibilityThreshold = 0.01f)
 
-    LaunchedEffect(policy.animateMotion, enterSpring) {
+    LaunchedEffect(policy.animateMotion, enterScaleSpring, enterAlphaSpring) {
         if (policy.animateMotion) {
-            launch { scale.animateTo(1f, enterSpring) }
-            launch { alpha.animateTo(1f, enterSpring) }
+            launch { scale.animateTo(1f, enterScaleSpring) }
+            launch { alpha.animateTo(1f, enterAlphaSpring) }
         } else {
             scale.snapTo(1f)
             alpha.snapTo(1f)
@@ -159,17 +173,15 @@ fun HigOverlayDialog(
         onDismissRequest = onDismissRequest,
         properties = properties,
     ) {
+        // PopupGlass already clips to [shape]; skip duplicate squircle clipping on the animated outer layer.
         PopupGlass(
             shape = shape,
             modifier = modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    val progress = alpha.value.coerceIn(0f, 1f)
                     scaleX = scale.value
                     scaleY = scale.value
-                    this.alpha = progress
-                    this.shape = shape
-                    clip = true
+                    this.alpha = alpha.value.coerceIn(0f, 1f)
                 },
         ) {
             content(1f)

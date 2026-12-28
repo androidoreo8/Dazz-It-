@@ -206,6 +206,12 @@ fun DixxitMixerSheet(
             )
             if (autoEnabled) {
                 app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "Strict native rate",
+                    subtitle = "Skip the blend when the DAC needs to change rates.",
+                    checked = DixxitMixStore.strictNativeFlow.collectAsState().value,
+                    onCheckedChange = { DixxitMixStore.setStrictNative(context, it) },
+                )
+                app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Auto transition style",
                     subtitle = "Pick Club Bass Swap, Smooth Blend, Filter Ride, or Echo Drop from BPM & Camelot key.",
                     checked = autoPickStyle,

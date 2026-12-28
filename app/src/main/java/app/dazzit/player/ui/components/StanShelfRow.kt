@@ -19,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,11 +29,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.StanShelfStore
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.util.Locale
 
@@ -138,19 +139,27 @@ fun StanShelfSection(
                                 .size(72.dp)
                                 .clip(CircleShape),
                         )
-                        IconButton(
-                            onClick = { StanShelfStore.toggle(context, artist) },
+                        Box(
                             modifier = Modifier
-                                .size(28.dp)
+                                .size(HigSpacing.minTouch)
                                 .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f)),
+                                .clickable(role = Role.Button) { StanShelfStore.toggle(context, artist) },
+                            contentAlignment = Alignment.TopEnd,
                         ) {
-                            Icon(
-                                imageVector = if (isPinned) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                                contentDescription = if (isPinned) "Unpin $artist" else "Pin $artist to Stan Shelf",
-                                tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.88f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (isPinned) Icons.Filled.Star else Icons.Outlined.StarBorder,
+                                    contentDescription = if (isPinned) "Unpin $artist" else "Pin $artist to Stan Shelf",
+                                    tint = if (isPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                     }
                     Text(

@@ -712,6 +712,7 @@ struct Inner {
     eq: Option<PeqPreset>,
     dither_active: bool,
     dsd_decimating: bool,
+    automix_active: bool,
 }
 
 #[derive(uniffi::Object)]
@@ -770,6 +771,13 @@ impl Player {
         Self::recompute(&mut inner);
     }
 
+    /// Mark dual-deck MixxIt! summing/resampling active (forces Processing in `fidelity.rs`).
+    pub fn set_automix_active(&self, active: bool) {
+        let mut inner = self.inner.lock().unwrap();
+        inner.automix_active = active;
+        Self::recompute(&mut inner);
+    }
+
     pub fn clear_source(&self) {
         let mut inner = self.inner.lock().unwrap();
         inner.source = None;
@@ -804,6 +812,7 @@ impl Player {
     fn dsp_active(inner: &Inner) -> bool {
         inner.dither_active
             || inner.dsd_decimating
+            || inner.automix_active
             || inner
                 .eq
                 .as_ref()
@@ -986,6 +995,38 @@ mod tests {
 
         p.set_dither_active(false);
         assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+    }
+
+    #[test]
+    fn automix_active_demotes_bit_perfect_and_handoff_restores_it() {
+        let p = Player::new();
+        p.load_source(
+            TrackSource::LocalFile {
+                path: "a.flac".into(),
+                codec: LocalCodec::Flac,
+            },
+            fmt(),
+        );
+        p.report_output_facts(good_facts());
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+
+        p.set_automix_active(true);
+        assert_eq!(p.current_status(), OutputStatus::Processing);
+
+        // Same-rate handoff or STRICT_NATIVE_RELOCK clears automix flag.
+        p.set_automix_active(false);
+        assert_eq!(p.current_status(), OutputStatus::BitPerfect);
+
+        // Lossy sources stay Lossy regardless of automix flag.
+        p.load_source(
+            TrackSource::LocalFile {
+                path: "b.mp3".into(),
+                codec: LocalCodec::Mp3,
+            },
+            fmt(),
+        );
+        p.set_automix_active(true);
+        assert_eq!(p.current_status(), OutputStatus::Lossy);
     }
 
     #[test]
@@ -1734,4 +1775,138 @@ impl RustDecoder {
     pub fn is_eof(&self) -> bool {
         self.inner.lock().unwrap().is_eof()
     }
+}
+
+// ---------------------------------------------------------------------
+// MixxIt! dual-deck automix, rate policy, WSOLA v2 & phrase snapping
+// (Never sets OutputStatus; `fidelity.rs` remains the sole authority.)
+// ---------------------------------------------------------------------
+
+#[uniffi::export]
+pub fn automix_decide_rate_policy(
+    policy: crate::automix::AutoMixRateMismatchPolicy,
+    deck_a: AudioFormat,
+    deck_b: AudioFormat,
+    exclusive_hardware_sink: bool,
+) -> crate::automix::MixRateDecision {
+    crate::automix::decide_mix_rate_policy(policy, deck_a, deck_b, exclusive_hardware_sink)
+}
+
+#[uniffi::export]
+pub fn automix_snap_to_phrase_ms(
+    target_ms: u64,
+    duration_ms: u64,
+    bpm: f32,
+    first_beat_offset_ms: u64,
+    phrase_bars: u8,
+) -> u64 {
+    crate::automix::snap_outro_to_phrase_ms(
+        target_ms,
+        duration_ms,
+        bpm,
+        first_beat_offset_ms,
+        phrase_bars,
+    )
+}
+
+#[derive(uniffi::Object)]
+pub struct AutomixWsola {
+    inner: Mutex<crate::automix::WsolaStretcher>,
+}
+
+#[uniffi::export]
+impl AutomixWsola {
+    #[uniffi::constructor]
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        Self {
+            inner: Mutex::new(crate::automix::WsolaStretcher::new(sample_rate, channels)),
+        }
+    }
+
+    pub fn push_and_stretch(
+        &self,
+        input: Vec<u8>,
+        output_frames: u32,
+        tempo_ratio: f32,
+    ) -> Vec<u8> {
+        let samples: Vec<f32> = input
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect();
+        self.inner
+            .lock()
+            .unwrap()
+            .push_and_stretch(&samples, output_frames as usize, tempo_ratio)
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect()
+    }
+
+    pub fn recommended_input_frames(&self, output_frames: u32, tempo_ratio: f32) -> u32 {
+        self.inner
+            .lock()
+            .unwrap()
+            .recommended_input_frames(output_frames as usize, tempo_ratio) as u32
+    }
+
+    pub fn consumed_source_frames(&self) -> u64 {
+        self.inner.lock().unwrap().consumed_source_frames()
+    }
+
+    pub fn reset(&self) {
+        self.inner.lock().unwrap().reset();
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct AutomixDualDeck {
+    inner: Mutex<crate::automix::DualDeckMixer>,
+}
+
+#[uniffi::export]
+impl AutomixDualDeck {
+    #[uniffi::constructor]
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        Self {
+            inner: Mutex::new(crate::automix::DualDeckMixer::new(sample_rate, channels)),
+        }
+    }
+
+    pub fn phase(&self) -> crate::automix::AutoMixPhase {
+        self.inner.lock().unwrap().phase()
+    }
+
+    pub fn set_phase(&self, phase: crate::automix::AutoMixPhase) {
+        self.inner.lock().unwrap().set_phase(phase);
+    }
+
+    pub fn is_forcing_processing(&self) -> bool {
+        self.inner.lock().unwrap().is_forcing_processing()
+    }
+
+    pub fn mix_block(
+        &self,
+        deck_a: Vec<f32>,
+        deck_b: Vec<f32>,
+        progress: f32,
+        bass_swap: bool,
+    ) -> Vec<f32> {
+        self.inner
+            .lock()
+            .unwrap()
+            .mix_block(&deck_a, &deck_b, progress, bass_swap)
+    }
+
+    pub fn reset(&self) {
+        self.inner.lock().unwrap().reset();
+    }
+}
+
+/// Scan an independently opened descriptor on the analysis worker. Rust closes it.
+#[uniffi::export]
+pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {
+    crate::mix_cues::analyze_mix_edges(fd)
 }

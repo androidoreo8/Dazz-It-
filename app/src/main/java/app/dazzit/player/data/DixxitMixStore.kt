@@ -386,6 +386,16 @@ class DixxitMixStore private constructor(
     companion object {
         private const val PREFS_NAME = "dazzit_dixxit_mixes"
         private const val KEY_JSON = "mix_configs_json"
+        private const val KEY_STRICT = "strict_native_relock"
+        private val strict = kotlinx.coroutines.flow.MutableStateFlow(false)
+        val strictNativeFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = strict
+
+        fun setStrictNative(context: Context, enabled: Boolean) {
+            ensureAutoPrefsLoaded(context)
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putBoolean(KEY_STRICT, enabled).apply()
+            strict.value = enabled
+        }
+
         private const val KEY_AUTO_ENABLED = "auto_enabled"
         private const val KEY_AUTO_PRESET = "auto_preset"
         private const val KEY_AUTO_PICK_STYLE = "auto_pick_style"
@@ -410,6 +420,7 @@ class DixxitMixStore private constructor(
         fun ensureAutoPrefsLoaded(context: Context) {
             if (prefsLoaded) return
             val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            strict.value = prefs.getBoolean(KEY_STRICT, false)
             _autoEnabled.value = prefs.getBoolean(KEY_AUTO_ENABLED, false)
             val savedPreset = prefs.getString(KEY_AUTO_PRESET, null)
             _autoPreset.value = DixxitPreset.entries.firstOrNull { it.name == savedPreset }

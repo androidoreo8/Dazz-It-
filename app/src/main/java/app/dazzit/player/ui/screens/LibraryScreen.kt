@@ -2087,7 +2087,7 @@ private fun LibraryDrillDownOverlay(
                                     enabled = idx > 0,
                                     onClick = { onMoveTrack(idx, idx - 1) },
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(HigSpacing.minTouch)
                                         .testTag("drilldown_move_up_${track.id}"),
                                 ) {
                                     Icon(
@@ -2102,7 +2102,7 @@ private fun LibraryDrillDownOverlay(
                                     enabled = idx < tracks.lastIndex,
                                     onClick = { onMoveTrack(idx, idx + 1) },
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(HigSpacing.minTouch)
                                         .testTag("drilldown_move_down_${track.id}"),
                                 ) {
                                     Icon(

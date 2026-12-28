@@ -65,7 +65,8 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit, modifier: Modifier) {
+internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit, modifier: Modifier, batteryBarEnabled: Boolean, hideStatusBar: Boolean) {
+    val (battery, showBattery) = rememberNavBatteryState(batteryBarEnabled, hideStatusBar)
     val colors = MaterialTheme.colorScheme
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val deepPerf = LocalDeepPerformanceMode.current
@@ -76,6 +77,7 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
     val shape = if (liquid) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(2.dp)
     val frame = if (liquid) Modifier else Modifier.border(higHairline(), colors.onSurface.copy(alpha = 0.45f), shape)
     NavigationGlass(modifier.fillMaxWidth().selectableGroup(), shape) {
+        if (showBattery) NavBatteryFadeLight(battery.percent, Modifier.matchParentSize())
         Row(
             Modifier.fillMaxWidth().then(frame).padding(4.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),

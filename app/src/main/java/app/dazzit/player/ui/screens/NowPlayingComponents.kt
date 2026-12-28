@@ -413,6 +413,7 @@ fun SeekbarWithVolumeHud(
     onSeekScrubStep: ((targetMs: Long, deltaX: Float) -> Unit)? = null,
     onSeekScrubEnd: (() -> Unit)? = null,
     seekbarFollowPlayhead: Boolean = true,
+    outroCueMs: Long? = null,
     bufferedFraction: Float = 0f,
 ) {
     val motion = LocalDazzitMotion.current
@@ -471,44 +472,49 @@ fun SeekbarWithVolumeHud(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            when (seekbarStyle) {
-                SeekbarStyle.CENTERED_WAVE -> CenteredPlayheadSeekbar(
-                    progress = progress,
-                    durationMs = durationMs,
-                    volume = volume,
-                    trackSeed = trackSeed,
-                    onSeekTo = onSeekTo,
-                    onVolumeChange = onVolumeChange,
-                    onVolumeHudVisibility = onVolumeHudVisibility,
-                    onSeekScrubStep = { targetMs, dx ->
-                        onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                    },
-                    onSeekScrubEnd = onSeekScrubEnd,
-                    followPlayhead = seekbarFollowPlayhead,
-                )
-                SeekbarStyle.CLASSIC_LINEAR -> ClassicLinearSeekbar(
-                    progress = progress,
-                    durationMs = durationMs,
-                    volume = volume,
-                    onSeekTo = onSeekTo,
-                    onVolumeChange = onVolumeChange,
-                    onVolumeHudVisibility = onVolumeHudVisibility,
-                    onSeekScrubStep = { targetMs, dx ->
-                        onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                    },
-                    onSeekScrubEnd = onSeekScrubEnd,
-                    bufferedFraction = bufferedFraction,
-                )
-                SeekbarStyle.GLOW_BEAM,
-                SeekbarStyle.TAPE_SPOOL,
-                SeekbarStyle.DOT_MATRIX,
-                SeekbarStyle.ARC_RIBBON,
-                -> StyledAudiophileSeekbar(
-                    style = seekbarStyle,
-                    progress = progress,
-                    durationMs = durationMs,
-                    onSeekTo = onSeekTo,
-                )
+            Box(Modifier.fillMaxWidth().mixCueTick(
+                outroCueMs, durationMs, progress,
+                centered = seekbarStyle == SeekbarStyle.CENTERED_WAVE && seekbarFollowPlayhead,
+            )) {
+                when (seekbarStyle) {
+                    SeekbarStyle.CENTERED_WAVE -> CenteredPlayheadSeekbar(
+                        progress = progress,
+                        durationMs = durationMs,
+                        volume = volume,
+                        trackSeed = trackSeed,
+                        onSeekTo = onSeekTo,
+                        onVolumeChange = onVolumeChange,
+                        onVolumeHudVisibility = onVolumeHudVisibility,
+                        onSeekScrubStep = { targetMs, dx ->
+                            onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                        },
+                        onSeekScrubEnd = onSeekScrubEnd,
+                        followPlayhead = seekbarFollowPlayhead,
+                    )
+                    SeekbarStyle.CLASSIC_LINEAR -> ClassicLinearSeekbar(
+                        progress = progress,
+                        durationMs = durationMs,
+                        volume = volume,
+                        onSeekTo = onSeekTo,
+                        onVolumeChange = onVolumeChange,
+                        onVolumeHudVisibility = onVolumeHudVisibility,
+                        onSeekScrubStep = { targetMs, dx ->
+                            onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
+                        },
+                        onSeekScrubEnd = onSeekScrubEnd,
+                        bufferedFraction = bufferedFraction,
+                    )
+                    SeekbarStyle.GLOW_BEAM,
+                    SeekbarStyle.TAPE_SPOOL,
+                    SeekbarStyle.DOT_MATRIX,
+                    SeekbarStyle.ARC_RIBBON,
+                    -> StyledAudiophileSeekbar(
+                        style = seekbarStyle,
+                        progress = progress,
+                        durationMs = durationMs,
+                        onSeekTo = onSeekTo,
+                    )
+                }
             }
 
             Row(

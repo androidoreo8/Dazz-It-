@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -31,8 +33,10 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -96,6 +100,16 @@ fun HigPopoverMenu(
     if (!transitionState.currentState && !transitionState.targetState) return
 
     val density = LocalDensity.current
+    val configuration = LocalConfiguration.current
+    val containerHeightPx = LocalWindowInfo.current.containerSize.height
+    val menuMaxHeight = remember(containerHeightPx, configuration.screenHeightDp, density) {
+        val availableHeight = if (containerHeightPx > 0) {
+            with(density) { containerHeightPx.toDp() }
+        } else {
+            configuration.screenHeightDp.dp
+        }
+        (availableHeight - HigSpacing.x1 * 2).coerceAtLeast(HigSpacing.minTouch * 2)
+    }
     val marginPx = with(density) { HigSpacing.x1.roundToPx() }
     val gapPx = with(density) { 6.dp.roundToPx() }
     var pivot by remember { mutableStateOf(0f) }
@@ -143,7 +157,10 @@ fun HigPopoverMenu(
                 .width(256.dp),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = menuMaxHeight)
+                    .verticalScroll(rememberScrollState()),
                 content = content,
             )
         }

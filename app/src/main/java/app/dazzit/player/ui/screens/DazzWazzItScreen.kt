@@ -785,7 +785,7 @@ private fun StoryHeader(
             Box {
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = HigSpacing.minTouch)
                         .clip(CircleShape)
                         .background(chipBg.copy(alpha = 0.88f))
                         .border(hairline, hairlineColor, CircleShape)
@@ -1118,7 +1118,7 @@ private fun JournalHeader(
                     val selected = tab == activeTab
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 38.dp)
+                            .heightIn(min = HigSpacing.minTouch)
                             .clip(CircleShape)
                             .background(if (selected) accent else chipBg)
                             .border(hairline, if (selected) accent else hairlineColor, CircleShape)
