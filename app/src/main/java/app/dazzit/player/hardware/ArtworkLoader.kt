@@ -26,7 +26,13 @@ data class DecodedArtwork(
  */
 object ArtworkLoader {
 
-    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(2)
+    private val decodeDispatcher = Dispatchers.IO.limitedParallelism(
+        when (Runtime.getRuntime().availableProcessors()) { in 0..5 -> 2; in 6..7 -> 3; else -> 4 },
+    )
+    private const val SMALL = 144
+    /** Songs already opened this session that hold no picture. */
+    private val withoutArt = java.util.Collections.synchronizedSet(HashSet<String>())
+    private val SPATIAL_SIZES = intArrayOf(96, SMALL, 224, 336, 480, 720)
     private data class ThumbKey(val path: String, val time: Long, val size: Long, val limit: Int)
     private val thumbnails = object : android.util.LruCache<ThumbKey, DecodedArtwork>(
         (Runtime.getRuntime().maxMemory() / 48).coerceIn(1024L * 1024, 6L * 1024 * 1024).toInt()
@@ -115,10 +121,18 @@ object ArtworkLoader {
             fileArtwork(diskFile, maxDimPx)?.let { return@withContext it }
         }
 
+        // A larger copy made earlier is far quicker to shrink than the song file is to open.
+        if (maxDimPx > 0) for (size in SPATIAL_SIZES) {
+            if (size <= maxDimPx) continue
+            val larger = diskCacheFile(context, uri, size)
+            if (larger.length() > 0L) fileArtwork(larger, maxDimPx)?.let { return@withContext it }
+        }
+
         val autoOnlineFile = MetadataAndArtResolver.artworkAutoCacheFile(context, uri)
         val decoded = decodeFirstValid(context, uri, maxDimPx)
             ?: return@withContext fileArtwork(autoOnlineFile, maxDimPx)
         val accent = sampleBitmapAccent(decoded)
+        if (maxDimPx == 0 || maxDimPx > SMALL) saveSmallCopy(context, uri, decoded)
 
         runCatching {
             val temp = File.createTempFile("cover-", ".tmp", diskFile.parentFile)
@@ -137,8 +151,39 @@ object ArtworkLoader {
         DecodedArtwork(decoded, accent)
     }
 
+    /** Makes the small disk copy used while covers fly past. Returns at once when one already exists. */
+    suspend fun prepareThumbnail(context: Context, uri: Uri) {
+        if (uri.toString() in withoutArt) return
+        if (SPATIAL_SIZES.any { it >= SMALL && diskCacheFile(context, uri, it).length() > 0L }) return
+        if (uri.scheme == "file" && uri.path?.startsWith(context.cacheDir.path) == true) return
+        withContext(app.dazzit.player.core.QuietWork) {
+            val decoded = decodeFirstValid(context, uri, SMALL)
+            if (decoded == null) withoutArt.add(uri.toString()) else saveSmallCopy(context, uri, decoded)
+        }
+    }
+
+    private fun saveSmallCopy(context: Context, uri: Uri, source: Bitmap) {
+        val target = diskCacheFile(context, uri, SMALL)
+        if (target.length() > 0L) return
+        runCatching {
+            val scale = SMALL.toFloat() / maxOf(source.width, source.height)
+            val small = if (scale >= 1f) source else Bitmap.createScaledBitmap(
+                source, (source.width * scale).toInt().coerceAtLeast(1), (source.height * scale).toInt().coerceAtLeast(1), true,
+            )
+            val temp = File.createTempFile("cover-", ".tmp", target.parentFile)
+            try {
+                if (FileOutputStream(temp).use { small.compress(Bitmap.CompressFormat.JPEG, 82, it) }) temp.renameTo(target)
+            } finally {
+                if (temp.exists()) temp.delete()
+                if (small !== source) small.recycle()
+            }
+            trimSpatialCache(target.parentFile)
+        }
+    }
+
     fun invalidateUri(context: Context, uri: Uri) {
         thumbnails.evictAll()
+        withoutArt.remove(uri.toString())
         val dir = File(context.cacheDir, "artwork_cache")
         if (!dir.exists()) return
         val prefix = "${uriHashPrefix(uri)}_"
@@ -396,16 +441,16 @@ object ArtworkLoader {
         if (writes.getAndIncrement() % 128 != 0) return
         val files = directory?.listFiles { file ->
             when (file.name.substringAfterLast('_')) {
-                "96.jpg", "144.jpg", "224.jpg", "336.jpg" -> true
+                "96.jpg", "144.jpg", "224.jpg", "336.jpg", "480.jpg", "720.jpg" -> true
                 else -> false
             }
         } ?: return
         var bytes = files.sumOf { it.length() }
-        if (bytes <= 48L * 1024 * 1024) return
+        if (bytes <= 96L * 1024 * 1024) return
         for (file in files.sortedBy { it.lastModified() }) {
             val length = file.length()
             if (file.delete()) bytes -= length
-            if (bytes <= 40L * 1024 * 1024) break
+            if (bytes <= 80L * 1024 * 1024) break
         }
     }
 

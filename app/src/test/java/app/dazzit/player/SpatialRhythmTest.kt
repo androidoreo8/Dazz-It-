@@ -33,7 +33,9 @@ class SpatialRhythmTest {
         }
         assertEquals(96, coverPixels(70f, 0))
         assertEquals(128, coverPixels(185f, 128))
-        assertEquals(0, coverPixels(650f, 0))
+        assertEquals(480, coverPixels(400f, 0))
+        assertEquals(720, coverPixels(650f, 0))
+        assertEquals(0, coverPixels(900f, 0))
     }
     @Test fun importedGraphsUseTheSameReference() {
         val graph = localCurve("Graph.TXT", "\uFEFF1000,82,0\n20 86\n20 75\nNaN 20", false)
