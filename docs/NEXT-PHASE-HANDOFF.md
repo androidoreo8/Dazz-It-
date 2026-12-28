@@ -1,72 +1,34 @@
 # Next Phase Backlog (Post-Testing Handoff)
 
-## Test build 147 — unfinished or unverified
+**Where things stand (28 Dec 2026):** build 148 is the last nightly with new features. After it only fixes go in. `v2.0.0-beta.1` follows about a week of trouble-free daily use by the owner, and stable follows a couple of weeks of beta use by others. What was built, and its limits, is in [AUDIT.md](AUDIT.md).
 
-- MixxIt!: verify real AAC/Opus and local transitions, manual Next, beat timing, tempo tails, offline switching during a blend, DAC relock and fallback. Confirm which deck operations remain on Android before claiming full Rust ownership.
-- Spotify: test remote reorder, removal and additions on a disposable writable playlist; check refresh, restart and failed download recovery. Duplicate or unverifiable rows are blocked. Failed retries are session-only.
-- Local mode: check for network requests after switching, including quiz, radio, sync and prefetch. Verify downloaded songs still play.
-- Visuals: finish reviewing the interrupted Pipeline, spectrogram and lyrics edits. Measure popup FPS, test manual scrolling and portrait artwork on hardware.
-- P1 integration remains: lockscreen, per-DAC preferences, full release dates, automatic media discovery, notification actions/Speed Dial, spectrum layout and Subsonic/Navidrome browsing.
+## Check on hardware first
 
-Queued after owner finishes real-device testing on phone, tablet, and Surfans F20 Pro Plus (`v1.0.14-nightly.6`).
-Merges the `dabestakoh/ReChord` issue backlog and the Flick/ReChord gap review (formerly `docs/PLAYER-GAP-REVIEW.md`).
-Keep this list clean and concise so either Gemini Helium or Astra 6.3 can pick up any slice immediately.
+- MixxIt!: real AAC / Opus and local transitions, manual Next, beat timing, tempo tails, going offline during a blend, DAC relock.
+- Spotify: reorder, remove and add on a throwaway writable playlist, then refresh and restart.
+- Tag editor: the Android permission windows, a whole album, SD card files, rename from tags.
+- Casting: pause, seek, next song, volume keys with the screen off, losing Wi-Fi.
+- USB: Direct USB with app volume on and off, unplug and reconnect.
+- Smoothness: popups with liquid glass, navigation lens, 3D wall fast swipes, 3D wall to dazu!.
+- Local mode: no network requests after switching.
 
-## Rules Before Starting
-- **Budget & Orchestration (Current Run):** Do **everything** you can within the **100% 5-hour limit** (with **31% weekly limit** remaining). You may orchestrate if needed. **AGY is unavailable due to limits** — **only DeepSeek Free MAX (singular agent)** is available.
-- Do **not** start any item until owner finishes current-device testing and gives the go-ahead.
-- One writer per file; keep `rust-core/src/fidelity.rs` untouched as the sole `OutputStatus` authority.
-- Use `DESIGN.md` (including Section 7 Anti-Slop Checklist) + `apple-design` for any UI slice.
-- Use Gemini Helium (High) for implementation and Neon (High) / Astra (Medium) for pre-release review. No paid DeepSeek.
+## Rules
+- One writer per file. `rust-core/src/fidelity.rs` alone decides `OutputStatus`.
+- Use `DESIGN.md` (including the Section 7 checklist) and `apple-design` for UI work.
+- Owner decisions: no song recognition by sound, no other languages yet, no side-by-side nightly app, no iOS.
 
-## Queued Features (Deduplicated & Reranked)
+## Later
 
-| Priority | Feature | Source | Notes |
-| --- | --- | --- | --- |
-| P0 | **`MixxIt!` Dual-Deck Rust Mixer & Bit-Perfect Fidelity Spec (`rust-core/src/automix.rs`)** | Owner | **First task.** Integrate with `MixxIt!` (see detailed section below): `AutoMixRateMismatchPolicy` (`SEAMLESS_RESAMPLE` default vs `STRICT_NATIVE_RELOCK`), lock-free Rust dual-deck state machine (`SoloBitPerfect` → `PreCueing` → `Crossfading` → `PostMixHandoff`), honest `rust-core/src/fidelity.rs` status transitions, UniFFI `AutoMixPhase`, and `LowEndChipsetProfile` default OFF on weak DAPs. |
-| P0 | **`MixxIt!` WSOLA v2 (stateful tempo lock) + 4/8-bar phrase snapping** | Owner | Replace removed per-buffer WSOLA with a **stateful cross-buffer** pitch-preserving time-stretcher (zero clicks/flutter) and snap `mixStartMs` to **4- or 8-bar** musical phrase boundaries (not just nearest single beat) so transitions genuinely beat-lock like `122 → 128 BPM`. |
-| P0 | **Optimize all Liquid Glass popup windows (fix 15–30 fps jank)** | Owner | **Second place** (after `MixxIt!` upgrades). Pressing popups with Liquid Glass (e.g., **Pipeline** window) drops to 15–30 fps. Profile & eliminate redundant blur/recomposition/shader passes, cache layers where static, and complete any Liquid Glass UI fixes & upgrades **before** starting Lockscreen UI. |
-| P1 | **Fullscreen lockscreen player** | Owner | Opt-in toggle (`setShowWhenLocked` / `setTurnScreenOn`), playback controls only (no settings access without unlock), great for DAPs. *(Keep moving one place further down whenever a new item is added ahead of it.)* |
-| P1 | **USB preferences per DAC** | Gap review | Direct USB, pipeline reporting, and app volume exist, but no saved direct mode or optional software-volume override per DAC. Test reconnect levels and fallback explanations before claiming parity. |
-| P1 | **Sort library & albums by full release date** | #92 / Gap review | Replace year-only sorting with full release date while preserving existing sort options. |
-| P1 | **Library indexing improvements** | Gap review | Artist splitting in lyrics does not give every credited artist a library entry. Quick, forced, and scheduled scans exist, but no immediate discovery on media changes. |
-| P1 | **Notification "Add to Playlist" + Speed Dial** | #117 | Keep actions compact for Android 8+ notification limits. |
-| P1 | **Graphic spectrum visualizer Now Playing layout** | #141 | Respect `LocalDeepPerformanceMode`; reuse live telemetry bus. |
-| P1 | **Subsonic / OpenSubsonic API (Navidrome, etc.)** | #62 | Add as clean, opt-in remote library source. |
-| P2 | **Album file editing** | Gap review | Currently uses local overrides. Missing: writing shared fields across files while preserving mixed values, album artist and disc handling, and embedding covers in OGG, Opus, M4B, ALAC, and M4A (writer currently covers MP3, FLAC, and WAV). |
-| P2 | **Unified playlist link import** | Gap review | File import and signed-in Spotify / YouTube Music sync exist, but no unified paste flow for private Spotify, Apple Music, Qobuz, Deezer, and YouTube Music with destination selection, loose matching, and copyable misses. |
-| P2 | **Extra playlist organization / sorting controls** | #151 | Sort by title, artist, added date, release date, duration. |
-| P2 | **Full Qobuz artist & album browsing** | #132 | Only via existing addon/relay architecture (clean-room). |
-| P2 | **DLNA / UPnP casting support** | #122 | Keep fidelity labels honest (`Lossy` / `Network`, never Bit-Perfect unless verified). |
-| P2 | **Google Cast for local music files (WiiM Pro, etc.)** | #60 | Local HTTP bridge; respect network/privacy rules. |
-| P2 | **Built-in Secure DNS (DoH) option** | #85 | Opt-in toggle inside Network/Advanced settings. |
-| P2 | **Side-by-side nightly install, Japanese UI & lyric posters** | Gap review | Separate nightly package/install alongside stable, Japanese interface localization, and interactive lyric posters. |
-| P3 | **Android TV layout / remote navigation** | #72 / Gap review | First P3 item after P1 & P2; TV preview, focus rings, and D-pad navigation. |
-| P3 | **Android 7.0 compatibility** | #79 | Currently `minSdk = 26`; weigh dependency impact before lowering. |
-| P3 | **Native Telegram streaming integration** | #89 | Large scope; evaluate auth/privacy/rate-limit impact first. |
-| P3 | **Specialist DSD playback (DST, DSD1024/DSD2048)** | Gap review | DST is unsupported. Rate labels exist through DSD512, with no verified DSD1024 or DSD2048 playback. |
-| P3 | **iOS app feasibility (optional / paused)** | #97 | Last priority; no Apple devices right now. Evaluate Rust core (`dazzit-core`) reuse only if revisited. |
-
-## Also Queued (Known Leftovers)
-- Dazzle minilyrics tap-to-expand to full lyrics + romanization/translation toggle sync.
-- Optional persistence (DataStore) for `PerTrackLyricOffsetStore` (currently in-memory per session).
-- **UI animations from `cuedesign.space` & `uispace.dev`** (and optional native synthesized UI sounds inspired by `sounds.cuedesign.space`, muted during Bit-Perfect playback): recreate any applicable motion/micro-interactions natively in Jetpack Compose using `HigMotion.kt` / `DazzitMotion.kt` (no web code).
-- **Lacquer visuals (split into existing variants):**
-  - **Library — "Flow" (renamed from Cover Flow):** Add **Discs Flow** variant under **Flow** (dark & light mode, ignore bottom half; rotating/angled colored vinyl discs with album label + floor reflection; **opaque** disc variant as default, translucent option available).
-  - **Vinyl Turntable (both variants):** Add **Translucent** (colored tinted vinyl, Lacquer-style grooved translucent disc) as a new record finish for both Vinyl Turntable variants (keep our existing Edge Deck bottom controls).
-- **Home-screen widgets:** Upgrade, polish, and add new home-screen widgets (modern layouts, artwork, dark/light & translucent styles, reliable playback controls).
-- `STATUS.md` archive already lives at `docs/STATUS-ARCHIVE.md` — keep `STATUS.md` lean.
+| Priority | Feature | Notes |
+| --- | --- | --- |
+| P3 | Android TV layout and remote navigation | Focus rings and D-pad |
+| P3 | Android 7.0 | `minSdk` is 26. Weigh dependencies first |
+| P3 | Telegram streaming | Privacy and rate limits first |
+| P3 | Specialist DSD (DST, DSD1024 / DSD2048) | Labels exist through DSD512 only |
+| Open | Phone volume counted twice | On normal (non-exclusive) output the app lowers its own level to match the phone volume, so quiet settings are quieter than they should be. Changing it makes playback louder at the same phone volume, so ask the owner first |
 
 ## Existing Overlap (Already in Dazz It!)
 Hinged top-loading CD and tray players, adaptive layouts, multiple lyric sources, word timing, spectrogram, ABX, and listening recaps already have counterparts. Offline stream downloads and Performance Mode exist. Network-share downloads and dedicated battery-saving behavior need separate checks. Removing a TIDAL source adds no capability.
-
-## Verify on Hardware (Current Testing Scope)
-- Queue restore after process death with USB attached
-- Volume after DAC reconnect
-- Focus loss and screen-off recovery
-- Seamless lossless format changes and accurate output reporting
-- List positions after back navigation
-- First-open menu latency and skin picker frame times
 
 ## Liquid Glass & Expressive Spring Physics (API 33+ AGSL + Compose)
 
