@@ -69,6 +69,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.SpeedDialPin
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -424,13 +426,28 @@ fun SpotlightContextMenuHost(
     )
 
     val recovery = app.dazzit.player.ui.screens.LocalAudioTools.current
-    val activeTarget = retainedTarget?.let { menu ->
+    val menuContext = androidx.compose.ui.platform.LocalContext.current
+    val pinnedTarget = retainedTarget?.let { menu ->
+        // Menus for playlists, albums and artists bring their own pin actions.
+        val track = menu.track
+        if (track.isReferenceTone || menu.actions.any { it.id.startsWith("speed_dial") }) menu else {
+            val pinActions = speedDialActions(
+                menuContext,
+                SpeedDialPin(PinKind.SONG, track.id, track.title, track.artist),
+                onPinned = { recovery?.rememberOnlineTracks(listOf(track)) },
+            )
+            val after = menu.actions.indexOfFirst { it.id == "add_to_playlist" }
+            val at = if (after >= 0) after + 1 else menu.actions.size
+            menu.copy(actions = menu.actions.take(at) + pinActions + menu.actions.drop(at))
+        }
+    }
+    val activeTarget = pinnedTarget?.let { menu ->
         val track = menu.track
         if (recovery == null || track.isReferenceTone) menu
         else if (recovery.uiState.value.settings.homeFeedMode == app.dazzit.player.data.HomeFeedMode.LOCAL) {
             menu.copy(actions = menu.actions.filterNot { it.id == "start_radio" || it.id == "download_stream" })
         } else menu.copy(actions = buildList {
-            if (track.videoId != null || track.id.startsWith("spotify:")) {
+            if (track.videoId != null || app.dazzit.player.stream.isCatalogOnlyTrackId(track.id)) {
                 add(SpotlightMenuAction("match", "Find YouTube Music match", Icons.AutoMirrored.Outlined.QueueMusic) {
                     recovery.matchTarget.value = track
                 })

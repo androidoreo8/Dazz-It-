@@ -9,6 +9,7 @@ import android.media.session.MediaSession
 import android.os.Build
 import app.dazzit.player.MainActivity
 import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.data.SpeedDial
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.screens.PlayerControls
 
@@ -149,12 +150,17 @@ internal class PlaybackNotificationFactory(private val context: Context) {
                     .setShowActionsInCompactView(0, 1, 2),
             )
 
+        val hasQuickAdd = SpeedDial.load(context).quickAddId != null
         PlayerControls.actions(context).forEachIndexed { i, item ->
             builder.addAction(
                 Notification.Action.Builder(
                     shortcutIcon(item.id),
-                    item.label,
-                    servicePendingIntent(20 + i, "dock." + item.id),
+                    PlaybackShortcutRouter.label(item.id, item.label, hasQuickAdd),
+                    if (PlaybackShortcutRouter.needsActivity(item.id, hasQuickAdd)) {
+                        PlaybackShortcutRouter.activityPendingIntent(context, 30 + i, item.id)
+                    } else {
+                        servicePendingIntent(20 + i, "dock." + item.id)
+                    },
                 ).build(),
             )
         }

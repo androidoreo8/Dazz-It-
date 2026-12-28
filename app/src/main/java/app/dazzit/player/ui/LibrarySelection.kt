@@ -39,6 +39,7 @@ internal fun buildAllTracksLookup(state: DazzitUiState): Map<String, LibraryTrac
         for (track in source) if (state.allowsPlayback(track)) map.putIfAbsent(track.id, track)
     }
     if (state.localOnly) return map
+    for (track in state.linkedTracks) map.putIfAbsent(track.id, track)
     for (playlist in state.spotifyPlaylists) {
         for (item in playlist.tracks) {
             val track = item.toLibraryTrack()

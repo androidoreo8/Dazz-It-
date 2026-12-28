@@ -206,6 +206,7 @@ fun buildCategoryItems(
     playlistCoverOverrides: Map<String, String> = emptyMap(),
     homeFeedMode: app.dazzit.player.data.HomeFeedMode = app.dazzit.player.data.HomeFeedMode.MIXED,
     sourceFilter: app.dazzit.player.data.LibrarySourceFilter = app.dazzit.player.data.LibrarySourceFilter.ALL,
+    linkedTracks: List<LibraryTrack> = emptyList(),
 ): Pair<String, List<LibraryBrowserItem>> {
     val cleanQuery = query.trim().lowercase(Locale.US)
     val trackMatchesQuery: (LibraryTrack) -> Boolean = { t ->
@@ -225,7 +226,7 @@ fun buildCategoryItems(
     val effectiveQueue = when (sourceFilter) {
         app.dazzit.player.data.LibrarySourceFilter.LOCAL -> queue.filter { track ->
             val scheme = track.uri?.scheme?.lowercase(Locale.US)
-            (track.videoId == null && !track.id.startsWith("sp_") && !track.id.startsWith("spotify:")) || scheme == "file" || scheme == "content"
+            (track.videoId == null && !track.id.startsWith("sp_") && !app.dazzit.player.stream.isCatalogOnlyTrackId(track.id)) || scheme == "file" || scheme == "content"
         }
         app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> (
             queue.filter { it.videoId != null } +
@@ -240,7 +241,7 @@ fun buildCategoryItems(
         app.dazzit.player.data.LibrarySourceFilter.ALL -> when (homeFeedMode) {
             app.dazzit.player.data.HomeFeedMode.LOCAL -> queue.filter { track ->
                 val scheme = track.uri?.scheme?.lowercase(Locale.US)
-                (track.videoId == null && !track.id.startsWith("spotify:")) || scheme == "file" || scheme == "content"
+                (track.videoId == null && !app.dazzit.player.stream.isCatalogOnlyTrackId(track.id)) || scheme == "file" || scheme == "content"
             }
             app.dazzit.player.data.HomeFeedMode.ONLINE -> {
                 val onlineFromQueue = queue.filter { it.videoId != null }
@@ -362,7 +363,7 @@ fun buildCategoryItems(
         }
 
         LibraryCategory.PLAYLISTS -> {
-            val trackById = (spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } } +
+            val trackById = (linkedTracks + spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } } +
                 youtubeMusicPlaylists.flatMap { it.tracks } + queue).associateBy { it.id }
             val editableIds = customPlaylists.mapTo(hashSetOf()) { it.id }
             // Saved playlists belong to the Library. Filter by sourceTag below, independently

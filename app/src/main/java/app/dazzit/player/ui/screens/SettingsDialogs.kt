@@ -405,6 +405,7 @@ fun LibraryImportSheet(
     onScanAllStorage: (LibraryScanDepth) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onImportPlaylist: (() -> Unit)? = null,
+    onImportFromLink: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     var selectedDepth by remember { mutableStateOf(LibraryScanDepth.QUICK) }
@@ -514,6 +515,19 @@ fun LibraryImportSheet(
                     onClick = {
                         onDismiss()
                         onImportPlaylist()
+                    },
+                )
+            }
+
+            if (onImportFromLink != null) {
+                ImportActionRow(
+                    icon = Icons.Outlined.ManageSearch,
+                    title = "Import from link",
+                    trailing = "Spotify · Deezer · YT Music",
+                    tag = "import_action_playlist_link",
+                    onClick = {
+                        onDismiss()
+                        onImportFromLink()
                     },
                 )
             }

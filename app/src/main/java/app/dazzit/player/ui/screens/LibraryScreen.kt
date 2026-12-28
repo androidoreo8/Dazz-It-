@@ -121,6 +121,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
+import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.SpeedDialPin
+import app.dazzit.player.ui.components.speedDialActions
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.localOnly
@@ -222,6 +225,7 @@ fun LibraryScreen(
     var wallJumpNonce by remember { mutableIntStateOf(0) }
     var headerReadout by remember { mutableStateOf<String?>(null) }
     var showImportSheet by remember { mutableStateOf(false) }
+    var showLinkImport by rememberSaveable { mutableStateOf(false) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var activeDrillDownId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -293,6 +297,7 @@ fun LibraryScreen(
         uiState.customPlaylists,
         uiState.spotifyPlaylists,
         uiState.youtubeMusicPlaylists,
+        uiState.linkedTracks,
         uiState.settings.playlistCoverOverrides,
         uiState.settings.homeFeedMode,
         uiState.settings.librarySourceFilter,
@@ -321,6 +326,7 @@ fun LibraryScreen(
             playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
             homeFeedMode = uiState.settings.homeFeedMode,
             sourceFilter = uiState.settings.librarySourceFilter,
+            linkedTracks = uiState.linkedTracks,
         )
     }
 
@@ -332,6 +338,18 @@ fun LibraryScreen(
         if (activeDrillDownId != null && activeDrillDownItem == null) {
             activeDrillDownId = null
         }
+    }
+
+    // A playlist pinned on Home. Declared after the guard above, which would clear it.
+    val openRequest by LibraryOpenRequest.itemId.collectAsStateWithLifecycle()
+    LaunchedEffect(openRequest) {
+        val id = openRequest ?: return@LaunchedEffect
+        selectedCategory = LibraryCategory.PLAYLISTS
+        searchQuery = ""
+        searchExpanded = false
+        activeDrillDownId = id
+        activeIndex = 0
+        LibraryOpenRequest.itemId.value = null
     }
 
     LaunchedEffect(items.size) {
@@ -463,6 +481,18 @@ fun LibraryScreen(
             item.subtitle,
             item.codecLabel,
         )
+        val kind = when (selectedCategory) {
+            LibraryCategory.PLAYLISTS -> PinKind.PLAYLIST
+            LibraryCategory.ALBUMS -> PinKind.ALBUM
+            LibraryCategory.ARTISTS -> PinKind.ARTIST
+            else -> null
+        }
+        if (kind != null) spotlightTarget = spotlightTarget?.let { menu ->
+            val pinActions = speedDialActions(
+                context, SpeedDialPin(kind, item.id, item.title, item.subtitle), item.customPlaylistId,
+            )
+            menu.copy(actions = pinActions + menu.actions)
+        }
     }
 
     SpotlightContextMenuHost(
@@ -850,6 +880,7 @@ fun LibraryScreen(
                                 uiState.customPlaylists,
                                 uiState.spotifyPlaylists,
                                 uiState.youtubeMusicPlaylists,
+                                uiState.linkedTracks,
                                 uiState.settings.playlistCoverOverrides,
                                 uiState.settings.homeFeedMode,
                                 uiState.settings.librarySourceFilter,
@@ -878,6 +909,7 @@ fun LibraryScreen(
                                     playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
                                     homeFeedMode = uiState.settings.homeFeedMode,
                                     sourceFilter = uiState.settings.librarySourceFilter,
+                                    linkedTracks = uiState.linkedTracks,
                                 ).let { (_, list) -> list to Unit }
                             }
                             if (categoryState == LibraryCategory.FOLDERS) {
@@ -1689,8 +1721,16 @@ fun LibraryScreen(
                 showImportSheet = false
                 onImportPlaylist()
             },
+            onImportFromLink = {
+                showImportSheet = false
+                showLinkImport = true
+            },
             onDismiss = { showImportSheet = false },
         )
+    }
+
+    if (showLinkImport) {
+        PlaylistLinkImportSheet(vm, uiState.customPlaylists, onDismiss = { showLinkImport = false })
     }
 
     val exportPair = exportingPlaylistPair

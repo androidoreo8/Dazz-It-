@@ -177,6 +177,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         PlaylistEdits(_uiState) { pending.trySend(Unit) }
     }
+    private val linkedTrackStore by lazy {
+        app.dazzit.player.data.LinkedTrackStore(java.io.File(application.filesDir, "linked_playlist_tracks.json"))
+    }
+    internal val linkImport by lazy {
+        LinkImportCommands(viewModelScope, _uiState, { playlists }, { spotify },
+            { musicLogin.session }, ::keepOnlineTracks)
+    }
     private val moduleSecurityRepo = ModuleSecurityRepository(application)
     private val scrobbleManager = ScrobbleManager(application)
     private val discordClient = DiscordPresenceClient(application)
@@ -610,8 +617,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val store = app.dazzit.player.core.UnavailableTracksStore
         val state = _uiState.value
         val missing = (state.queue + state.savedTracks + state.youtubeMusicPlaylists.flatMap { it.tracks } +
-            state.spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } })
-            .distinctBy { it.id }.filter { (it.id.startsWith("spotify:") || it.videoId != null) &&
+            state.spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } } + state.linkedTracks)
+            .distinctBy { it.id }.filter { (app.dazzit.player.stream.isCatalogOnlyTrackId(it.id) || it.videoId != null) &&
                 !replacements.contains(it.id) && (it.streamUnavailable || store.isUnavailable(it.id, it.videoId)) }
         repairJob = onlineScope.launch {
             var count = 0
@@ -1314,6 +1321,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
             playlistsRestored = restored.isSuccess
             startAccountSyncIfReady()
+        }
+        viewModelScope.launch(startupExceptionHandler) {
+            val saved = runCatching { linkedTrackStore.load() }.getOrDefault(emptyList())
+            _uiState.update { state ->
+                state.copy(linkedTracks = (state.linkedTracks + saved.map { it.toLibraryTrack() }).distinctBy { it.id })
+            }
         }
         viewModelScope.launch(startupExceptionHandler) {
             while (true) {
@@ -2048,7 +2061,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         // Bypass saved online replacements and stream resolution for local copies.
         if (state.localOnly) return play(track)
         val replacement = replacements.getString(track.id, null)
-        if (replacement != null || (track.id.startsWith("spotify:") && track.uri == null && track.videoId == null)) {
+        if (replacement != null || (app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) &&
+                track.uri == null && track.videoId == null)) {
             val spotifyTrackId = track.id.removePrefix("spotify:")
             _uiState.update { it.copy(transientStatus = "Finding a match…", smartDjActive = false) }
             streamJob = viewModelScope.launch {
@@ -3132,7 +3146,51 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     // ---- Custom Local Playlists ----
 
-    fun createPlaylist(name: String, initialTracks: List<LibraryTrack> = emptyList()) = playlists.createPlaylist(name, initialTracks)
+    fun createPlaylist(name: String, initialTracks: List<LibraryTrack> = emptyList()) {
+        rememberOnlineTracks(initialTracks)
+        playlists.createPlaylist(name, initialTracks)
+    }
+
+    /** Publishes online songs for playlist and pin lookups, then saves them for the next launch. */
+    private suspend fun keepOnlineTracks(tracks: List<LibraryTrack>) {
+        val keep = tracks.filter(app.dazzit.player.data.LinkedTracks::isRememberable)
+        if (keep.isEmpty()) return
+        val saved = keep.map(app.dazzit.player.data.LinkedTracks::from)
+        val published = saved.map { it.toLibraryTrack() }
+        _uiState.update { it.copy(linkedTracks = (published + it.linkedTracks).distinctBy { track -> track.id }) }
+        linkedTrackStore.remember(saved)
+    }
+
+    internal fun rememberOnlineTracks(tracks: List<LibraryTrack>) {
+        if (tracks.none(app.dazzit.player.data.LinkedTracks::isRememberable)) return
+        statsPersistScope.launch {
+            try {
+                keepOnlineTracks(tracks)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                setTransientStatus("Couldn't save that song for later")
+            }
+        }
+    }
+
+    internal val isAppVisible: Boolean get() = visible
+
+    /** Adds the playing song to the chosen quick-add playlist, without any UI. */
+    internal fun quickAddActiveTrack(): app.dazzit.player.core.QuickAddOutcome {
+        val state = _uiState.value
+        val track = state.activeTrack
+        val outcome = app.dazzit.player.core.quickAddOutcome(
+            track = track,
+            playlists = state.customPlaylists,
+            targetId = app.dazzit.player.data.SpeedDial.load(getApplication()).quickAddId,
+            ready = state.isStartupReady,
+        )
+        if (track != null && outcome is app.dazzit.player.core.QuickAddOutcome.Add) {
+            addTrackToPlaylist(outcome.playlistId, track)
+        }
+        return outcome
+    }
 
     fun renamePlaylist(playlistId: String, newName: String) = playlists.renamePlaylist(playlistId, newName)
 
@@ -3150,9 +3208,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch { settingsRepo.toggleTrackLiked(target.id) }
     }
 
-    fun deletePlaylist(playlistId: String) = playlists.deletePlaylist(playlistId)
+    fun deletePlaylist(playlistId: String) {
+        app.dazzit.player.data.SpeedDial.playlistDeleted(getApplication(), playlistId)
+        playlists.deletePlaylist(playlistId)
+    }
 
-    fun addTrackToPlaylist(playlistId: String, track: LibraryTrack) = playlists.addTrackToPlaylist(playlistId, track)
+    fun addTrackToPlaylist(playlistId: String, track: LibraryTrack) {
+        rememberOnlineTracks(listOf(track))
+        playlists.addTrackToPlaylist(playlistId, track)
+    }
 
     fun removeTrackFromPlaylist(playlistId: String, trackId: String) = playlists.removeTrackFromPlaylist(playlistId, trackId)
 
@@ -7292,7 +7356,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     // ---- Batch Selection Actions ----
 
-    fun batchAddTracksToPlaylist(playlistId: String, tracks: List<LibraryTrack>) = playlists.batchAddTracksToPlaylist(playlistId, tracks)
+    fun batchAddTracksToPlaylist(playlistId: String, tracks: List<LibraryTrack>) {
+        rememberOnlineTracks(tracks)
+        playlists.batchAddTracksToPlaylist(playlistId, tracks)
+    }
 
     fun batchSaveTracksToLibrary(tracks: List<LibraryTrack>) = storageCommands.batchSaveTracksToLibrary(tracks)
     fun batchLikeTracks(tracks: List<LibraryTrack>) = storageCommands.batchLikeTracks(tracks)

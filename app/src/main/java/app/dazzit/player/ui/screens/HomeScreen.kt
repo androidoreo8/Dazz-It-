@@ -32,8 +32,10 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.data.PinKind
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionFloatingBar
 import app.dazzit.player.ui.components.PrimaryNavTab
@@ -104,6 +106,32 @@ fun HomeScreen(
     val batchSelection = rememberBatchTrackSelectionState()
     var homeFeedTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
     var showHomeHistorySheet by remember { mutableStateOf(false) }
+    val speedDial = rememberSpeedDialState()
+    val speedDialTiles = rememberSpeedDialTiles(uiState, speedDial.pins)
+    val openPin: (SpeedDialTile) -> Unit = open@{ tile ->
+        when (tile.pin.kind) {
+            PinKind.SONG -> tile.art?.let(onSelectTrack)
+            PinKind.ALBUM -> extraActions.onOpenAlbum(tile.title, tile.art?.artist.orEmpty())
+            PinKind.ARTIST -> extraActions.onOpenArtist(tile.title)
+            PinKind.PLAYLIST -> {
+                val itemId = tile.item?.id ?: return@open
+                LibraryOpenRequest.itemId.value = itemId
+                onNavigateTab(PrimaryNavTab.LIBRARY)
+            }
+        }
+    }
+    val speedDialRow: (@Composable () -> Unit)? = if (speedDialTiles.isEmpty()) null else {
+        {
+            SpeedDialRow(
+                tiles = speedDialTiles,
+                quickAddId = speedDial.quickAddId,
+                showOnlineArt = !uiState.localOnly,
+                horizontalPadding = hPad,
+                onOpen = openPin,
+                modifier = if (isObby) Modifier else Modifier.statusBarsPadding(),
+            )
+        }
+    }
 
     BackHandler(enabled = batchSelection.isActive && !batchSelection.isMenuOpen) {
         batchSelection.clear()
@@ -215,6 +243,7 @@ fun HomeScreen(
                                 onOpenRadio = onOpenRadio,
                                 batchSelection = batchSelection,
                                 onDisplayedSongsChanged = { homeFeedTracks = it },
+                                topContent = speedDialRow,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .nestedScroll(collapseState.nestedScrollConnection),

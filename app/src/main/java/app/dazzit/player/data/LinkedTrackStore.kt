@@ -1,0 +1,110 @@
+package app.dazzit.player.data
+
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.stream.isCatalogOnlyTrackId
+import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * An online song that a playlist or speed-dial pin refers to. The library index only keeps files,
+ * so without this these entries would vanish on restart.
+ */
+@Serializable
+data class LinkedTrack(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val durationMs: Long = 0L,
+    val videoId: String? = null,
+    val coverUrl: String = "",
+    val codecName: String = "OPUS",
+) {
+    fun toLibraryTrack(): LibraryTrack {
+        val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.OPUS
+        return LibraryTrack(
+            id = id,
+            title = title,
+            artist = artist,
+            album = album,
+            codec = codec,
+            format = AudioFormat(if (codec == LocalCodec.OPUS) 48_000 else 44_100, 16, 2),
+            durationMs = durationMs,
+            bitrateKbps = 0,
+            videoId = videoId,
+            coverUrl = coverUrl,
+        )
+    }
+}
+
+internal object LinkedTracks {
+    private const val LIMIT = 5_000
+    private val json = Json { ignoreUnknownKeys = true }
+
+    /** Only songs that can be found again without a file. */
+    fun isRememberable(track: LibraryTrack): Boolean =
+        !track.isReferenceTone && (!track.videoId.isNullOrBlank() || isCatalogOnlyTrackId(track.id))
+
+    fun from(track: LibraryTrack) = LinkedTrack(
+        id = track.id,
+        title = track.title,
+        artist = track.artist,
+        album = track.album,
+        durationMs = track.durationMs,
+        videoId = track.videoId,
+        coverUrl = track.coverUrl,
+        codecName = track.codec.name,
+    )
+
+    /** Newest wins; the oldest entries fall off past the limit. */
+    fun merge(existing: List<LinkedTrack>, incoming: List<LinkedTrack>): List<LinkedTrack> {
+        if (incoming.isEmpty()) return existing
+        val byId = LinkedHashMap<String, LinkedTrack>()
+        existing.forEach { byId[it.id] = it }
+        incoming.forEach {
+            byId.remove(it.id)
+            byId[it.id] = it
+        }
+        return byId.values.toList().takeLast(LIMIT)
+    }
+
+    fun encode(tracks: List<LinkedTrack>): String = json.encodeToString(tracks)
+
+    fun decode(text: String): List<LinkedTrack>? =
+        runCatching { json.decodeFromString<List<LinkedTrack>>(text) }.getOrNull()
+}
+
+internal class LinkedTrackStore(private val file: File) {
+    private val mutex = Mutex()
+
+    suspend fun load(): List<LinkedTrack> = withContext(Dispatchers.IO) { mutex.withLock { read() } }
+
+    /** Read, merge and write under one lock so an early call can't drop what is already saved. */
+    suspend fun remember(incoming: List<LinkedTrack>): List<LinkedTrack> = withContext(Dispatchers.IO) {
+        mutex.withLock {
+            val merged = LinkedTracks.merge(read(), incoming)
+            val tmp = File(file.path + ".tmp")
+            FileOutputStream(tmp).use { out ->
+                out.write(LinkedTracks.encode(merged).toByteArray(Charsets.UTF_8))
+                out.fd.sync()
+            }
+            if (!tmp.renameTo(file)) {
+                tmp.copyTo(file, overwrite = true)
+                tmp.delete()
+            }
+            merged
+        }
+    }
+
+    private fun read(): List<LinkedTrack> =
+        if (!file.exists()) emptyList() else LinkedTracks.decode(file.readText()).orEmpty()
+}

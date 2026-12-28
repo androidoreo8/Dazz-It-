@@ -323,6 +323,7 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         player.muzoConnect.handle(intent.data)
         player.handleDiscordOAuthRedirect(intent.data)
+        app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
         player.setAppVisible(true)
     }
 
@@ -367,6 +368,7 @@ class MainActivity : ComponentActivity() {
             player.muzoConnect.handle(data)
             player.handleDiscordOAuthRedirect(data)
         }
+        if (savedInstanceState == null) app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
         setContent {
             val vm = player
             val originalState by vm.uiState.collectAsStateWithLifecycle()
@@ -845,6 +847,7 @@ class MainActivity : ComponentActivity() {
 
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
+                app.dazzit.player.ui.components.ShortcutPlaylistSheetHost(uiState, vm)
                 SharedTransitionLayout {
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
