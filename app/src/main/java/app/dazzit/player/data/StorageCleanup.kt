@@ -65,8 +65,8 @@ internal object StorageCleanup {
         sweep(File(cache, "updates"), minOf(leftoverBeforeMs, maxOf(installedAtMs, nowMs - DAY_MS))) { true }
         sweep(File(cache, "share_cards"), minOf(leftoverBeforeMs, nowMs - DAY_MS)) { true }
 
-        trimOldest(File(cache, "artwork_auto_online").listFiles().orEmpty().asList(), ONLINE_COVER_BYTES)
-        trimOldest(File(cache, "lyrics_cache").listFiles().orEmpty().asList(), LYRICS_BYTES)
+        trimOldest(File(cache, "artwork_auto_online").listFiles().orEmpty().asList(), ONLINE_COVER_BYTES, beforeMs = leftoverBeforeMs)
+        trimOldest(File(cache, "lyrics_cache").listFiles().orEmpty().asList(), LYRICS_BYTES, beforeMs = leftoverBeforeMs)
     }
 
     private fun sweep(folder: File, beforeMs: Long, matches: (String) -> Boolean) {
@@ -76,13 +76,19 @@ internal object StorageCleanup {
     }
 
     /** Deletes the oldest of [files] when they pass [limitBytes], stopping at [keepBytes]. */
-    internal fun trimOldest(files: List<File>, limitBytes: Long, keepBytes: Long = limitBytes / 10 * 9) {
+    internal fun trimOldest(
+        files: List<File>,
+        limitBytes: Long,
+        keepBytes: Long = limitBytes / 10 * 9,
+        beforeMs: Long = Long.MAX_VALUE,
+    ) {
         var total = files.sumOf { it.length() }
         if (total <= limitBytes) return
-        for ((file, _) in files.map { it to it.lastModified() }.sortedBy { it.second }) {
+        for ((file, modified) in files.map { it to it.lastModified() }.sortedBy { it.second }) {
             if (total <= keepBytes) break
+            if (modified >= beforeMs) break
             val length = file.length()
-            if (file.delete()) total -= length
+            if (file.isFile && file.lastModified() == modified && file.delete()) total -= length
         }
     }
 }

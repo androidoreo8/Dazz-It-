@@ -8,6 +8,7 @@ import app.dazzit.player.data.LibraryIndexRepository
 import app.dazzit.player.data.LibraryIndexState
 import app.dazzit.player.data.PersistedLibraryTrack
 import app.dazzit.player.data.StorageCleanup
+import app.dazzit.player.data.replaceIndex
 import app.dazzit.player.hardware.ArtworkLoader
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -100,6 +101,29 @@ class StorageCleanupTest {
         assertTrue(covers.all { it.exists() })
         StorageCleanup.trimOldest(covers, limitBytes = 400, keepBytes = 300)
         assertEquals(listOf(false, false, true, true, true), covers.map { it.exists() })
+    }
+
+    @Test
+    fun trimmingLeavesNewWritesAloneEvenWhenStillOverBudget() {
+        val root = temp.newFolder()
+        val old = file(root, "old.img", started - day, bytes = 10)
+        val live = file(root, "live.img", started, bytes = 100)
+        StorageCleanup.trimOldest(listOf(live, old), limitBytes = 50, beforeMs = started)
+        assertFalse(old.exists())
+        assertTrue(live.exists())
+    }
+
+    @Test
+    fun interruptedIndexWritePreservesThePreviousFile() {
+        val index = temp.newFile("library_index.json").apply { writeText("previous") }
+        org.junit.Assert.assertThrows(java.io.IOException::class.java) {
+            replaceIndex(index) {
+                it.write(123)
+                throw java.io.IOException("disk full")
+            }
+        }
+        assertEquals("previous", index.readText())
+        assertFalse(File(index.path + ".tmp").exists())
     }
 
     @Test

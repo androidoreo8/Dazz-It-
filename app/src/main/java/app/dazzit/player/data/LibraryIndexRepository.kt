@@ -15,6 +15,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 @Serializable
 data class LibraryFolderEntry(
@@ -144,6 +148,21 @@ internal const val LEGACY_TONE_ID = "ref-tone-96"
 
 private fun PersistedLibraryTrack.isKept() = !isReferenceTone && id != LEGACY_TONE_ID && !uriString.isNullOrBlank()
 
+/** Called under the index mutex. Never truncate a live index, even when the final move fails. */
+internal fun replaceIndex(target: File, write: (FileOutputStream) -> Unit) {
+    val tmp = File(target.path + ".tmp")
+    try {
+        FileOutputStream(tmp).use { out ->
+            write(out)
+            out.flush()
+            out.fd.sync()
+        }
+        Files.move(tmp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    } finally {
+        tmp.delete()
+    }
+}
+
 /** Reads and writes straight through the file, so a large library is never also held as one long text. */
 @OptIn(ExperimentalSerializationApi::class)
 class LibraryIndexRepository(private val context: Context) {
@@ -183,9 +202,10 @@ class LibraryIndexRepository(private val context: Context) {
                 knownGood = FileStamp.of(indexFile).takeIf { primary.tracks.isNotEmpty() }
                 return@withLock primary
             }
+            knownGood = null
             val backup = readFromFile(backupFile)
             if (backup != null) {
-                runCatching { backupFile.copyTo(indexFile, overwrite = true) }
+                runCatching { replaceIndex(indexFile) { out -> backupFile.inputStream().use { it.copyTo(out) } } }
                 return@withLock backup
             }
             LibraryIndexState()
@@ -194,32 +214,15 @@ class LibraryIndexRepository(private val context: Context) {
 
     suspend fun save(state: LibraryIndexState) = withContext(Dispatchers.IO) {
         sharedIndexMutex.withLock {
-            try {
-                val tmp = File(context.filesDir, "library_index.json.tmp")
-                java.io.FileOutputStream(tmp).use { out ->
-                    json.encodeToStream(state, out)
-                    out.flush()
-                    out.fd.sync()
-                }
+            replaceIndex(indexFile) { out ->
+                json.encodeToStream(state, out)
                 // Preserve a valid non-empty previous index as .bak before swapping.
                 // Never overwrite a non-empty backup with an empty-tracks index.
                 if (hasSavedTracks()) {
-                    runCatching { indexFile.copyTo(backupFile, overwrite = true) }
+                    replaceIndex(backupFile) { backup -> indexFile.inputStream().use { it.copyTo(backup) } }
                 }
-                knownGood = null
-                if (!tmp.renameTo(indexFile)) {
-                    java.io.FileOutputStream(indexFile).use { out ->
-                        tmp.inputStream().use { it.copyTo(out) }
-                        out.flush()
-                        out.fd.sync()
-                    }
-                    tmp.delete()
-                }
-                knownGood = FileStamp.of(indexFile).takeIf { state.tracks.any { track -> track.isKept() } }
-            } catch (e: Exception) {
-                runCatching { File(context.filesDir, "library_index.json.tmp").delete() }
-                throw e
             }
+            knownGood = FileStamp.of(indexFile).takeIf { state.tracks.any { track -> track.isKept() } }
         }
     }
 
