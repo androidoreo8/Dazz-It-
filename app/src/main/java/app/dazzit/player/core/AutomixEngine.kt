@@ -1,16 +1,11 @@
 package app.dazzit.player.core
 
 import android.content.Context
-import android.media.AudioFormat as AndroidFormat
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import android.net.Uri
 import android.util.LruCache
 import app.dazzit.player.data.DixxitBandMutes
 import app.dazzit.player.data.DixxitPreset
 import kotlinx.coroutines.withContext
-import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -574,7 +569,8 @@ object AutomixBpmAnalyzer {
         withContext(QuietWork) {
             val key = uri.toString()
             app.dazzit.player.core.MixCueCache.load(context, uri, durationMs)?.let { cache.put(key, it); return@withContext it }
-            val profile = runCatching { estimateProfileFromAudio(context, uri, durationMs) }.getOrNull()
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val profile = runCatching { estimateProfileFromAudio(context, uri, durationMs) { job?.isActive != false } }.getOrNull()
                 ?.let { MixCueCache.withEdges(context, uri, it) }
             if (profile != null && profile.bpm in 60f..200f) {
                 cache.put(key, profile)
@@ -585,174 +581,115 @@ object AutomixBpmAnalyzer {
             }
         }
 
-    private fun estimateProfileFromAudio(context: Context, uri: Uri, durationMs: Long): TrackMixProfile? {
-        val extractor = MediaExtractor()
-        var codec: MediaCodec? = null
-        try {
-            extractor.setDataSource(context, uri, null)
-            val audioTrack = (0 until extractor.trackCount).firstOrNull { idx ->
-                extractor.getTrackFormat(idx).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: return null
-            extractor.selectTrack(audioTrack)
-            val format = extractor.getTrackFormat(audioTrack)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-            val sr = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
-            val ch = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+    private fun estimateProfileFromAudio(
+        context: Context, uri: Uri, durationMs: Long, canContinue: () -> Boolean,
+    ): TrackMixProfile? {
+        val startMs = if (durationMs > 30_000L) (durationMs * 0.25).toLong() else 0L
+        // 10 ms energy hop -> 100 Hz onset envelope, collect up to 18 s (1800 hops)
+        val maxHops = 1_800
+        val energyEnv = FloatArray(maxHops)
+        var hopIdx = 0
+        var accEnergy = 0.0
+        var accFrames = 0
+        var totalSq = 0.0
+        var totalSamples = 0L
 
-            val startMs = if (durationMs > 30_000L) (durationMs * 0.25).toLong() else 0L
-            if (startMs > 0L) extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        // Lightweight Goertzel-style 12-pitch-class chroma across octaves 3 & 4 (subsampled every 4th hop)
+        val chroma = DoubleArray(12)
+        val pitchFreqs = DoubleArray(12) { pc -> 130.8128 * 2.0.pow(pc / 12.0) } // C3..B3
 
-            codec = MediaCodec.createDecoderByType(mime).apply {
-                configure(format, null, null, 0)
-                start()
-            }
-
-            // 10 ms energy hop -> 100 Hz onset envelope, collect up to 18 s (1800 hops)
-            val hopFrames = (sr / 100).coerceAtLeast(80)
-            val maxHops = 1_800
-            val energyEnv = FloatArray(maxHops)
-            var hopIdx = 0
-            var accEnergy = 0.0
-            var accFrames = 0
-            var totalSq = 0.0
-            var totalSamples = 0L
-
-            // Lightweight Goertzel-style 12-pitch-class chroma across octaves 3 & 4 (subsampled every 4th hop)
-            val chroma = DoubleArray(12)
-            val pitchFreqs = DoubleArray(12) { pc -> 130.8128 * 2.0.pow(pc / 12.0) } // C3..B3
-
-            val info = MediaCodec.BufferInfo()
-            var inputDone = false
-            var loops = 0
-            while (hopIdx < maxHops && loops < 1_600) {
-                loops++
-                if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(5_000)
-                    if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx)!!
-                        val n = extractor.readSampleData(inBuf, 0)
-                        if (n < 0) {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            codec.queueInputBuffer(inIdx, 0, n, extractor.sampleTime, 0)
-                            extractor.advance()
-                        }
+        decodeAnalysisAudio(context, uri, startUs = startMs * 1000L, canContinue = canContinue) { pcm, frames, sr, ch ->
+            val hopFrames = sr / 100
+            for (f in 0 until frames) {
+                val s = pcm[f * ch]
+                val sq = (s * s).toDouble()
+                accEnergy += sq
+                totalSq += sq
+                totalSamples++
+                // Accumulate DFT projection for chroma on sparse samples (every 16th frame)
+                if ((f and 15) == 0 && (hopIdx and 3) == 0) {
+                    val t = (totalSamples.toDouble() / sr)
+                    val w = 2.0 * PI * t
+                    val sd = s.toDouble()
+                    for (pc in 0 until 12) {
+                        chroma[pc] += abs(sd * cos(w * pitchFreqs[pc])) +
+                            abs(sd * cos(w * pitchFreqs[pc] * 2.0))
                     }
                 }
-                val outIdx = codec.dequeueOutputBuffer(info, 5_000)
-                if (outIdx >= 0) {
-                    val outBuf = codec.getOutputBuffer(outIdx)
-                    if (outBuf != null && info.size > 0) {
-                        outBuf.position(info.offset)
-                        outBuf.limit(info.offset + info.size)
-                        val enc = if (codec.outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                            codec.outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                        } else AndroidFormat.ENCODING_PCM_16BIT
-                        outBuf.order(ByteOrder.LITTLE_ENDIAN)
-                        val frames = when (enc) {
-                            AndroidFormat.ENCODING_PCM_FLOAT -> info.size / (4 * ch)
-                            else -> info.size / (2 * ch)
-                        }
-                        for (f in 0 until frames) {
-                            val s = when (enc) {
-                                AndroidFormat.ENCODING_PCM_FLOAT -> outBuf.getFloat(info.offset + f * ch * 4)
-                                else -> outBuf.getShort(info.offset + f * ch * 2) / 32768f
-                            }
-                            val sq = (s * s).toDouble()
-                            accEnergy += sq
-                            totalSq += sq
-                            totalSamples++
-                            // Accumulate DFT projection for chroma on sparse samples (every 16th frame)
-                            if ((f and 15) == 0 && (hopIdx and 3) == 0) {
-                                val t = (totalSamples.toDouble() / sr)
-                                val w = 2.0 * PI * t
-                                val sd = s.toDouble()
-                                for (pc in 0 until 12) {
-                                    chroma[pc] += abs(sd * cos(w * pitchFreqs[pc])) +
-                                        abs(sd * cos(w * pitchFreqs[pc] * 2.0))
-                                }
-                            }
-                            accFrames++
-                            if (accFrames >= hopFrames) {
-                                if (hopIdx < maxHops) {
-                                    energyEnv[hopIdx++] = sqrt(accEnergy / accFrames).toFloat()
-                                }
-                                accEnergy = 0.0
-                                accFrames = 0
-                            }
-                        }
+                accFrames++
+                if (accFrames >= hopFrames) {
+                    if (hopIdx < maxHops) {
+                        energyEnv[hopIdx++] = sqrt(accEnergy / accFrames).toFloat()
                     }
-                    codec.releaseOutputBuffer(outIdx, false)
-                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                    accEnergy = 0.0
+                    accFrames = 0
                 }
             }
-            if (hopIdx < 300) return null
-
-            val rms = sqrt((totalSq / totalSamples.coerceAtLeast(1)).coerceAtLeast(1e-8))
-            val rmsDb = (20.0 * log10(rms)).toFloat().coerceIn(-36f, 0f)
-
-            val flux = FloatArray(hopIdx)
-            for (i in 1 until hopIdx) {
-                val d = energyEnv[i] - energyEnv[i - 1]
-                if (d > 0f) flux[i] = d
-            }
-
-            val minLag = 33
-            val maxLag = 86
-            var bestLag = 50
-            var bestScore = -1.0
-            for (lag in minLag..maxLag) {
-                var sum = 0.0
-                val count = hopIdx - lag
-                var i = 0
-                while (i < count) {
-                    sum += flux[i] * flux[i + lag]
-                    i++
-                }
-                val norm = sum / count.coerceAtLeast(1)
-                val bpm = 6_000f / lag
-                val prior = 1.0 + 0.12 * kotlin.math.exp(-((bpm - 122f) * (bpm - 122f)) / (2f * 36f * 36f))
-                val score = norm * prior
-                if (score > bestScore) {
-                    bestScore = score
-                    bestLag = lag
-                }
-            }
-            var bpm = 6_000f / bestLag
-            while (bpm < 80f) bpm *= 2f
-            while (bpm > 168f) bpm *= 0.5f
-            val roundedBpm = kotlin.math.round(bpm * 10f) / 10f
-
-            // Estimate downbeat / Beat-1 phase offset modulo beat period (10 ms hops)
-            val beatPeriodHops = (6_000f / roundedBpm).toInt().coerceIn(25, 100)
-            var bestPhase = 0
-            var bestPhaseEnergy = -1.0
-            for (phase in 0 until beatPeriodHops) {
-                var e = 0.0
-                var k = phase
-                while (k < hopIdx) {
-                    e += flux[k]
-                    k += beatPeriodHops
-                }
-                if (e > bestPhaseEnergy) {
-                    bestPhaseEnergy = e
-                    bestPhase = phase
-                }
-            }
-            val firstBeatOffsetMs = bestPhase * 10L
-
-            val detectedKey = detectCamelotKey(chroma)
-            return TrackMixProfile(
-                bpm = roundedBpm,
-                key = detectedKey,
-                rmsDb = rmsDb,
-                firstBeatOffsetMs = firstBeatOffsetMs,
-            )
-        } finally {
-            runCatching { codec?.stop(); codec?.release() }
-            runCatching { extractor.release() }
+            hopIdx < maxHops
         }
+        if (!canContinue()) return null
+        if (hopIdx < 300) return null
+
+        val rms = sqrt((totalSq / totalSamples.coerceAtLeast(1)).coerceAtLeast(1e-8))
+        val rmsDb = (20.0 * log10(rms)).toFloat().coerceIn(-36f, 0f)
+
+        val flux = FloatArray(hopIdx)
+        for (i in 1 until hopIdx) {
+            val d = energyEnv[i] - energyEnv[i - 1]
+            if (d > 0f) flux[i] = d
+        }
+
+        val minLag = 33
+        val maxLag = 86
+        var bestLag = 50
+        var bestScore = -1.0
+        for (lag in minLag..maxLag) {
+            var sum = 0.0
+            val count = hopIdx - lag
+            var i = 0
+            while (i < count) {
+                sum += flux[i] * flux[i + lag]
+                i++
+            }
+            val norm = sum / count.coerceAtLeast(1)
+            val bpm = 6_000f / lag
+            val prior = 1.0 + 0.12 * kotlin.math.exp(-((bpm - 122f) * (bpm - 122f)) / (2f * 36f * 36f))
+            val score = norm * prior
+            if (score > bestScore) {
+                bestScore = score
+                bestLag = lag
+            }
+        }
+        var bpm = 6_000f / bestLag
+        while (bpm < 80f) bpm *= 2f
+        while (bpm > 168f) bpm *= 0.5f
+        val roundedBpm = kotlin.math.round(bpm * 10f) / 10f
+
+        // Estimate downbeat / Beat-1 phase offset modulo beat period (10 ms hops)
+        val beatPeriodHops = (6_000f / roundedBpm).toInt().coerceIn(25, 100)
+        var bestPhase = 0
+        var bestPhaseEnergy = -1.0
+        for (phase in 0 until beatPeriodHops) {
+            var e = 0.0
+            var k = phase
+            while (k < hopIdx) {
+                e += flux[k]
+                k += beatPeriodHops
+            }
+            if (e > bestPhaseEnergy) {
+                bestPhaseEnergy = e
+                bestPhase = phase
+            }
+        }
+        val firstBeatOffsetMs = bestPhase * 10L
+
+        val detectedKey = detectCamelotKey(chroma)
+        return TrackMixProfile(
+            bpm = roundedBpm,
+            key = detectedKey,
+            rmsDb = rmsDb,
+            firstBeatOffsetMs = firstBeatOffsetMs,
+        )
     }
 
     private fun detectCamelotKey(chroma: DoubleArray): CamelotKey? {

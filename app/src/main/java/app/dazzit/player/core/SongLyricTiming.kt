@@ -1,6 +1,7 @@
 package app.dazzit.player.core
 
 import android.content.Context
+import android.net.Uri
 import android.os.PowerManager
 import android.os.SystemClock
 import app.dazzit.player.hardware.LyricWord
@@ -16,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import uniffi.dazzit_core.LyricPcmScan
 import uniffi.dazzit_core.SongTiming
 import uniffi.dazzit_core.TimingBudget
 import uniffi.dazzit_core.TimingSource
@@ -91,6 +93,29 @@ internal object SongLyricTiming {
         112 + line.words.sumOf { 128 + it.text.length * 2 }
     }
 
+    private fun analyze(
+        context: Context, uri: Uri, track: LibraryTrack, inputs: List<TimingSource>, budget: TimingBudget,
+    ): SongTiming? {
+        if (!budget.canContinue()) return null
+        if (track.videoId == null && track.codec.isLossless()) {
+            return context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
+                analyzeLyricTiming(fd.detachFd(), inputs, budget)
+            }
+        }
+        if (track.codec.isDsd()) return null
+        val scan = LyricPcmScan(inputs)
+        try {
+            val blocks = LyricPcmBlocks(scan::pushPcm)
+            val complete = decodeAnalysisAudio(
+                context, uri, softwareOnly = true, canContinue = budget::canContinue, consume = blocks::accept,
+            )
+            if (!complete || !budget.canContinue() || !blocks.finish()) return null
+            return scan.finish(budget)
+        } finally {
+            scan.close()
+        }
+    }
+
     suspend fun refine(
         context: Context, songs: SongCache, track: LibraryTrack, original: TrackLyrics,
         state: () -> DazzitUiState,
@@ -115,7 +140,7 @@ internal object SongLyricTiming {
                     val st = state()
                     if (!job.isActive || st.activeTrack?.id != track.id || st.activeTrack?.uri != track.uri ||
                         st.settings.deepPerformanceMode ||
-                        !st.settings.smartLyricSyncEnabled || !st.settings.lyricsBehavior.audioTiming ||
+                        !st.settings.smartLyricSyncEnabled ||
                         !ready(st) || st.streamUnderruns > before.streamUnderruns ||
                         st.outputUnderruns > before.outputUnderruns) return false
                     val now = SystemClock.elapsedRealtime()
@@ -153,9 +178,7 @@ internal object SongLyricTiming {
                         TimingSourceLine(line.text, line.timeMs, line.endMs, line.words.map { it.timeMs })
                     }, lyrics.online)
                 }
-                context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
-                    analyzeLyricTiming(fd.detachFd(), inputs, budget)
-                }?.also { answer ->
+                analyze(context, uri, track, inputs, budget)?.also { answer ->
                     cache[key] = answer
                     while (cache.size > 24 || cache.values.sumOf(::bytes) > 2_000_000) cache.remove(cache.keys.first())
                 }

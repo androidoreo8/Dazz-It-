@@ -83,7 +83,6 @@ data class LyricsBehaviorConfig(
     val progressiveLineFade: Boolean = true,
     val singleLineOnly: Boolean = false,
     val blurInactiveLines: Boolean = true,
-    val audioTiming: Boolean = false,
 ) {
     /**
      * Applies a primary [LyricsBehaviorMode] preset while syncing its defining flags so

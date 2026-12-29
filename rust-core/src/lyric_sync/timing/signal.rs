@@ -18,7 +18,7 @@ pub(super) struct Frame {
     harmonic: f32,
 }
 
-pub(super) struct Scanner {
+pub(crate) struct Scanner {
     fft: Arc<dyn Fft<f32>>,
     scratch: Vec<Complex32>,
     window: [f32; N],
@@ -54,6 +54,21 @@ impl Scanner {
             pos: 0,
             frames: Vec::new(),
         }
+    }
+
+    pub(crate) fn push_stereo_bytes(&mut self, pcm: &[u8]) -> bool {
+        if pcm.is_empty() || pcm.len() > 8192 || pcm.len() & 3 != 0 {
+            return false;
+        }
+        let mut samples = [0f32; N * 2];
+        for bytes in pcm.chunks(N * 4) {
+            let block = &mut samples[..bytes.len() / 2];
+            for (dst, src) in block.iter_mut().zip(bytes.as_chunks::<2>().0) {
+                *dst = i16::from_le_bytes(*src) as f32 / 32768.;
+            }
+            if !self.push(8000, 2, block) {return false;}
+        }
+        true
     }
 
     // Integrate before decimating. Keep fractional phase across packet boundaries.
@@ -123,7 +138,12 @@ impl Scanner {
         self.frames.push(f);
     }
 
-    pub fn finish(self) -> Option<Analysis> {
+    #[cfg(test)]
+    pub(super) fn finish(self) -> Option<Analysis> {
+        self.finish_while(&|| true)
+    }
+
+    pub(super) fn finish_while(self, alive: &dyn Fn() -> bool) -> Option<Analysis> {
         let mut frames = self.frames;
         if frames.len() < 75 {
             return None;
@@ -169,7 +189,7 @@ impl Scanner {
             return None;
         }
         let beat_confidence = grid(&mut frames);
-        repeats(&mut frames);
+        repeats(&mut frames, alive)?;
         Some(Analysis {
             frames,
             sung,
@@ -225,9 +245,11 @@ fn grid(frames: &mut [Frame]) -> f32 {
 // Diagonals in chroma self-similarity (Foote, "Visualizing Music and
 // Audio Using Self-Similarity", ACM Multimedia 1999). Four successive
 // one-second blocks, excluding neighbours and static chords. No NxN matrix.
-fn repeats(frames: &mut [Frame]) {
+fn repeats(frames: &mut [Frame], alive: &dyn Fn() -> bool) -> Option<()> {
     let blocks: Vec<_> = frames
-        .chunks_exact(25)
+        .as_chunks::<25>()
+        .0
+        .iter()
         .map(|chunk| {
             let mut x = [0f32; 12];
             for f in chunk {
@@ -247,6 +269,7 @@ fn repeats(frames: &mut [Frame]) {
             .sum::<f32>()
     };
     for i in 0..blocks.len().saturating_sub(3) {
+        if i.is_multiple_of(8) && !alive() {return None;}
         if (1..4).all(|k| dot(i, i + k) > 0.985) {
             continue;
         }
@@ -261,4 +284,5 @@ fn repeats(frames: &mut [Frame]) {
             }
         }
     }
+    Some(())
 }

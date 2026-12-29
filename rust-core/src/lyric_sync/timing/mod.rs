@@ -6,7 +6,8 @@ mod signal;
 mod tests;
 
 use crate::api::{LineEstimate, SongTiming, TimingBudget, TimingSource};
-use signal::{Analysis, Scanner, MS};
+pub(crate) use signal::Scanner;
+use signal::{Analysis, MS};
 use symphonia::core::io::MediaSourceStream;
 
 fn source(fd: i32) -> Option<MediaSourceStream> {
@@ -29,6 +30,20 @@ fn source(fd: i32) -> Option<MediaSourceStream> {
 
 pub fn analyze(fd: i32, sources: &[TimingSource], budget: &dyn TimingBudget) -> Option<SongTiming> {
     let input = source(fd)?;
+    let mut scanner = Scanner::new();
+    let mut packets = 0;
+    let stopped = crate::mix_cues::visit_audio(input, 200000, |rate, channels, samples| {
+        packets += 1;
+        (packets % 4 == 1 && !budget.can_continue()) || !scanner.push(rate, channels, samples)
+    })?;
+    if stopped || !budget.can_continue() {
+        return None;
+    }
+    finish(scanner, sources, budget)
+}
+
+pub(crate) fn finish(scanner: Scanner, sources: &[TimingSource], budget: &dyn TimingBudget) -> Option<SongTiming> {
+    if !budget.can_continue() {return None;}
     if !(1..=3).contains(&sources.len())
         || sources.iter().any(|s| {
             !(1..=512).contains(&s.lines.len())
@@ -45,25 +60,14 @@ pub fn analyze(fd: i32, sources: &[TimingSource], budget: &dyn TimingBudget) -> 
     {
         return None;
     }
-    let mut scanner = Scanner::new();
-    let mut packets = 0;
-    let stopped = crate::mix_cues::visit_audio(input, 200000, |rate, channels, samples| {
-        packets += 1;
-        (packets % 12 == 1 && !budget.can_continue()) || !scanner.push(rate, channels, samples)
-    })?;
-    if stopped || !budget.can_continue() {
-        return None;
-    }
-    let a = scanner.finish()?;
+    let alive = || budget.can_continue();
+    let a = scanner.finish_while(&alive)?;
     let mut first = None;
     for (i, s) in sources.iter().enumerate() {
         if !budget.can_continue() {
             return None;
         }
-        if i > 0 && check::check(&a, &s.lines).score < 0.55 {
-            continue;
-        }
-        let Some(mut result) = estimate(&a, s) else {
+        let Some(mut result) = estimate_while(&a, s, i > 0, &alive) else {
             continue;
         };
         result.candidate = i as i32;
@@ -82,12 +86,19 @@ pub fn analyze(fd: i32, sources: &[TimingSource], budget: &dyn TimingBudget) -> 
     first
 }
 
+#[cfg(test)]
 fn estimate(a: &Analysis, s: &TimingSource) -> Option<SongTiming> {
+    estimate_while(a, s, false, &|| true)
+}
+
+fn estimate_while(a: &Analysis, s: &TimingSource, alternative: bool, alive: &dyn Fn() -> bool) -> Option<SongTiming> {
     let mut out = SongTiming::default();
     if s.lines.iter().all(|l| l.start_ms.is_none()) {
-        out.lines = align::plain(a, &s.lines)?;
+        if alternative {return None;}
+        out.lines = align::plain(a, &s.lines, alive)?;
     } else {
-        let fit = check::check(a, &s.lines);
+        let fit = check::check_while(a, &s.lines, alive);
+        if !alive() || (alternative && fit.score < 0.55) {return None;}
         out.wrong_version = fit.wrong;
         if fit.wrong {
             return Some(out);
@@ -121,7 +132,8 @@ fn estimate(a: &Analysis, s: &TimingSource) -> Option<SongTiming> {
             });
         }
     }
-    for line in &mut out.lines {
+    for (i, line) in out.lines.iter_mut().enumerate() {
+        if i.is_multiple_of(4) && !alive() {return None;}
         let l = &s.lines[line.index as usize];
         if l.word_starts.is_empty() {
             align::words(a, line, &l.text);

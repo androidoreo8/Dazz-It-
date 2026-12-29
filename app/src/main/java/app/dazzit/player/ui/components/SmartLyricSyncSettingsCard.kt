@@ -60,8 +60,6 @@ fun SmartLyricSyncSettingsCard(
     selectedModelIds: Set<String>,
     downloadStates: Map<String, SmartLyricDownloadState>,
     onToggleEnabled: (Boolean) -> Unit,
-    audioTiming: Boolean = false,
-    onAudioTiming: (Boolean) -> Unit = {},
     onToggleModel: (SmartLyricModelInfo, Boolean) -> Unit,
     onDownloadModel: (SmartLyricModelInfo) -> Unit = {},
     onImportLocalModel: (SmartLyricModelInfo, android.net.Uri) -> Unit = { _, _ -> },
@@ -103,7 +101,7 @@ fun SmartLyricSyncSettingsCard(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Estimate when plain lyrics should scroll.",
+                        text = "Use saved audio to estimate lines and words or check online timing.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -115,15 +113,6 @@ fun SmartLyricSyncSettingsCard(
                 )
             }
 
-            if (enabled) {
-                app.dazzit.player.ui.hig.HigToggleRow(
-                    title = "Use song audio",
-                    subtitle = "Use saved audio to estimate lines and words or check online timing.",
-                    checked = audioTiming,
-                    onCheckedChange = onAudioTiming,
-                    modifier = Modifier.testTag("smart_lyric_audio_timing"),
-                )
-            }
             val showBody = SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE && (enabled || selectedModelIds.isNotEmpty())
             AnimatedVisibility(
                 visible = showBody,

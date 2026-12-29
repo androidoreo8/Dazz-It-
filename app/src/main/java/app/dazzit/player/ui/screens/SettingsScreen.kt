@@ -1007,8 +1007,6 @@ fun SettingsScreen(
                                                     selectedModelIds = settings.smartLyricEnabledModels,
                                                     downloadStates = smartLyricStates,
                                                     onToggleEnabled = onSetSmartLyricSyncEnabled,
-                                                    audioTiming = settings.lyricsBehavior.audioTiming,
-                                                    onAudioTiming = { onSetLyricsBehavior(settings.lyricsBehavior.copy(audioTiming = it)) },
                                                     onToggleModel = { info, checked -> onToggleSmartLyricModel(info.modelId, checked) },
                                                     onDownloadModel = onDownloadSmartLyricModel,
                                                     onImportLocalModel = onImportSmartLyricModel,

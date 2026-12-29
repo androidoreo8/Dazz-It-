@@ -12,7 +12,7 @@ fn song(length: usize, bursts: &[(usize, usize, usize)], side: bool) -> Option<A
             .find(|&&(start, len, _)| (start..start + len).contains(&t))
             .map(|b| b.2)
             .unwrap_or(0);
-        for (i, pair) in pcm.chunks_exact_mut(2).enumerate() {
+        for (i, pair) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
             let phase = std::f32::consts::TAU * i as f32 / 320.;
             let p = phase * pitch as f32;
             let voice = 0.5 * p.sin() + 0.22 * (2. * p).sin() + 0.16 * (3. * p).sin();
@@ -215,4 +215,25 @@ fn long_track_drift_requires_consistent_thirds() {
 fn unsupported_pacing_keeps_the_original_estimate() {
     let a = song(350, &[(25, 300, 9)], false).unwrap();
     assert!(estimate(&a, &source_lines(&["go"])).is_none());
+}
+
+#[test]
+fn streamed_stereo_s16_keeps_packet_timing_and_rejects_partial_frames() {
+    let mut scan = Scanner::new();
+    assert!(!scan.push_stereo_bytes(&[1,2,3]));
+    assert!(!scan.push_stereo_bytes(&[0; 8196]));
+    let mut bytes = Vec::new();
+    for t in 0..100 {
+        for i in 0..320 {
+            let p = std::f32::consts::TAU * i as f32 / 40.;
+            let sample = if (25..55).contains(&t) {
+                (16000. * p.sin() + 7000. * (2. * p).sin()) as i16
+            } else {0};
+            bytes.extend(sample.to_le_bytes());
+            bytes.extend(sample.to_le_bytes());
+        }
+    }
+    for chunk in bytes.chunks(4096) {assert!(scan.push_stereo_bytes(chunk));}
+    let analysis = scan.finish().unwrap();
+    assert_eq!(analysis.gaps,[0..25,55..100]);
 }

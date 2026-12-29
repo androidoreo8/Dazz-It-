@@ -9,7 +9,12 @@ pub(super) struct Fit {
     pub score: f32,
 }
 
+#[cfg(test)]
 pub(super) fn check(a: &Analysis, lines: &[TimingSourceLine]) -> Fit {
+    check_while(a, lines, &|| true)
+}
+
+pub(super) fn check_while(a: &Analysis, lines: &[TimingSourceLine], alive: &dyn Fn() -> bool) -> Fit {
     let mut anchors: Vec<_> = lines
         .iter()
         .filter(|l| l.text.chars().any(char::is_alphanumeric))
@@ -60,18 +65,19 @@ pub(super) fn check(a: &Analysis, lines: &[TimingSourceLine]) -> Fit {
             0.72 * s + 0.28 * score(&words, shift, ppm)
         }
     };
-    let offsets = || (-5000..=5000).step_by(MS as usize);
+    let offsets = || (-5000..=5000).step_by(MS as usize).enumerate()
+        .take_while(|(i,_)| !i.is_multiple_of(16) || alive()).map(|(_,d)| d);
     let peaks = |times: &[i64]| {
         offsets()
             .map(|d| (d, score(times, d, 0)))
             .max_by(|x, y| x.1.total_cmp(&y.1))
-            .unwrap()
+            .unwrap_or_default()
     };
     let zero = combined(0, 0);
     let (mut best, mut quality) = offsets()
         .map(|d| (d, combined(d, 0)))
         .max_by(|x, y| x.1.total_cmp(&y.1))
-        .unwrap();
+        .unwrap_or_default();
     let mut drift = 0;
     let mut incompatible = false;
     let mut consistent = true;

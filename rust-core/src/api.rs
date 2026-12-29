@@ -2070,3 +2070,37 @@ pub fn analyze_lyric_timing(
 ) -> Option<SongTiming> {
     crate::lyric_sync::timing::analyze(fd, &sources, budget.as_ref())
 }
+
+/// Analysis-only stream for Android's software codecs. Holds feature frames,
+/// never the entire decoded song. Dropping an unfinished scan discards it.
+#[derive(uniffi::Object)]
+pub struct LyricPcmScan {
+    sources: Vec<TimingSource>,
+    inner: Mutex<Option<crate::lyric_sync::timing::Scanner>>,
+}
+
+#[uniffi::export]
+impl LyricPcmScan {
+    #[uniffi::constructor]
+    pub fn new(sources: Vec<TimingSource>) -> Self {
+        Self {
+            sources,
+            inner: Mutex::new(Some(crate::lyric_sync::timing::Scanner::new())),
+        }
+    }
+
+    /// Interleaved stereo S16LE, 8 kHz. Reject partial frames and oversized blocks.
+    pub fn push_pcm(&self, pcm: Vec<u8>) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.as_mut().is_some_and(|s| s.push_stereo_bytes(&pcm)) {
+            return true;
+        }
+        *inner = None;
+        false
+    }
+
+    pub fn finish(&self, budget: Box<dyn TimingBudget>) -> Option<SongTiming> {
+        let scanner = self.inner.lock().unwrap().take()?;
+        crate::lyric_sync::timing::finish(scanner, &self.sources, budget.as_ref())
+    }
+}

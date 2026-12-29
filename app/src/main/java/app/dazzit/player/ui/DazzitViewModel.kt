@@ -3655,7 +3655,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         // Ignore position ticks and our own display-only updates. A new source
         // (including real word timing) immediately cancels the previous scan.
         fun raw(st: DazzitUiState) = st.activeLyrics?.originalTiming ?: st.activeLyrics
-        fun audio(st: DazzitUiState) = st.settings.lyricsBehavior.audioTiming && !st.settings.deepPerformanceMode
+        fun audio(st: DazzitUiState) = !st.settings.deepPerformanceMode
         _uiState.distinctUntilChanged { old, next ->
             sameSong(old.activeTrack, next.activeTrack) && raw(old) === raw(next) &&
                 old.settings.smartLyricSyncEnabled == next.settings.smartLyricSyncEnabled && audio(old) == audio(next)
