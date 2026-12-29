@@ -23,8 +23,8 @@ class BatteryAndPowerPolicyTest {
         AudioFormat(48_000, 16, 2), 300_000L, 128, videoId = "a")
 
     @After fun restore() {
-        AppPowerPolicy.update { original }
         LiveAudioTelemetryBus.resetAll()
+        AppPowerPolicy.update { original }
     }
 
     @Test fun foregroundHomeBackgroundAndDarkLockscreen() {

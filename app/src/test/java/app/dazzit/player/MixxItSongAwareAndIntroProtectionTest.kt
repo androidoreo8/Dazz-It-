@@ -27,8 +27,13 @@ import app.dazzit.player.hardware.planTransition
 import app.dazzit.player.hardware.quietTailReady
 import org.junit.Assert.*
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.math.abs
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class MixxItSongAwareAndIntroProtectionTest {
     private val groove = TrackMixProfile(
         140f, CamelotKey(3, 'B'), trimStartMs = 110, introSilenceVerified = true,

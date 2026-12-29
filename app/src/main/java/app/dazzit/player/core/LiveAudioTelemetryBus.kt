@@ -299,6 +299,7 @@ object LiveAudioTelemetryBus {
      * Full reset for deterministic unit testing.
      */
     fun resetAll() {
+        AppPowerPolicy.update { it.copy(appVisible = true, screenInteractive = true) }
         lastReadNanos = System.nanoTime()
         markIdle()
         resetClips()
