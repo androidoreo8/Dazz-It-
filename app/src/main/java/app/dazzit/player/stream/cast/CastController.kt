@@ -721,7 +721,7 @@ internal class CastController(
                 ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "dazzit_cast")
                 ?.apply { setReferenceCounted(false) }
                 ?.also { wifiLock = it }
-            if (lock != null && !lock.isHeld) lock.acquire(WIFI_LOCK_TIMEOUT_MS)
+            if (lock != null && !lock.isHeld) lock.acquire()
         }
     }
 
@@ -734,6 +734,5 @@ internal class CastController(
         const val SETTLE_MS = 1_500L
         const val END_WINDOW_MS = 4_000L
         const val MAX_FAILURES = 5
-        const val WIFI_LOCK_TIMEOUT_MS = 10L * 60L * 1000L
     }
 }

@@ -27,7 +27,7 @@ internal class PlaybackLease(context: Context?, boost: Boolean) : Closeable {
         val kind = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifi?.createWifiLock(kind, "DazzIt:Playback")?.apply {
             setReferenceCounted(false)
-            acquire(WIFI_LOCK_TIMEOUT_MS)
+            acquire()
         }
     }.getOrNull()
     private val releaseGuard = LeaseReleaseGuard {
@@ -41,10 +41,5 @@ internal class PlaybackLease(context: Context?, boost: Boolean) : Closeable {
 
     override fun close() {
         releaseGuard.close()
-    }
-
-    private companion object {
-        // A leaked lock can never outlive this timeout; close() normally releases it at once.
-        const val WIFI_LOCK_TIMEOUT_MS = 60L * 60L * 1000L
     }
 }

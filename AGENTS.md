@@ -45,7 +45,8 @@ Translate Apple fluid-interface and HIG principles (`.agents/skills/apple-design
 
 ### 1. Protected Boundaries (Do Not Touch)
 - **Audio & fidelity core:** Never modify `rust-core/`, `OutputStatus` fidelity logic (`rust-core/src/fidelity.rs`, `core/`), or audio engines (`hardware/`, `stream/`) for UI polish.
-- **Mechanical & gameplay rules:** Never alter Open Reel unmounted swipe-pause rules (`OpenReelNowPlayingScreen.kt`, `CassetteNowPlayingScreen.kt`) or `dazu!` / `dazhu` rhythm engines and visualizers.
+- **Mechanical & gameplay rules:** Never alter Open Reel unmounted swipe-pause rules (`OpenReelNowPlayingScreen.kt`, `CassetteNowPlayingScreen.kt`) or `dazu!` / `dazhu` rhythm engines and visualizers. **Rust-migration exemption:** pure `dazu!` / `dazhu` beatmap, storyboard, and rhythm-timing parsers/math *may* be migrated into `rust-core/` as long as gameplay rules, hit windows, scoring, and visual layouts stay identical.
+- **Rust-first portable core:** Keep Kotlin as thin as practical (UI, Compose, widgets, and Android OS APIs only). Audio, DSP, MixxIt!, audio-aware lyrics, analysis, queue, library, metadata, playlists, and protocol/server/network logic belong in `rust-core/` over UniFFI for Android/iOS/desktop portability.
 - **Player & Library layouts:** Preserve the visual layouts and tactile decks of all Now Playing UIs (`*NowPlaying*.kt`, `AnalogPlayerChrome.kt`, `NowPlayingComponents.kt`, `PortableWalkmanCassetteView.kt`) and custom Library view renderers (`LibraryArcViews`, `LibrarySpatialViews`, `LibraryWall3DView`, `LibraryCoverFlowView`, `LibraryCardVisuals`, `SpatialCovers`). Refer to `docs/HIG-AUDIT.md` for the full protected file list.
 
 ### 2. Compose Physics & Gesture Mapping (Feel Over Redesign)
