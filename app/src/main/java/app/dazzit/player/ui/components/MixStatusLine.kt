@@ -24,9 +24,12 @@ internal val AutomixStatus.showTransition: Boolean
 private val AutomixStatus.mixName: String
     get() = when (preset) {
         DixxitPreset.FILTER_RIDE -> "filter mix"
-        DixxitPreset.CLUB_BASS_SWAP -> "bass swap"
-        DixxitPreset.ECHO_DROP -> "echo drop"
-        DixxitPreset.SMOOTH_BLEND, DixxitPreset.CUSTOM -> "mixing"
+        DixxitPreset.CLUB_BASS_SWAP -> "bass trade"
+        DixxitPreset.SMOOTH_BLEND -> "mixing"
+        DixxitPreset.CUSTOM -> "custom mix"
+        DixxitPreset.ECHO_DROP, DixxitPreset.CLEAN_HANDOFF, DixxitPreset.TAIL_GLIDE,
+        DixxitPreset.HARMONIC_BLEND, DixxitPreset.ENERGY_LIFT, DixxitPreset.VOCAL_POCKET ->
+            preset.label.lowercase(Locale.ROOT)
     }
 
 /** What the mixer is doing now, in one short line. Null when there is nothing true to say. */
@@ -38,7 +41,8 @@ internal fun AutomixStatus.mixNotice(positionMs: Long = 0L): String? {
     val detail = when {
         inMix -> {
             val left = mixLengthMs?.let { ((it * (1f - progress.coerceIn(0f, 1f))) / 1000f).roundToInt() }
-            if (left != null && left > 0) "crossfading · $left s left" else "crossfading"
+            val phase = phaseLabel.ifBlank { if (preset == DixxitPreset.SMOOTH_BLEND) "crossfading" else mixName }
+            if (left != null && left > 0) "$phase · $left s left" else phase
         }
         phaseLabel == "Mix Skipped (Native Rate)" -> "skipped · keeps native rate"
         nextAnalyzing -> listOfNotNull(from?.let { "$it BPM" }, "next: analyzing…").joinToString(" · ")

@@ -5,53 +5,181 @@ use crate::decode::DecodeSession;
 pub struct MixEdges {
     pub trim_start_ms: u64,
     pub trim_end_ms: u64,
+    pub intro_immediate: bool,
+    pub intro_silence_verified: bool,
+    pub intro_attack_sharpness: f32,
+    pub intro_bass_ratio: f32,
+    pub outro_bass_ratio: f32,
+    pub intro_vocal_density: f32,
+    pub outro_vocal_density: f32,
+    pub intro_rhythm_density: f32,
+    pub outro_rhythm_density: f32,
+    pub intro_brightness: f32,
+    pub outro_brightness: f32,
+    pub outro_fade_slope: f32,
+    pub intro_rms_db: f32,
+    pub outro_rms_db: f32,
+    pub intro_sustained: bool,
 }
 
 fn audible(samples: &[f32]) -> bool {
     // A peak guard protects quiet, short transients inside a 10 ms window.
     let energy: f32 = samples.iter().map(|v| v * v).sum();
-    energy > 1e-7 * samples.len() as f32 || samples.iter().any(|v| v.abs() > 0.003)
+    energy > 1e-7 * samples.len() as f32 || samples.iter().any(|v| v.abs() >= 0.002)
+}
+
+#[derive(Default)]
+struct Edge {
+    first: Option<u64>,
+    last: u64,
+    low: f32,
+    mid: f32,
+    energy: f64,
+    bass: f64,
+    center: f64,
+    high: f64,
+    frames: usize,
+    attack: f32,
+    levels: Vec<f32>,
+    onsets: usize,
+    last_onset: usize,
+}
+
+impl Edge {
+    fn push(&mut self, block: &[f32], channels: usize, rate: f32, start: u64, end: u64) {
+        let active = audible(block);
+        if active {
+            self.first.get_or_insert(start);
+            self.last = end;
+        }
+        if self.first.is_none() {
+            return;
+        }
+        let bass_alpha = 1.0 - (-std::f32::consts::TAU * 160.0 / rate).exp();
+        let mid_alpha = 1.0 - (-std::f32::consts::TAU * 3400.0 / rate).exp();
+        let mut power = 0.0;
+        for frame in block.chunks_exact(channels) {
+            let l = frame[0];
+            let r = frame[channels - 1];
+            let x = (l + r) * 0.5;
+            self.low += bass_alpha * (x - self.low);
+            self.mid += mid_alpha * (x - self.mid);
+            power += (l * l + r * r) * 0.5;
+            self.bass += f64::from(self.low * self.low);
+            self.center += f64::from((self.mid - self.low).powi(2));
+            self.high += f64::from((x - self.mid).powi(2));
+        }
+        let frames = block.len() / channels;
+        self.frames += frames;
+        self.energy += f64::from(power);
+        let rms = (power / frames.max(1) as f32).sqrt();
+        let prev = self.levels.last().copied().unwrap_or_default();
+        let rise = (rms - prev).max(0.0);
+        let n = self.levels.len();
+        if n < 10 {
+            self.attack = self.attack.max(rise);
+        }
+        if rise > 0.005 + prev * 0.45 && n >= self.last_onset + 9 {
+            self.onsets += 1;
+            self.last_onset = n;
+        }
+        self.levels.push(rms);
+    }
+
+    fn ratio(&self, energy: f64) -> f32 {
+        (energy / self.energy.max(1e-12)).clamp(0.0, 1.0) as f32
+    }
+
+    fn db(&self) -> f32 {
+        (10.0 * (self.energy / self.frames.max(1) as f64).max(1e-10).log10()) as f32
+    }
+
+    fn rhythm(&self) -> f32 {
+        (self.onsets as f32 * 20.0 / self.levels.len().max(100) as f32).min(1.0)
+    }
+
+    fn sustained(&self) -> bool {
+        self.levels.len() >= 300 && self.levels[..300].iter().all(|&v| v > 0.002)
+    }
+
+    fn fade(&self) -> f32 {
+        let n = self.levels.len();
+        if n < 100 {
+            return 0.0;
+        }
+        let width = n / 4;
+        let head: f32 = self.levels[..width].iter().sum();
+        let tail: f32 = self.levels[n - width..].iter().sum();
+        (1.0 - tail / head.max(1e-6)).clamp(0.0, 1.0)
+    }
+}
+
+fn describe(intro: Edge, outro: Edge, duration: u64) -> MixEdges {
+    let start = intro.first.unwrap_or_default();
+    MixEdges {
+        trim_start_ms: start.saturating_sub(50),
+        trim_end_ms: if outro.last > start + 1000 {
+            (outro.last + 80).min(duration)
+        } else {
+            0
+        },
+        intro_immediate: intro.first.is_some() && start <= 50,
+        intro_silence_verified: intro.first.is_some(),
+        intro_attack_sharpness: (intro.attack * 6.0).min(1.0),
+        intro_bass_ratio: intro.ratio(intro.bass),
+        outro_bass_ratio: outro.ratio(outro.bass),
+        intro_vocal_density: intro.ratio(intro.center),
+        outro_vocal_density: outro.ratio(outro.center),
+        intro_rhythm_density: intro.rhythm(),
+        outro_rhythm_density: outro.rhythm(),
+        intro_brightness: intro.ratio(intro.high),
+        outro_brightness: outro.ratio(outro.high),
+        outro_fade_slope: outro.fade(),
+        intro_rms_db: intro.db(),
+        outro_rms_db: outro.db(),
+        intro_sustained: intro.sustained(),
+    }
 }
 
 fn scan(session: &mut DecodeSession) -> Option<MixEdges> {
     let format = session.format();
     let duration = format.duration_ms?;
     let hop = (format.sample_rate as usize / 100).max(1);
-    let mut start = None;
-    while session.position_ms() < duration.min(25_000) {
-        let t = session.position_ms();
-        let block = session.read_f32(hop).ok()?;
-        if block.is_empty() {
-            break;
-        }
-        if audible(&block) {
-            start = Some(t.saturating_sub(40));
-            break;
-        }
-    }
-    let start = start?;
-    let target = duration.saturating_sub(30_000);
-    if target > session.position_ms() {
-        let actual = session.seek_ms(target).ok()?;
-        if actual.abs_diff(target) > 2_000 {
-            return None;
-        }
-    }
-    let mut end = None;
+    let channels = usize::from(format.channels);
+    let rate = format.sample_rate as f32;
+    let target = duration.saturating_sub(14_000);
+    let mut intro = Edge::default();
+    let mut outro = Edge::default();
+    let mut sought = false;
     while session.position_ms() < duration {
+        let t = session.position_ms();
+        if !sought && t >= 12_000 && t < target {
+            sought = true;
+            let Ok(actual) = session.seek_ms(target) else {
+                break;
+            };
+            if actual.abs_diff(target) > 2000 {
+                break;
+            }
+            continue;
+        }
         let block = session.read_f32(hop).ok()?;
         if block.is_empty() {
             break;
         }
-        if audible(&block) {
-            end = Some(session.position_ms());
+        let end = session.position_ms();
+        if t < 12_000 {
+            intro.push(&block, channels, rate, t, end);
+        }
+        if t >= target {
+            outro.push(&block, channels, rate, t, end);
         }
     }
-    let end = end?.saturating_add(80).min(duration);
-    (end > start + 1000).then_some(MixEdges {
-        trim_start_ms: start,
-        trim_end_ms: end,
-    })
+    let mut edges = describe(intro, outro, duration);
+    if session.position_ms().saturating_add(20) < duration {
+        edges.trim_end_ms = 0;
+    }
+    Some(edges)
 }
 
 /// Takes ownership of an independently opened file descriptor.
@@ -62,6 +190,35 @@ pub fn analyze_mix_edges(fd: i32) -> Option<MixEdges> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn verified_zero_is_distinct_from_an_unknown_or_padded_start() {
+        let mut intro = Edge::default();
+        let mut outro = Edge::default();
+        for i in 0..400 {
+            let level = if i < 10 { 0.0 } else { 0.1 };
+            intro.push(&[level; 80], 1, 8000.0, i * 10, i * 10 + 10);
+            outro.push(
+                &[0.2 - i as f32 * 0.0005; 80],
+                1,
+                8000.0,
+                i * 10,
+                i * 10 + 10,
+            );
+        }
+        let edges = describe(intro, outro, 4000);
+        assert_eq!(edges.trim_start_ms, 50);
+        assert!(edges.intro_silence_verified && !edges.intro_immediate);
+        assert!(edges.intro_bass_ratio > 0.9 && edges.intro_sustained);
+        assert!(edges.outro_fade_slope > 0.7);
+        assert!((edges.intro_rms_db + 20.0).abs() < 0.1);
+        let mut immediate = Edge::default();
+        immediate.push(&[0.003; 80], 1, 8000.0, 0, 10);
+        let edges = describe(immediate, Edge::default(), 4000);
+        assert!(edges.intro_immediate && edges.intro_silence_verified);
+        assert_eq!(edges.trim_start_ms, 0);
+        assert!(!describe(Edge::default(), Edge::default(), 4000).intro_silence_verified);
+    }
+
     #[test]
     fn preserves_transients_but_rejects_the_noise_floor() {
         let mut block = [0.00001; 960];

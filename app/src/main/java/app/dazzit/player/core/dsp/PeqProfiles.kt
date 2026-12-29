@@ -11,7 +11,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import kotlinx.serialization.json.putJsonArray
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -37,11 +36,35 @@ object PeqProfiles {
         val filters = profile as? JsonArray
             ?: (obj?.get("filters") ?: obj?.get("bands")) as? JsonArray
             ?: invalid("Expected a filters or bands array")
-        if (filters.size !in 1..PeqEngine.MAX_BANDS) invalid("Expected 1 to ${PeqEngine.MAX_BANDS} filters")
         val preamp = obj?.number("preamp", "preampDb", "preamp_db") ?: 0f
         if (abs(preamp) > PeqEngine.MAX_ABS_GAIN_DB) invalid("Preamp out of range")
-        val bands = filters.mapIndexed { index, entry ->
-            val where = "Filter ${index + 1}"
+        val dual = when (obj?.field("dualChannel")?.lowercase()) {
+            null, "false" -> false
+            "true" -> true
+            else -> invalid("Invalid dualChannel")
+        }
+        val leftTrim = PeqPreset.trimDb(obj?.number("leftTrimDb") ?: 0f)
+        val rightTrim = PeqPreset.trimDb(obj?.number("rightTrimDb") ?: 0f)
+        val right = obj?.get("rightBands")?.let {
+            parseBands(it as? JsonArray ?: invalid("Expected a rightBands array"), "Right filter")
+        }.orEmpty()
+        if (filters.isEmpty() && !dual && leftTrim == 0f && rightTrim == 0f) invalid("Expected filters")
+        val embeddedName = obj?.field("name") ?: wrapper?.field("name")
+        return PeqPreset(
+            name = name.trim().ifBlank { embeddedName?.ifBlank { label } ?: label },
+            preampDb = preamp,
+            bands = parseBands(filters, "Filter"),
+            dualChannel = dual,
+            rightBands = right,
+            leftTrimDb = leftTrim,
+            rightTrimDb = rightTrim,
+        )
+    }
+
+    private fun parseBands(filters: JsonArray, label: String): List<PeqBand> {
+        if (filters.size > PeqEngine.MAX_BANDS) invalid("Too many filters (max ${PeqEngine.MAX_BANDS})")
+        return filters.mapIndexed { index, entry ->
+            val where = "$label ${index + 1}"
             val filter = entry as? JsonObject ?: invalid("$where must be an object")
             val enabled = when (filter.field("enabled", "active", "on")?.lowercase()) {
                 null, "true", "1", "on" -> true
@@ -62,8 +85,6 @@ object PeqProfiles {
             if (q !in PeqEngine.MIN_Q..100f) invalid("$where Q out of range")
             PeqBand(enabled, kind, frequency, gain, q)
         }
-        val embeddedName = obj?.field("name") ?: wrapper?.field("name")
-        return PeqPreset(name.trim().ifBlank { embeddedName?.ifBlank { label } ?: label }, preamp, bands)
     }
 
     private fun JsonObject.field(vararg keys: String): String? {
@@ -87,16 +108,20 @@ object PeqProfiles {
     fun toJson(preset: PeqPreset): String = buildJsonObject {
         put("name", preset.name)
         put("preamp", preset.preampDb)
-        putJsonArray("filters") {
-            for (band in preset.bands) {
-                add(buildJsonObject {
-                    put("enabled", band.enabled)
-                    put("type", band.kind.code)
-                    put("fc", band.freqHz)
-                    put("gain", band.gainDb)
-                    put("q", band.q)
-                })
-            }
-        }
+        put("filters", bandsJson(preset.bands))
+        put("dualChannel", preset.dualChannel)
+        put("rightBands", bandsJson(preset.rightBands))
+        put("leftTrimDb", preset.trimForChannel(0))
+        put("rightTrimDb", preset.trimForChannel(1))
     }.toString()
+
+    private fun bandsJson(bands: List<PeqBand>) = JsonArray(bands.map { band ->
+        buildJsonObject {
+            put("enabled", band.enabled)
+            put("type", band.kind.code)
+            put("fc", band.freqHz)
+            put("gain", band.gainDb)
+            put("q", band.q)
+        }
+    })
 }

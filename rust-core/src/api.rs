@@ -2003,7 +2003,7 @@ impl MixTransition {
     }
 }
 
-/// Scan an independently opened descriptor on the analysis worker. Rust closes it.
+/// Scan intro and outro composition on the analysis worker. Rust closes the descriptor.
 #[uniffi::export]
 pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {
     crate::mix_cues::analyze_mix_edges(fd)

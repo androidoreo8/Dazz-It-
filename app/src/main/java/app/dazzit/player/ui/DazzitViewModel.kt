@@ -1485,12 +1485,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val transitionPreview = TransitionPreview()
     private var automixBpmJob: Job? = null
 
+    private val mixStyles = app.dazzit.player.core.MixStyleSelector()
+    @Volatile private var readyOutro: Pair<String, app.dazzit.player.core.VocalStemPreRenderer.CachedOutroStem>? = null
+
     private fun scheduleAutomixBpmAnalysis(currentTrack: LibraryTrack?) {
+        automixBpmJob?.cancel()
+        readyOutro = null
         if (!app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())) return
         val st = _uiState.value
         val cur = currentTrack ?: st.activeTrack ?: return
         val next = transitionPreview.peek(st, cur.id, smartMemory)
-        automixBpmJob?.cancel()
         _uiState.update { it.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = true)) }
         automixBpmJob = viewModelScope.launch(Dispatchers.IO) {
             val analysis = coroutineContext[Job]
@@ -1509,14 +1513,6 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val curProf = if (curUri != null) {
                 app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, curUri, cur.durationMs)
             } else null
-            if (curUri != null && app.dazzit.player.data.VocalStemPackStore.ensureLoaded(ctx).enabled) {
-                val unmetered = app.dazzit.player.hardware.ArtworkVideo.network(ctx) ==
-                    app.dazzit.player.hardware.VideoNetwork.WIFI
-                app.dazzit.player.data.VocalStemPackStore.fetchMissingEngine(ctx, unmetered)?.let { message ->
-                    _uiState.update { it.copy(transientStatus = message) }
-                }
-                app.dazzit.player.core.VocalStemPreRenderer.preRenderOutroStem(ctx, curUri, cur.durationMs)
-            }
             val nextProf = if (nextUri != null && next != null) {
                 app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, nextUri, next.durationMs)
             } else null
@@ -1525,11 +1521,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     if (analysis?.isCancelled == true || st.activeTrack?.id != cur.id) return@update st
                     val enabledNow = app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
                     if (!enabledNow) return@update st.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = false))
-                    val p = if (curProf != null && nextProf != null) {
-                        if (app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(getApplication())) {
-                            app.dazzit.player.core.chooseAutoPreset(curProf.key, nextProf.key, curProf.bpm, nextProf.bpm)
-                        } else app.dazzit.player.data.DixxitMixStore.autoPreset(getApplication())
-                    } else st.automixStatus.preset
+                    if (st.automixStatus.inMix || st.automixStatus.outroCueMs != null) {
+                        return@update st.copy(automixStatus = st.automixStatus.copy(nextAnalyzing = false))
+                    }
+                    val p = dixxitStore.getMix(cur.id, next?.id.orEmpty())?.preset ?:
+                        if (app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(ctx)) mixStyles.choose(curProf, nextProf)
+                        else app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
                     st.copy(
                         automixStatus = st.automixStatus.copy(
                             enabled = true,
@@ -1542,6 +1539,25 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             preset = p,
                         )
                     )
+                }
+            }
+            if (analysis?.isActive == true && curUri != null && cur.cueStartMs == 0L && (cur.cueEndMs ?: 0L) == 0L &&
+                !app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).isWeakChipset &&
+                !_uiState.value.settings.deepPerformanceMode && app.dazzit.player.data.VocalStemPackStore.ensureLoaded(ctx).enabled
+            ) {
+                val unmetered = app.dazzit.player.hardware.ArtworkVideo.network(ctx) ==
+                    app.dazzit.player.hardware.VideoNetwork.WIFI
+                app.dazzit.player.data.VocalStemPackStore.fetchMissingEngine(ctx, unmetered)?.let { message ->
+                    _uiState.update { it.copy(transientStatus = message) }
+                }
+                val renderer = app.dazzit.player.core.VocalStemPreRenderer
+                if (renderer.preRenderOutroStem(ctx, curUri, cur.durationMs).isSuccess) {
+                    val stem = renderer.readCachedOutroStem(ctx, curUri)
+                    if (stem != null) mainHandler.post {
+                        if (automixBpmJob === analysis && !analysis.isCancelled && _uiState.value.activeTrack?.id == cur.id &&
+                            app.dazzit.player.data.VocalStemPackStore.state.value.enabled
+                        ) readyOutro = cur.id to stem
+                    }
                 }
             }
         }
@@ -1560,105 +1576,49 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun strictNativeRelock(): Boolean = app.dazzit.player.data.DixxitMixStore.strictNativeFlow.value
 
-        override fun introCueMs(trackId: String): Long {
+        override fun readyStem(trackId: String) =
+            readyOutro?.takeIf { it.first == trackId && app.dazzit.player.data.VocalStemPackStore.state.value.enabled }?.second
+
+        override fun onStylePlayed(preset: app.dazzit.player.data.DixxitPreset) = mixStyles.played(preset)
+
+        override fun introCueMs(fromId: String, trackId: String): Long? {
+            if (dixxitStore.getMix(fromId, trackId)?.preset == app.dazzit.player.data.DixxitPreset.CUSTOM) return 0L
             val state = _uiState.value
             val track = state.queue.firstOrNull { it.id == trackId }
-                ?: state.upNextQueue.firstOrNull { it.id == trackId } ?: return 0L
+                ?: state.upNextQueue.firstOrNull { it.id == trackId } ?: return null
             if (track.cueStartMs > 0 || (track.cueEndMs ?: 0L) > 0) return 0L
-            return app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(track.uri)?.trimStartMs ?: 0L
+            return app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(track.uri)
+                ?.takeIf { it.introSilenceVerified }?.trimStartMs
         }
 
-        override fun getMixConfig(
-            song1Id: String,
-            song2Id: String,
-            song1DurationMs: Long,
-            song2DurationMs: Long,
-        ): app.dazzit.player.data.DixxitMixConfig? {
+        override fun getMixPlan(
+            song1Id: String, song2Id: String, song1DurationMs: Long, song2DurationMs: Long,
+        ): app.dazzit.player.hardware.MixPlan? {
             if (!isEnabled()) return null
             val saved = dixxitStore.getMix(song1Id, song2Id)
             val st = _uiState.value
-            val t1 = st.queue.firstOrNull { it.id == song1Id } ?: st.activeTrack
-            val t2 = st.queue.firstOrNull { it.id == song2Id }
-                ?: st.upNextQueue.firstOrNull { it.id == song2Id }
+            val t1 = st.activeTrack?.takeIf { it.id == song1Id } ?: st.queue.firstOrNull { it.id == song1Id }
+            val t2 = st.queue.firstOrNull { it.id == song2Id } ?: st.upNextQueue.firstOrNull { it.id == song2Id }
             val p1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t1?.uri)
+                ?.takeIf { t1?.cueStartMs == 0L && (t1.cueEndMs ?: 0L) == 0L }
             val p2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t2?.uri)
-            val b1 = p1?.bpm ?: 120f
-            val b2 = p2?.bpm ?: 120f
-            if (saved != null) {
-                return saved.copy(
-                    song1DurationMs = song1DurationMs.coerceAtLeast(1_000L),
-                    song2DurationMs = song2DurationMs.coerceAtLeast(1_000L),
-                    song1Bpm = b1,
-                    song2Bpm = b2,
-                ).sanitized()
-            }
+                ?.takeIf { t2?.cueStartMs == 0L && (t2.cueEndMs ?: 0L) == 0L }
             val ctx = getApplication<Application>()
-            val preset = if (app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(ctx)) {
-                app.dazzit.player.core.chooseAutoPreset(p1?.key, p2?.key, b1, b2)
-            } else {
-                app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
-            }
-            val fullDuration = song1DurationMs.coerceAtLeast(1_000L)
-            if (streamDeck.get()?.let { it.track.id == song2Id && it.intro == 0L } == true && fullDuration >= 5_000L) {
-                return app.dazzit.player.data.DixxitMixConfig(
-                    song1Id, song2Id, fullDuration, song2DurationMs.coerceAtLeast(1_000L),
-                    mixStartMs = fullDuration - 4_000L, mixEndMs = fullDuration,
-                    tempoMode = app.dazzit.player.data.DixxitTempoMode.ORIGINAL,
-                )
-            }
-            val d1 = p1?.trimEndMs?.takeIf {
-                it in 5_000L until fullDuration && t1?.cueStartMs == 0L && (t1.cueEndMs ?: 0L) == 0L &&
-                    app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(ctx)
-            } ?: fullDuration
-            val overlap = minOf(10_000L, (d1 * 0.25f).toLong().coerceAtLeast(2_500L))
-            val rawStart = (d1 - overlap).coerceAtLeast(0L)
-            val snappedStart = if (p1 != null) {
-                uniffi.dazzit_core.automixSnapToPhraseMs(
-                    rawStart.toULong(), d1.toULong(), b1, p1.firstBeatOffsetMs.coerceAtLeast(0L).toULong(),
-                    if (b1 >= 160f) 8u else 4u,
-                ).toLong()
-                    .coerceIn(0L, (d1 - 1_200L).coerceAtLeast(0L))
-            } else rawStart
-            return app.dazzit.player.data.DixxitMixConfig.defaultForPair(
-                song1Id = song1Id,
-                song2Id = song2Id,
-                song1DurationMs = fullDuration,
-                song2DurationMs = song2DurationMs.coerceAtLeast(1_000L),
-                song1Bpm = b1,
-                song2Bpm = b2,
-            ).copy(
-                mixStartMs = snappedStart,
-                mixEndMs = d1,
-                // A stays at native speed. Align B's first beat after the trim with A's grid.
-                tempoMode = if (p1 != null && p2 != null && b1 / b2 in 0.75f..1.35f)
-                    app.dazzit.player.data.DixxitTempoMode.LOCK_SONG_1
-                else app.dazzit.player.data.DixxitTempoMode.ORIGINAL,
-                song2EntryOffsetMs = if (p1 != null && p2 != null && b1 / b2 in 0.75f..1.35f) {
-                    val trim = if (app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(ctx)) p2.trimStartMs else 0L
-                    app.dazzit.player.hardware.beatEntryDelayMs(b1, b2, p2.firstBeatOffsetMs, trim)
-                } else 0L,
-            ).withPreset(preset).sanitized()
-        }
-
-        override fun getDeck2LoudnessGain(song1Id: String, song2Id: String): Float {
-            if (!app.dazzit.player.data.DixxitMixStore.isAutoMatchLoudness(getApplication())) return 1f
-            val st = _uiState.value
-            val t1 = st.queue.firstOrNull { it.id == song1Id } ?: st.activeTrack
-            val t2 = st.queue.firstOrNull { it.id == song2Id }
-                ?: st.upNextQueue.firstOrNull { it.id == song2Id }
-            val p1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t1?.uri) ?: return 1f
-            val p2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t2?.uri) ?: return 1f
-            return app.dazzit.player.core.computeLoudnessMatchGain(p1.rmsDb, p2.rmsDb)
-        }
-
-        override fun getKeyPairLabels(song1Id: String, song2Id: String): Pair<String?, String?> {
-            val st = _uiState.value
-            val t1 = st.queue.firstOrNull { it.id == song1Id } ?: st.activeTrack
-            val t2 = st.queue.firstOrNull { it.id == song2Id }
-                ?: st.upNextQueue.firstOrNull { it.id == song2Id }
-            val k1 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t1?.uri)?.key?.label
-            val k2 = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(t2?.uri)?.key?.label
-            return k1 to k2
+            val light = app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).isWeakChipset || !allowEarlyDeck()
+            val auto = saved == null && app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(ctx)
+            val preset = saved?.preset ?: if (auto) mixStyles.choose(p1, p2)
+                else app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
+                    .takeUnless { it == app.dazzit.player.data.DixxitPreset.CUSTOM }
+                    ?: app.dazzit.player.data.DixxitPreset.CLEAN_HANDOFF
+            val config = app.dazzit.player.hardware.planTransition(
+                song1Id, song2Id, song1DurationMs, song2DurationMs, p1, p2, preset, saved,
+                light, auto, app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(ctx),
+            )
+            val gain = if (p1 != null && p2 != null && app.dazzit.player.data.DixxitMixStore.isAutoMatchLoudness(ctx))
+                app.dazzit.player.core.computeLoudnessMatchGain(p1.rmsDb, p2.rmsDb) else 1f
+            return app.dazzit.player.hardware.MixPlan(
+                config, p1?.key?.label, p2?.key?.label, gain, light, (p1?.trimEndMs ?: 0L) > 0L,
+            )
         }
 
         override fun onStatus(status: app.dazzit.player.core.AutomixStatus) {

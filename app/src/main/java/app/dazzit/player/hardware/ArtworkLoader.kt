@@ -5,20 +5,84 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Environment
 import android.provider.DocumentsContract
 import androidx.compose.ui.graphics.Color
 import app.dazzit.player.data.PerformanceTelemetry
 import app.dazzit.player.data.StorageCleanup
+import app.dazzit.player.ui.components.ArtMissTracker
+import app.dazzit.player.ui.components.DEFAULT_ART_MISS_TTL_MS
+import app.dazzit.player.ui.components.uriMatchesFolder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.util.Locale
 
 data class DecodedArtwork(
     val bitmap: Bitmap,
     val accent: Color?,
 )
+
+internal enum class MediaStoreArtSource {
+    SIBLING_FOLDER,
+    MEDIASTORE_ALBUM_ART,
+    NONE,
+}
+
+/**
+ * Extracts `/storage/<VOL>` when [filePath] resides on a removable SD/USB volume.
+ * Returns `null` for emulated internal storage, `/storage/self`, or non-`/storage/` paths.
+ */
+internal fun removableVolumeRoot(filePath: String?): String? {
+    if (filePath.isNullOrBlank()) return null
+    val normalized = filePath.replace('\\', '/')
+    if (!normalized.startsWith("/storage/")) return null
+    val rest = normalized.removePrefix("/storage/")
+    val volume = rest.substringBefore('/')
+    if (volume.isBlank() || volume.equals("emulated", ignoreCase = true) || volume.equals("self", ignoreCase = true)) {
+        return null
+    }
+    return "/storage/$volume"
+}
+
+/**
+ * Encodes strict MediaStore artwork priority:
+ * 1. If the backing removable volume is unavailable/unmounted, return [MediaStoreArtSource.NONE]
+ *    so stale or colliding MediaStore `albumId` covers are never served.
+ * 2. Prefer per-folder sibling cover art ([MediaStoreArtSource.SIBLING_FOLDER]).
+ * 3. Only fall back to MediaStore `albumId` ([MediaStoreArtSource.MEDIASTORE_ALBUM_ART]) when no
+ *    sibling art exists and the storage volume is accessible.
+ */
+internal fun resolveMediaStoreArtSource(
+    filePath: String?,
+    albumId: Long,
+    volumeAvailable: Boolean,
+    hasSiblingArt: Boolean,
+): MediaStoreArtSource {
+    if (!filePath.isNullOrBlank() && !volumeAvailable) return MediaStoreArtSource.NONE
+    if (hasSiblingArt) return MediaStoreArtSource.SIBLING_FOLDER
+    return if (albumId > 0L && volumeAvailable) MediaStoreArtSource.MEDIASTORE_ALBUM_ART else MediaStoreArtSource.NONE
+}
+
+private val FOLDER_ART_NAME_LIST = listOf(
+    "cover.jpg",
+    "cover.jpeg",
+    "cover.png",
+    "folder.jpg",
+    "folder.jpeg",
+    "folder.png",
+    "front.jpg",
+    "front.png",
+    "artwork.jpg",
+    "album.jpg",
+)
+
+private val FOLDER_ART_NAME_SET = FOLDER_ART_NAME_LIST.toSet()
+
+internal fun isMatchingFolderArtFileName(name: String): Boolean =
+    name.trim().lowercase(Locale.US) in FOLDER_ART_NAME_SET
 
 /**
  * Extracts album artwork from embedded audio tags (MediaMetadataRetriever) with
@@ -31,8 +95,8 @@ object ArtworkLoader {
         when (Runtime.getRuntime().availableProcessors()) { in 0..5 -> 2; in 6..7 -> 3; else -> 4 },
     )
     private const val SMALL = 144
-    /** Songs already opened this session that hold no picture. */
-    private val withoutArt = java.util.Collections.synchronizedSet(HashSet<String>())
+    /** Songs recently opened with no picture (short TTL so SD remounts recover automatically). */
+    private val withoutArt = ArtMissTracker(ttlMs = DEFAULT_ART_MISS_TTL_MS, maxEntries = 2048)
     private val SPATIAL_SIZES = intArrayOf(96, SMALL, 224, 336, 480, 720)
     private data class ThumbKey(val path: String, val time: Long, val size: Long, val limit: Int)
     private val thumbnails = object : android.util.LruCache<ThumbKey, DecodedArtwork>(
@@ -42,6 +106,19 @@ object ArtworkLoader {
     }
 
     internal fun clearThumbnails() = thumbnails.evictAll()
+
+    fun invalidateMisses() {
+        withoutArt.clear()
+    }
+
+    internal fun isPathVolumeAvailable(filePath: String?): Boolean {
+        val root = removableVolumeRoot(filePath) ?: return true
+        return runCatching {
+            val dir = File(root)
+            val state = Environment.getExternalStorageState(dir)
+            (state == Environment.MEDIA_MOUNTED || state == Environment.MEDIA_MOUNTED_READ_ONLY) && dir.canRead()
+        }.getOrDefault(false)
+    }
 
     private fun fileArtwork(file: File, limit: Int): DecodedArtwork? {
         if (!file.isFile || file.length() == 0L) return null
@@ -56,18 +133,7 @@ object ArtworkLoader {
         return result
     }
 
-    private val FOLDER_ART_NAMES = listOf(
-        "cover.jpg",
-        "cover.jpeg",
-        "cover.png",
-        "folder.jpg",
-        "folder.jpeg",
-        "folder.png",
-        "front.jpg",
-        "front.png",
-        "artwork.jpg",
-        "album.jpg",
-    )
+    private val FOLDER_ART_NAMES = FOLDER_ART_NAME_LIST
 
     private const val MAX_SOURCE_BYTES = 8 * 1024 * 1024
 
@@ -102,7 +168,9 @@ object ArtworkLoader {
         maxDimPx: Int = 0,
     ): DecodedArtwork? = withContext(decodeDispatcher) {
         if (uri.scheme == "file") {
-            val cover = File(uri.path.orEmpty())
+            val path = uri.path.orEmpty()
+            if (!isPathVolumeAvailable(path)) return@withContext null
+            val cover = File(path)
             if (cover.parentFile == File(context.cacheDir, "peer_art")) return@withContext fileArtwork(cover, maxDimPx)
         }
         val startNs = System.nanoTime()
@@ -154,12 +222,14 @@ object ArtworkLoader {
 
     /** Makes the small disk copy used while covers fly past. Returns at once when one already exists. */
     suspend fun prepareThumbnail(context: Context, uri: Uri) {
-        if (uri.toString() in withoutArt) return
+        val rawUri = uri.toString()
+        if (withoutArt.isFreshMiss(rawUri)) return
+        if (uri.scheme.equals("file", ignoreCase = true) && !isPathVolumeAvailable(uri.path)) return
         if (SPATIAL_SIZES.any { it >= SMALL && diskCacheFile(context, uri, it).length() > 0L }) return
         if (uri.scheme == "file" && uri.path?.startsWith(context.cacheDir.path) == true) return
         withContext(app.dazzit.player.core.QuietWork) {
             val decoded = decodeFirstValid(context, uri, SMALL)
-            if (decoded == null) withoutArt.add(uri.toString()) else saveSmallCopy(context, uri, decoded)
+            if (decoded == null) withoutArt.recordMiss(rawUri) else saveSmallCopy(context, uri, decoded)
         }
     }
 
@@ -190,6 +260,30 @@ object ArtworkLoader {
         val prefix = "${uriHashPrefix(uri)}_"
         dir.listFiles()?.forEach { file ->
             if (file.name.startsWith(prefix)) {
+                runCatching { file.delete() }
+            }
+        }
+    }
+
+    /**
+     * Targeted invalidation for a folder (e.g. after removable SD remount or replacing `cover.jpg`).
+     * Clears matching negative misses and cached thumbnails, plus disk covers for [trackUris].
+     */
+    fun invalidateFolder(context: Context, folderPath: String, trackUris: Collection<Uri> = emptyList()) {
+        if (folderPath.isBlank()) return
+        withoutArt.removeMatching { uriMatchesFolder(it, folderPath) }
+        for (key in thumbnails.snapshot().keys) {
+            if (uriMatchesFolder(key.path, folderPath)) {
+                thumbnails.remove(key)
+            }
+        }
+        if (trackUris.isEmpty()) return
+        val dir = File(context.cacheDir, "artwork_cache")
+        if (!dir.exists()) return
+        val prefixes = trackUris.mapTo(mutableSetOf()) { "${uriHashPrefix(it)}_" }
+        trackUris.forEach { withoutArt.remove(it.toString()) }
+        dir.listFiles()?.forEach { file ->
+            if (prefixes.any { file.name.startsWith(it) }) {
                 runCatching { file.delete() }
             }
         }
@@ -318,7 +412,7 @@ object ArtworkLoader {
     }
 
     private fun readSiblingFileArtBytes(parent: File?): ByteArray? {
-        if (parent == null) return null
+        if (parent == null || !isPathVolumeAvailable(parent.path)) return null
         for (name in FOLDER_ART_NAMES) {
             val bytes = runCatching {
                 val candidate = File(parent, name)
@@ -330,7 +424,16 @@ object ArtworkLoader {
             }.getOrNull()
             if (bytes != null) return bytes
         }
-        return null
+        // Case-insensitive fallback for ext4 / case-sensitive removable media containing Cover.JPG, etc.
+        val listing = runCatching { parent.listFiles() }.getOrNull() ?: return null
+        val matched = listing
+            .filter { file ->
+                runCatching { file.isFile && file.length() in 1..MAX_SOURCE_BYTES && isMatchingFolderArtFileName(file.name) }
+                    .getOrDefault(false)
+            }
+            .minByOrNull { FOLDER_ART_NAMES.indexOf(it.name.lowercase(Locale.US)).let { idx -> if (idx < 0) Int.MAX_VALUE else idx } }
+            ?: return null
+        return runCatching { matched.readBytes().takeIf { it.isNotEmpty() } }.getOrNull()
     }
 
     private fun findSiblingFolderArtBytes(context: Context, audioUri: Uri): ByteArray? {
@@ -373,15 +476,23 @@ object ArtworkLoader {
             }.getOrNull()
             val albumId = pair?.first ?: -1L
             val filePath = pair?.second
-            if (!filePath.isNullOrBlank()) {
-                readSiblingFileArtBytes(File(filePath).parentFile)?.let { return it }
+            val volumeAvailable = isPathVolumeAvailable(filePath)
+            if (!filePath.isNullOrBlank() && !volumeAvailable) return null
+            val siblingBytes = if (!filePath.isNullOrBlank()) {
+                readSiblingFileArtBytes(File(filePath).parentFile)
+            } else {
+                null
             }
-            if (albumId > 0L) {
-                val albumArtUri = android.content.ContentUris.withAppendedId(
-                    Uri.parse("content://media/external/audio/albumart"),
-                    albumId,
-                )
-                readBoundedUriBytes(context, albumArtUri)?.takeIf { it.isNotEmpty() }?.let { return it }
+            when (resolveMediaStoreArtSource(filePath, albumId, volumeAvailable, siblingBytes != null)) {
+                MediaStoreArtSource.SIBLING_FOLDER -> return siblingBytes
+                MediaStoreArtSource.MEDIASTORE_ALBUM_ART -> {
+                    val albumArtUri = android.content.ContentUris.withAppendedId(
+                        Uri.parse("content://media/external/audio/albumart"),
+                        albumId,
+                    )
+                    return readBoundedUriBytes(context, albumArtUri)?.takeIf { it.isNotEmpty() }
+                }
+                MediaStoreArtSource.NONE -> return null
             }
         }
         return null

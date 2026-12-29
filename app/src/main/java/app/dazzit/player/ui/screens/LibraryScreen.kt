@@ -18,19 +18,16 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -89,7 +86,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -107,8 +103,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -118,7 +112,6 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -135,14 +128,22 @@ import app.dazzit.player.ui.localOnly
 import app.dazzit.player.stream.needsMatch
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSheet
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.derivedStateOf
 import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PlaylistNameDialog
+import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
+import app.dazzit.player.ui.components.SubpageSwipePillBar
+import app.dazzit.player.ui.components.subpageRailInset
+import dev.chrisbanes.haze.HazeState
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.Person
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
@@ -170,7 +171,6 @@ import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.higBlurSource
-import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
 import app.dazzit.player.ui.hig.NavigationGlass
@@ -574,7 +574,7 @@ fun LibraryScreen(
         }
 
         val density = LocalDensity.current
-        var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
+        var shadowSurfaceHeightPx by remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val dockBackdrop = rememberDockBackdrop()
 
         Box(
@@ -597,6 +597,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
+                    .padding(start = if (adaptive.isLandscape) subpageRailInset else 0.dp)
                     .background(Color.Transparent)
                     .browseAmbience(uiState.activeTrack?.uri)
                     .widthIn(max = adaptive.stageMaxWidth)
@@ -1177,8 +1178,6 @@ fun LibraryScreen(
                 Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
             }
 
-            // Lower Stack: Shadowed container (shortened-from-left Miniplayer -> Category Tabs -> NavBar)
-            // + independent Floating Action Pill on bottom-left (outside the shadow container).
             val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
             val showFloatingPill = activeDrillDownItem == null && !isEmptyUnfilteredLibrary
             var pillWidthPx by remember { mutableIntStateOf(0) }
@@ -1209,19 +1208,303 @@ fun LibraryScreen(
                 }
             }
 
+            val categoryBar: @Composable (Modifier) -> Unit = { placement ->
+                LibraryCategoryTabs(
+                    selected = selectedCategory,
+                    modifier = placement,
+                    dockBackdrop = dockBackdrop,
+                    onSelect = { cat ->
+                        if (cat != selectedCategory) emitUiTick()
+                        selectedCategory = cat
+                        activeIndex = 0
+                        activeDrillDownId = null
+                    },
+                )
+            }
+            val miniplayer: @Composable () -> Unit = {
+                StitchMiniplayerCard(
+                    track = activeOrFirst,
+                    isPlaying = uiState.isPlaying,
+                    onOpenNowPlaying = onOpenNowPlaying,
+                    onSkipNext = onSkipNext,
+                    onSkipPrevious = onSkipPrevious,
+                    onShufflePlay = onShufflePlay,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onDismissMiniplayer = onDismissMiniplayer,
+                    positionMs = uiState.positionMs,
+                    durationMs = uiState.durationMs,
+                    onSeekTo = onSeekTo,
+                    ownerTab = PrimaryNavTab.LIBRARY,
+                    shareTransitionEnabled = collapseFraction < 0.5f,
+                )
+            }
+            val addToLibrary: @Composable () -> Unit = {
+                Button(
+                    onClick = { showImportSheet = true },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = adaptive.miniplayerMinHeight)
+                        .applePressScale(0.98f)
+                        .testTag("library_empty_add_to_library_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Add,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(
+                        text = "Add to Library",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+            val actionDock: @Composable (Modifier) -> Unit = { placement ->
+                NavigationGlass(
+                    shape = CircleShape,
+                    hazeState = dockBackdrop,
+                    modifier = placement
+                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                        .testTag("library_bottom_action_dock"),
+                ) {
+                    val pillBtnSize = if (adaptive.isShortWindow) HigSpacing.minTouch else 48.dp
+                    Row(
+                        modifier = Modifier.padding(if (adaptive.isShortWindow) 0.dp else 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (searchExpanded) {
+                                    searchExpanded = false
+                                    searchQuery = ""
+                                } else {
+                                    searchExpanded = true
+                                }
+                            },
+                            modifier = Modifier
+                                .size(pillBtnSize)
+                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
+                                .applePressScale(0.92f)
+                                .clip(CircleShape)
+                                .testTag("library_search_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                modifier = Modifier.glassIconShadow(),
+                                contentDescription = if (searchExpanded) "Close search" else "Search library",
+                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        if (selectedCategory == LibraryCategory.PLAYLISTS) {
+                            var showTripDialog by remember { mutableStateOf(false) }
+                            IconButton(
+                                onClick = { showTripDialog = true },
+                                modifier = Modifier
+                                    .size(pillBtnSize)
+                                    .applePressScale(0.92f)
+                                    .clip(CircleShape)
+                                    .testTag("library_trip_playlist_button"),
+                            ) {
+                                Icon(
+                                    imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    contentDescription = "Trip Playlist",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            if (showTripDialog) {
+                                val tripScope = rememberCoroutineScope()
+                                val tripCtx = androidx.compose.ui.platform.LocalContext.current
+                                var originDraft by remember { mutableStateOf("") }
+                                var destDraft by remember { mutableStateOf("") }
+                                var manualMinutes by remember { mutableFloatStateOf(30f) }
+                                var isFetchingRoute by remember { mutableStateOf(false) }
+                                app.dazzit.player.ui.hig.HigSheet(
+                                    onDismissRequest = { showTripDialog = false },
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .verticalScroll(rememberScrollState())
+                                            .imePadding()
+                                            .navigationBarsPadding()
+                                            .padding(horizontal = 20.dp, vertical = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        Text("Trip Playlist", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            "Enter a route (free OpenStreetMap/OSRM) or set minutes manually.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                        OutlinedTextField(
+                                            value = originDraft,
+                                            onValueChange = { originDraft = it },
+                                            label = { Text("Origin (optional)") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        OutlinedTextField(
+                                            value = destDraft,
+                                            onValueChange = { destDraft = it },
+                                            label = { Text("Destination (optional)") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                        Text(
+                                            "Offline fallback: ${manualMinutes.toInt()} min",
+                                            style = MaterialTheme.typography.labelMedium,
+                                        )
+                                        HigSlider(
+                                            value = manualMinutes,
+                                            onValueChange = { manualMinutes = it },
+                                            valueRange = 10f..180f,
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                            app.dazzit.player.ui.hig.HigButton(
+                                                text = "Cancel",
+                                                onClick = { showTripDialog = false },
+                                                style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            app.dazzit.player.ui.hig.HigButton(
+                                                text = if (isFetchingRoute) "Routing…" else "Create",
+                                                enabled = !isFetchingRoute,
+                                                onClick = {
+                                                    tripScope.launch {
+                                                        isFetchingRoute = true
+                                                        val est = if (originDraft.isNotBlank() && destDraft.isNotBlank()) {
+                                                            app.dazzit.player.core.TripPlaylistEngine.estimateRoute(originDraft, destDraft)
+                                                        } else null
+                                                        val targetMin = est?.durationMinutes ?: manualMinutes.toInt()
+                                                        val label = if (est != null) {
+                                                            "Trip: ${est.destinationLabel} (${targetMin}m)"
+                                                        } else {
+                                                            "Trip (${targetMin}m)"
+                                                        }
+                                                        val tracks = app.dazzit.player.core.TripPlaylistEngine.buildPlaylistForDuration(
+                                                            library = uiState.queue,
+                                                            targetMinutes = targetMin,
+                                                        )
+                                                        onCreatePlaylist(label, tracks)
+                                                        isFetchingRoute = false
+                                                        showTripDialog = false
+                                                        android.widget.Toast.makeText(
+                                                            tripCtx,
+                                                            "Created $label · ${tracks.size} tracks",
+                                                            android.widget.Toast.LENGTH_SHORT,
+                                                        ).show()
+                                                    }
+                                                },
+                                                style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            IconButton(
+                                onClick = { showCreatePlaylistDialog = true },
+                                modifier = Modifier
+                                    .size(pillBtnSize)
+                                    .applePressScale(0.92f)
+                                    .clip(CircleShape)
+                                    .testTag("library_new_playlist_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    contentDescription = "New playlist",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            if (wheelNavActive && items.isNotEmpty()) {
+                                val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
+                                if (focusedItem != null) {
+                                    IconButton(
+                                        onClick = { openSpotlightForItem(focusedItem) },
+                                        modifier = Modifier
+                                            .size(pillBtnSize)
+                                            .applePressScale(0.92f)
+                                            .clip(CircleShape)
+                                            .testTag("library_active_more_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.MoreHoriz,
+                                            contentDescription = "Playlist actions",
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        } else if (items.isNotEmpty()) {
+                            val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
+                            if (focusedItem != null) {
+                                IconButton(
+                                    onClick = { openSpotlightForItem(focusedItem) },
+                                    modifier = Modifier
+                                        .size(pillBtnSize)
+                                        .applePressScale(0.92f)
+                                        .clip(CircleShape)
+                                        .testTag("library_active_more_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.MoreHoriz,
+                                        contentDescription = if (isSingleTrackCategory) "Track actions" else "Item actions",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = { showImportSheet = true },
+                            modifier = Modifier
+                                .size(pillBtnSize)
+                                .applePressScale(0.92f)
+                                .clip(CircleShape)
+                                .testTag("library_add_files_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = "Add and Scan",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (adaptive.isLandscape && !hideBottomChromeForKeyboard) {
+                categoryBar(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(HigSpacing.x1))
+            }
             StitchDockDeck(
                 backdrop = dockBackdrop,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
-                    .align(Alignment.BottomCenter)
+                    .align(if (adaptive.isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
                     .onSizeChanged { shadowSurfaceHeightPx = it.height },
             ) {
+                val placement = if (adaptive.isLandscape) {
+                    val cornerMargins = rememberPortraitPlaySwipeCornerMargins()
+                    Modifier.align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(
+                            start = subpageRailInset,
+                            end = cornerMargins.end,
+                            bottom = if (hideBottomChromeForKeyboard) 0.dp else cornerMargins.bottom,
+                        )
+                } else {
+                    Modifier.fillMaxWidth().oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
+                }
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = placement,
+                    horizontalAlignment = Alignment.End,
                 ) {
                     // OneUI Thumb-Reach Search Bar — stays cleanly flush above keyboard in portrait & landscape
                     AnimatedVisibility(
@@ -1289,7 +1572,14 @@ fun LibraryScreen(
                         }
                     }
 
-                    if (!hideBottomChromeForKeyboard) {
+                    if (!hideBottomChromeForKeyboard && adaptive.isLandscape) {
+                        if (isEmptyUnfilteredLibrary) addToLibrary()
+                        if (showFloatingPill) actionDock(Modifier)
+                        if (uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary) {
+                            if (showFloatingPill) Spacer(Modifier.height(HigSpacing.x1))
+                            miniplayer()
+                        }
+                    } else if (!hideBottomChromeForKeyboard) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1297,26 +1587,7 @@ fun LibraryScreen(
                             .padding(top = surfaceTopPadding),
                     ) {
                         if (isEmptyUnfilteredLibrary) {
-                            Button(
-                                onClick = { showImportSheet = true },
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = adaptive.miniplayerMinHeight)
-                                    .applePressScale(0.98f)
-                                    .testTag("library_empty_add_to_library_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Add,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.size(8.dp))
-                                Text(
-                                    text = "Add to Library",
-                                    style = MaterialTheme.typography.labelLarge,
-                                )
-                            }
+                            addToLibrary()
                             Spacer(modifier = Modifier.height(adaptive.footerSpacing))
                         } else {
                             AnimatedVisibility(
@@ -1341,21 +1612,7 @@ fun LibraryScreen(
                                                 Spacer(modifier = Modifier.width(pillReserveWidthDp))
                                             }
                                             Box(modifier = Modifier.weight(1f)) {
-                                                StitchMiniplayerCard(
-                                                    track = activeOrFirst,
-                                                    isPlaying = uiState.isPlaying,
-                                                    onOpenNowPlaying = onOpenNowPlaying,
-                                                    onSkipNext = onSkipNext,
-                                                    onSkipPrevious = onSkipPrevious,
-                                                    onShufflePlay = onShufflePlay,
-                                                    onTogglePlayPause = onTogglePlayPause,
-                                                    onDismissMiniplayer = onDismissMiniplayer,
-                                                    positionMs = uiState.positionMs,
-                                                    durationMs = uiState.durationMs,
-                                                    onSeekTo = onSeekTo,
-                                                    ownerTab = PrimaryNavTab.LIBRARY,
-                                                    shareTransitionEnabled = collapseFraction < 0.5f,
-                                                )
+                                                miniplayer()
                                             }
                                         }
                                     }
@@ -1372,24 +1629,7 @@ fun LibraryScreen(
                             .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical, adaptive.isShortWindow)),
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            LibraryCategoryTabs(
-                                selected = selectedCategory,
-                                compact = isCompactVertical,
-                                shortWindow = adaptive.isShortWindow,
-                                onSelect = { cat ->
-                                    if (cat != selectedCategory) emitUiTick()
-                                    selectedCategory = cat
-                                    activeIndex = 0
-                                    activeDrillDownId = null
-                                },
-                            )
-                        }
+                        categoryBar(Modifier.fillMaxWidth())
 
                         if (!adaptive.useNavigationRail) {
                             Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -1418,7 +1658,7 @@ fun LibraryScreen(
                 }
             }
 
-            if (showFloatingPill && !hideBottomChromeForKeyboard) {
+            if (!adaptive.isLandscape && showFloatingPill && !hideBottomChromeForKeyboard) {
                 val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
                 val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
                 val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
@@ -1453,226 +1693,13 @@ fun LibraryScreen(
                         .padding(horizontal = hPad),
                     contentAlignment = Alignment.BottomStart,
                 ) {
-                    NavigationGlass(
-                        shape = CircleShape,
-                        hazeState = dockBackdrop,
-                        modifier = Modifier
-                            .offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
+                    actionDock(
+                        Modifier.offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
                             .onSizeChanged {
                                 pillWidthPx = it.width
                                 pillHeightPx = it.height
-                            }
-                            .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
-                            .testTag("library_bottom_action_dock"),
-                    ) {
-                        val pillBtnSize = if (adaptive.isShortWindow) HigSpacing.minTouch else 48.dp
-                        Row(
-                            modifier = Modifier.padding(if (adaptive.isShortWindow) 0.dp else 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            IconButton(
-                                onClick = {
-                                    if (searchExpanded) {
-                                        searchExpanded = false
-                                        searchQuery = ""
-                                    } else {
-                                        searchExpanded = true
-                                    }
-                                },
-                                modifier = Modifier
-                                    .size(pillBtnSize)
-                                    .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                                    .applePressScale(0.92f)
-                                    .clip(CircleShape)
-                                    .testTag("library_search_toggle"),
-                            ) {
-                                Icon(
-                                    imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                    modifier = Modifier.glassIconShadow(),
-                                    contentDescription = if (searchExpanded) "Close search" else "Search library",
-                                    tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            }
-                            if (selectedCategory == LibraryCategory.PLAYLISTS) {
-                                var showTripDialog by remember { mutableStateOf(false) }
-                                IconButton(
-                                    onClick = { showTripDialog = true },
-                                    modifier = Modifier
-                                        .size(pillBtnSize)
-                                        .applePressScale(0.92f)
-                                        .clip(CircleShape)
-                                        .testTag("library_trip_playlist_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                        contentDescription = "Trip Playlist",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                if (showTripDialog) {
-                                    val tripScope = rememberCoroutineScope()
-                                    val tripCtx = androidx.compose.ui.platform.LocalContext.current
-                                    var originDraft by remember { mutableStateOf("") }
-                                    var destDraft by remember { mutableStateOf("") }
-                                    var manualMinutes by remember { mutableFloatStateOf(30f) }
-                                    var isFetchingRoute by remember { mutableStateOf(false) }
-                                    app.dazzit.player.ui.hig.HigSheet(
-                                        onDismissRequest = { showTripDialog = false },
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .verticalScroll(rememberScrollState())
-                                                .imePadding()
-                                                .navigationBarsPadding()
-                                                .padding(horizontal = 20.dp, vertical = 16.dp),
-                                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                                        ) {
-                                            Text("Trip Playlist", style = MaterialTheme.typography.titleMedium)
-                                            Text(
-                                                "Enter a route (free OpenStreetMap/OSRM) or set minutes manually.",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                            OutlinedTextField(
-                                                value = originDraft,
-                                                onValueChange = { originDraft = it },
-                                                label = { Text("Origin (optional)") },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                            OutlinedTextField(
-                                                value = destDraft,
-                                                onValueChange = { destDraft = it },
-                                                label = { Text("Destination (optional)") },
-                                                singleLine = true,
-                                                modifier = Modifier.fillMaxWidth(),
-                                            )
-                                            Text(
-                                                "Offline fallback: ${manualMinutes.toInt()} min",
-                                                style = MaterialTheme.typography.labelMedium,
-                                            )
-                                            HigSlider(
-                                                value = manualMinutes,
-                                                onValueChange = { manualMinutes = it },
-                                                valueRange = 10f..180f,
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                                                app.dazzit.player.ui.hig.HigButton(
-                                                    text = "Cancel",
-                                                    onClick = { showTripDialog = false },
-                                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                                app.dazzit.player.ui.hig.HigButton(
-                                                    text = if (isFetchingRoute) "Routing…" else "Create",
-                                                    enabled = !isFetchingRoute,
-                                                    onClick = {
-                                                        tripScope.launch {
-                                                            isFetchingRoute = true
-                                                            val est = if (originDraft.isNotBlank() && destDraft.isNotBlank()) {
-                                                                app.dazzit.player.core.TripPlaylistEngine.estimateRoute(originDraft, destDraft)
-                                                            } else null
-                                                            val targetMin = est?.durationMinutes ?: manualMinutes.toInt()
-                                                            val label = if (est != null) {
-                                                                "Trip: ${est.destinationLabel} (${targetMin}m)"
-                                                            } else {
-                                                                "Trip (${targetMin}m)"
-                                                            }
-                                                            val tracks = app.dazzit.player.core.TripPlaylistEngine.buildPlaylistForDuration(
-                                                                library = uiState.queue,
-                                                                targetMinutes = targetMin,
-                                                            )
-                                                            onCreatePlaylist(label, tracks)
-                                                            isFetchingRoute = false
-                                                            showTripDialog = false
-                                                            android.widget.Toast.makeText(
-                                                                tripCtx,
-                                                                "Created $label · ${tracks.size} tracks",
-                                                                android.widget.Toast.LENGTH_SHORT,
-                                                            ).show()
-                                                        }
-                                                    },
-                                                    style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                                IconButton(
-                                    onClick = { showCreatePlaylistDialog = true },
-                                    modifier = Modifier
-                                        .size(pillBtnSize)
-                                        .applePressScale(0.92f)
-                                        .clip(CircleShape)
-                                        .testTag("library_new_playlist_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                        contentDescription = "New playlist",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
-                                if (wheelNavActive && items.isNotEmpty()) {
-                                    val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
-                                    if (focusedItem != null) {
-                                        IconButton(
-                                            onClick = { openSpotlightForItem(focusedItem) },
-                                            modifier = Modifier
-                                                .size(pillBtnSize)
-                                                .applePressScale(0.92f)
-                                                .clip(CircleShape)
-                                                .testTag("library_active_more_button"),
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Outlined.MoreHoriz,
-                                                contentDescription = "Playlist actions",
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                }
-                            } else if (items.isNotEmpty()) {
-                                val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
-                                if (focusedItem != null) {
-                                    IconButton(
-                                        onClick = { openSpotlightForItem(focusedItem) },
-                                        modifier = Modifier
-                                            .size(pillBtnSize)
-                                            .applePressScale(0.92f)
-                                            .clip(CircleShape)
-                                            .testTag("library_active_more_button"),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.MoreHoriz,
-                                            contentDescription = if (isSingleTrackCategory) "Track actions" else "Item actions",
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                            }
-                            IconButton(
-                                onClick = { showImportSheet = true },
-                                modifier = Modifier
-                                    .size(pillBtnSize)
-                                    .applePressScale(0.92f)
-                                    .clip(CircleShape)
-                                    .testTag("library_add_files_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Add,
-                                    contentDescription = "Add and Scan",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
+                            },
+                    )
                 }
             }
         }
@@ -2536,104 +2563,45 @@ private fun KeyLetterPickerSheet(
 @Composable
 private fun LibraryCategoryTabs(
     selected: LibraryCategory,
-    compact: Boolean = false,
-    shortWindow: Boolean = false,
+    modifier: Modifier,
+    dockBackdrop: HazeState?,
     onSelect: (LibraryCategory) -> Unit,
 ) {
-    val motion = LocalDazzitMotion.current
-    Column(modifier = Modifier.fillMaxWidth()) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                            0f to Color.Transparent,
-                            0.06f to Color.Black,
-                            0.94f to Color.Black,
-                            1f to Color.Transparent,
-                        ),
-                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                    )
-                },
-        ) {
-            // Show ~3 full items with a peek sliver of the next tab to invite horizontal swiping
-            val itemWidth = maxWidth / 3.25f
-            val scrollState = rememberScrollState()
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dapScroll(scrollState, horizontal = true)
-                    .horizontalScroll(scrollState),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LibraryCategory.entries.forEach { category ->
-                    val isSelected = category == selected
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val labelColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = motion.tweenSpec(200),
-                        label = "libraryCategoryTextColor",
-                    )
-                    val barColor by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary
-                        else Color.Transparent,
-                        animationSpec = motion.tweenSpec(200),
-                        label = "libraryCategoryBarColor",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(itemWidth)
-                            .then(
-                                if (shortWindow) Modifier.heightIn(min = HigSpacing.minTouch)
-                                else Modifier.minimumInteractiveComponentSize(),
-                            )
-                            .clickable(
-                                interactionSource = interactionSource,
-                                indication = if (isSelected) null else LocalIndication.current,
-                                role = Role.Tab,
-                                onClick = {
-                                    if (!isSelected) onSelect(category)
-                                },
-                            )
-                            .testTag("library_cat_${category.name.lowercase()}"),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = category.label,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = labelColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(
-                                    horizontal = 4.dp,
-                                    vertical = if (shortWindow) 4.dp else if (compact) 6.dp else 10.dp,
-                                ),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth(0.7f)
-                                    .height(2.dp)
-                                    .background(barColor),
-                            )
-                        }
-                    }
-                }
+    val vertical = LocalDazzitAdaptive.current.isLandscape
+    SubpageSwipePillBar(
+        count = LibraryCategory.entries.size,
+        selectedIndex = selected.ordinal,
+        label = { LibraryCategory.entries[it].label },
+        tag = { index ->
+            val category = LibraryCategory.entries[index]
+            "library_cat_${category.name.lowercase()}"
+        },
+        modifier = modifier,
+        dockBackdrop = dockBackdrop,
+        onSelect = { onSelect(LibraryCategory.entries[it]) },
+    ) { index, tint, _ ->
+        val category = LibraryCategory.entries[index]
+        if (vertical) {
+            val icon = when (category) {
+                LibraryCategory.SONGS -> Icons.Outlined.MusicNote
+                LibraryCategory.ALBUMS -> Icons.Outlined.Album
+                LibraryCategory.ARTISTS -> Icons.Outlined.Person
+                LibraryCategory.PLAYLISTS -> Icons.AutoMirrored.Outlined.QueueMusic
+                LibraryCategory.SAVED -> Icons.Outlined.Bookmark
+                LibraryCategory.LIKED -> Icons.Outlined.FavoriteBorder
+                LibraryCategory.FOLDERS -> Icons.Outlined.Folder
             }
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp).glassIconShadow())
+        } else {
+            Text(
+                text = category.label,
+                style = MaterialTheme.typography.labelSmall,
+                color = tint,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = HigSpacing.half),
+            )
         }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(if (shortWindow) app.dazzit.player.ui.hig.higHairline() else 1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
     }
 }
 

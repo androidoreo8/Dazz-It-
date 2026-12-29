@@ -506,7 +506,7 @@ fun ObbyFloatingMiniplayer(
     val bufferedFraction = if (safeDuration > 0L) (bufferedMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) else 0f
 
     Box(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.miniplayerFrame(adaptive.isLandscape).fillMaxWidth(),
     ) {
         NavigationGlass(
             shape = pillShape,

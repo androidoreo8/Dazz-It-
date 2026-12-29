@@ -46,12 +46,20 @@ internal class ReadAhead(
 ) : Closeable {
     var introCueMs: Long = 0L
     private val lock = Object()
+    private val diskLock = Any()
+    // Only immutable complete blocks are published. Retain recently read blocks even
+    // when prefetch is already far ahead of the extractor.
+    private val hot = LinkedHashMap<Int, ByteArray>(4, 1f, true)
+    private fun remember(index: Int, bytes: ByteArray) {
+        hot[index] = bytes
+        if (hot.size > 3) hot.remove(hot.keys.first())
+    }
     private val disk = RandomAccessFile(file, "rw")
     private val ready = BooleanArray(((length + BLOCK - 1) / BLOCK).toInt())
     private var filled = 1
     private var cursor = 0
     private var requested = -1
-    private var closed = false
+    @Volatile private var closed = false
     private var failure: Exception? = null
     private var publish: (() -> Unit)? = null
 
@@ -62,6 +70,9 @@ internal class ReadAhead(
         disk.write(first)
         filled = (first.size - 1) / BLOCK + 1
         ready.fill(true, 0, filled)
+        for (index in 0 until minOf(filled, 3)) {
+            hot[index] = first.copyOfRange(index * BLOCK, minOf(first.size, (index + 1) * BLOCK))
+        }
         thread(name = "Song prefetch", isDaemon = true) { download() }
     }
 
@@ -71,23 +82,44 @@ internal class ReadAhead(
         lock.notifyAll()
     }
 
-    fun read(position: Long, target: ByteArray, offset: Int, size: Int): Int = synchronized(lock) {
+    fun read(position: Long, target: ByteArray, offset: Int, size: Int): Int {
         if (size == 0) return 0
         if (position !in 0 until length) return -1
-        cursor = (position / BLOCK).toInt()
-        val index = cursor
-        lock.notifyAll()
-        while (!closed && !ready[index]) {
-            failure?.let { throw IOException("Buffer unavailable", it) }
-            requested = index
+        val index = (position / BLOCK).toInt()
+        val within = (position % BLOCK).toInt()
+        val count = minOf(size.toLong(), (BLOCK - within).toLong(), length - position).toInt()
+        val cached = synchronized(lock) {
+            cursor = index
             lock.notifyAll()
-            lock.wait()
+            while (!closed && !ready[index]) {
+                failure?.let { throw IOException("Buffer unavailable", it) }
+                requested = index
+                lock.notifyAll()
+                lock.wait()
+            }
+            if (closed) return -1
+            hot[index]
         }
-        if (closed) return -1
-        val count = minOf(size, BLOCK - (position % BLOCK).toInt(), (length - position).toInt())
-        disk.seek(position)
-        disk.readFully(target, offset, count)
-        count
+        // Keep a missed block for the extractor's next small read, even when
+        // prefetch is already many blocks ahead or the cache is complete.
+        val block = cached ?: readBlock(index) ?: return -1
+        block.copyInto(target, offset, within, within + count)
+        return count
+    }
+
+    private fun readBlock(index: Int): ByteArray? {
+        val start = index.toLong() * BLOCK
+        val bytes = ByteArray(minOf(BLOCK.toLong(), length - start).toInt())
+        synchronized(diskLock) {
+            if (closed) return null
+            disk.seek(start)
+            disk.readFully(bytes)
+        }
+        synchronized(lock) {
+            if (closed) return null
+            remember(index, bytes)
+        }
+        return bytes
     }
 
     private fun next(): Int {
@@ -113,11 +145,15 @@ internal class ReadAhead(
                     fetch(start, count)
                 }
                 if (bytes.size != count) throw IOException("Short range")
+                synchronized(diskLock) {
+                    if (closed) return
+                    disk.seek(start)
+                    disk.write(bytes)
+                }
                 synchronized(lock) {
                     if (closed) return
                     window.sample(count, (System.nanoTime() - before) / 1_000_000)
-                    disk.seek(start)
-                    disk.write(bytes)
+                    if (index in cursor..cursor + 2) remember(index, bytes)
                     ready[index] = true
                     filled++
                     lock.notifyAll()
@@ -137,9 +173,12 @@ internal class ReadAhead(
         }
     }
 
-    override fun close() = synchronized(lock) {
-        closed = true
-        lock.notifyAll()
-        disk.close()
+    override fun close() {
+        synchronized(lock) {
+            closed = true
+            hot.clear()
+            lock.notifyAll()
+        }
+        synchronized(diskLock) { disk.close() }
     }
 }

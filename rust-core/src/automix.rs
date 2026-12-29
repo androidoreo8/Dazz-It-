@@ -722,6 +722,18 @@ fn hermite(y0: f32, y1: f32, y2: f32, y3: f32, t: f32) -> f32 {
     ((c3 * t + c2) * t + c1) * t + c0
 }
 
+// Unity slope through the knee, asymptotically approaching full scale.
+// Narrow the knee at either endpoint to meet the untouched solo signal.
+fn overlap_limit(sample: f32, progress: f32) -> f32 {
+    let width = 0.08 * (progress.min(1.0 - progress) * 10.0).clamp(0.0, 1.0);
+    let excess = sample.abs() - (1.0 - width);
+    if excess <= 0.0 {
+        sample
+    } else {
+        sample.signum() * (1.0 - width + width * excess / (width + excess))
+    }
+}
+
 /// Dual-deck MixxIt! DSP engine & phase tracker.
 /// Reuses `crate::dsp::biquad::Biquad` for the 120 Hz high-pass bass swap.
 pub struct DualDeckMixer {
@@ -776,8 +788,7 @@ impl DualDeckMixer {
     }
 
     /// Mixes interleaved `deck_a` and `deck_b` blocks using equal-power gains and
-    /// optional 120 Hz high-pass bass swap (cuts incoming lows for `progress < 0.5`,
-    /// then swaps to cutting outgoing lows for `progress >= 0.5`).
+    /// a complementary, continuous low-frequency trade around the midpoint.
     pub fn mix_block(
         &mut self,
         deck_a: &[f32],
@@ -796,8 +807,8 @@ impl DualDeckMixer {
 
         self.phase = AutoMixPhase::Crossfading;
         let (gain_a, gain_b) = equal_power_gains(p);
-        let cut_a_lows = bass_swap && p >= 0.5;
-        let cut_b_lows = bass_swap && p < 0.5;
+        let trade = ((p - 0.3) / 0.4).clamp(0.0, 1.0);
+        let trade = trade * trade * (3.0 - 2.0 * trade);
         let ch = self.channels;
         let len = deck_a.len();
         let mut out = Vec::with_capacity(len);
@@ -805,19 +816,12 @@ impl DualDeckMixer {
         for (i, &sa_raw) in deck_a.iter().enumerate() {
             let c = i % ch;
             let sb_raw = deck_b.get(i).copied().unwrap_or(0.0);
-            let sa = if cut_a_lows {
-                self.state_a[c].process(&self.hpf, sa_raw)
-            } else {
-                sa_raw
-            };
-            let sb = if cut_b_lows {
-                self.state_b[c].process(&self.hpf, sb_raw)
-            } else {
-                sb_raw
-            };
-            let sum = sa * gain_a + sb * gain_b;
-            let limited = if sum.abs() > 0.96 { sum.tanh() } else { sum };
-            out.push(limited);
+            let (mut sa, mut sb) = (sa_raw, sb_raw);
+            if bass_swap {
+                sa += (self.state_a[c].process(&self.hpf, sa_raw) - sa_raw) * trade;
+                sb += (self.state_b[c].process(&self.hpf, sb_raw) - sb_raw) * (1.0 - trade);
+            }
+            out.push(overlap_limit(sa * gain_a + sb * gain_b, p));
         }
         out
     }
@@ -959,6 +963,19 @@ impl DeckPlayback {
             self.phase = AutoMixPhase::BufferingMix;
             return Vec::new();
         }
+        // A light deck never changes tempo. With the same format we can emit the
+        // required UniFFI return buffer directly, without staging two PCM vectors.
+        if self.light && !r.needs_resample() {
+            let mut bytes = Vec::with_capacity(frames * r.src_ch * 4);
+            for sample in queue.peek(0, frames) {
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+            queue.retire(frames);
+            self.played += frames as u64;
+            self.fed = self.played;
+            self.phase = AutoMixPhase::Crossfading;
+            return bytes;
+        }
         let input: Vec<_> = queue.peek(ahead, fresh).collect();
         self.fed += fresh as u64;
         let converted = if r.needs_resample() {
@@ -1014,7 +1031,7 @@ impl DeckPlayback {
                     *x = *y;
                 } else if p > 0.0 {
                     let sum = f32::from_le_bytes(*x) * ga + f32::from_le_bytes(*y) * gb * gain;
-                    *x = sum.clamp(-1.0, 1.0).to_le_bytes();
+                    *x = overlap_limit(sum, p).to_le_bytes();
                 }
             }
         }
@@ -1161,6 +1178,35 @@ mod tests {
         assert_eq!(transition.handoff(), ramp(34500, 10));
         assert!(transition.handoff().is_empty());
         assert_eq!(transition.phase(), AutoMixPhase::PostMixHandoff);
+    }
+
+    #[test]
+    fn light_deck_keeps_the_first_transient_and_exact_native_clock() {
+        let format = pcm(48000, 32, 2);
+        let deck = crate::api::MixTransition::new(format, format, true);
+        let samples = [0.85, -0.75, 0.25, 0.5, 0.2, -0.4];
+        assert!(deck.offer(float_bytes(&samples)));
+        assert!(deck.incoming(4, 1.25).is_empty());
+        assert_eq!(deck.played_frames(), 0);
+        assert_eq!(deck.incoming(1, 1.25), float_bytes(&samples[..2]));
+        assert_eq!(deck.incoming(1, 0.75), float_bytes(&samples[2..4]));
+        assert_eq!(deck.played_frames(), 2);
+        assert_eq!(deck.handoff(), float_bytes(&samples[4..]));
+    }
+
+    #[test]
+    fn overlap_knee_is_monotone_and_continuous() {
+        for sign in [-1.0, 1.0] {
+            let mut previous = 0.0;
+            for i in 1..=2000 {
+                let x = i as f32 / 1000.0;
+                let y = overlap_limit(sign * x, 0.5) * sign;
+                assert!(y >= previous && y - previous <= 0.00101 && y < 1.0);
+                previous = y;
+            }
+        }
+        assert_eq!(overlap_limit(0.9, 0.5), 0.9);
+        assert!(overlap_limit(1.0, 0.99999) > 0.9999);
     }
 
     #[test]

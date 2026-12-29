@@ -18,17 +18,22 @@ enum class DixxitPreset(
         description = "Equal-power crossfade with a gentle tempo slide.",
     ),
     CLUB_BASS_SWAP(
-        label = "Club bass swap",
-        description = "Swaps the lows at midpoint while mids and highs glide.",
+        label = "Bass trade",
+        description = "Gradually trades bass between the two songs.",
     ),
     ECHO_DROP(
         label = "Echo drop",
         description = "Song 1 holds then drops out right as Song 2 hits full energy.",
     ),
     FILTER_RIDE(
-        label = "Filter ride",
+        label = "Filter wash",
         description = "Highs sweep out on Song 1 while Song 2 opens up cleanly.",
     ),
+    CLEAN_HANDOFF("Clean handoff", "A short glide keeps the opening note clear."),
+    TAIL_GLIDE("Tail glide", "Let the ending fade before the next song comes in."),
+    HARMONIC_BLEND("Harmonic blend", "Blend compatible keys with a gentle change in tone."),
+    ENERGY_LIFT("Energy lift", "Make room for a punchy opening riff."),
+    VOCAL_POCKET("Vocal pocket", "Soften the outgoing voice to make room for the next."),
     CUSTOM(
         label = "Custom",
         description = "Your own curve points and band mute settings.",
@@ -90,88 +95,106 @@ data class DixxitMixConfig(
     val song1Bpm: Float = 120f,
     val song2Bpm: Float = 124f,
     val updatedAtMs: Long = 0L,
+    val gradualIntro: Boolean = false,
+    val autoPicked: Boolean = false,
+    val matchHalfTime: Boolean = false,
 ) {
+    private val matchedBpm: Float
+        get() = if (matchHalfTime) app.dazzit.player.core.matchingBpm(song1Bpm, song2Bpm) else song2Bpm
     val mixDurationMs: Long get() = (mixEndMs - mixStartMs).coerceAtLeast(250L)
     val clampedEntryOffsetMs: Long get() = song2EntryOffsetMs.coerceIn(0L, (mixDurationMs - 100L).coerceAtLeast(0L))
     val pairKey: String get() = pairKeyOf(song1Id, song2Id)
 
     /** Speed Song 2 plays at when it enters, within what the engine allows. */
     val nextStartSpeed: Float
-        get() = computeTempoRatios(song1Bpm, song2Bpm, tempoMode, clampedEntryOffsetMs.toFloat() / mixDurationMs)
-            .second.coerceIn(0.75f, 1.35f)
+        get() = incomingTempo(clampedEntryOffsetMs.toFloat() / mixDurationMs)
 
-    /**
-     * Evaluates instantaneous gains, tempo multipliers, and active overlap band mutes
-     * at Song 1 playback position [song1PosMs].
-     */
+    fun incomingTempo(progress: Float): Float {
+        if (tempoMode == DixxitTempoMode.ORIGINAL || tempoMode == DixxitTempoMode.LOCK_SONG_2) return 1f
+        val ratio = song1Bpm / matchedBpm
+        val speed = if (tempoMode == DixxitTempoMode.LOCK_SONG_1) ratio
+            else ratio + (1f - ratio) * (0.5 - 0.5 * cos(progress * PI)).toFloat()
+        return speed.coerceIn(0.75f, 1.35f)
+    }
+
+    val protectedIntro: Boolean get() = preset != DixxitPreset.CUSTOM && !gradualIntro
+    val entryMs: Long get() = mixStartMs + clampedEntryOffsetMs
+
+    fun progressAt(now: Long) = ((now - mixStartMs).toFloat() / mixDurationMs).coerceIn(0f, 1f)
+
+    fun incomingGain(now: Long): Float {
+        if (now < entryMs) return 0f
+        val elapsed = now - entryMs
+        if (protectedIntro) {
+            val start = when (preset) {
+                DixxitPreset.ECHO_DROP, DixxitPreset.ENERGY_LIFT -> 1f
+                else -> 0.90f
+            }
+            return start + (1f - start) * (elapsed / 65f).coerceAtMost(1f)
+        }
+        val t = (elapsed.toFloat() / (mixDurationMs - clampedEntryOffsetMs)).coerceIn(0f, 1f)
+        return if (preset == DixxitPreset.HARMONIC_BLEND || preset == DixxitPreset.SMOOTH_BLEND)
+            sin(t * PI / 2).toFloat() else sampleCurve(fadeCurve.song2Points, t)
+    }
+
+    fun outgoingGain(now: Long): Float {
+        val p = progressAt(now)
+        if (protectedIntro) {
+            if (now <= mixStartMs) return 1f
+            val entry = clampedEntryOffsetMs.coerceAtLeast(1L)
+            val release = minOf(entry, when (preset) {
+                DixxitPreset.TAIL_GLIDE -> 1800L
+                DixxitPreset.ENERGY_LIFT -> 280L
+                DixxitPreset.ECHO_DROP -> 450L
+                else -> 650L
+            })
+            val t = ((now - entryMs + release).toFloat() / release).coerceIn(0f, 1f)
+            val tail = ((mixEndMs - now).toFloat() / (mixDurationMs - entry)).coerceIn(0f, 1f)
+            return (1f - 0.83f * t * t * (3f - 2f * t)) * tail
+        }
+        return if (preset == DixxitPreset.HARMONIC_BLEND || preset == DixxitPreset.SMOOTH_BLEND)
+            cos(p * PI / 2).toFloat() else sampleCurve(fadeCurve.song1Points, p)
+    }
+
     fun evaluateAtSong1Ms(song1PosMs: Long): DixxitTransitionSample {
-        if (song1PosMs <= mixStartMs) {
-            return DixxitTransitionSample(
-                inMix = false,
-                progress = 0f,
-                song2Active = false,
-                song1Gain = 1f,
-                song2Gain = 0f,
-                song1TempoRatio = 1f,
-                song2TempoRatio = 1f,
-                song1Mutes = DixxitBandMutes(),
-                song2Mutes = DixxitBandMutes(),
-            )
-        }
-        val length = mixDurationMs.toFloat()
-        val p = ((song1PosMs - mixStartMs).toFloat() / length).coerceIn(0f, 1f)
-        val entryFrac = (clampedEntryOffsetMs.toFloat() / length).coerceIn(0f, 0.96f)
-        val song2Active = song1PosMs >= mixStartMs + clampedEntryOffsetMs
-        val p2 = if (!song2Active) 0f else ((p - entryFrac) / (1f - entryFrac).coerceAtLeast(0.04f)).coerceIn(0f, 1f)
-
-        val g1 = sampleCurve(fadeCurve.song1Points, p).coerceIn(0f, 1f)
-        val g2 = if (song2Active) sampleCurve(fadeCurve.song2Points, p2).coerceIn(0f, 1f) else 0f
-
-        val (r1, r2) = computeTempoRatios(song1Bpm, song2Bpm, tempoMode, p)
-
-        // Club bass swap automatically trades lows cleanly at the midpoint when user hasn't forced them.
-        val effMutes1 = if (preset == DixxitPreset.CLUB_BASS_SWAP && p >= 0.5f && !song1Mutes.lows) {
-            song1Mutes.copy(lows = true)
-        } else {
-            song1Mutes
-        }
-        val effMutes2 = if (preset == DixxitPreset.CLUB_BASS_SWAP && p < 0.5f && !song2Mutes.lows) {
-            song2Mutes.copy(lows = true)
-        } else {
-            song2Mutes
-        }
-
+        val p = progressAt(song1PosMs)
+        val (r1, _) = computeTempoRatios(song1Bpm, matchedBpm, tempoMode, p)
         return DixxitTransitionSample(
-            inMix = true,
+            inMix = song1PosMs >= mixStartMs,
             progress = p,
-            song2Active = song2Active,
-            song1Gain = g1,
-            song2Gain = g2,
+            song2Active = song1PosMs >= entryMs,
+            song1Gain = outgoingGain(song1PosMs),
+            song2Gain = incomingGain(song1PosMs),
             song1TempoRatio = r1,
-            song2TempoRatio = r2,
-            song1Mutes = effMutes1,
-            song2Mutes = effMutes2,
+            song2TempoRatio = incomingTempo(p),
+            song1Mutes = song1Mutes,
+            song2Mutes = song2Mutes,
         )
     }
 
-    fun withPreset(nextPreset: DixxitPreset): DixxitMixConfig = copy(
-        preset = nextPreset,
-        fadeCurve = presetCurve(nextPreset),
-        song1Mutes = when (nextPreset) {
-            DixxitPreset.CLUB_BASS_SWAP -> DixxitBandMutes(lows = false, mids = false, highs = false)
-            DixxitPreset.FILTER_RIDE -> DixxitBandMutes(lows = true, mids = false, highs = false)
-            DixxitPreset.ECHO_DROP -> DixxitBandMutes(lows = true, mids = false, highs = false)
-            DixxitPreset.SMOOTH_BLEND -> DixxitBandMutes()
-            DixxitPreset.CUSTOM -> song1Mutes
-        },
-        song2Mutes = when (nextPreset) {
-            DixxitPreset.CLUB_BASS_SWAP -> DixxitBandMutes(lows = true, mids = false, highs = false)
-            DixxitPreset.FILTER_RIDE -> DixxitBandMutes(lows = false, mids = false, highs = true)
-            DixxitPreset.ECHO_DROP -> DixxitBandMutes()
-            DixxitPreset.SMOOTH_BLEND -> DixxitBandMutes()
-            DixxitPreset.CUSTOM -> song2Mutes
-        },
-    )
+    fun withPreset(nextPreset: DixxitPreset, allowGradual: Boolean = false): DixxitMixConfig {
+        if (nextPreset == DixxitPreset.CUSTOM) return copy(preset = nextPreset, gradualIntro = false)
+        val gradual = allowGradual && (nextPreset == DixxitPreset.SMOOTH_BLEND ||
+            nextPreset == DixxitPreset.HARMONIC_BLEND || nextPreset == DixxitPreset.CLUB_BASS_SWAP ||
+            nextPreset == DixxitPreset.FILTER_RIDE)
+        val start = when {
+            nextPreset == DixxitPreset.CLEAN_HANDOFF -> (mixEndMs - 300L).coerceAtLeast(0L)
+            preset == DixxitPreset.CLEAN_HANDOFF && mixDurationMs <= 350L -> (mixEndMs - 6000L).coerceAtLeast(0L)
+            else -> mixStartMs
+        }
+        val length = (mixEndMs - start).coerceAtLeast(250L)
+        val delay = when {
+            gradual -> song2EntryOffsetMs.coerceIn(0L, length.coerceAtLeast(0L) / 4)
+            nextPreset == DixxitPreset.ECHO_DROP -> length * 62 / 100
+            nextPreset == DixxitPreset.CLEAN_HANDOFF -> length / 2
+            nextPreset == DixxitPreset.VOCAL_POCKET -> length * 7 / 10
+            else -> length - minOf(550L, length / 3)
+        }
+        return copy(
+            preset = nextPreset, fadeCurve = presetCurve(nextPreset), mixStartMs = start,
+            gradualIntro = gradual, song2EntryOffsetMs = delay,
+        )
+    }
 
     fun sanitized(): DixxitMixConfig {
         val d1 = song1DurationMs.coerceAtLeast(1_000L)
@@ -228,7 +251,7 @@ data class DixxitMixConfig(
         }
 
         fun presetCurve(preset: DixxitPreset): DixxitFadeCurve = when (preset) {
-            DixxitPreset.SMOOTH_BLEND -> DixxitFadeCurve(
+            DixxitPreset.HARMONIC_BLEND, DixxitPreset.SMOOTH_BLEND -> DixxitFadeCurve(
                 song1Points = listOf(1.0f, 0.92f, 0.71f, 0.38f, 0.0f),
                 song2Points = listOf(0.0f, 0.38f, 0.71f, 0.92f, 1.0f),
             )
@@ -236,9 +259,10 @@ data class DixxitMixConfig(
                 song1Points = listOf(1.0f, 0.96f, 0.85f, 0.42f, 0.0f),
                 song2Points = listOf(0.0f, 0.55f, 0.88f, 0.98f, 1.0f),
             )
-            DixxitPreset.ECHO_DROP -> DixxitFadeCurve(
+            DixxitPreset.CLEAN_HANDOFF, DixxitPreset.TAIL_GLIDE, DixxitPreset.ENERGY_LIFT,
+            DixxitPreset.VOCAL_POCKET, DixxitPreset.ECHO_DROP -> DixxitFadeCurve(
                 song1Points = listOf(1.0f, 1.0f, 0.92f, 0.16f, 0.0f),
-                song2Points = listOf(0.0f, 0.0f, 0.12f, 0.96f, 1.0f),
+                song2Points = listOf(0.95f, 1f, 1f, 1f, 1f),
             )
             DixxitPreset.FILTER_RIDE -> DixxitFadeCurve(
                 song1Points = listOf(1.0f, 0.80f, 0.52f, 0.24f, 0.0f),
@@ -509,13 +533,19 @@ class DixxitMixStore private constructor(
                 .edit().putString(KEY_AUTO_PRESET, preset.name).apply()
         }
 
-        fun fromContext(context: Context): DixxitMixStore {
-            ensureAutoPrefsLoaded(context)
-            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            return DixxitMixStore(
-                loadRaw = { prefs.getString(KEY_JSON, null) },
-                saveRaw = { json -> prefs.edit().putString(KEY_JSON, json).apply() },
-            )
+        // The editor and playback bridge must see the same saved pairs, even if the
+        // bridge was initialized before a save. Only retain application preferences.
+        @Volatile private var shared: DixxitMixStore? = null
+
+        fun fromContext(context: Context): DixxitMixStore = shared ?: synchronized(this) {
+            shared ?: run {
+                ensureAutoPrefsLoaded(context)
+                val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                DixxitMixStore(
+                    loadRaw = { prefs.getString(KEY_JSON, null) },
+                    saveRaw = { json -> prefs.edit().putString(KEY_JSON, json).apply() },
+                ).also { shared = it }
+            }
         }
 
         fun inMemory(initialJson: String? = null): DixxitMixStore {
@@ -535,6 +565,8 @@ class DixxitMixStore private constructor(
             put("mixEndMs", cfg.mixEndMs)
             put("song2EntryOffsetMs", cfg.song2EntryOffsetMs)
             put("preset", cfg.preset.name)
+            put("gradualIntro", cfg.gradualIntro)
+            put("manualBands", true)
             put("tempoMode", cfg.tempoMode.name)
             put("song1Curve", JSONArray(cfg.fadeCurve.song1Points.map { it.toDouble() }))
             put("song2Curve", JSONArray(cfg.fadeCurve.song2Points.map { it.toDouble() }))
@@ -572,20 +604,24 @@ class DixxitMixStore private constructor(
                 mixEndMs = obj.optLong("mixEndMs", 180_000L),
                 song2EntryOffsetMs = obj.optLong("song2EntryOffsetMs", 0L),
                 preset = preset,
+                gradualIntro = obj.optBoolean("gradualIntro", false),
                 tempoMode = tempoMode,
                 fadeCurve = DixxitFadeCurve(
                     song1Points = if (c1.size >= 2) c1 else fallbackCurve.song1Points,
                     song2Points = if (c2.size >= 2) c2 else fallbackCurve.song2Points,
                 ),
                 song1Mutes = DixxitBandMutes(
-                    lows = obj.optBoolean("s1MuteL", false),
+                    lows = obj.optBoolean("s1MuteL", false) && (obj.optBoolean("manualBands", false) ||
+                        (preset != DixxitPreset.FILTER_RIDE && preset != DixxitPreset.ECHO_DROP)),
                     mids = obj.optBoolean("s1MuteM", false),
                     highs = obj.optBoolean("s1MuteH", false),
                 ),
                 song2Mutes = DixxitBandMutes(
-                    lows = obj.optBoolean("s2MuteL", false),
+                    lows = obj.optBoolean("s2MuteL", false) &&
+                        (preset != DixxitPreset.CLUB_BASS_SWAP || obj.optBoolean("manualBands", false)),
                     mids = obj.optBoolean("s2MuteM", false),
-                    highs = obj.optBoolean("s2MuteH", false),
+                    highs = obj.optBoolean("s2MuteH", false) &&
+                        (preset != DixxitPreset.FILTER_RIDE || obj.optBoolean("manualBands", false)),
                 ),
                 song1Bpm = obj.optDouble("song1Bpm", 120.0).toFloat(),
                 song2Bpm = obj.optDouble("song2Bpm", 120.0).toFloat(),

@@ -2,6 +2,7 @@ package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.components.NavMorphKeys
 import app.dazzit.player.ui.components.navMorphElement
 
 import android.content.Intent
@@ -1921,8 +1922,16 @@ internal fun MusicHomeBottomThumbDock(
         val searchText = androidx.compose.material3.LocalTextStyle.current.let {
             if (liquidSearch) it.copy(shadow = GlassTextShadow) else it
         }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        val diameter = if (LocalDazzitAdaptive.current.isShortWindow) HigSpacing.minTouch else HigSpacing.x6 + HigSpacing.x1
+        val adaptive = LocalDazzitAdaptive.current
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = if (adaptive.isLandscape) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+        val diameter = when {
+            adaptive.isLandscape && adaptive.isShortWindow -> HigSpacing.x6
+            adaptive.isShortWindow -> HigSpacing.minTouch
+            else -> HigSpacing.x6 + HigSpacing.x1
+        }
         val width by animateDpAsState(
             if (expanded) maxWidth else diameter,
             animationSpec = if (animate) motion.smoothSpringSpec() else androidx.compose.animation.core.snap(),
@@ -1930,15 +1939,18 @@ internal fun MusicHomeBottomThumbDock(
         )
         NavigationGlass(
             modifier = Modifier
-                .width(width).height(diameter)
-                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL),
+                .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
+                .width(width).height(diameter),
             shape = CircleShape,
             contentAlignment = Alignment.CenterStart,
         ) {
             if (!expanded) {
                 IconButton(
                     onClick = { expanded = true },
-                    modifier = Modifier.size(diameter).testTag("home_search_toggle"),
+                    modifier = Modifier
+                        .size(diameter)
+                        .navMorphElement(NavMorphKeys.SEARCH_ACTION)
+                        .testTag("home_search_toggle"),
                 ) {
                     Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.glassIconShadow())
                 }
@@ -1963,9 +1975,7 @@ internal fun MusicHomeBottomThumbDock(
                             keyboard?.hide()
                             onOpenExplore(feedState.input.trim())
                         },
-                        modifier = Modifier
-                            .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                            .testTag("home_open_explore_btn"),
+                        modifier = Modifier.testTag("home_open_explore_btn"),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Explore,

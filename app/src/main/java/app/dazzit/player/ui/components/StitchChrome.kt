@@ -64,7 +64,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -98,7 +97,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -112,12 +110,9 @@ import app.dazzit.player.ui.hig.higLiquidGlass
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -158,6 +153,7 @@ import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.screens.rememberPlayerControlLayoutPrefs
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -739,6 +735,8 @@ fun MissingTrackArtwork(
     }
 }
 
+private enum class RemoteArtworkState { Loading, Loaded, Missing }
+
 @Composable
 fun StitchTrackArtwork(
     uri: Uri?,
@@ -766,7 +764,7 @@ fun StitchTrackArtwork(
     val artState = remember(uriKey, effectiveMaxDimPx, artRevision) {
         mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, effectiveMaxDimPx) })
     }
-    var artMissing by remember(uriKey, effectiveMaxDimPx) {
+    var artMissing by remember(uriKey, effectiveMaxDimPx, artRevision) {
         mutableStateOf(uri == null || EmbeddedArtCache.isKnownMiss(uri))
     }
     LaunchedEffect(uriKey, effectiveMaxDimPx, artRevision) {
@@ -796,42 +794,27 @@ fun StitchTrackArtwork(
         )
     } else if (coverUrl.isNotBlank()) {
         val upgradedUrl = remember(coverUrl) { app.dazzit.player.stream.upgradeYouTubeArtworkUrl(coverUrl) }
+        var remoteState by remember(upgradedUrl) { mutableStateOf(RemoteArtworkState.Loading) }
         coil.compose.AsyncImage(
             model = upgradedUrl,
             contentDescription = contentDescription,
             contentScale = if (useFit) ContentScale.Fit else ContentScale.Crop,
-            modifier = effectModifier.background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                        MaterialTheme.colorScheme.surfaceContainerLowest,
-                    ),
-                ),
+            onLoading = { remoteState = RemoteArtworkState.Loading },
+            onSuccess = { remoteState = RemoteArtworkState.Loaded },
+            onError = { remoteState = RemoteArtworkState.Missing },
+            modifier = effectModifier.artworkLoadingShimmer(
+                loading = remoteState == RemoteArtworkState.Loading,
+                artMissing = remoteState == RemoteArtworkState.Missing,
+                showMissingNote = blurRadiusDp == 0.dp,
             ),
         )
     } else {
-        val glyph = rememberVectorPainter(Icons.Outlined.MusicNote)
-        val glyphTint = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f))
         Box(
-            modifier = effectModifier
-                .background(
-                    androidx.compose.ui.graphics.Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.surfaceContainerHigh,
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                            MaterialTheme.colorScheme.surfaceContainerLowest,
-                        ),
-                    ),
-                )
-                .drawBehind {
-                    // Only once the cover is known to be missing, so notes don't flash while covers load.
-                    if (!artMissing || blurRadiusDp > 0.dp) return@drawBehind
-                    val side = (size.minDimension * 0.40f).coerceAtMost(56.dp.toPx())
-                    translate((size.width - side) / 2f, (size.height - side) / 2f) {
-                        with(glyph) { draw(Size(side, side), colorFilter = glyphTint) }
-                    }
-                },
+            modifier = effectModifier.artworkLoadingShimmer(
+                loading = !artMissing,
+                artMissing = artMissing,
+                showMissingNote = blurRadiusDp == 0.dp,
+            ),
         )
     }
 }
@@ -1214,6 +1197,40 @@ internal fun NavBatteryFadeLight(
     }
 }
 
+internal data class CornerDockMargins(val end: Dp, val bottom: Dp)
+
+// Mirror the portrait player's outer padding and the 4 dp inside PlayerTransportBar.
+internal fun computePortraitPlaySwipeCornerMargins(
+    isTinyScreen: Boolean,
+    isShortWindow: Boolean,
+    swipeEdgeDp: Float = 0f,
+    swipeBottomDp: Float = 0f,
+): CornerDockMargins = CornerDockMargins(
+    end = (if (isTinyScreen) 10.dp else 20.dp) + 4.dp + swipeEdgeDp.dp,
+    bottom = (if (isTinyScreen || isShortWindow) 8.dp else 20.dp) + 4.dp + swipeBottomDp.dp,
+)
+
+@Composable
+internal fun rememberPortraitPlaySwipeCornerMargins(): CornerDockMargins {
+    val adaptive = LocalDazzitAdaptive.current
+    val prefs = rememberPlayerControlLayoutPrefs()
+    return remember(adaptive.isTinyScreen, adaptive.isShortWindow, prefs.swipeEdgeDp, prefs.swipeBottomDp) {
+        computePortraitPlaySwipeCornerMargins(
+            isTinyScreen = adaptive.isTinyScreen,
+            isShortWindow = adaptive.isShortWindow,
+            swipeEdgeDp = prefs.swipeEdgeDp.toFloat(),
+            swipeBottomDp = prefs.swipeBottomDp.toFloat(),
+        )
+    }
+}
+
+internal fun Modifier.miniplayerFrame(landscape: Boolean): Modifier =
+    if (landscape) {
+        fillMaxWidth()
+            .wrapContentWidth(Alignment.End)
+            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3, max = 260.dp)
+    } else this
+
 /**
  * Shared Stitch miniplayer card rendered identically on Home, Library, and Settings.
  * Tap body -> open Now Playing; swipe horizontal -> next / previous; shuffle + play/pause on right.
@@ -1237,10 +1254,6 @@ fun StitchMiniplayerCard(
     modifier: Modifier = Modifier,
 ) {
     val adaptive = LocalDazzitAdaptive.current
-    val miniFrame = if (adaptive.isLandscape) {
-        modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3).fillMaxWidth(0.25f)
-    } else modifier
     if (LocalAppUiShell.current == AppUiShell.OBBY) {
         ObbyFloatingMiniplayer(
             track = track,
@@ -1254,7 +1267,7 @@ fun StitchMiniplayerCard(
             onDismissMiniplayer = onDismissMiniplayer,
             coverUrl = track?.coverUrl.orEmpty(),
             isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
-            modifier = miniFrame,
+            modifier = modifier,
         )
         return
     }
@@ -1327,7 +1340,7 @@ fun StitchMiniplayerCard(
         )
 
         NavigationGlass(
-            modifier = miniFrame
+            modifier = modifier.miniplayerFrame(adaptive.isLandscape)
                 .then(containerSharedMod)
                 .fillMaxWidth()
                 .testTag("miniplayer_card"),

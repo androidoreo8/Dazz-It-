@@ -58,16 +58,16 @@ object VocalStemPreRenderer {
      * Returns null if missing, corrupt, or empty.
      */
     fun readCachedOutroStem(context: Context, uri: Uri?): CachedOutroStem? {
-        if (uri == null) return null
+        if (uri == null || LowEndChipsetProfile.detect(context).isWeakChipset) return null
         val file = stemCacheFile(context, uri)
-        if (!file.isFile || file.length() <= 8L) return null
+        if (!file.isFile || file.length() !in 9L..(48L * 1024 * 1024)) return null
         return runCatching {
             val raw = file.readBytes()
             val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
             val sr = buf.int
             val frames = buf.int
             val expectedFloats = frames * 2
-            if (sr <= 0 || frames <= 0 || raw.size < 8 + expectedFloats * 4) return null
+            if (sr <= 0 || frames <= 0 || raw.size.toLong() != 8L + frames * 8L) return null
             val samples = FloatArray(expectedFloats) { buf.float }
             CachedOutroStem(sampleRate = sr, frames = frames, samples = samples)
         }.getOrNull()
@@ -79,6 +79,7 @@ object VocalStemPreRenderer {
         durationMs: Long,
     ): Result<File> = withContext(QuietWork) {
         runCatching {
+            check(!LowEndChipsetProfile.detect(context).isWeakChipset) { "Vocal rendering disabled on this device" }
             val outFile = stemCacheFile(context, uri)
             if (outFile.isFile && outFile.length() > 0L) return@runCatching outFile
             val modelFile = VocalStemPackStore.modelFile(context)

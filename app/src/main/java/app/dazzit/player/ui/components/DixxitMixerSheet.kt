@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.core.allowsGradualIntro
 import app.dazzit.player.data.DixxitBandMutes
 import app.dazzit.player.data.DixxitFadeCurve
 import app.dazzit.player.data.DixxitMixConfig
@@ -211,7 +211,7 @@ fun DixxitMixerSheet(
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Auto transition style",
-                    subtitle = "Pick Club Bass Swap, Smooth Blend, Filter Ride, or Echo Drop from BPM & Camelot key.",
+                    subtitle = "Match the transition to each song’s rhythm, key, vocals and energy.",
                     checked = autoPickStyle,
                     onCheckedChange = { enabled ->
                         autoPickStyle = enabled
@@ -228,8 +228,8 @@ fun DixxitMixerSheet(
                     },
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(
-                    title = "Skip fading silences",
-                    subtitle = "Trim quiet intro/outro dead air and start blending early on fade-outs.",
+                    title = "Skip silence",
+                    subtitle = "Skip silence while keeping the opening notes intact.",
                     checked = autoSkipSilence,
                     onCheckedChange = { enabled ->
                         autoSkipSilence = enabled
@@ -237,19 +237,21 @@ fun DixxitMixerSheet(
                     },
                 )
                 // Optional on-demand ML Vocal Separation pack (0 MB added to APK)
-                remember(context) { app.dazzit.player.data.VocalStemPackStore.ensureLoaded(context) }
+                val weakChip = remember(context) { app.dazzit.player.core.LowEndChipsetProfile.detect(context).isWeakChipset }
+                if (!weakChip) remember(context) { app.dazzit.player.data.VocalStemPackStore.ensureLoaded(context) }
                 val stemState by app.dazzit.player.data.VocalStemPackStore.state.collectAsState()
                 var showStemUrlDialog by remember { mutableStateOf(false) }
                 var stemUrlDraft by remember(stemState.modelUrl) { mutableStateOf(stemState.modelUrl) }
                 app.dazzit.player.ui.hig.HigToggleRow(
-                    title = "ML Vocal Clearing (Optional Pack)",
-                    subtitle = stemState.statusNote,
-                    checked = stemState.enabled,
+                    title = "Vocal clearing",
+                    subtitle = if (weakChip) "This player uses lightweight vocal clearing." else stemState.statusNote,
+                    enabled = !weakChip,
+                    checked = !weakChip && stemState.enabled,
                     onCheckedChange = { enabled ->
                         app.dazzit.player.data.VocalStemPackStore.setEnabled(context, enabled)
                     },
                 )
-                if (stemState.enabled) {
+                if (!weakChip && stemState.enabled) {
                     val stage = stemState.stage
                     if (stage == app.dazzit.player.data.VocalPackStage.DOWNLOADING) {
                         app.dazzit.player.ui.hig.HigProgressBar(
@@ -516,16 +518,18 @@ fun DixxitMixerSheet(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     DixxitPreset.entries.forEach { preset ->
                         FilterChip(
                             selected = config.preset == preset,
-                            onClick = { config = config.withPreset(preset) },
+                            onClick = {
+                                val base = if (preset == DixxitPreset.CUSTOM || preset == config.preset) config
+                                    else config.copy(song2EntryOffsetMs = 0L)
+                                config = base.withPreset(preset, p2.allowsGradualIntro()).sanitized()
+                            },
                             label = { Text(preset.label) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()

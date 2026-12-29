@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.DazzUDelayMatcher
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PreferenceAxis
@@ -80,6 +81,7 @@ import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigSegmentedControl
 import app.dazzit.player.ui.hig.HigSelectRow
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigToggleRow
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
@@ -105,6 +107,7 @@ private const val SAVED_GRAPHS = "saved_graphs_v2"
 fun DazzUSoundProfileScreen(
     onBack: () -> Unit,
     onApplyProfile: (name: String, apoText: String) -> Unit,
+    delayMatch: DazzUDelayMatcher.Match? = null,
 ) {
     val context = LocalContext.current
     val vm = LocalAudioTools.current ?: playerModel()
@@ -128,13 +131,47 @@ fun DazzUSoundProfileScreen(
     var test by remember { mutableStateOf<PreferenceTest?>(null) }
     var heard by remember { mutableStateOf(emptySet<PreferenceChoice>()) }
     var playing by remember { mutableStateOf<PreferenceChoice?>(null) }
+    var excerptEnabled by remember { mutableStateOf(true) }
+    var excerpt by remember { mutableStateOf<DazzUDelayMatcher.ExcerptWindow?>(null) }
     val scope = rememberCoroutineScope()
 
     // Leaving at any point brings the saved sound back.
     DisposableEffect(vm) { onDispose { vm.auditionEq(null) } }
 
+    // Clear the locked clip if the user swaps songs so the new track can anchor cleanly.
+    LaunchedEffect(state.activeTrack?.id) {
+        excerpt = null
+    }
+
+    // Loop the active excerpt window smoothly so both sides always repeat the same musical phrase.
+    LaunchedEffect(excerptEnabled, excerpt, state.isPlaying, state.positionMs, test != null) {
+        val window = excerpt ?: return@LaunchedEffect
+        if (test == null || !excerptEnabled || !state.isPlaying || !window.isValid) return@LaunchedEffect
+        if (state.positionMs >= window.endMs) {
+            vm.seekTo(window.startMs)
+        }
+    }
+
     val tasteReference = reference.takeIf { headphone == null }
     fun sound(gains: Map<PreferenceAxis, Float>) = SoundProfilePreferenceEngine.preset("DazzU", gains, tasteReference, base)
+
+    fun lockExcerptHere() {
+        val dur = state.durationMs
+        if (dur <= 0L) return
+        excerpt = DazzUDelayMatcher.computeExcerptWindow(state.positionMs, dur)
+    }
+
+    fun seekToExcerptStart() {
+        if (!excerptEnabled) return
+        val window = excerpt ?: run {
+            val dur = state.durationMs
+            if (dur <= 0L) return
+            DazzUDelayMatcher.computeExcerptWindow(state.positionMs, dur).also { excerpt = it }
+        }
+        if (window.isValid && state.activeTrack != null) {
+            vm.seekTo(window.startMs)
+        }
+    }
 
     val now = test
     val round = now?.round
@@ -154,6 +191,7 @@ fun DazzUSoundProfileScreen(
         val pair = sides ?: return
         playing = choice
         heard = heard + choice
+        seekToExcerptStart()
         vm.auditionEq(if (choice == PreferenceChoice.A) pair.first else pair.second)
     }
 
@@ -169,6 +207,7 @@ fun DazzUSoundProfileScreen(
         test = null
         heard = emptySet()
         playing = null
+        excerpt = null
     }
 
     Column(
@@ -231,6 +270,9 @@ fun DazzUSoundProfileScreen(
                                     // Graphs are least reliable at the very top, so the correction stops at 8 kHz.
                                     SquigAutoEq.solveAutoEq(curve, goal, SquigAutoEqParams(maxFreqHz = 8_000f, maxGainDb = 9f))
                                 }
+                                if (excerptEnabled && excerpt == null && state.durationMs > 0L) {
+                                    excerpt = DazzUDelayMatcher.computeExcerptWindow(state.positionMs, state.durationMs)
+                                }
                                 test = PreferenceTest(depth, seed = System.nanoTime())
                                 preparing = false
                             }
@@ -276,6 +318,20 @@ fun DazzUSoundProfileScreen(
                         if (ready) "Which do you like more?" else "Listen to both sides, then choose.",
                         style = HigType.footnote, color = colors.secondaryLabel,
                     )
+                }
+                ExcerptAlignmentControls(
+                    enabled = excerptEnabled,
+                    window = excerpt,
+                    canLock = state.durationMs > 0L,
+                    delayMatch = delayMatch,
+                    sampleRateHz = state.activeTrack?.format?.sampleRate ?: 48_000,
+                    onToggle = { on ->
+                        excerptEnabled = on
+                        if (on && excerpt == null && state.durationMs > 0L) lockExcerptHere()
+                    },
+                    onMoveHere = ::lockExcerptHere,
+                )
+                Column(Modifier.fillMaxWidth().padding(horizontal = HigSpacing.x2), horizontalAlignment = Alignment.CenterHorizontally) {
                     HigButton("Start over", ::restart, style = HigButtonStyle.Plain)
                 }
             }
@@ -290,7 +346,10 @@ fun DazzUSoundProfileScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
                         val heardNow = state.eqAudition
                         HigButton(
-                            "Mine", { vm.auditionEq(result) }, Modifier.weight(1f).testTag("dazzu_hear_mine"),
+                            "Mine", {
+                                seekToExcerptStart()
+                                vm.auditionEq(result)
+                            }, Modifier.weight(1f).testTag("dazzu_hear_mine"),
                             if (heardNow == result) HigButtonStyle.Filled else HigButtonStyle.Gray,
                         )
                         // No EQ, at the same loudness as the result, so the comparison is fair.
@@ -298,12 +357,27 @@ fun DazzUSoundProfileScreen(
                             PeqPreset("No EQ", (SoundProfilePreferenceEngine.loudnessDb(result) + result.preampDb).coerceAtMost(0f), emptyList())
                         }
                         HigButton(
-                            "No EQ", { vm.auditionEq(plain) },
+                            "No EQ", {
+                                seekToExcerptStart()
+                                vm.auditionEq(plain)
+                            },
                             Modifier.weight(1f).testTag("dazzu_hear_plain"),
                             if (heardNow != null && heardNow != result) HigButtonStyle.Filled else HigButtonStyle.Gray,
                         )
                     }
                 }
+                ExcerptAlignmentControls(
+                    enabled = excerptEnabled,
+                    window = excerpt,
+                    canLock = state.durationMs > 0L,
+                    delayMatch = delayMatch,
+                    sampleRateHz = state.activeTrack?.format?.sampleRate ?: 48_000,
+                    onToggle = { on ->
+                        excerptEnabled = on
+                        if (on && excerpt == null && state.durationMs > 0L) lockExcerptHere()
+                    },
+                    onMoveHere = ::lockExcerptHere,
+                )
                 HigListSection(header = "Your taste") {
                     val rows = depth.axes
                     rows.forEachIndexed { index, axis ->
@@ -342,6 +416,67 @@ fun DazzUSoundProfileScreen(
                     HigButton("Start over", ::restart, Modifier.fillMaxWidth(), HigButtonStyle.Plain)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExcerptAlignmentControls(
+    enabled: Boolean,
+    window: DazzUDelayMatcher.ExcerptWindow?,
+    canLock: Boolean,
+    delayMatch: DazzUDelayMatcher.Match?,
+    sampleRateHz: Int,
+    onToggle: (Boolean) -> Unit,
+    onMoveHere: () -> Unit,
+) {
+    val colors = rememberHigColors()
+    val subtitle = when {
+        !enabled -> "Plays straight through"
+        window != null && window.isValid -> "Same clip · ${window.formatRange()}"
+        else -> "Restarts each switch on one clip"
+    }
+    HigListSection(modifier = Modifier.fillMaxWidth().testTag("dazzu_excerpt_controls")) {
+        HigToggleRow(
+            title = "Match clip",
+            subtitle = subtitle,
+            checked = enabled,
+            onCheckedChange = onToggle,
+            showDivider = (enabled && canLock) || delayMatch != null,
+        )
+        if (enabled && canLock) {
+            HigListRow(
+                title = "Clip start",
+                subtitle = window?.takeIf { it.isValid }?.formatRange() ?: "Ready to lock",
+                showDivider = delayMatch != null,
+                trailing = {
+                    HigButton(
+                        text = "Move here",
+                        onClick = onMoveHere,
+                        style = HigButtonStyle.Tinted,
+                        size = HigButtonSize.Small,
+                        modifier = Modifier.testTag("dazzu_excerpt_lock"),
+                    )
+                },
+            )
+        }
+        if (delayMatch != null) {
+            HigListRow(
+                title = "Measured delay",
+                subtitle = if (delayMatch.isReliable) {
+                    "${DazzUDelayMatcher.formatOffsetMs(delayMatch.shiftSamples, sampleRateHz)} (${(delayMatch.confidence * 100).roundToInt()}% match)"
+                } else {
+                    "Timing unverified"
+                },
+                showDivider = false,
+                trailing = {
+                    Text(
+                        text = if (delayMatch.isReliable) "${delayMatch.shiftSamples} smp" else "—",
+                        style = HigType.footnote.copy(fontFeatureSettings = "tnum"),
+                        color = colors.secondaryLabel,
+                    )
+                },
+            )
         }
     }
 }
