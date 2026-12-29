@@ -41,6 +41,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -54,6 +56,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
@@ -70,8 +73,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigMenuItem
+import app.dazzit.player.ui.hig.HigPopoverMenu
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.LaunchedEffect
@@ -1065,7 +1071,12 @@ fun CanvasLyricsStage(
                 modifier = Modifier.testTag("lyrics_retry_metadata_dialog"),
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
@@ -2212,13 +2223,23 @@ private fun LyricsBottomActionBar(
     onSharePoster: (() -> Unit)? = null,
 ) {
     var showWhyLyricsDetail by remember(lyrics) { mutableStateOf(false) }
+    val adaptive = LocalDazzitAdaptive.current
+    val compactBar = adaptive.isShortWindow || adaptive.isTinyScreen
+    var showCompactSync by remember { mutableStateOf(false) }
+    var showCompactToolsMenu by remember { mutableStateOf(false) }
+    val actionLabel = when {
+        autoScrollLockedOff && isSmartSynced -> "Resume Smart Sync"
+        autoScrollLockedOff -> "Resume Auto-Scroll"
+        isSmartSynced -> "Stop Smart Sync"
+        else -> "Stop Auto-Scroll"
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 2.dp)
+            .padding(top = if (compactBar) 2.dp else 4.dp, bottom = 2.dp)
             .graphicsLayer { alpha = chromeAlpha.value },
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(if (compactBar) 4.dp else 6.dp),
     ) {
         if (track?.needsTagFix == true) {
             Row(
@@ -2227,7 +2248,7 @@ private fun LyricsBottomActionBar(
                     .clip(RoundedCornerShape(12.dp))
                     .background(MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.72f))
                     .clickable(enabled = onOpenEditTags != null) { onOpenEditTags?.invoke() }
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                    .padding(horizontal = 12.dp, vertical = if (compactBar) 6.dp else 8.dp)
                     .testTag("lyrics_fix_tags_banner"),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2236,6 +2257,8 @@ private fun LyricsBottomActionBar(
                     text = "Fix tags · Online lyrics lookup skipped (missing or garbled tags)",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onErrorContainer,
+                    maxLines = if (compactBar) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -2250,7 +2273,7 @@ private fun LyricsBottomActionBar(
                     .clip(RoundedCornerShape(10.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.52f))
                     .clickable { showWhyLyricsDetail = !showWhyLyricsDetail }
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .padding(horizontal = 10.dp, vertical = if (compactBar) 4.dp else 6.dp)
                     .testTag("lyrics_why_these_lyrics_row"),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
@@ -2259,6 +2282,8 @@ private fun LyricsBottomActionBar(
                         (if (lyrics.isWordSynced) " · Word by word" else if (lyrics.isSynced && lyrics.originalTiming?.isSynced != false) " · Synced" else ""),
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
+                    maxLines = if (compactBar && !showWhyLyricsDetail) 1 else Int.MAX_VALUE,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 if (showWhyLyricsDetail) {
                     Text(
@@ -2269,6 +2294,206 @@ private fun LyricsBottomActionBar(
                     )
                 }
             }
+        }
+        if (compactBar) {
+            if (showCompactSync && onAdjustLyricsOffsetMs != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("lyrics_live_offset_bar"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), RoundedCornerShape(999.dp)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = HigSpacing.minTouch, minHeight = HigSpacing.minTouch)
+                                .clickable { onAdjustLyricsOffsetMs((lyricsOffsetMs - 100).coerceIn(-5_000, 5_000)) }
+                                .padding(horizontal = 10.dp)
+                                .testTag("lyrics_offset_minus")
+                                .semantics { contentDescription = "Delay lyrics by 100 milliseconds" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("-0.1s", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = 64.dp, minHeight = HigSpacing.minTouch)
+                                .clickable { onAdjustLyricsOffsetMs(0) }
+                                .padding(horizontal = 8.dp)
+                                .testTag("lyrics_offset_reset")
+                                .semantics { contentDescription = "Reset lyrics offset to zero" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = formatLyricsOffsetBadge(lyricsOffsetMs),
+                                style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
+                                color = if (lyricsOffsetMs == 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .defaultMinSize(minWidth = HigSpacing.minTouch, minHeight = HigSpacing.minTouch)
+                                .clickable { onAdjustLyricsOffsetMs((lyricsOffsetMs + 100).coerceIn(-5_000, 5_000)) }
+                                .padding(horizontal = 10.dp)
+                                .testTag("lyrics_offset_plus")
+                                .semantics { contentDescription = "Advance lyrics by 100 milliseconds" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("+0.1s", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (onCloseLyrics != null) {
+                        Box(
+                            modifier = Modifier
+                                .size(HigSpacing.minTouch)
+                                .applePressScale(0.90f)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.74f))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                                .clickable(onClick = onCloseLyrics)
+                                .testTag("now_playing_lyrics_close"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = "Close lyrics view",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
+                    if (onToggleAutoRomanize != null) {
+                        LyricDisplayButton(autoRomanize, onToggleAutoRomanize, buttonSize = HigSpacing.minTouch)
+                    }
+                }
+                if (onAdjustLyricsOffsetMs != null) {
+                    val syncActive = showCompactSync || lyricsOffsetMs != 0
+                    Box(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = HigSpacing.minTouch)
+                            .clip(CircleShape)
+                            .background(
+                                if (syncActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f)
+                                else MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.74f),
+                            )
+                            .border(
+                                1.dp,
+                                if (syncActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                CircleShape,
+                            )
+                            .clickable { showCompactSync = !showCompactSync }
+                            .padding(horizontal = 12.dp)
+                            .testTag("lyrics_compact_sync_toggle")
+                            .semantics { contentDescription = "Toggle lyric sync adjustment" },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = formatLyricsOffsetBadge(lyricsOffsetMs),
+                            style = MonoSmStyle.copy(fontWeight = if (syncActive) FontWeight.Bold else FontWeight.Normal),
+                            color = if (syncActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Box {
+                    IconButton(
+                        onClick = { showCompactToolsMenu = true },
+                        modifier = Modifier
+                            .size(HigSpacing.minTouch)
+                            .applePressScale(0.90f)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.74f))
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), CircleShape)
+                            .testTag("lyrics_compact_tools_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreHoriz,
+                            contentDescription = "Lyrics tools",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    HigPopoverMenu(
+                        expanded = showCompactToolsMenu,
+                        onDismissRequest = { showCompactToolsMenu = false },
+                    ) {
+                        if (lyrics != null && lyrics.lines.isNotEmpty() && onToggleAutoScrollLock != null) {
+                            HigMenuItem(
+                                title = actionLabel,
+                                icon = if (autoScrollLockedOff) Icons.Outlined.PlayArrow else Icons.Outlined.StopCircle,
+                                onClick = {
+                                    showCompactToolsMenu = false
+                                    onToggleAutoScrollLock()
+                                },
+                                modifier = Modifier.testTag("lyrics_stop_auto_scroll_button"),
+                            )
+                        }
+                        if (onSharePoster != null) {
+                            HigMenuItem(
+                                title = "Share lyrics",
+                                icon = Icons.Outlined.Share,
+                                onClick = {
+                                    showCompactToolsMenu = false
+                                    onSharePoster()
+                                },
+                                modifier = Modifier.testTag("lyrics_share_poster_button"),
+                            )
+                        }
+                        HigMenuItem(
+                            title = "Add lyrics file",
+                            icon = Icons.Outlined.UploadFile,
+                            onClick = {
+                                showCompactToolsMenu = false
+                                onLoadLrcFile()
+                            },
+                            modifier = Modifier.testTag("lyrics_load_lrc_button"),
+                        )
+                        if (track != null && !track.isReferenceTone) {
+                            if (onOpenEditTags != null) {
+                                HigMenuItem(
+                                    title = "Edit tags & search",
+                                    icon = Icons.Outlined.Edit,
+                                    onClick = {
+                                        showCompactToolsMenu = false
+                                        onOpenEditTags()
+                                    },
+                                    modifier = Modifier.testTag("lyrics_edit_tags_button"),
+                                )
+                            }
+                            HigMenuItem(
+                                title = "Refresh lyrics",
+                                icon = Icons.Outlined.Refresh,
+                                showDivider = false,
+                                onClick = {
+                                    showCompactToolsMenu = false
+                                    onRefreshLyrics()
+                                },
+                                modifier = Modifier.testTag("lyrics_refresh_button"),
+                            )
+                        }
+                    }
+                }
+            }
+            return@Column
         }
         if (lyrics != null && lyrics.lines.isNotEmpty() && onToggleAutoScrollLock != null) {
             Row(
@@ -2308,12 +2533,6 @@ private fun LyricsBottomActionBar(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                             .testTag("lyrics_intro_hold_badge"),
                     )
-                }
-                val actionLabel = when {
-                    autoScrollLockedOff && isSmartSynced -> "Resume Smart Sync"
-                    autoScrollLockedOff -> "Resume Auto-Scroll"
-                    isSmartSynced -> "Stop Smart Sync"
-                    else -> "Stop Auto-Scroll"
                 }
                 val pillTint = if (autoScrollLockedOff) {
                     MaterialTheme.colorScheme.primary

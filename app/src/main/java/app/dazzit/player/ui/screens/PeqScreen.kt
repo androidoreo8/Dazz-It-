@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -243,12 +245,18 @@ fun PeqScreen(
                 },
                 title = {
                     Column {
-                        Text("DSP & Equalizer", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "DSP & Equalizer",
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             text = topBarSubtitle,
                             style = MonoSmStyle,
                             color = if (allActiveDspModules.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -484,10 +492,10 @@ fun PeqScreen(
                                     valueText = String.format(Locale.US, "%.1f", uiState.eqPreset.preampDb),
                                     allowNegative = true,
                                     onCommit = { v -> onPreampChange(v.coerceIn(-40f, 12f)) },
-                                    modifier = Modifier.width(140.dp).testTag("peq_preamp_input"),
+                                    modifier = Modifier.weight(1f).widthIn(max = 140.dp).testTag("peq_preamp_input"),
                                 )
                                 TextButton(onClick = onAutoPreamp) {
-                                    Text("Auto Headroom")
+                                    Text("Auto Headroom", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             Row(
@@ -724,7 +732,11 @@ fun PeqScreen(
             onDismissRequest = { showExportDialog = false },
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Equalizer APO Export", style = MaterialTheme.typography.titleMedium)
@@ -781,7 +793,14 @@ private fun PeqResponseCurve(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("20 Hz — 20 kHz RESPONSE", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "20 Hz — 20 kHz RESPONSE",
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 6.dp),
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

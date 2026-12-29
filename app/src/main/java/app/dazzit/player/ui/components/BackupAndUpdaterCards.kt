@@ -379,22 +379,20 @@ fun GitHubUpdateChangelogDialog(
                     size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
                 )
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Skip",
-                        onClick = onNeverRemind,
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
-                        size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
-                        modifier = Modifier.testTag("update_dialog_never_remind_button"),
-                    )
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Later",
-                        onClick = onLater,
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                        size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
-                        modifier = Modifier.testTag("update_dialog_later_button"),
-                    )
-                }
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Skip",
+                    onClick = onNeverRemind,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
+                    size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                    modifier = Modifier.testTag("update_dialog_never_remind_button"),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Later",
+                    onClick = onLater,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                    modifier = Modifier.testTag("update_dialog_later_button"),
+                )
             }
         },
     )

@@ -198,7 +198,14 @@ private fun WidgetSheet(editing: Editing, settings: UserSettings, onClose: () ->
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(editing.kind.title, style = HigType.title3, color = rememberHigColors().label)
+            Text(
+                editing.kind.title,
+                style = HigType.title3,
+                color = rememberHigColors().label,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = HigSpacing.x1),
+            )
             if (editing is Editing.Placed) HigButton("Done", onClose)
         }
         when (editing) {

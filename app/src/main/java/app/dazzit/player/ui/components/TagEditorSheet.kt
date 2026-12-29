@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -86,7 +88,7 @@ internal fun TagEditorHost(session: TagEditorSession, online: Boolean) {
     if (!now.hidden) TagEditorSheet(now, session, online)
 }
 
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, online: Boolean) {
     val colors = rememberHigColors()
@@ -121,7 +123,10 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
                         if (state.single) "Edit tags" else "Edit ${state.tracks.size} songs",
                         style = HigType.title3, color = colors.label,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                        verticalArrangement = Arrangement.spacedBy(HigSpacing.half),
+                    ) {
                         HigButton(
                             "Cover",
                             { pickCover.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },

@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -802,17 +803,26 @@ fun StitchTrackArtwork(
             ),
         )
     } else {
-        Box(
+        BoxWithConstraints(
             modifier = effectModifier.background(
                 androidx.compose.ui.graphics.Brush.linearGradient(
                     listOf(
                         MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
                         MaterialTheme.colorScheme.surfaceContainerLowest,
                     ),
                 ),
             ),
-        )
+            contentAlignment = Alignment.Center,
+        ) {
+            val glyphSize = (minOf(maxWidth, maxHeight) * 0.40f).coerceIn(14.dp, 56.dp)
+            Icon(
+                imageVector = Icons.Outlined.MusicNote,
+                contentDescription = contentDescription,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f),
+                modifier = Modifier.size(glyphSize),
+            )
+        }
     }
 }
 

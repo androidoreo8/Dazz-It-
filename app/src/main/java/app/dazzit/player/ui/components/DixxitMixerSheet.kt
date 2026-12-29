@@ -257,36 +257,39 @@ fun DixxitMixerSheet(
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         when (stage) {
                             app.dazzit.player.data.VocalPackStage.DOWNLOADING -> OutlinedButton(
                                 onClick = { app.dazzit.player.data.VocalStemPackStore.cancelDownload() },
-                                modifier = Modifier.weight(1f).testTag("vocal_pack_cancel"),
+                                modifier = Modifier.testTag("vocal_pack_cancel"),
                             ) {
-                                Text("Cancel download")
+                                Text("Cancel download", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             app.dazzit.player.data.VocalPackStage.NEEDS_ENGINE -> OutlinedButton(
                                 onClick = { app.dazzit.player.data.VocalStemPackStore.downloadEngine(context) },
-                                modifier = Modifier.weight(1f).testTag("vocal_pack_get_engine"),
+                                modifier = Modifier.testTag("vocal_pack_get_engine"),
                             ) {
-                                Text("Finish download")
+                                Text("Finish download", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             else -> OutlinedButton(
                                 onClick = { showStemUrlDialog = true },
-                                modifier = Modifier.weight(1f),
                             ) {
-                                Text(if (stemState.modelInstalled) "Update Model URL" else "Download Model")
+                                Text(
+                                    if (stemState.modelInstalled) "Update URL" else "Download Model",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                             }
                         }
                         if (stemState.modelInstalled && !stemState.isDownloading) {
                             OutlinedButton(
                                 onClick = { app.dazzit.player.data.VocalStemPackStore.removeModel(context) },
-                                modifier = Modifier.weight(1f),
                             ) {
-                                Text("Remove Pack")
+                                Text("Remove Pack", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -989,6 +992,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCurvePath(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BandMuteRow(
     label: String,
@@ -997,42 +1001,46 @@ private fun BandMuteRow(
     tagPrefix: String,
     onChange: (DixxitBandMutes) -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = accent,
-            modifier = Modifier.width(56.dp),
         )
-        FilterChip(
-            selected = mutes.lows,
-            onClick = { onChange(mutes.copy(lows = !mutes.lows)) },
-            label = { Text(if (mutes.lows) "Lows OFF" else "Lows") },
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("${tagPrefix}_lows"),
-        )
-        FilterChip(
-            selected = mutes.mids,
-            onClick = { onChange(mutes.copy(mids = !mutes.mids)) },
-            label = { Text(if (mutes.mids) "Mids OFF" else "Mids") },
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("${tagPrefix}_mids"),
-        )
-        FilterChip(
-            selected = mutes.highs,
-            onClick = { onChange(mutes.copy(highs = !mutes.highs)) },
-            label = { Text(if (mutes.highs) "Highs OFF" else "Highs") },
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("${tagPrefix}_highs"),
-        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = mutes.lows,
+                onClick = { onChange(mutes.copy(lows = !mutes.lows)) },
+                label = { Text(if (mutes.lows) "Lows OFF" else "Lows", maxLines = 1) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("${tagPrefix}_lows"),
+            )
+            FilterChip(
+                selected = mutes.mids,
+                onClick = { onChange(mutes.copy(mids = !mutes.mids)) },
+                label = { Text(if (mutes.mids) "Mids OFF" else "Mids", maxLines = 1) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("${tagPrefix}_mids"),
+            )
+            FilterChip(
+                selected = mutes.highs,
+                onClick = { onChange(mutes.copy(highs = !mutes.highs)) },
+                label = { Text(if (mutes.highs) "Highs OFF" else "Highs", maxLines = 1) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("${tagPrefix}_highs"),
+            )
+        }
     }
 }
 
