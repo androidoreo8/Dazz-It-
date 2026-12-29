@@ -29,10 +29,25 @@ internal class PcmEffects {
         @Volatile
         var globalImpulse: ImpulseResponse? = null
 
+        @Volatile
+        var globalIso226Loudness: Iso226LoudnessSettings = Iso226LoudnessSettings()
+
+        @Volatile
+        var globalLookaheadLimiter: LookaheadLimiterSettings = LookaheadLimiterSettings()
+
+        fun isIso226Active(settings: Iso226LoudnessSettings): Boolean =
+            settings.enabled &&
+                settings.referenceDb.isFinite() &&
+                settings.attenuationDb.isFinite() &&
+                settings.attenuationDb < -0.5f &&
+                settings.strength.isFinite() &&
+                settings.strength > 0f
+
         /** True when one of the shared effects is on, so untouched PCM must not be sent straight to the output. */
         fun anyGlobalActive(): Boolean = abs(globalChannelBalance) > 0.005f ||
             globalCompressorMode != EasyEqCompressorMode.OFF || globalOutputLimiter ||
-            globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null
+            globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null ||
+            isIso226Active(globalIso226Loudness) || globalLookaheadLimiter.enabled
     }
 
     private var rate = 0
@@ -49,6 +64,10 @@ internal class PcmEffects {
     private var impulse: ImpulseResponse? = null
     private var convolver: Convolver? = null
     private var preparing: java.util.concurrent.CompletableFuture<Convolver?>? = null
+    private var isoSettings = Iso226LoudnessSettings()
+    private var isoLoudness: Iso226Loudness? = null
+    private var limiterSettings = LookaheadLimiterSettings()
+    private var limiter: LookaheadLimiter? = null
     private var env = 0f
 
     fun update(
@@ -60,6 +79,7 @@ internal class PcmEffects {
         tuning: Tuning432Settings,
     ): Boolean {
         val changed = sampleRate != rate || channelCount != channels
+        if (changed) env = 0f
         rate = sampleRate
         channels = channelCount
         if (changed || peq !== preset) {
@@ -97,6 +117,26 @@ internal class PcmEffects {
             convolver = preparing?.getNow(null)
             preparing = null
         }
+        val iso = globalIso226Loudness
+        if (changed || iso != isoSettings) {
+            isoSettings = iso
+            if (rate < 8_000 || channels !in 1..2 || !isIso226Active(iso)) {
+                isoLoudness?.setSettings(Iso226LoudnessSettings())
+            } else {
+                val live = isoLoudness
+                if (live == null || changed) isoLoudness = Iso226Loudness(rate, channels, iso)
+                else live.setSettings(iso)
+            }
+        }
+        val lim = globalLookaheadLimiter
+        if (changed || lim != limiterSettings) {
+            limiterSettings = lim
+            limiter = if (rate > 0 && channels in 1..2 && lim.enabled) {
+                LookaheadLimiter(rate, channels, lim)
+            } else {
+                null
+            }
+        }
         // Varispeed uses AudioTrack's playback rate, so it still disqualifies direct PCM.
         return eq != null || tube != null || dac != null || tuning.enabled || anyGlobalActive()
     }
@@ -104,11 +144,25 @@ internal class PcmEffects {
     /** Sound from before a jump must not ring on after it. */
     fun afterSeek() {
         convolver?.reset()
+        pitch?.reset()
+        isoLoudness?.reset()
+        limiter?.reset()
+        env = 0f
+        // Rebuild the small stateful filters on the next update, even at the same rate.
+        eq = null
+        preset = null
+        tube = null
+        tubeSettings = null
+        dac = null
+        dacSettings = null
+        crossfeed = null
+        crossfeedLevel = CrossfeedLevel.OFF
     }
 
     /** What the correction still holds when a song ends, already processed. Null when there is nothing. */
     fun takeTail(gain: ReplayGainProcessor? = null): FloatArray? {
-        val frames = convolver?.delayFrames ?: return null
+        val frames = maxOf(convolver?.delayFrames ?: 0, limiter?.latencyFrames() ?: 0)
+        if (frames <= 0) return null
         return FloatArray(frames * channels).also { process(it, gain) }
     }
 
@@ -164,6 +218,8 @@ internal class PcmEffects {
                 else if (x < -0.92f) samples[i] = -0.92f + 0.08f * tanh((x + 0.92f) / 0.08f)
             }
         }
+        isoLoudness?.takeIf { it.isActive() }?.process(samples)
+        limiter?.takeIf { it.isActive() }?.process(samples)
         val bal = globalChannelBalance.coerceIn(-1f, 1f)
         if (channels >= 2 && abs(bal) > 0.005f) {
             val leftGain = if (bal > 0f) (1f - bal) else 1f

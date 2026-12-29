@@ -281,6 +281,7 @@ internal class AppearanceCommands(
             }.getOrNull()
             withContext(Dispatchers.Main) {
                 if (savedUri != null) {
+                    val replaced = _uiState.value.settings.playlistCoverOverrides[playlistId]
                     _uiState.update { state ->
                         val next = state.settings.playlistCoverOverrides + (playlistId to savedUri)
                         state.copy(
@@ -289,6 +290,7 @@ internal class AppearanceCommands(
                         )
                     }
                     settingsRepo.setPlaylistCoverOverride(playlistId, savedUri)
+                    deleteUnusedCover(replaced)
                 } else {
                     setTransientStatus("Could not load selected cover image")
                 }
@@ -298,6 +300,7 @@ internal class AppearanceCommands(
 
     fun clearPlaylistCoverOverride(playlistId: String) {
         if (playlistId.isBlank()) return
+        val removed = _uiState.value.settings.playlistCoverOverrides[playlistId]
         _uiState.update { state ->
             val next = state.settings.playlistCoverOverrides - playlistId
             state.copy(
@@ -305,7 +308,20 @@ internal class AppearanceCommands(
                 transientStatus = "Playlist cover reset",
             )
         }
-        viewModelScope.launch { settingsRepo.setPlaylistCoverOverride(playlistId, null) }
+        viewModelScope.launch {
+            settingsRepo.setPlaylistCoverOverride(playlistId, null)
+            deleteUnusedCover(removed)
+        }
+    }
+
+    /** Deletes this app's own copy of a cover that was replaced or reset, unless another playlist shows it. */
+    private suspend fun deleteUnusedCover(uri: String?) {
+        if (uri == null || uri in _uiState.value.settings.playlistCoverOverrides.values) return
+        withContext(Dispatchers.IO) {
+            val path = Uri.parse(uri).takeIf { it.scheme == "file" }?.path ?: return@withContext
+            val file = java.io.File(path)
+            if (file.parentFile == java.io.File(application.filesDir, "playlist_covers")) file.delete()
+        }
     }
 
     fun applyDeclarativeThemePack(pack: app.dazzit.player.data.DeclarativeThemePack) {

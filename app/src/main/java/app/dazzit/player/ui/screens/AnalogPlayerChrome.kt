@@ -62,6 +62,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -72,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
@@ -124,14 +126,15 @@ import kotlin.math.roundToInt
 
 internal val LocalPlayerControlsVisible = compositionLocalOf { true }
 
+/** Read the angle while drawing. Reading it in composition would rebuild the whole deck every frame. */
 @Composable
 internal fun rememberContinuousSpinAngle(
     isPlaying: Boolean,
     degreesPerSecond: Float,
     motionEnabled: Boolean,
     motionSpeed: Float,
-): Float {
-    var angle by remember { mutableFloatStateOf(0f) }
+): State<Float> {
+    val angle = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying, degreesPerSecond, motionEnabled, motionSpeed) {
         if (!isPlaying || !motionEnabled) return@LaunchedEffect
         var lastNs = 0L
@@ -139,7 +142,7 @@ internal fun rememberContinuousSpinAngle(
             withFrameNanos { frameNs ->
                 if (lastNs != 0L) {
                     val dt = ((frameNs - lastNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    angle = (angle + degreesPerSecond * motionSpeed * dt) % 360f
+                    angle.floatValue = (angle.floatValue + degreesPerSecond * motionSpeed * dt) % 360f
                 }
                 lastNs = frameNs
             }
@@ -327,6 +330,7 @@ internal fun AnalogNowPlayingShell(
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
             "dac_it" -> extraActions.onOpenDacIt()
+            "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
         }
     }
@@ -595,6 +599,7 @@ internal fun AnalogNowPlayingShell(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
+                            .dapButton { showInfoSheet = true }
                             .pointerInput(activeTrack?.id) {
                                 detectTapGestures(
                                     onTap = { showInfoSheet = true },

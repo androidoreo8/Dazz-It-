@@ -285,10 +285,20 @@ internal fun DacItPanel(
                         modifier = Modifier.weight(1f).testTag("stream_receiver_toggle")) { Text("Receive") }
                 }
                 if (pairedMode) {
+                    Text(
+                        "Not encrypted, so only use it on Wi-Fi you trust.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (sending) pairedSender()
                 } else if (options.network) {
                     if (!sending && quick) Text("Use Receive on the device that plays the sound.",
                         style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        "Not encrypted, so only use it on Wi-Fi you trust.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     if (sending) {
                         if (quick) FilterChip(group, { group = !group }, { Text("Multiple receivers") })
                 Text(when {

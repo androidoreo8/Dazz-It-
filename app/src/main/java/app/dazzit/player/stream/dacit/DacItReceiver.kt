@@ -7,7 +7,10 @@ import app.dazzit.player.stream.*
 import java.io.*
 import java.net.*
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Semaphore
 import kotlin.concurrent.thread
+
+private const val CONTROL_READ_TIMEOUT_MS = 15_000
 
 /** One explicitly chosen DACIt peer. No public unauthenticated receiver by default. */
 internal class DacItReceiver(
@@ -207,6 +210,8 @@ internal class DacItReceiver(
     }
 
     private val pcPeer = java.util.concurrent.atomic.AtomicReference<InetAddress?>(null)
+    private val controlSlots = Semaphore(8)
+    @Volatile private var activeControlSocket: Socket? = null
     private fun serve(server: ServerSocket, trusted: InetAddress?, block: (Socket) -> Unit) {
         while (!closed) {
             val socket = own(server.accept())
@@ -280,16 +285,56 @@ internal class DacItReceiver(
         val control = own(ServerSocket()).apply { reuseAddress = true; bind(InetSocketAddress(CMD_PORT)) }
         thread(isDaemon = true, name = "DACItControl") {
             runCatching {
-                serve(control, trusted) { socket ->
-                    commandOut = socket.getOutputStream()
-                    caps()?.let { socket.getOutputStream().write(it) }
-                    runCatching { parseCommands(socket.getInputStream(), parser()) }
-                    commandOut = null
-                if (paused && !closed) {
-                    lead.resume()
-                    paused = false
-                    if (active) listener.onResume()
-                }
+                while (!closed && !control.isClosed) {
+                    val socket = own(control.accept())
+                    val host = socket.inetAddress
+                    if (trusted == null && host is Inet4Address && host.isSiteLocalAddress) {
+                        pcPeer.compareAndSet(null, host)
+                    }
+                    if (host != (trusted ?: pcPeer.get()) || closed || !controlSlots.tryAcquire()) {
+                        links.remove(socket)
+                        runCatching { socket.close() }
+                        continue
+                    }
+                    thread(isDaemon = true, name = "DACItControlClient") {
+                        try {
+                            socket.tcpNoDelay = true
+                            socket.keepAlive = true // Ends links whose device has gone away.
+                            socket.soTimeout = CONTROL_READ_TIMEOUT_MS
+                            val out = socket.getOutputStream()
+                            activeControlSocket = socket
+                            commandOut = out
+                            caps()?.let { out.write(it) }
+                            val input = socket.getInputStream()
+                            val buffer = ByteArray(4096)
+                            val commandParser = parser()
+                            while (!closed && !socket.isClosed) {
+                                val count = try {
+                                    input.read(buffer)
+                                } catch (_: SocketTimeoutException) {
+                                    // A sender may stay quiet for long before it plays.
+                                    continue
+                                }
+                                if (count < 0) break
+                                if (count > 0) commandParser.feedBytes(buffer, 0, count)
+                            }
+                        } catch (_: Exception) {
+                            // Never let one stalled control client block others.
+                        } finally {
+                            if (activeControlSocket === socket) {
+                                activeControlSocket = null
+                                commandOut = null
+                                if (paused && !closed) {
+                                    lead.resume()
+                                    paused = false
+                                    if (active) listener.onResume()
+                                }
+                            }
+                            links.remove(socket)
+                            runCatching { socket.close() }
+                            controlSlots.release()
+                        }
+                    }
                 }
             }
         }

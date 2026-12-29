@@ -59,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.core.ArtistSplitter
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
@@ -355,7 +356,7 @@ fun ArtistDetailScreen(
                                         StitchTrackArtwork(
                                             uri = heroTrack?.uri,
                                             contentDescription = artistName,
-                                            maxDimPx = 0,
+                                            maxDimPx = 480,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
@@ -705,6 +706,67 @@ fun ArtistDetailScreen(
                         }
 
                         ArtistDiscogSegment.APPEARS -> {
+                            val guestCollaborators = buildList {
+                                val seen = HashSet<String>()
+                                val primaryKey = artistName.trim().lowercase(java.util.Locale.ROOT)
+                                allArtistTracks.forEach { track ->
+                                    ArtistSplitter.split(track.artist).forEach { name ->
+                                        val clean = name.trim()
+                                        val key = clean.lowercase(java.util.Locale.ROOT)
+                                        if (
+                                            clean.isNotEmpty() &&
+                                            clean != ArtistSplitter.UNKNOWN_ARTIST &&
+                                            key != primaryKey &&
+                                            seen.add(key)
+                                        ) {
+                                            add(clean)
+                                        }
+                                    }
+                                }
+                            }
+                            if (guestCollaborators.isNotEmpty()) {
+                                item(key = "guest_collaborators_row") {
+                                    Column(
+                                        modifier = Modifier.padding(bottom = 6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = "Guest Artists & Collaborators",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = hPad),
+                                        )
+                                        LazyRow(
+                                            contentPadding = PaddingValues(horizontal = hPad),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            items(guestCollaborators, key = { "guest_$it" }) { collab ->
+                                                Surface(
+                                                    modifier = Modifier
+                                                        .defaultMinSize(minHeight = 44.dp)
+                                                        .clip(MetaPillShape)
+                                                        .clickable { onOpenArtist(collab) }
+                                                        .testTag("guest_collaborator_$collab"),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                                        contentAlignment = Alignment.Center,
+                                                    ) {
+                                                        Text(
+                                                            text = collab,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             item(key = "artist_sort_bar_appears") {
                                 app.dazzit.player.ui.components.DetailSortBar(
                                     selected = sortOption,
@@ -781,7 +843,7 @@ fun ArtistDetailScreen(
                                                     StitchTrackArtwork(
                                                         uri = sample?.uri,
                                                         contentDescription = other,
-                                                        maxDimPx = 0,
+                                                        maxDimPx = 480,
                                                         modifier = Modifier.fillMaxSize(),
                                                     )
                                                 }
@@ -988,7 +1050,7 @@ private fun DiscographyAlbumRow(
                     StitchTrackArtwork(
                         uri = leadTrack.uri,
                         contentDescription = title,
-                        maxDimPx = 0,
+                        maxDimPx = 336,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1062,7 +1124,7 @@ private fun DiscographyTrackRow(
                 StitchTrackArtwork(
                     uri = track.uri,
                     contentDescription = track.title,
-                    maxDimPx = 0,
+                    maxDimPx = 336,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

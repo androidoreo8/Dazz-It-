@@ -56,6 +56,10 @@ data class MediaSessionSnapshot(
     val outputStatus: OutputStatus,
     val buffering: Boolean = false,
     val route: String? = null,
+    /** Only the home-screen widgets show these; the media session has its own way to like and shuffle. */
+    val liked: Boolean = false,
+    val playbackMode: String = "",
+    val upNext: LibraryTrack? = null,
 ) {
     val needsForeground: Boolean get() = route != null || (track != null && (isPlaying || (buffering && !isPaused)))
 }
@@ -380,17 +384,18 @@ class PlaybackService : Service() {
             serviceScope.launch { applySnapshot(PlaybackSessionBridge.currentSnapshot()) }
             return
         }
+        // Casting runs entirely on the speaker. Sending and receiving still move audio here.
+        if (snapshot.track != null && snapshot.isPlaying && !snapshot.isPaused && snapshot.route != "Casting") acquirePlaybackWakeLock()
+        else releasePlaybackWakeLock()
         followSpeakerVolume(snapshot.route)
         val track = snapshot.track
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             clearArtwork()
-            releasePlaybackWakeLock()
             publishSessionAndNotification(snapshot)
             return
         }
         if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
             clearArtwork()
-            releasePlaybackWakeLock()
             publication.reset()
             if (isForegroundStarted) stopPlaybackForeground()
             return
@@ -414,13 +419,10 @@ class PlaybackService : Service() {
 
         publishSessionAndNotification(snapshot)
         if (snapshot.isPlaying) {
-            acquirePlaybackWakeLock()
             if (snapshot.route !in REMOTE_OUTPUTS) {
                 if (waitingForCall()) commandTarget().onPauseFromSession()
             }
             else if (snapshot.route == "Casting") abandonAudioFocus()
-        } else {
-            releasePlaybackWakeLock()
         }
     }
 

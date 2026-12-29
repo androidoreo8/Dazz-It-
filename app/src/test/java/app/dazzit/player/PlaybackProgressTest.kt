@@ -1,13 +1,16 @@
 package app.dazzit.player
 
 import android.net.Uri
+import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.core.PowerState
 import app.dazzit.player.data.PersistedPlaybackCheckpoint
 import app.dazzit.player.hardware.MediaSessionSnapshot
 import app.dazzit.player.hardware.SessionPublication
 import app.dazzit.player.ui.*
+import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,9 +20,14 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PlaybackProgressTest {
+    private val originalPower = AppPowerPolicy.state.value
     private val track = LibraryTrack("a", "One", "Artist", "Album", LocalCodec.FLAC,
         AudioFormat(44100, 16, 2), 60000L, 780, Uri.parse("content://library/a"),
         cueStartMs = 20000L, cueEndMs = 80000L, replayGainTrackDb = -2.5f)
+
+    @After fun restorePowerPolicy() {
+        AppPowerPolicy.update { originalPower }
+    }
 
     @Test fun notificationIgnoresPositionButPublishesArtControlsAndRoute() {
         val state = MediaSessionSnapshot(track, true, false, 0L, 60000L, OutputStatus.PROCESSING)
@@ -48,12 +56,35 @@ class PlaybackProgressTest {
         assertTrue(gate.stateChanged(3, "b", 0L, true, 99_100L))
     }
 
-    @Test fun longPlaybackSavesTwiceAMinute() {
-        val recorded = mutableListOf<Long>()
-        val progress = PlaybackProgress { _, ms -> recorded.add(ms) }
+    @Test fun longPlaybackFlushesAtPowerPolicyIntervalsAndOnTransportChanges() {
+        val recorded = mutableListOf<Pair<String, Long>>()
+        val progress = PlaybackProgress { item, ms -> recorded.add(item.id to ms) }
         progress.begin(track)
-        for (ms in 1_000L..60_000L step 1_000L) progress.advance("a", ms)
-        assertEquals(listOf(30_000L, 30_000L), recorded)
+        var position = 0L
+        val foreground = PowerState(appVisible = true, screenInteractive = true, playing = true)
+        val background = foreground.copy(appVisible = false)
+        val screenOff = background.copy(screenInteractive = false)
+        for ((mode, seconds) in listOf(foreground to 90, background to 120, screenOff to 120)) {
+            AppPowerPolicy.update { mode }
+            val before = recorded.size
+            repeat(seconds - 1) {
+                position += 1_000L
+                progress.advance("a", position)
+            }
+            assertEquals(before, recorded.size)
+            position += 1_000L
+            progress.advance("a", position)
+            assertEquals(before + 1, recorded.size)
+            assertEquals("a" to seconds * 1_000L, recorded.last())
+        }
+        // Immediate flushes on track change, pause, and stop.
+        progress.advance("a", position + 750L)
+        progress.begin(track.copy(id = "b"))
+        progress.advance("b", 400L)
+        progress.flush() // pause
+        progress.advance("b", 1_000L)
+        progress.flush() // stop
+        assertEquals(listOf("a" to 750L, "b" to 400L, "b" to 600L), recorded.takeLast(3))
     }
 
     @Test fun progressIgnoresDiscontinuitiesAndFlushesOnlyOnce() {

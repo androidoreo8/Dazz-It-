@@ -2,6 +2,7 @@ package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.components.NavMorphKeys
 import app.dazzit.player.ui.components.navMorphElement
 
 import android.content.Intent
@@ -26,6 +27,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.Close
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -645,12 +647,13 @@ internal fun MusicHomeFeedList(
                     }
                 }
 
+                val isShort = LocalDazzitAdaptive.current.isShortWindow
                 // Top Header Bar: App Logo Mode Switcher (Left) + Sign-In / Avatar / Update Pill (Right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = horizontalPadding, vertical = 10.dp)
+                        .padding(horizontal = horizontalPadding, vertical = if (isShort) 4.dp else 10.dp)
                         .align(Alignment.TopCenter),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -660,7 +663,7 @@ internal fun MusicHomeFeedList(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(if (isShort) HigSpacing.minTouch else 48.dp)
                                 .applePressScale(0.92f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .border(
@@ -1085,7 +1088,7 @@ internal fun MusicHomeFeedList(
                                     StitchTrackArtwork(
                                         uri = track.uri,
                                         contentDescription = track.title,
-                                        maxDimPx = 0,
+                                        maxDimPx = 480,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     if (index == 0) {
@@ -1261,7 +1264,7 @@ internal fun MusicHomeFeedList(
                         StitchTrackArtwork(
                             uri = song.uri,
                             contentDescription = song.title,
-                            maxDimPx = 0,
+                            maxDimPx = 336,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1339,6 +1342,7 @@ internal fun MusicHomeFeedList(
                 decorFitsSystemWindows = false,
             ),
         ) {
+            app.dazzit.player.dap.BindDapWindow({ showIzDazzItSplash = false; showIzDazzItGame = false })
             Box(modifier = Modifier.fillMaxSize()) {
                 if (showIzDazzItGame) {
                     IzDazzItGameScreen(
@@ -1519,12 +1523,13 @@ private fun HomeRecommendationCardPage(
             }
         }
 
+        val isShort = LocalDazzitAdaptive.current.isShortWindow
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomStart)
-                .padding(horizontal = horizontalPadding, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = horizontalPadding, vertical = if (isShort) 10.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isShort) 6.dp else 10.dp),
         ) {
             if (!slide.isDazzWazzIt) {
                 Surface(
@@ -1543,7 +1548,7 @@ private fun HomeRecommendationCardPage(
             // Title only — subtext ("0 local tracks...") intentionally removed on Dazz Wazzit!
             Text(
                 text = if (slide.isDazzWazzIt) "Dazz Wazzit!" else slide.title,
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = (if (isShort) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium).copy(
                     fontFamily = SuseFontFamily,
                     fontWeight = FontWeight.SemiBold,
                 ),
@@ -1917,8 +1922,16 @@ internal fun MusicHomeBottomThumbDock(
         val searchText = androidx.compose.material3.LocalTextStyle.current.let {
             if (liquidSearch) it.copy(shadow = GlassTextShadow) else it
         }
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        val diameter = HigSpacing.x6 + HigSpacing.x1
+        val adaptive = LocalDazzitAdaptive.current
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = if (adaptive.isLandscape) Alignment.CenterEnd else Alignment.CenterStart,
+        ) {
+        val diameter = when {
+            adaptive.isLandscape && adaptive.isShortWindow -> HigSpacing.x6
+            adaptive.isShortWindow -> HigSpacing.minTouch
+            else -> HigSpacing.x6 + HigSpacing.x1
+        }
         val width by animateDpAsState(
             if (expanded) maxWidth else diameter,
             animationSpec = if (animate) motion.smoothSpringSpec() else androidx.compose.animation.core.snap(),
@@ -1926,15 +1939,18 @@ internal fun MusicHomeBottomThumbDock(
         )
         NavigationGlass(
             modifier = Modifier
-                .width(width).height(diameter)
-                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL),
+                .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
+                .width(width).height(diameter),
             shape = CircleShape,
             contentAlignment = Alignment.CenterStart,
         ) {
             if (!expanded) {
                 IconButton(
                     onClick = { expanded = true },
-                    modifier = Modifier.size(diameter).testTag("home_search_toggle"),
+                    modifier = Modifier
+                        .size(diameter)
+                        .navMorphElement(NavMorphKeys.SEARCH_ACTION)
+                        .testTag("home_search_toggle"),
                 ) {
                     Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.glassIconShadow())
                 }
@@ -1959,9 +1975,7 @@ internal fun MusicHomeBottomThumbDock(
                             keyboard?.hide()
                             onOpenExplore(feedState.input.trim())
                         },
-                        modifier = Modifier
-                            .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                            .testTag("home_open_explore_btn"),
+                        modifier = Modifier.testTag("home_open_explore_btn"),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Explore,

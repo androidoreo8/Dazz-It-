@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.hig
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,6 +29,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -33,6 +38,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.dazzit.player.dap.dapControlsEnabled
+import app.dazzit.player.dap.dapFocusBoundary
+import app.dazzit.player.dap.usingDapKeys
 import kotlinx.coroutines.launch
 
 /**
@@ -53,37 +61,55 @@ fun HigSheet(
     val sheetContainerColor = remember(colors.isDark, policy) {
         resolveHigSurfaceColor(HigMaterial.Regular, colors.isDark, policy)
     }
-    val scrimColor = if (policy.solidSurface) {
-        Color.Black.copy(alpha = 0.42f)
-    } else {
-        Color.Black.copy(alpha = 0.34f)
+    val customSurface = popupCustomSurfaceActive()
+    val glassBackdrop = popupGlassActive()
+    val scrimColor = when {
+        glassBackdrop -> Color.Black.copy(alpha = if (colors.isDark) 0.26f else 0.22f)
+        policy.solidSurface -> Color.Black.copy(alpha = 0.42f)
+        else -> Color.Black.copy(alpha = 0.34f)
     }
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
-    val glass = popupGlassActive()
     val scope = rememberCoroutineScope()
-    val motionState = if (glass && policy.animateMotion && !policy.skipBlur) {
+    val motionState = if (liquidSurfaceActive() && policy.animateMotion && !policy.skipBlur) {
         remember { LiquidGlassMotionState() }
     } else null
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        shape = shape,
-        containerColor = if (glass) Color.Transparent else sheetContainerColor,
+        shape = if (customSurface) androidx.compose.ui.graphics.RectangleShape else shape,
+        containerColor = if (customSurface) Color.Transparent else sheetContainerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = scrimColor,
-        dragHandle = if (glass) null else ({ HigGrabber() }),
+        dragHandle = if (customSurface) null else ({ HigGrabber() }),
         content = {
-            if (glass) {
+            app.dazzit.player.dap.BindDapWindow(onDismissRequest)
+            // Material's Back only half-closes a tall sheet, which the wheel would open again.
+            // Back handlers inside [content] still come first.
+            BackHandler(enabled = usingDapKeys() || dapControlsEnabled(), onBack = onDismissRequest)
+            if (usingDapKeys()) {
+                LaunchedEffect(sheetState, sheetState.currentValue) {
+                    if (sheetState.currentValue == SheetValue.PartiallyExpanded) sheetState.expand()
+                }
+            }
+            if (customSurface) {
                 val motionModifier = if (motionState != null) {
                     Modifier.observeLiquidGlassMotion(motionState, applyTranslation = false)
                 } else Modifier
-                PopupGlass(Modifier.fillMaxWidth().then(motionModifier), shape) {
+                PopupGlass(
+                    modifier = Modifier.fillMaxWidth().then(motionModifier).dapFocusBoundary(),
+                    shape = shape,
+                    lightVelocity = motionState?.lightVelocity ?: { Offset.Zero },
+                ) {
                     Column(Modifier.fillMaxWidth()) {
                         val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
+                        // Reverse closes the sheet, so the wheel can start on its content.
+                        val wheel = usingDapKeys()
                         HigGrabber(
-                            Modifier.align(Alignment.CenterHorizontally).clickable(
+                            Modifier.align(Alignment.CenterHorizontally).focusProperties {
+                                if (wheel) canFocus = false
+                            }.clickable(
                                 onClickLabel = if (expand) "Expand sheet" else "Dismiss sheet",
                             ) {
                                 scope.launch {
@@ -98,7 +124,9 @@ fun HigSheet(
                     }
                 }
             } else {
-                CompositionLocalProvider(LocalPopupHost provides LocalView.current) { content() }
+                CompositionLocalProvider(LocalPopupHost provides LocalView.current) {
+                    Column(Modifier.fillMaxWidth().dapFocusBoundary(), content = content)
+                }
             }
         },
     )
@@ -152,11 +180,17 @@ fun HigOverlayDialog(
         onDismissRequest = onDismissRequest,
         properties = properties,
     ) {
+        app.dazzit.player.dap.BindDapWindow(onDismissRequest)
+        BackHandler(
+            enabled = properties.dismissOnBackPress && (usingDapKeys() || dapControlsEnabled()),
+            onBack = onDismissRequest,
+        )
         // PopupGlass already clips to [shape]; skip duplicate squircle clipping on the animated outer layer.
         PopupGlass(
             shape = shape,
             modifier = modifier
                 .fillMaxWidth()
+                .dapFocusBoundary()
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
@@ -172,6 +206,7 @@ fun HigOverlayDialog(
  * Apple HIG dialog surface using continuous squircle corners, Thick frosted material,
  * spring scale/opacity materialization, and dark audiophile legibility.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HigAlertDialog(
     onDismissRequest: () -> Unit,
@@ -201,12 +236,12 @@ fun HigAlertDialog(
             if (text != null) {
                 text()
             }
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 dismissButton?.invoke()
                 confirmButton()

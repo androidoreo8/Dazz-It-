@@ -2,11 +2,13 @@
 use crate::api::{LocalCheck, PlayerError};
 #[cfg(any(test, target_os = "linux", target_os = "android"))]
 use std::fs::File;
+#[cfg(any(test, target_os = "linux", target_os = "android"))]
 use symphonia::core::{audio::SampleBuffer, codecs::Decoder, errors::Error};
 fn error(e: impl std::fmt::Display) -> PlayerError {
     PlayerError::Decode { msg: e.to_string() }
 }
 
+#[cfg(any(test, target_os = "linux", target_os = "android"))]
 struct Track {
     reader: Box<dyn symphonia::core::formats::FormatReader>,
     decoder: Box<dyn Decoder>,
@@ -16,8 +18,8 @@ struct Track {
     channels: u8,
     expected: Option<u64>,
 }
+#[cfg(any(test, target_os = "linux", target_os = "android"))]
 impl Track {
-    #[cfg(any(test, target_os = "linux", target_os = "android"))]
     fn open(file: File) -> Result<Self, PlayerError> {
         use symphonia::core::{codecs::*, io::MediaSourceStream, probe::Hint};
         let input = MediaSourceStream::new(Box::new(file), Default::default());
@@ -215,6 +217,7 @@ pub fn play(_: &LocalCheck, _: i32, _: i32, _: Vec<u8>) -> Result<String, Player
     Err(error("Requires USB on Android or Linux"))
 }
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
 pub(crate) struct PacketSource {
     track: Track,
     block: Vec<i32>,
@@ -223,8 +226,8 @@ pub(crate) struct PacketSource {
     sequence: u32,
 }
 
+#[cfg(any(target_os = "linux", target_os = "android"))]
 impl PacketSource {
-    #[cfg(any(target_os = "linux", target_os = "android"))]
     pub(crate) fn open(fd: i32) -> Result<Self, PlayerError> {
         Ok(Self {
             track: Track::open(duplicate_input(fd)?)?,
@@ -233,10 +236,6 @@ impl PacketSource {
             sent: 0,
             sequence: 0,
         })
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "android")))]
-    pub(crate) fn open(_: i32) -> Result<Self, PlayerError> {
-        Err(error("File descriptors require Android or Linux"))
     }
     pub(crate) fn format(&self) -> crate::api::AudioFormat {
         crate::api::AudioFormat {
@@ -313,6 +312,25 @@ impl PacketSource {
         packet[..16].copy_from_slice(&header.encode().map_err(error)?);
         self.sequence = self.sequence.wrapping_add(1);
         Ok(Some(packet))
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+pub(crate) struct PacketSource(std::convert::Infallible);
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+impl PacketSource {
+    pub(crate) fn open(_: i32) -> Result<Self, PlayerError> {
+        Err(error("File descriptors require Android or Linux"))
+    }
+    pub(crate) fn format(&self) -> crate::api::AudioFormat {
+        match self.0 {}
+    }
+    pub(crate) fn skip_frames(&mut self, _: u64) -> Result<u64, PlayerError> {
+        match self.0 {}
+    }
+    pub(crate) fn next_packet(&mut self, _: u32) -> Result<Option<Vec<u8>>, PlayerError> {
+        match self.0 {}
     }
 }
 

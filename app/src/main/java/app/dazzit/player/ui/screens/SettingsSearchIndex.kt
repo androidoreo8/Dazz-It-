@@ -95,12 +95,13 @@ object SettingsSearchEngine {
         IndexedSetting("flow_style", "Flow style", "Covers or vinyl discs", SettingsCategory.LIBRARY_UI, listOf("flow", "cover flow", "disc", "discs", "vinyl", "records", "library")),
         IndexedSetting("library_health", "Library health", "Find extra copies, missing covers and bad tags", SettingsCategory.LIBRARY_UI, listOf("health", "duplicate", "duplicates", "copies", "missing cover", "missing covers", "bad tags", "tags", "repair", "fix", "clean up", "undo")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
+
+        // WIDGETS UI
+        IndexedSetting("widgets", "Widgets", "Change how each home-screen widget looks", SettingsCategory.WIDGETS_UI, listOf("widget", "home screen", "launcher", "face", "surface", "texture", "wood", "accent", "opacity", "corners", "buttons")),
+        IndexedSetting("widgets_add", "Add widget", "Put a widget on the home screen", SettingsCategory.WIDGETS_UI, listOf("widget", "home screen", "pin", "place", "now playing", "library", "controls", "volume", "stats", "rive")),
+        IndexedSetting("widgets_looks", "Saved widget looks", "Reuse a look on another widget", SettingsCategory.WIDGETS_UI, listOf("widget", "preset", "look", "style", "reuse", "match the app")),
         IndexedSetting("lyrics", "Lyrics & Romanization", "Translation, language, captions and reading styles", SettingsCategory.PLAYER_UI, listOf("lyrics", "translation", "translation on top", "translate", "romanized", "karaoke", "paper", "nocturne")),
-        if (app.dazzit.player.core.SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE) {
-            IndexedSetting("smart_lyric_sync", "Smart Lyric Sync & Auto-Lyrics", "Download Whisper/SenseVoice models & last-resort Auto-Lyrics fallback", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "auto lyrics", "autolyrics", "sync", "whisper", "sensevoice", "transcribe", "lrc", "model", "download"))
-        } else {
-            IndexedSetting("smart_lyric_sync", "Smart Sync", "Estimate line timing for lyrics that have none", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "sync", "smart sync", "timing", "plain", "lrc"))
-        },
+        IndexedSetting("smart_lyric_sync", "Smart Lyric Sync", "Use song audio for line and word timing", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "sync", "audio", "timing", "offset", "words", "lrc", "estimate")),
 
         // STREAMING
         IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),

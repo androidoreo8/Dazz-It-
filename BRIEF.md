@@ -94,12 +94,27 @@ dazzit/
 │   ├── api.rs                       THE boundary, written first (`Player`, `LocalCheck`, `UsbPcmStream`, `DirectDsd`, `DsdFilter`, `Bpa1StreamSession`)
 │   ├── fidelity.rs                  facts + source -> OutputStatus (only place that decides)
 │   ├── local.rs                     isolated Symphonia -> usbfs CRC32 integrity path
+│   ├── decode.rs                    unified Symphonia + libopus PCM decoder (CUE ranges, zero-alloc reads)
 │   ├── dsd.rs                       DSD packing & native/DoP helpers
+│   ├── dsd_modulator.rs             5th-order CRFB sigma-delta PCM-to-DSD modulator
 │   ├── usb/                         UAC2 descriptor parser, rate/volume controls, pacing, usbfs worker
-│   ├── dsp/                         biquad filters, parametric EQ, AutoEq/APO import
+│   ├── dsp/                         biquad, dual L/R PEQ, crossfeed, ISO 226, limiter, texture, convolver, gain, dither, `chain.rs`
+│   ├── output/                      lock-free SPSC ring buffer & dynamic Android `libaaudio.so` sink
+│   ├── automix.rs                   MixxIt! dual-deck WSOLA, rate policy, live FX (`MixDeckFilter`, vocal pocket, beat echo)
+│   ├── mix_planner.rs               song-aware MixxIt! style scoring & transition choreography
+│   ├── lyric_sync/                  model-free center-vs-side audio-aware word/line timing
+│   ├── analysis.rs, telemetry.rs    BPM/key/LUFS/STFT spectrogram, delay matcher, live 2048-pt FFT telemetry
+│   ├── eq_solver.rs, ab_compare.rs  GEQ<->PEQ & Auto-EQ solver, blind A/B & DazzU Bradley-Terry solver
+│   ├── queue.rs, library_views.rs   queue/Smart Shuffle, sorting, combined filters, ratings
+│   ├── metadata_engine.rs           `lofty` tag/header reader & writer, embedded art extraction
+│   ├── playlists.rs, recap.rs       M3U/M3U8/PLS/XSPF/JSPF/CUE, artist splitting, recap/Dazzer Points
+│   ├── social_recap.rs              privacy-safe checksummed Friends Recap codes & leaderboard merging
+│   ├── rhythm_engine.rs             pure `.osu`/`.osb`/`dazhu` beatmap, storyboard & rhythm-grid math
+│   ├── servers.rs, net_transport.rs Subsonic/Jellyfin/UPnP/SemVer/DoH logic & LAN SSDP/HTTP range relay
+│   ├── online_parsers.rs            InnerTube/Spotify/ListenBrainz parsers & AI-label filter
+│   ├── yt_resolver.rs               clean-room non-GPL InnerTube `/youtubei/v1/player` builder/parser/selector
 │   ├── stream/                      BPA1 wire codec & receiver ring buffer (`bpa1.rs`)
-│   └── engine/state.rs              renegotiation state machine (pure, tested)
-│       (planned: unified decode/output/)
+│   └── engine/                      `playback.rs` (Decode -> DSP -> AAudio/mock + gapless) & `state.rs`
 ├── uniffi-bindgen/                  helper that generates Kotlin from api.rs
 ├── app/                             Gradle Android application module (Compose UI, hardware probes, MediaSession, streaming)
 ├── scripts/                         build-rust.sh, gen-bindings.sh, check.sh
@@ -150,9 +165,9 @@ Payload is interleaved PCM at the track's native rate and depth. Payload length 
 
 ## 8. YouTube Music
 
-- **Metadata & Auth:** direct InnerTube (including `FEmusic_listening_overview` Rewind and home shelves) plus NewPipeExtractor fallback. P4.1 supports cookie-based InnerTube login (`EncryptedInnerTubeSessionStore` + `SAPISIDHASH` / `X-Goog-PageId`) and PKCE / Play Services OAuth for liked music. See [setup](docs/p4-playback.md).
+- **Metadata & Auth:** direct InnerTube (including `FEmusic_listening_overview` Rewind and home shelves) plus multi-client InnerTube Rust resolver fallback (`ANDROID_MUSIC` / `IOS_MUSIC` / `WEB_REMIX` in `rust-core/src/yt_resolver.rs`). P4.1 supports cookie-based InnerTube login (`EncryptedInnerTubeSessionStore` + `SAPISIDHASH` / `X-Goog-PageId`) and PKCE / Play Services OAuth for liked music. See [setup](docs/p4-playback.md).
 - **Home feed switch:** Home app-logo dropdown toggles `Mixed` (local + YouTube interleaved recommendations), `Online` (YouTube Rewind & shelves), or `Local` (`"Dazz wazz it!"` + local mixes). When YouTube Rewind is available in `Mixed`/`Online`, it leads page 1 and shifts `"Dazz wazz it!"` to page 2.
-- **Stream resolution:** needs signature/cipher solving (`rquickjs` in Rust or NewPipeExtractor in Kotlin) behind a `StreamResolver` trait so it can be swapped or disabled.
+- **Stream resolution:** clean-room InnerTube `/youtubei/v1/player` builder/parser/selector behind a `StreamResolver` trait (`rust-core/src/yt_resolver.rs`). GPL `NewPipeExtractor` has been removed; cipher-only videos need a clean-room solver if encountered.
 - **Fragility and policy:** extractors break when YouTube changes, and this sits in a terms-of-service gray zone. Keep it off the critical path, make failure a non-event, consider an optional module.
 - **Opus gate:** streams are typically Opus or AAC. Symphonia does not natively include an Opus decoder (verify). Evaluate a libopus binding or an Android `MediaCodec` bridge in a standalone spike. Verify the first decoded Opus buffer during P4.1.
 - **Labeling:** every YT track is `Lossy`. `fidelity.rs` already makes `BitPerfect` unreachable for `YouTubeMusic`, enforced by a unit test.
@@ -169,7 +184,7 @@ Sorted sequentially by phase. Each phase produces something runnable; fidelity i
 - **P2 — Library, playlists & UX overhaul (implemented in code; visual check batched into P8).** Parallel library scanner, `VA` album grouping, customizable local/streaming `Recently Added` limits (default `50`), `M3U`/`M3U8`/`PLS`/`XSPF`/`WPL`/`ASX`/`JSPF`/`CUE` playlists, synced + offline-Romanized lyrics, `PlaybackService`/`MediaSession`, OneUI Home/Settings/Player overhaul, battery indicator bar, and scroll-driven miniplayer morphing.
 - **P3 — Tier B production hardening (core verified on bench; remaining endurance checks batched into P8).** High-rate PCM (up to 768 kHz), FLAC Bit-Perfect, and UAC2 hardware volume verified on TB321FU + EPZ TP65; multi-rate change renegotiation, 10-minute drift endurance, hot-plug, and AudioTrack fallback checks move to the final P8 hardware pass.
 - **P3.5 — DSD output (Native DSD64 verified on bench; DoP check batched into P8).** Native raw DSD and DoP64/128 output (`DirectDsd`), plus Rust `DsdFilter` PCM decimation. Native DSD64 is verified on TB321FU + EPZ TP65; `DirectDsd` remains conservative (`Assumed`/`Processing`) until full DoP/hardware validation runs in P8.
-- **P4 / P4.1 — YouTube Music & Opus integration (implemented in code; live device check batched into P8).** Cookie-based InnerTube auth (`SAPISIDHASH`), `FEmusic_listening_overview` YouTube Rewind (page 1), `"Dazz wazz it!"` Home showcase (`Mixed`/`Online`/`Local`), NewPipeExtractor fallback, PKCE/OAuth Liked, range streaming, `SongCache` (`Auto`/`Ahead`/`Full`) synced to Library `Saved` tab, and Opus decode telemetry; live cookie/Opus/`Saved` verification runs in the final P8 check.
+- **P4 / P4.1 — YouTube Music & Opus integration (implemented in code; live device check batched into P8).** Cookie-based InnerTube auth (`SAPISIDHASH`), `FEmusic_listening_overview` YouTube Rewind (page 1), `"Dazz wazz it!"` Home showcase (`Mixed`/`Online`/`Local`), clean-room Rust InnerTube multi-client fallback, PKCE/OAuth Liked, range streaming, `SongCache` (`Auto`/`Ahead`/`Full`) synced to Library `Saved` tab, and Opus decode telemetry; live cookie/Opus/`Saved` verification runs in the final P8 check.
 - **P5 — Streaming receiver (implemented & reviewed; Rust CI & hardware check batched).** Rust `stream/bpa1.rs` (`Bpa1StreamSession`), `Bpa1Protocol`, `Bpa1ReceiverServer` (TCP + mDNS + pairing token + USB AOA), `PcmReceiverOutput`, and `StreamReceiverScreen` implemented and unit/loopback-verified; Rust CI (`cargo test`/`clippy`/UniFFI codegen) and live peer-to-DAC verification await CI / P6–P8. **Exit:** a peer streams native-rate BPA1 PCM and this device plays it bit-perfect.
 - **P6 — Streaming sender (implemented in code; Rust CI & two-device check pending).** Persistent TCP/USB AOA/paired RFCOMM sender (`Bpa1Sender`, `DacSession`, `DacItSender`, `WidditHub`, `RateAdapter`, `Bpa1FileSource`, `LinkEncoder`/`LinkDecoder`) and reconnect/lease handling are implemented and unit-tested. **Exit:** two devices, bit-perfect end to end over USB and Wi-Fi.
 - **P7 — Extra UI themes & DAP controls (implemented in code; device verification pending).** Library `Cluster`, `3D Wall`, `Cover Flow`, `Door Flip`, `Card Deck`, `Book Spread`, nine Now Playing themes (`Default`, `Cover Flow`, `Cassette` incl. Portable Deck & Open Reel, `Vinyl` incl. Edge Zoomed, `CD Discman`, `CD Tray`, `dazu!`, `dazhu`, `Dazzle`), **`Daxx` & `Obby` dual app shells** with all-shell parity, HIG motion/controls (`HigProgressBar`, `HigProgressArc`, `HigSegmentedControl`, `HigArmAndConfirmButton`), 10-slide **`Dazz Wazz It!`** recap with screenshot save/share, **`DazzU`** adaptive A/B sound profile, ISO constant-Q **GEQ → PEQ** converter, **`Karaoke`** & **`Melody Karaoke`** lyrics modes, and optional foreground-key `DapControls` are implemented.
@@ -206,7 +221,7 @@ No "Bit-Perfect" claim ships without evidence.
 - **Test hardware:** list the owner's phones, DAPs and DACs in `STATUS.md`.
 - **Network stream security:** plain TCP with pairing token, or TLS/Noise.
 - **YouTube module:** inside the main APK or an optional build.
-- **License:** MIT is a placeholder; confirm the choice and check compatibility with Oboe (Apache-2.0), Symphonia (MPL-2.0) and lofty before the first release.
-- **Package name:** `app.dazzit.player` is a placeholder.
+- **License:** Future versions are source-available under **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE)) with separate donation and commercial terms ([COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)) — not OSI-approved open source. Pre-cutover releases (through `v1.0.17-nightly.3`) remain under MIT ([LICENSE-MIT-HISTORICAL](LICENSE-MIT-HISTORICAL)).
+- **Package name:** `app.dazzit.player` (finalized package ID).
 - **Poweramp preset compatibility:** collect real exported files from the owner and add them as test fixtures.
 - **Release signing and distribution** (GitHub Releases, F-Droid, Play): decide before P2 ends.

@@ -25,10 +25,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
@@ -183,6 +185,46 @@ fun PeqScreen(
         }
     }
     val sampleRate = uiState.activeTrack?.format?.sampleRate ?: 48_000
+    var selectedChannel by remember { mutableStateOf(0) }
+    val dualEnabled = uiState.eqPreset.dualChannel
+    androidx.compose.runtime.LaunchedEffect(dualEnabled) {
+        if (!dualEnabled) selectedChannel = 0
+    }
+    val editChannel = if (dualEnabled) selectedChannel.coerceIn(0, 1) else 0
+    val activeBands = if (editChannel == 1) uiState.eqPreset.rightBands else uiState.eqPreset.bands
+    val updateChannelBand: (Int, PeqBand) -> Unit = { idx, band ->
+        if (editChannel == 1) {
+            val next = uiState.eqPreset.rightBands.toMutableList()
+            if (idx in next.indices) {
+                next[idx] = band
+                onSelectPreset(uiState.eqPreset.copy(rightBands = next))
+            }
+        } else {
+            onUpdateBand(idx, band)
+        }
+    }
+    val addChannelBand: () -> Unit = {
+        if (editChannel == 1) {
+            val current = uiState.eqPreset.rightBands
+            if (current.size < PeqEngine.MAX_BANDS) {
+                val newBand = PeqBand(enabled = true, kind = FilterKind.PEAKING, freqHz = 1000f, gainDb = 0f, q = 1.41f)
+                onSelectPreset(uiState.eqPreset.copy(rightBands = current + newBand))
+            }
+        } else {
+            onAddBand()
+        }
+    }
+    val removeChannelBand: (Int) -> Unit = { idx ->
+        if (editChannel == 1) {
+            val next = uiState.eqPreset.rightBands.toMutableList()
+            if (next.size > 1 && idx in next.indices) {
+                next.removeAt(idx)
+                onSelectPreset(uiState.eqPreset.copy(rightBands = next))
+            }
+        } else {
+            onRemoveBand(idx)
+        }
+    }
     val linkedProfile = LocalAudioTools.current?.peqLibrary?.assigned?.collectAsState()?.value
     val pinnedForDevice = uiState.settings.deviceEqBindings[uiState.activeOutputDeviceType.name]
     val dspExtras = uiState.dspExtras()
@@ -243,12 +285,18 @@ fun PeqScreen(
                 },
                 title = {
                     Column {
-                        Text("DSP & Equalizer", style = MaterialTheme.typography.headlineSmall)
+                        Text(
+                            "DSP & Equalizer",
+                            style = MaterialTheme.typography.headlineSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         Text(
                             text = topBarSubtitle,
                             style = MonoSmStyle,
                             color = if (allActiveDspModules.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 },
@@ -433,6 +481,7 @@ fun PeqScreen(
                                 Text("Enable PEQ", style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     text = when {
+                                        peqActive && dualEnabled -> "Active · L ${uiState.eqPreset.bands.size} / R ${uiState.eqPreset.rightBands.size} bands"
                                         peqActive -> "Active · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands · 1Hz–28kHz"
                                         otherDspSummary.isNotBlank() -> "PEQ off · Active DSP: $otherDspSummary"
                                         else -> "Bypassed · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands"
@@ -449,14 +498,53 @@ fun PeqScreen(
                         }
                     }
 
+                    item(key = "peq_dual_channel_card") {
+                        DualChannelPeqCard(
+                            preset = uiState.eqPreset,
+                            selectedChannel = editChannel,
+                            onSelectChannel = { selectedChannel = it },
+                            onToggleDual = { enabled ->
+                                if (enabled) {
+                                    val seeded = if (uiState.eqPreset.rightBands.isEmpty()) {
+                                        uiState.eqPreset.bands.toList()
+                                    } else {
+                                        uiState.eqPreset.rightBands
+                                    }
+                                    onSelectPreset(uiState.eqPreset.copy(dualChannel = true, rightBands = seeded))
+                                } else {
+                                    selectedChannel = 0
+                                    onSelectPreset(uiState.eqPreset.copy(dualChannel = false))
+                                }
+                            },
+                            onCopyLeftToRight = { onSelectPreset(uiState.eqPreset.copyLeftToRight()) },
+                            onCopyRightToLeft = { onSelectPreset(uiState.eqPreset.copyRightToLeft()) },
+                            onLeftTrimChange = { db -> onSelectPreset(uiState.eqPreset.copy(leftTrimDb = PeqPreset.trimDb(db))) },
+                            onRightTrimChange = { db -> onSelectPreset(uiState.eqPreset.copy(rightTrimDb = PeqPreset.trimDb(db))) },
+                            onResetTrims = { onSelectPreset(uiState.eqPreset.resetChannelTrims()) },
+                        )
+                    }
+
                     item {
                         // Custom EQ action bar (no pre-bundled presets)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            Text(
+                                text = if (dualEnabled) {
+                                    if (editChannel == 1) "Right (R) · ${activeBands.size}/${PeqEngine.MAX_BANDS}" else "Left (L) · ${activeBands.size}/${PeqEngine.MAX_BANDS}"
+                                } else {
+                                    "Bands · ${activeBands.size}/${PeqEngine.MAX_BANDS}"
+                                },
+                                style = MonoSmStyle,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             TextButton(
-                                onClick = { onSelectPreset(PeqEngine.flatDefault()) },
+                                onClick = {
+                                    selectedChannel = 0
+                                    onSelectPreset(PeqEngine.flatDefault())
+                                },
                                 modifier = Modifier.testTag("eq_reset_flat_button"),
                             ) {
                                 Text("Reset Flat")
@@ -484,10 +572,10 @@ fun PeqScreen(
                                     valueText = String.format(Locale.US, "%.1f", uiState.eqPreset.preampDb),
                                     allowNegative = true,
                                     onCommit = { v -> onPreampChange(v.coerceIn(-40f, 12f)) },
-                                    modifier = Modifier.width(140.dp).testTag("peq_preamp_input"),
+                                    modifier = Modifier.weight(1f).widthIn(max = 140.dp).testTag("peq_preamp_input"),
                                 )
                                 TextButton(onClick = onAutoPreamp) {
-                                    Text("Auto Headroom")
+                                    Text("Auto Headroom", maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                             Row(
@@ -503,8 +591,8 @@ fun PeqScreen(
                                     Text("Export APO")
                                 }
                                 Button(
-                                    onClick = onAddBand,
-                                    enabled = uiState.eqPreset.bands.size < PeqEngine.MAX_BANDS,
+                                    onClick = addChannelBand,
+                                    enabled = activeBands.size < PeqEngine.MAX_BANDS,
                                     modifier = Modifier.testTag("eq_add_band_button"),
                                 ) {
                                     Icon(Icons.Outlined.Add, contentDescription = "Add Band")
@@ -513,13 +601,16 @@ fun PeqScreen(
                         }
                     }
 
-                    itemsIndexed(uiState.eqPreset.bands) { index, band ->
+                    itemsIndexed(
+                        items = activeBands,
+                        key = { index, _ -> "${if (editChannel == 1) "R" else "L"}_$index" },
+                    ) { index, band ->
                         PeqBandCard(
                             index = index,
                             band = band,
-                            canDelete = uiState.eqPreset.bands.size > 1,
-                            onUpdate = { onUpdateBand(index, it) },
-                            onRemove = { onRemoveBand(index) },
+                            canDelete = activeBands.size > 1,
+                            onUpdate = { updateChannelBand(index, it) },
+                            onRemove = { removeChannelBand(index) },
                         )
                     }
                 }
@@ -724,7 +815,11 @@ fun PeqScreen(
             onDismissRequest = { showExportDialog = false },
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Equalizer APO Export", style = MaterialTheme.typography.titleMedium)
@@ -741,15 +836,177 @@ fun PeqScreen(
 
     if (showFullscreenCurve) {
         app.dazzit.player.ui.components.FullscreenPeqCurveDialog(
-            bands = uiState.eqPreset.bands,
+            bands = activeBands,
             preampDb = uiState.eqPreset.preampDb,
             onUpdateBand = { idx, freqHz, gainDb, q ->
-                val prev = uiState.eqPreset.bands.getOrNull(idx) ?: return@FullscreenPeqCurveDialog
-                onUpdateBand(idx, prev.copy(freqHz = freqHz, gainDb = gainDb, q = q))
+                val prev = activeBands.getOrNull(idx) ?: return@FullscreenPeqCurveDialog
+                updateChannelBand(idx, prev.copy(freqHz = freqHz, gainDb = gainDb, q = q))
             },
-            onResetFlat = { onSelectPreset(PeqEngine.flatDefault()) },
+            onResetFlat = {
+                selectedChannel = 0
+                onSelectPreset(PeqEngine.flatDefault())
+            },
             onDismiss = { showFullscreenCurve = false },
         )
+    }
+}
+
+@Composable
+private fun DualChannelPeqCard(
+    preset: PeqPreset,
+    selectedChannel: Int,
+    onSelectChannel: (Int) -> Unit,
+    onToggleDual: (Boolean) -> Unit,
+    onCopyLeftToRight: () -> Unit,
+    onCopyRightToLeft: () -> Unit,
+    onLeftTrimChange: (Float) -> Unit,
+    onRightTrimChange: (Float) -> Unit,
+    onResetTrims: () -> Unit,
+) {
+    val higColors = app.dazzit.player.ui.hig.rememberHigColors()
+    val cardShape = remember { app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.group) }
+    val leftTrim = preset.trimForChannel(0)
+    val rightTrim = preset.trimForChannel(1)
+    val hasTrim = leftTrim != 0f || rightTrim != 0f
+    val leftDetent = rememberSliderDetent(0f, 0.25f)
+    val rightDetent = rememberSliderDetent(0f, 0.25f)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .background(higColors.secondaryGroupedBackground, cardShape)
+            .animateContentSize(LocalDazzitMotion.current.springSpec(0.88f, 380f))
+            .padding(app.dazzit.player.ui.hig.HigSpacing.x2),
+        verticalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text("Independent L/R", style = app.dazzit.player.ui.hig.HigType.headline, color = higColors.label)
+                Text(
+                    text = if (preset.dualChannel) "Separate filters for each channel" else "Shared filters across L and R",
+                    style = app.dazzit.player.ui.hig.HigType.footnote,
+                    color = higColors.secondaryLabel,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            app.dazzit.player.ui.hig.HigSwitch(
+                checked = preset.dualChannel,
+                onCheckedChange = onToggleDual,
+                modifier = Modifier.testTag("peq_dual_channel_switch"),
+            )
+        }
+
+        if (preset.dualChannel) {
+            app.dazzit.player.ui.hig.HigSegmentedControl(
+                options = listOf("Left (L)", "Right (R)"),
+                selectedIndex = selectedChannel.coerceIn(0, 1),
+                onSelect = onSelectChannel,
+                modifier = Modifier.testTag("peq_channel_segment"),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1),
+            ) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Copy L → R",
+                    onClick = onCopyLeftToRight,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f).testTag("peq_copy_l_to_r"),
+                )
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Copy R → L",
+                    onClick = onCopyRightToLeft,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                    modifier = Modifier.weight(1f).testTag("peq_copy_r_to_l"),
+                )
+            }
+        }
+
+        androidx.compose.material3.HorizontalDivider(
+            thickness = app.dazzit.player.ui.hig.higHairline(),
+            color = higColors.separator,
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("Channel Trim (±6 dB)", style = app.dazzit.player.ui.hig.HigType.subheadline, color = higColors.label)
+            if (hasTrim) {
+                TextButton(
+                    onClick = onResetTrims,
+                    modifier = Modifier.testTag("peq_reset_trims_button"),
+                ) {
+                    Text("Reset")
+                }
+            }
+        }
+
+        ChannelTrimSliderRow(
+            label = "L",
+            value = leftTrim,
+            onValueChange = { raw -> onLeftTrimChange(PeqPreset.trimDb(leftDetent.snap(raw))) },
+            onValueChangeFinished = leftDetent::release,
+            sliderTag = "peq_left_trim_slider",
+            valueTag = "peq_left_trim_value",
+        )
+        ChannelTrimSliderRow(
+            label = "R",
+            value = rightTrim,
+            onValueChange = { raw -> onRightTrimChange(PeqPreset.trimDb(rightDetent.snap(raw))) },
+            onValueChangeFinished = rightDetent::release,
+            sliderTag = "peq_right_trim_slider",
+            valueTag = "peq_right_trim_value",
+        )
+    }
+}
+
+@Composable
+private fun ChannelTrimSliderRow(
+    label: String,
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    onValueChangeFinished: () -> Unit,
+    sliderTag: String,
+    valueTag: String,
+) {
+    val higColors = app.dazzit.player.ui.hig.rememberHigColors()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1),
+    ) {
+        Text(
+            text = label,
+            style = MonoSmStyle,
+            color = higColors.secondaryLabel,
+            modifier = Modifier.width(18.dp),
+        )
+        HigSlider(
+            value = value,
+            onValueChange = onValueChange,
+            onValueChangeFinished = onValueChangeFinished,
+            valueRange = -6f..6f,
+            modifier = Modifier.weight(1f).testTag(sliderTag),
+        )
+        Box(
+            modifier = Modifier.widthIn(min = 58.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            NumericReadout(
+                text = String.format(Locale.US, "%+.1f dB", value),
+                style = MonoSmStyle,
+                color = if (value != 0f) higColors.accent else higColors.secondaryLabel,
+                modifier = Modifier.testTag(valueTag),
+            )
+        }
     }
 }
 
@@ -761,11 +1018,31 @@ private fun PeqResponseCurve(
     onOpenFullscreen: (() -> Unit)?,
 ) {
     val motion = LocalDazzitMotion.current
+    val higColors = app.dazzit.player.ui.hig.rememberHigColors()
+    val primary = MaterialTheme.colorScheme.primary
+    val showDual = preset.dualChannel || preset.trimForChannel(0) != preset.trimForChannel(1)
+    val altCurve = remember(higColors.isDark, primary) {
+        val cyan = if (higColors.isDark) {
+            androidx.compose.ui.graphics.Color(0xFF64D2FF)
+        } else {
+            androidx.compose.ui.graphics.Color(0xFF0071A4)
+        }
+        val dist = kotlin.math.abs(primary.red - cyan.red) +
+            kotlin.math.abs(primary.green - cyan.green) +
+            kotlin.math.abs(primary.blue - cyan.blue)
+        if (dist < 0.35f) higColors.systemGreen else cyan
+    }
     val lineColor by animateColorAsState(
-        targetValue = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        targetValue = if (enabled) primary else MaterialTheme.colorScheme.outline,
         animationSpec = motion.tweenSpec(260),
         label = "peqCurveColor",
     )
+    val rightColor by animateColorAsState(
+        targetValue = if (enabled) altCurve else MaterialTheme.colorScheme.outline.copy(alpha = 0.65f),
+        animationSpec = motion.tweenSpec(260),
+        label = "peqRightCurveColor",
+    )
+    val response = remember(preset, sampleRate) { PeqEngine.Response(preset, sampleRate) }
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
 
     Column(
@@ -781,11 +1058,22 @@ private fun PeqResponseCurve(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("20 Hz — 20 kHz RESPONSE", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "20 Hz — 20 kHz RESPONSE",
+                style = MonoSmStyle,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(end = 6.dp),
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                if (showDual) {
+                    Text("L", style = MonoSmStyle, color = lineColor)
+                    Text("R", style = MonoSmStyle, color = rightColor)
+                }
                 Text("±18 dB", style = MonoSmStyle, color = MaterialTheme.colorScheme.outline)
                 if (onOpenFullscreen != null) TextButton(
                     onClick = onOpenFullscreen,
@@ -810,18 +1098,31 @@ private fun PeqResponseCurve(
             drawLine(gridColor.copy(alpha = 0.25f), Offset(0f, h * 0.25f), Offset(w, h * 0.25f), strokeWidth = 1f)
             drawLine(gridColor.copy(alpha = 0.25f), Offset(0f, h * 0.75f), Offset(w, h * 0.75f), strokeWidth = 1f)
 
-            val path = Path()
             val steps = 120
+            val leftPath = Path()
+            val rightPath = if (showDual) Path() else null
             for (i in 0..steps) {
                 val t = i.toFloat() / steps.toFloat()
                 val freq = (20.0 * (1000.0).pow(t.toDouble())).toFloat()
-                val db = PeqEngine.responseDb(preset, sampleRate, freq).coerceIn(-18f, 18f)
                 val x = t * w
-                val y = midY - (db / 18f) * (h * 0.46f)
-                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                val leftDb = response.responseDbForChannel(0, freq).coerceIn(-18f, 18f)
+                val leftY = midY - (leftDb / 18f) * (h * 0.46f)
+                if (i == 0) leftPath.moveTo(x, leftY) else leftPath.lineTo(x, leftY)
+                if (rightPath != null) {
+                    val rightDb = response.responseDbForChannel(1, freq).coerceIn(-18f, 18f)
+                    val rightY = midY - (rightDb / 18f) * (h * 0.46f)
+                    if (i == 0) rightPath.moveTo(x, rightY) else rightPath.lineTo(x, rightY)
+                }
+            }
+            if (rightPath != null) {
+                drawPath(
+                    path = rightPath,
+                    color = rightColor,
+                    style = Stroke(width = 3.0f, cap = StrokeCap.Round),
+                )
             }
             drawPath(
-                path = path,
+                path = leftPath,
                 color = lineColor,
                 style = Stroke(width = 3.5f, cap = StrokeCap.Round),
             )

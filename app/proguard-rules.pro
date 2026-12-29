@@ -47,16 +47,6 @@
     public <methods>;
 }
 
-# --- NewPipeExtractor + Rhino JS engine + Jsoup ---
--keep class org.schabi.newpipe.extractor.** { *; }
--keep class org.mozilla.javascript.** { *; }
--keep class org.jsoup.nodes.** { *; }
--dontwarn org.mozilla.javascript.**
--dontwarn java.awt.**
--dontwarn java.beans.**
--dontwarn javax.script.**
--dontwarn org.w3c.dom.**
-
 # --- Kuromoji / TinyPinyin / KoreanRomanizer ---
 -keep class com.atilika.kuromoji.** { *; }
 -keep class com.github.promeg.pinyinhelper.** { *; }
@@ -72,3 +62,7 @@
 # --- Android Framework & App Callbacks ---
 -keep class * extends android.media.session.MediaSession$Callback { *; }
 -keep class * implements app.dazzit.player.hardware.PlaybackSessionTransport { *; }
+
+# ONNX Runtime: native code looks up these classes and constructors by name, and OnnxRuntimePack
+# starts the package-private loader through reflection.
+-keep class ai.onnxruntime.** { *; }

@@ -83,6 +83,13 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
                 if (active) vm.setOfflineControls(state.muteHost, it) else allow = it
             })
         }
+        if (host && !active) {
+            Text(
+                "Not encrypted, so only use it on Wi-Fi you trust.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         if (active) OutlinedButton({ vm.controlDacIt(0) }) { Text(if (host) "End room" else "Leave") }
         else Button(enabled = host || entry.length == 6, onClick = {
             val prefs = LinkPreferences.load(context).copy(codec = StreamCodec.PCM, buffer = BufferMode.LOW)

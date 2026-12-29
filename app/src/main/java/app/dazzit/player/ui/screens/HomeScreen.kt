@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
@@ -49,10 +48,12 @@ import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
 import app.dazzit.player.ui.components.rememberIsImeVisible
+import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.dockUnderlapsPage
+import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
@@ -89,11 +90,13 @@ fun HomeScreen(
     val adaptive = LocalDazzitAdaptive.current
     val isObby = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
     val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
-    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val isCompactVertical = adaptive.isCompactVertical
     val density = LocalDensity.current
     var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
     val dockBackdrop = rememberDockBackdrop()
-    val dockInset = if (dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
+    val landscape = adaptive.isLandscape
+    val cornerMargins = if (landscape) rememberPortraitPlaySwipeCornerMargins() else null
+    val dockInset = if (landscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
     val extraActions = LocalPlayerExtraActions.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
@@ -223,7 +226,11 @@ fun HomeScreen(
                                 .fillMaxWidth(),
                         ) {
                             // Keep the hero card fully legible above the bottom dock in both Daxx and Obby.
-                            val heroCardHeight = minOf(fullHeight * 0.65f, (maxHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
+                            val heroCardHeight = if (adaptive.isShortWindow) {
+                                (maxHeight - dockInset - 12.dp).coerceIn(160.dp, 220.dp)
+                            } else {
+                                minOf(fullHeight * 0.65f, (maxHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
+                            }
                             MusicHomeFeedList(
                                 uiState = uiState,
                                 feedState = feedState,
@@ -253,27 +260,52 @@ fun HomeScreen(
                         if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
                     }
 
-                    // Keep the same dock spacing as Library and Settings.
-                    val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
+                    // In landscape the controls float above the feed, leaving the rail and list usable.
+                    val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, adaptive.isShortWindow)
                     StitchDockDeck(
                         backdrop = dockBackdrop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)
-                            .align(Alignment.BottomCenter)
+                            .align(if (landscape) Alignment.BottomEnd else Alignment.BottomCenter)
                             .onSizeChanged { shadowSurfaceHeightPx = it.height },
                     ) {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
-                                .padding(horizontal = hPad)
                                 .padding(
+                                    start = hPad,
+                                    end = cornerMargins?.end ?: hPad,
                                     top = surfaceTopPadding,
-                                    bottom = if (hideBottomChromeForKeyboard) 8.dp else adaptive.footerBottomPadding,
+                                    bottom = if (hideBottomChromeForKeyboard) HigSpacing.x1
+                                        else cornerMargins?.bottom ?: adaptive.footerBottomPadding,
                                 ),
-                            verticalArrangement = Arrangement.spacedBy(0.dp),
+                            horizontalAlignment = if (landscape) Alignment.End else Alignment.Start,
                         ) {
+                            @Composable
+                            fun SearchOrSelection() {
+                                if (batchSelection.isActive) {
+                                    BatchSelectionFloatingBar(
+                                        selectedCount = batchSelection.count,
+                                        totalCount = homeFeedTracks.size,
+                                        onSelectAll = { batchSelection.selectAll(homeFeedTracks) },
+                                        onClear = { batchSelection.clear() },
+                                        onOpenBatchMenu = { batchSelection.isMenuOpen = true },
+                                    )
+                                } else {
+                                    MusicHomeBottomThumbDock(
+                                        feedState = feedState,
+                                        uiState = uiState,
+                                        isFocused = isSearchFocused,
+                                        onFocusChanged = { isSearchFocused = it },
+                                        onOpenExplore = onOpenExplore,
+                                        onQuickPickArtist = extraActions.onOpenArtist,
+                                    )
+                                }
+                            }
+
+                            if (landscape) SearchOrSelection()
                             AnimatedVisibility(
                                 visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
                                 enter = motion.expandVerticalEnter(280),
@@ -281,7 +313,8 @@ fun HomeScreen(
                             ) {
                                 StitchCollapsibleMiniplayerSlot(
                                     collapseFraction = collapseFraction,
-                                    bottomGap = adaptive.footerSpacing,
+                                    bottomGap = if (landscape) 0.dp else adaptive.footerSpacing,
+                                    modifier = if (landscape) Modifier.padding(top = HigSpacing.x1) else Modifier,
                                 ) {
                                     StitchMiniplayerCard(
                                         track = activeOrFirst,
@@ -301,29 +334,14 @@ fun HomeScreen(
                                 }
                             }
 
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = stitchDockThumbBandHeight(isCompactVertical)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (batchSelection.isActive) {
-                                    BatchSelectionFloatingBar(
-                                        selectedCount = batchSelection.count,
-                                        totalCount = homeFeedTracks.size,
-                                        onSelectAll = { batchSelection.selectAll(homeFeedTracks) },
-                                        onClear = { batchSelection.clear() },
-                                        onOpenBatchMenu = { batchSelection.isMenuOpen = true },
-                                    )
-                                } else {
-                                    MusicHomeBottomThumbDock(
-                                        feedState = feedState,
-                                        uiState = uiState,
-                                        isFocused = isSearchFocused,
-                                        onFocusChanged = { isSearchFocused = it },
-                                        onOpenExplore = onOpenExplore,
-                                        onQuickPickArtist = extraActions.onOpenArtist,
-                                    )
+                            if (!landscape) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = stitchDockThumbBandHeight(isCompactVertical, adaptive.isShortWindow)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SearchOrSelection()
                                 }
                             }
 

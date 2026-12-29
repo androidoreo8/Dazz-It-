@@ -1,5 +1,6 @@
 package app.dazzit.player.stream.dacit
 
+import app.dazzit.player.stream.AuthLockoutTracker
 import java.io.*
 import java.net.*
 import java.nio.ByteBuffer
@@ -56,6 +57,8 @@ internal class WidditHub(
     val changeMute: (Boolean) -> Unit,
 ) : Closeable {
     private val tickets = JoinTickets()
+    private val authLockout = AuthLockoutTracker(maxFailures = 5, cooldownNanos = 30_000_000_000L)
+    private val pendingApprovals = ConcurrentHashMap.newKeySet<InetAddress>()
     private val tcp = ServerSocket()
     private val udp = DatagramSocket(null)
     private val sockets = CopyOnWriteArraySet<Socket>()
@@ -140,15 +143,27 @@ internal class WidditHub(
         val output = DataOutputStream(socket.getOutputStream())
         val protocol = input.readInt()
         if (protocol != ROOM_MAGIC && protocol != ROOM_LIGHT) return
+        val addrKey = socket.inetAddress.hostAddress.orEmpty()
+        if (authLockout.isLockedOut(addrKey, System.nanoTime())) return
         val token = ByteArray(16).also { input.readFully(it) }
         if (!tickets.consume(socket.inetAddress, token, System.nanoTime())) return
         val proof = ByteArray(32).also { input.readFully(it) }
         if (!java.security.MessageDigest.isEqual(proof, roomProof(options.password, token))) {
+            authLockout.recordFailure(addrKey, System.nanoTime())
             output.writeInt(1); return
         }
+        authLockout.recordSuccess(addrKey)
         val name = input.readUTF().filterNot { it.isISOControl() }.take(40).ifBlank { "Guest" }
         val person = RoomPerson(id, name)
-        if (options.approve && !roster.ask(person).get(40, TimeUnit.SECONDS)) { output.writeInt(2); return }
+        if (options.approve) {
+            if (!pendingApprovals.add(socket.inetAddress)) { output.writeInt(2); return }
+            val approved = try {
+                roster.ask(person).get(40, TimeUnit.SECONDS)
+            } finally {
+                pendingApprovals.remove(socket.inetAddress)
+            }
+            if (!approved) { output.writeInt(2); return }
+        }
         socket.soTimeout = 0
         val guest = Guest(person, socket, protocol == ROOM_LIGHT)
         synchronized(this) {
@@ -260,6 +275,8 @@ internal class WidditHub(
         runCatching { tcp.close() }
         udp.close()
         sockets.forEach { runCatching { it.close() } }
+        pendingApprovals.clear()
+        authLockout.clear()
         synchronized(this) { releaseEncoder(); guests.clear(); roster.clear() }
     }
 }

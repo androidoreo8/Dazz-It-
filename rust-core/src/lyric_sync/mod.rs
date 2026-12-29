@@ -2,9 +2,9 @@
 //!
 //! Architectural guarantee: NEVER taps, resamples, or alters the primary
 //! UAC2 USB / DSD / lossless playback path verified by `fidelity.rs`.
-//! All audio entering this module is **16 kHz mono `f32` PCM** obtained from
-//! either an isolated background file-reading thread or a passive cloned ring
-//! buffer after Opus decoding.
+//! Model-free timing uses its own stereo analysis stream.
+
+pub mod timing;
 
 use std::collections::VecDeque;
 

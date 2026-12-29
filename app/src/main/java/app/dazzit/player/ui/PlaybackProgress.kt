@@ -1,5 +1,7 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.core.AppPowerPolicy
+
 /** Playback callbacks and transport controls can arrive on different threads. */
 internal class PlaybackProgress(private val record: (LibraryTrack, Long) -> Unit) {
     private var track: LibraryTrack? = null
@@ -23,7 +25,7 @@ internal class PlaybackProgress(private val record: (LibraryTrack, Long) -> Unit
         position = ms
         if (delta !in 1L..2500L) return
         pending += delta
-        if (pending >= SAVE_EVERY_MS) flush()
+        if (pending >= AppPowerPolicy.listeningStatsFlushIntervalMs()) flush()
     }
 
     @Synchronized fun flush() {
@@ -32,10 +34,5 @@ internal class PlaybackProgress(private val record: (LibraryTrack, Long) -> Unit
         val elapsed = pending
         pending = 0L
         record(current, elapsed)
-    }
-
-    companion object {
-        /** Each save rewrites the whole listening history. Pauses, seeks and song changes save at once. */
-        const val SAVE_EVERY_MS = 30_000L
     }
 }

@@ -1,0 +1,88 @@
+package app.dazzit.player.ui.components
+
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.theme.LocalDazzitMotion
+
+internal fun shouldAnimateArtworkShimmer(
+    loading: Boolean,
+    artMissing: Boolean,
+    motionEnabled: Boolean,
+    deepPerf: Boolean,
+): Boolean = loading && !artMissing && motionEnabled && !deepPerf
+
+@Composable
+internal fun Modifier.artworkLoadingShimmer(
+    loading: Boolean,
+    artMissing: Boolean,
+    showMissingNote: Boolean,
+): Modifier {
+    if (!loading && !artMissing) return this
+    val motion = LocalDazzitMotion.current
+    val animate = shouldAnimateArtworkShimmer(loading, artMissing, motion.enabled, LocalDeepPerformanceMode.current)
+    val progress = if (animate) {
+        rememberInfiniteTransition(label = "artworkLoading").animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(motion.duration(1300), easing = CubicBezierEasing(0.35f, 0f, 0.65f, 1f)),
+            ),
+            label = "artworkSweep",
+        )
+    } else null
+    val colors = MaterialTheme.colorScheme
+    val base = colors.surfaceContainerHigh
+    val accent = colors.primary
+    val foreground = colors.onSurface
+    val note = if (artMissing && showMissingNote) rememberVectorPainter(Icons.Outlined.MusicNote) else null
+    val noteColor = colors.onSurfaceVariant.copy(alpha = 0.48f)
+    return drawWithCache {
+        val background = Brush.linearGradient(listOf(base, lerp(base, accent, 0.08f), base))
+        val span = size.minDimension * 0.9f
+        // The band spans x + y = 0..span. Move the cached brush entirely offscreen at both ends.
+        val band = if (progress != null && span > 0f) {
+            Brush.linearGradient(
+                listOf(accent.copy(alpha = 0f), lerp(accent, foreground, 0.65f).copy(alpha = 0.16f), accent.copy(alpha = 0f)),
+                start = Offset.Zero,
+                end = Offset(span / 2f, span / 2f),
+            )
+        } else null
+        val noteTint = if (note != null) ColorFilter.tint(noteColor) else null
+        onDrawBehind {
+            drawRect(background)
+            if (band != null && progress != null) {
+                // Read the clock only while drawing so the track row never recomposes per frame.
+                val x = progress.value * (size.width + size.height + span) - span
+                clipRect {
+                    translate(left = x) {
+                        drawRect(band, topLeft = Offset(-size.height, 0f), size = Size(size.height + span, size.height))
+                    }
+                }
+            }
+            if (note != null) {
+                val side = (size.minDimension * 0.4f).coerceAtMost(56.dp.toPx())
+                translate((size.width - side) / 2f, (size.height - side) / 2f) {
+                    with(note) { draw(Size(side, side), colorFilter = noteTint) }
+                }
+            }
+        }
+    }
+}

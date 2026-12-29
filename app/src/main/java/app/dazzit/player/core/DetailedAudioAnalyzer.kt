@@ -1,5 +1,6 @@
 package app.dazzit.player.core
 
+import android.content.ComponentCallbacks2
 import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
@@ -151,7 +152,29 @@ object DetailedAudioAnalyzer {
         (0.5 * (1.0 - cos(2.0 * PI * i / (FFT_SIZE - 1)))).toFloat()
     }
 
-    private val cache = object : LruCache<String, DetailedAudioAnalysis>(4) {}
+    /** One full analysis holds about 3.5 MB of spectrogram. */
+    private const val ONE_ANALYSIS_BYTES = 4 * 1024 * 1024
+
+    /** Two songs on small devices, four on large ones. */
+    internal fun cacheBudget(heapBytes: Long): Int =
+        (heapBytes / 32).coerceIn(2L * ONE_ANALYSIS_BYTES, 4L * ONE_ANALYSIS_BYTES).toInt()
+
+    internal fun heldBytes(analysis: DetailedAudioAnalysis): Int =
+        1024 + 4 * (analysis.specAllDb.size + analysis.specLeftDb.size + analysis.specRightDb.size)
+
+    private val cache = object : LruCache<String, DetailedAudioAnalysis>(cacheBudget(Runtime.getRuntime().maxMemory())) {
+        override fun sizeOf(key: String, value: DetailedAudioAnalysis): Int = heldBytes(value)
+    }
+
+    /** Keeps the newest song for a quick return to the app, and nothing once memory is really short. */
+    @Suppress("DEPRECATION")
+    internal fun trim(level: Int) {
+        when {
+            level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND || level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ->
+                cache.evictAll()
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW -> cache.trimToSize(ONE_ANALYSIS_BYTES)
+        }
+    }
 
     fun getCached(trackId: String): DetailedAudioAnalysis? = synchronized(cache) { cache.get(trackId) }
 

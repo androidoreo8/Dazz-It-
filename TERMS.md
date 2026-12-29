@@ -39,6 +39,8 @@ Widdit offline/LAN rooms and DAC It! / BPA1 local streams use local Wi-Fi, Bluet
 
 ---
 
-## 6. Changes & Contact
+## 6. Software License, Changes & Contact
+
+Software licensing terms are governed by [LICENSE](LICENSE) (PolyForm Noncommercial License 1.0.0 — source-available, not OSI-approved open source) and [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) (commercial licensing and voluntary donation policy). Earlier MIT-licensed versions remain under [LICENSE-MIT-HISTORICAL](LICENSE-MIT-HISTORICAL).
 
 These terms may be updated as Dazz It! evolves toward full release. For questions or feedback, contact **androidoreo8** at **jjjbal123@gmail.com** or https://github.com/androidoreo8/Dazz-It-/issues.

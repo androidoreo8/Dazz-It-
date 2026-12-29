@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,6 +48,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
@@ -87,10 +89,12 @@ fun TrackActionsSheet(
     HigSheet(
         onDismissRequest = onDismiss,
     ) {
+        val actionScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .dapScroll(actionScroll)
+                .verticalScroll(actionScroll)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
@@ -106,6 +110,7 @@ fun TrackActionsSheet(
                 StitchTrackArtwork(
                     uri = track.uri,
                     contentDescription = "${track.title} artwork",
+                    maxDimPx = 336,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(6.dp)),
@@ -366,7 +371,12 @@ fun PlaylistNameDialog(
         onDismissRequest = onDismiss,
     ) {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .imePadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(

@@ -1,12 +1,20 @@
 package app.dazzit.player.widget
 
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import kotlin.math.abs
+import kotlinx.serialization.Serializable
+
+/** The song on either side of the playing one, for faces that show more than one cover. */
+internal data class WidgetNeighbour(val title: String = "", val uri: String = "", val coverUrl: String = "") {
+    val isEmpty: Boolean get() = title.isBlank() && uri.isBlank()
+}
 
 /** What the playback widgets show. Kept free of Android types so the rules can be unit tested. */
 internal data class WidgetPlayerState(
     val title: String = "",
     val artist: String = "",
+    val album: String = "",
     val uri: String = "",
     val coverUrl: String = "",
     val codec: String = "",
@@ -14,6 +22,10 @@ internal data class WidgetPlayerState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val isPlaying: Boolean = false,
+    val liked: Boolean = false,
+    val mode: String = "",
+    val before: WidgetNeighbour = WidgetNeighbour(),
+    val after: WidgetNeighbour = WidgetNeighbour(),
 ) {
     val hasTrack: Boolean get() = title.isNotBlank() || uri.isNotBlank()
     val progressPercent: Int
@@ -42,33 +54,14 @@ internal fun shouldPushWidgets(
     last: WidgetPlayerState?,
     next: WidgetPlayerState,
     elapsedSinceLastMs: Long,
+    everyMs: Long = 30_000L,
 ): Boolean {
     if (last == null) return true
     if (last.copy(positionMs = 0L) != next.copy(positionMs = 0L)) return true
     if (!next.isPlaying) return next.positionMs != last.positionMs && elapsedSinceLastMs >= 1_000L
     val seeked = abs(next.positionMs - (last.positionMs + elapsedSinceLastMs)) > 5_000L
-    return seeked || elapsedSinceLastMs >= 10_000L
+    return seeked || elapsedSinceLastMs >= everyMs
 }
-
-internal enum class PlayerWidgetSize { SMALL, MEDIUM, LARGE }
-
-internal fun playerWidgetSize(widthDp: Int, heightDp: Int): PlayerWidgetSize = when {
-    heightDp < PLAYER_MEDIUM_MIN_HEIGHT_DP || widthDp < 180 -> PlayerWidgetSize.SMALL
-    heightDp >= PLAYER_LARGE_MIN_HEIGHT_DP && widthDp >= 200 -> PlayerWidgetSize.LARGE
-    else -> PlayerWidgetSize.MEDIUM
-}
-
-internal const val PLAYER_MEDIUM_MIN_HEIGHT_DP = 110
-internal const val PLAYER_LARGE_MIN_HEIGHT_DP = 210
-
-/** What still fits in the one-row player widget at this width. */
-internal data class SmallPlayerParts(val artwork: Boolean, val previous: Boolean, val next: Boolean)
-
-internal fun smallPlayerParts(widthDp: Int): SmallPlayerParts = SmallPlayerParts(
-    artwork = widthDp >= 180,
-    previous = widthDp >= 320,
-    next = widthDp >= 230,
-)
 
 internal data class WidgetSizeDp(val width: Int, val height: Int)
 
@@ -89,15 +82,57 @@ internal fun widgetOrientationSizes(
     return portrait to landscape
 }
 
-internal data class WazzItFigures(val todayTime: String, val subtitle: String, val streak: String)
+/** The listening numbers the stats widget shows, kept so it can draw without the whole history. */
+@Serializable
+internal data class WidgetStatsState(
+    val date: String = "",
+    val todayMs: Long = 0L,
+    val todayPlays: Int = 0,
+    /** Listening time of the last seven days, today last. */
+    val week: List<Long> = List(7) { 0L },
+    val streak: Int = 0,
+    val topArtist: String = "",
+    val topSong: String = "",
+) {
+    val weekMs: Long get() = week.sum()
 
-/** Yesterday's cached "today" numbers must not survive midnight. */
-internal fun wazzItFiguresFor(cachedDate: String?, today: LocalDate, cached: WazzItFigures): WazzItFigures {
-    if (cachedDate == null || cachedDate == today.toString()) return cached
-    val streakAlive = cachedDate == today.minusDays(1).toString()
-    return WazzItFigures(
-        todayTime = "0m",
-        subtitle = "Today · 0 plays",
-        streak = if (streakAlive) cached.streak else "0d streak",
+    /** Today against the best of the last seven days. */
+    val todayShare: Float
+        get() {
+            val best = week.maxOrNull() ?: 0L
+            return if (best <= 0L) 0f else (todayMs.toFloat() / best).coerceIn(0f, 1f)
+        }
+}
+
+/** Yesterday's "today" must not survive midnight, so the saved week moves on by the days that passed. */
+internal fun statsForToday(saved: WidgetStatsState, today: LocalDate): WidgetStatsState {
+    val then = runCatching { LocalDate.parse(saved.date) }.getOrNull() ?: return saved
+    val passed = ChronoUnit.DAYS.between(then, today)
+    if (passed <= 0L) return saved
+    val gap = passed.coerceAtMost(7L).toInt()
+    return saved.copy(
+        date = today.toString(),
+        todayMs = 0L,
+        todayPlays = 0,
+        week = (saved.week + List(gap) { 0L }).takeLast(7),
+        streak = if (passed == 1L) saved.streak else 0,
     )
+}
+
+/** Listening is recorded twice a minute; the widget only follows in steps a person would notice. */
+internal fun statsWorthDrawing(shown: WidgetStatsState?, next: WidgetStatsState): Boolean {
+    if (shown == null || shown.date != next.date || shown.streak != next.streak) return true
+    if (shown.todayPlays != next.todayPlays || shown.topArtist != next.topArtist || shown.topSong != next.topSong) return true
+    return abs(next.todayMs - shown.todayMs) >= 5 * 60_000L || next.weekMs < shown.weekMs
+}
+
+/** "3 min left" rather than seconds, which would be wrong again a moment later. */
+internal fun timeLeft(positionMs: Long, durationMs: Long): String {
+    if (durationMs <= 0L) return ""
+    val minutes = ((durationMs - positionMs).coerceAtLeast(0L) + 30_000L) / 60_000L
+    return when {
+        minutes <= 0L -> "Under a minute left"
+        minutes < 60L -> "$minutes min left"
+        else -> "${minutes / 60L} h ${minutes % 60L} min left"
+    }
 }

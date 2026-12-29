@@ -188,6 +188,7 @@ fun CardDeckLibraryStage(
     var flyStartRotZ by remember { mutableFloatStateOf(0f) }
 
     val motion = LocalDazzitMotion.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val emitUiTick = LocalUiSoundTick.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -196,6 +197,7 @@ fun CardDeckLibraryStage(
     val latestOnIdx by rememberUpdatedState(onActiveIndexChange)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val latestDeepPerf by rememberUpdatedState(deepPerf)
     val latestConfig by rememberUpdatedState(safeConfig)
 
     BoxWithConstraints(
@@ -221,7 +223,7 @@ fun CardDeckLibraryStage(
                             isDragging = true
                             liveDragX = dragAnim.value
                             velocityTracker.resetTracking()
-                            scope.launch { dragAnim.stop() }
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { dragAnim.stop() }
                         },
                         onHorizontalDrag = { change, delta ->
                             change.consume()
@@ -269,7 +271,7 @@ fun CardDeckLibraryStage(
                                     latestOnIdx(nextIdx)
                                     scope.launch {
                                         dragAnim.snapTo(0f)
-                                        if (latestMotion.enabled) {
+                                        if (latestMotion.enabled && !latestDeepPerf) {
                                             flyProgress.snapTo(0f)
                                             flyProgress.animateTo(
                                                 targetValue = 1f,
@@ -280,7 +282,7 @@ fun CardDeckLibraryStage(
                                                 ),
                                             )
                                         }
-                                        flyingItemIdx = null
+                                        if (flyingItemIdx == idx && flyDirection == 1) flyingItemIdx = null
                                     }
                                 } else if (dir < 0f && idx > 0) {
                                     val prevIdx = (idx - steps).coerceAtLeast(0)
@@ -295,7 +297,7 @@ fun CardDeckLibraryStage(
                                     latestOnIdx(prevIdx)
                                     scope.launch {
                                         dragAnim.snapTo(0f)
-                                        if (latestMotion.enabled) {
+                                        if (latestMotion.enabled && !latestDeepPerf) {
                                             flyProgress.snapTo(0f)
                                             flyProgress.animateTo(
                                                 targetValue = 1f,
@@ -306,16 +308,17 @@ fun CardDeckLibraryStage(
                                                 ),
                                             )
                                         }
-                                        flyingItemIdx = null
+                                        if (flyingItemIdx == prevIdx && flyDirection == -1) flyingItemIdx = null
                                     }
                                 } else {
                                     isDragging = false
                                     scope.launch {
                                         dragAnim.snapTo(dx)
-                                        if (latestMotion.enabled && abs(dx) > 0.5f) {
+                                        if (latestMotion.enabled && !latestDeepPerf && abs(dx) > 0.5f) {
                                             dragAnim.animateTo(
                                                 targetValue = 0f,
                                                 animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
+                                                initialVelocity = vx.coerceIn(-4000f, 4000f),
                                             )
                                         } else {
                                             dragAnim.snapTo(0f)
@@ -326,10 +329,11 @@ fun CardDeckLibraryStage(
                                 isDragging = false
                                 scope.launch {
                                     dragAnim.snapTo(dx)
-                                    if (latestMotion.enabled && abs(dx) > 0.5f) {
+                                    if (latestMotion.enabled && !latestDeepPerf && abs(dx) > 0.5f) {
                                         dragAnim.animateTo(
                                             targetValue = 0f,
                                             animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
+                                            initialVelocity = vx.coerceIn(-4000f, 4000f),
                                         )
                                     } else {
                                         dragAnim.snapTo(0f)
@@ -342,7 +346,7 @@ fun CardDeckLibraryStage(
                             isDragging = false
                             scope.launch {
                                 dragAnim.snapTo(curDrag)
-                                if (latestMotion.enabled && abs(curDrag) > 0.5f) {
+                                if (latestMotion.enabled && !latestDeepPerf && abs(curDrag) > 0.5f) {
                                     dragAnim.animateTo(
                                         targetValue = 0f,
                                         animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.82f, responseSeconds = 0.30f),
@@ -1202,6 +1206,7 @@ fun DoorFlipLibraryStage(
     val latestOnIdx by rememberUpdatedState(onActiveIndexChange)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val latestDeepPerf by rememberUpdatedState(deepPerf)
     val latestConfig by rememberUpdatedState(safeConfig)
 
     LaunchedEffect(doorPos, items.size) {
@@ -1222,10 +1227,11 @@ fun DoorFlipLibraryStage(
 
     LaunchedEffect(activeIndex, items.size) {
         if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
+            settlingTarget = null
             val curWrapped = wrapIndex(doorPos.value.roundToInt(), items.size)
             if (curWrapped != activeIndex) {
                 val target = shortestWrapTarget(doorPos.value, activeIndex, items.size)
-                if (latestMotion.enabled && abs(target - doorPos.value) <= 3.5f) {
+                if (latestMotion.enabled && !latestDeepPerf && abs(target - doorPos.value) <= 3.5f) {
                     doorPos.animateTo(
                         targetValue = target,
                         animationSpec = latestMotion.iceGlideKeyframes(
@@ -1310,6 +1316,18 @@ fun DoorFlipLibraryStage(
                     camShakeRoll = 0f
                 }
             }
+            val restingPos = if (isDragging) liveDoorPos else doorPos.value
+            if (restingPos == prevPos && shakeEnergy < 0.002f && impactEnergy < 0.002f && abs(strideFov - 1f) < 0.0005f) {
+                // Nothing moves, so sleep until the doors do.
+                shakeEnergy = 0f
+                impactEnergy = 0f
+                strideFov = 1f
+                camShakeX = 0f
+                camShakeY = 0f
+                camShakeRoll = 0f
+                snapshotFlow { if (isDragging) liveDoorPos else doorPos.value }.first { it != prevPos }
+                lastNanos = 0L
+            }
         }
     }
 
@@ -1330,7 +1348,7 @@ fun DoorFlipLibraryStage(
                         liveDoorPos = currentPos
                         totalDragX = 0f
                         velocityTracker.resetTracking()
-                        scope.launch { doorPos.stop() }
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { doorPos.stop() }
                         dragStartDoor = currentPos
                     },
                     onHorizontalDrag = { change, delta ->
@@ -1427,12 +1445,14 @@ fun DoorFlipLibraryStage(
                             .roundToInt()
                             .coerceIn(380, 1650)
                         latestOnIdx(wrappedTarget)
+                        val initialDoorVel = (-vx / dragScale).coerceIn(-18f, 18f)
                         scope.launch {
                             doorPos.snapTo(curPos)
-                            if (latestMotion.enabled) {
+                            if (latestMotion.enabled && !latestDeepPerf) {
                                 doorPos.animateTo(
                                     targetValue = targetSlot.toFloat(),
                                     animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f),
+                                    initialVelocity = initialDoorVel,
                                 )
                             } else {
                                 doorPos.snapTo(targetSlot.toFloat())
@@ -1448,7 +1468,7 @@ fun DoorFlipLibraryStage(
                         isDragging = false
                         scope.launch {
                             doorPos.snapTo(curPos)
-                            if (latestMotion.enabled) {
+                            if (latestMotion.enabled && !latestDeepPerf) {
                                 doorPos.animateTo(
                                     targetValue = baseSlot.toFloat(),
                                     animationSpec = latestMotion.smoothSpringSpec(),
@@ -1572,9 +1592,11 @@ fun DoorFlipLibraryStage(
                                 onActivateItem(item)
                             } else if (items.isNotEmpty()) {
                                 val target = slot
-                                onActiveIndexChange(wrapIndex(target, items.size))
+                                val wrappedTarget = wrapIndex(target, items.size)
+                                settlingTarget = wrappedTarget
+                                onActiveIndexChange(wrappedTarget)
                                 scope.launch {
-                                    if (motion.enabled) {
+                                    if (motion.enabled && !deepPerf) {
                                         val fromPos = doorPos.value
                                         doorPos.animateTo(
                                             targetValue = target.toFloat(),
@@ -1583,6 +1605,7 @@ fun DoorFlipLibraryStage(
                                     } else {
                                         doorPos.snapTo(target.toFloat())
                                     }
+                                    if (settlingTarget == wrappedTarget) settlingTarget = null
                                 }
                             }
                         },

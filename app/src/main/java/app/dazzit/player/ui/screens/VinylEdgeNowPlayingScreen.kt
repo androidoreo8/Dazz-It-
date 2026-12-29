@@ -352,10 +352,7 @@ fun VinylEdgeNowPlayingScreen(
         motionEnabled = motion.enabled,
         motionSpeed = motion.speed,
     )
-    val platterAngle = basePlatterAngle + motorKickDeg.value + scratchOffsetDeg
-    SideEffect {
-        sharedCtx?.onDiscAngleChanged?.invoke(platterAngle)
-    }
+    val platterAngle = { basePlatterAngle.value + motorKickDeg.value + scratchOffsetDeg }
 
     val latestIsPlaying by rememberUpdatedState(uiState.isPlaying)
     val latestIsGatePending by rememberUpdatedState(uiState.isMechanicalGatePending)
@@ -814,7 +811,7 @@ fun VinylEdgeNowPlayingScreen(
                                     if (vinylCfg.translucentMatchesArtwork) artPalette.vibrant else Color.White
                                 } else resolvedBase,
                                 secondaryAccent = artPalette.secondary,
-                                platterAngleDeg = platterAngle,
+                                platterAngleDeg = platterAngle(),
                                 grooveSheenIntensity = vinylCfg.grooveSheenIntensity,
                                 drawGrooves = true,
                             )
@@ -855,7 +852,7 @@ fun VinylEdgeNowPlayingScreen(
 
                             // Conical specular sheen wedges rotating subtly with groove sheen intensity
                             val sheenAlpha = (if (isFrostedClear) 0.26f else 0.16f) * vinylCfg.grooveSheenIntensity
-                            rotate(degrees = platterAngle * 0.12f, pivot = activeCenter) {
+                            rotate(degrees = platterAngle() * 0.12f, pivot = activeCenter) {
                                 drawCircle(
                                     brush = Brush.sweepGradient(
                                         colorStops = arrayOf(
@@ -930,7 +927,7 @@ fun VinylEdgeNowPlayingScreen(
                                 sharedCtx?.onPlayerArtworkBoundsChanged?.invoke(coords.boundsInRoot())
                             }
                             .graphicsLayer {
-                                rotationZ = platterAngle
+                                rotationZ = platterAngle()
                                 alpha = swapAlpha.value * vinylCfg.artworkOpacity
                             }
                             .clip(CircleShape)

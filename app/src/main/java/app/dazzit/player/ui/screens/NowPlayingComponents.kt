@@ -16,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import app.dazzit.player.dap.dapCollection
+import app.dazzit.player.dap.usingDapKeys
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -65,6 +68,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -105,6 +109,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -179,6 +184,7 @@ data class PlayerExtraActions(
     val onOpenExplore: () -> Unit = {},
     val onOpenStats: () -> Unit = {},
     val onOpenDacIt: () -> Unit = {},
+    val onOpenPreDazz: () -> Unit = {},
     val onEditTags: (List<LibraryTrack>) -> Unit = {},
 )
 
@@ -220,7 +226,7 @@ internal fun rememberPlayerVisibility(
     canFade: Boolean,
     seconds: Int,
 ): Boolean {
-    val running = canFade && seconds > 0 && !interaction.touching
+    val running = !usingDapKeys() && canFade && seconds > 0 && !interaction.touching
     val visible = remember(trackId, lyrics, running, seconds, interaction.revision) { mutableStateOf(true) }
     if (running) LaunchedEffect(visible) {
         delay(seconds * 1000L)
@@ -268,6 +274,7 @@ fun PlayerDockAction.toXmbDockAction(
     PlayerDockAction.DAC_IT -> XmbDockAction(id, "Dac It", Icons.Outlined.WifiTethering)
     PlayerDockAction.TRIP_PLAYLIST -> XmbDockAction(id, "Rive", Icons.AutoMirrored.Outlined.PlaylistAdd)
     PlayerDockAction.AB_COMPARE -> XmbDockAction(id, "A/B", Icons.Outlined.GraphicEq)
+    PlayerDockAction.PREDAZZ -> XmbDockAction(id, "PreDazz", Icons.Outlined.Headphones)
     PlayerDockAction.SPEED_PITCH -> XmbDockAction(id, "Speed", Icons.Outlined.Speed)
     PlayerDockAction.SETTINGS -> XmbDockAction(id, "Settings", Icons.Outlined.Settings)
 }
@@ -301,10 +308,12 @@ fun XmbSwipingDock(
     val clampedSelected = selectedIndex.coerceIn(0, items.lastIndex)
     val animIndex = remember { Animatable(clampedSelected.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
+    var settlingTarget by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
     val motion = LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val latestItemsSize by rememberUpdatedState(items.size)
     val latestSelectedIndex by rememberUpdatedState(clampedSelected)
@@ -312,9 +321,11 @@ fun XmbSwipingDock(
     val latestOnIndexChange by rememberUpdatedState(onIndexChange)
     val latestOnActivateItem by rememberUpdatedState(onActivateItem)
 
-    LaunchedEffect(clampedSelected, motion.enabled) {
-        if (!isDragging && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
-            if (motion.enabled) {
+    val wheel = usingDapKeys()
+    LaunchedEffect(clampedSelected, motion.enabled, deepPerf, wheel) {
+        if (!isDragging && settlingTarget != clampedSelected && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
+            settlingTarget = null
+            if (motion.enabled && !deepPerf && !wheel) {
                 animIndex.animateTo(
                     targetValue = clampedSelected.toFloat(),
                     animationSpec = motion.springSpec(dampingRatio = 0.86f, baseStiffness = 380f),
@@ -329,6 +340,10 @@ fun XmbSwipingDock(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
+            .dapCollection(items.size, clampedSelected, onIndexChange) { idx ->
+                latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
+                latestOnActivateItem(idx)
+            }
             .clipToBounds()
             .pointerInput(items.size) {
                 val velocityTracker = VelocityTracker()
@@ -336,14 +351,16 @@ fun XmbSwipingDock(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         isDragging = true
+                        settlingTarget = null
                         velocityTracker.resetTracking()
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { animIndex.stop() }
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val deltaSlots = -dragAmount / slotPx
                         val lastIdx = (latestItemsSize - 1).coerceAtLeast(0).toFloat()
-                        scope.launch {
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                             val cur = animIndex.value
                             val damped = if ((cur < 0f && deltaSlots < 0f) || (cur > lastIdx && deltaSlots > 0f)) {
                                 deltaSlots * 0.30f
@@ -360,12 +377,13 @@ fun XmbSwipingDock(
                         val speedSlotsPerSec = abs(vx) / slotPx
                         val throwSlots = -sign(vx) * (speedSlotsPerSec * 0.22f + speedSlotsPerSec.pow(1.45f) * 0.045f)
                         val targetIdx = (animIndex.value + throwSlots).roundToInt().coerceIn(0, lastIdx)
+                        settlingTarget = targetIdx
                         if (targetIdx != latestSelectedIndex) {
                             latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
                         }
                         latestOnIndexChange(targetIdx)
                         scope.launch {
-                            if (motion.enabled) {
+                            if (motion.enabled && !deepPerf) {
                                 animIndex.animateTo(
                                     targetValue = targetIdx.toFloat(),
                                     animationSpec = motion.springSpec(
@@ -377,15 +395,17 @@ fun XmbSwipingDock(
                             } else {
                                 animIndex.snapTo(targetIdx.toFloat())
                             }
+                            if (settlingTarget == targetIdx) settlingTarget = null
                         }
                     },
                     onDragCancel = {
                         isDragging = false
                         val lastIdx = (latestItemsSize - 1).coerceAtLeast(0)
                         val targetIdx = animIndex.value.roundToInt().coerceIn(0, lastIdx)
+                        settlingTarget = targetIdx
                         latestOnIndexChange(targetIdx)
                         scope.launch {
-                            if (motion.enabled) {
+                            if (motion.enabled && !deepPerf) {
                                 animIndex.animateTo(
                                     targetValue = targetIdx.toFloat(),
                                     animationSpec = motion.springSpec(
@@ -396,6 +416,7 @@ fun XmbSwipingDock(
                             } else {
                                 animIndex.snapTo(targetIdx.toFloat())
                             }
+                            if (settlingTarget == targetIdx) settlingTarget = null
                         }
                     },
                 )
@@ -2200,6 +2221,7 @@ fun QueueSheet(
                 StitchTrackArtwork(
                     uri = active.uri,
                     contentDescription = "${active.title} artwork",
+                    maxDimPx = 336,
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(6.dp)),
@@ -2261,6 +2283,7 @@ fun QueueSheet(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
+                    .dapScroll(listState)
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .pointerInput(Unit) {
@@ -2392,6 +2415,7 @@ fun QueueSheet(
                         StitchTrackArtwork(
                             uri = track.uri,
                             contentDescription = "${track.title} artwork",
+                            maxDimPx = 336,
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(6.dp)),
@@ -2511,6 +2535,7 @@ fun PlayerMoreActionsSheet(
             StitchTrackArtwork(
                 uri = track?.uri,
                 contentDescription = track?.title,
+                maxDimPx = 336,
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(8.dp)),
@@ -2664,6 +2689,8 @@ fun AddToPlaylistSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(horizontal = 20.dp, vertical = 14.dp)
             .navigationBarsPadding()
             .testTag("add_to_playlist_sheet"),
@@ -2675,6 +2702,7 @@ fun AddToPlaylistSheet(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
+                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -2683,11 +2711,13 @@ fun AddToPlaylistSheet(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Add to Playlist",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (track != null) {
                         Text(
@@ -2845,121 +2875,131 @@ private fun StyledAudiophileSeekbar(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val midY = size.height * 0.5f
-            val w = size.width
-            val padX = 6.dp.toPx()
-            val span = (w - padX * 2).coerceAtLeast(1f)
-            val fillX = padX + span * clamped
+            drawStyledSeekbar(style, clamped, accent, trackMuted)
+        }
+    }
+}
 
-            when (style) {
-                SeekbarStyle.GLOW_BEAM -> {
-                    drawLine(
-                        color = trackMuted,
-                        start = Offset(padX, midY),
-                        end = Offset(w - padX, midY),
-                        strokeWidth = 3.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    if (clamped > 0.005f) {
-                        drawLine(
-                            color = accent.copy(alpha = 0.28f),
-                            start = Offset(padX, midY),
-                            end = Offset(fillX, midY),
-                            strokeWidth = 9.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                        drawLine(
-                            color = accent,
-                            start = Offset(padX, midY),
-                            end = Offset(fillX, midY),
-                            strokeWidth = 3.2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    drawCircle(
-                        color = androidx.compose.ui.graphics.Color.White,
-                        radius = 4.5.dp.toPx(),
-                        center = Offset(fillX, midY),
-                    )
-                }
+/** Shared with the home screen widgets, which draw the same bars at rest. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStyledSeekbar(
+    style: SeekbarStyle,
+    clamped: Float,
+    accent: androidx.compose.ui.graphics.Color,
+    trackMuted: androidx.compose.ui.graphics.Color,
+) {
+    val midY = size.height * 0.5f
+    val w = size.width
+    val padX = 6.dp.toPx()
+    val span = (w - padX * 2).coerceAtLeast(1f)
+    val fillX = padX + span * clamped
 
-                SeekbarStyle.TAPE_SPOOL -> {
-                    val ticks = 42
-                    for (i in 0 until ticks) {
-                        val frac = i / (ticks - 1).toFloat()
-                        val x = padX + span * frac
-                        val tall = (i % 5 == 0)
-                        val halfH = if (tall) 7.5.dp.toPx() else 3.8.dp.toPx()
-                        drawLine(
-                            color = if (frac <= clamped) accent else trackMuted,
-                            start = Offset(x, midY - halfH),
-                            end = Offset(x, midY + halfH),
-                            strokeWidth = if (tall) 1.8.dp.toPx() else 1.2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    drawLine(
-                        color = androidx.compose.ui.graphics.Color.White,
-                        start = Offset(fillX, midY - 11.dp.toPx()),
-                        end = Offset(fillX, midY + 11.dp.toPx()),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
+    when (style) {
+        SeekbarStyle.GLOW_BEAM -> {
+            drawLine(
+                color = trackMuted,
+                start = Offset(padX, midY),
+                end = Offset(w - padX, midY),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            if (clamped > 0.005f) {
+                drawLine(
+                    color = accent.copy(alpha = 0.28f),
+                    start = Offset(padX, midY),
+                    end = Offset(fillX, midY),
+                    strokeWidth = 9.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accent,
+                    start = Offset(padX, midY),
+                    end = Offset(fillX, midY),
+                    strokeWidth = 3.2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+            drawCircle(
+                color = androidx.compose.ui.graphics.Color.White,
+                radius = 4.5.dp.toPx(),
+                center = Offset(fillX, midY),
+            )
+        }
 
-                SeekbarStyle.DOT_MATRIX -> {
-                    val dots = 32
-                    for (i in 0 until dots) {
-                        val frac = i / (dots - 1).toFloat()
-                        val x = padX + span * frac
-                        val active = frac <= clamped
-                        drawCircle(
-                            color = if (active) accent else trackMuted,
-                            radius = if (active) 3.1.dp.toPx() else 2.2.dp.toPx(),
-                            center = Offset(x, midY),
-                        )
-                    }
-                }
+        SeekbarStyle.TAPE_SPOOL -> {
+            val ticks = 42
+            for (i in 0 until ticks) {
+                val frac = i / (ticks - 1).toFloat()
+                val x = padX + span * frac
+                val tall = (i % 5 == 0)
+                val halfH = if (tall) 7.5.dp.toPx() else 3.8.dp.toPx()
+                drawLine(
+                    color = if (frac <= clamped) accent else trackMuted,
+                    start = Offset(x, midY - halfH),
+                    end = Offset(x, midY + halfH),
+                    strokeWidth = if (tall) 1.8.dp.toPx() else 1.2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+            drawLine(
+                color = androidx.compose.ui.graphics.Color.White,
+                start = Offset(fillX, midY - 11.dp.toPx()),
+                end = Offset(fillX, midY + 11.dp.toPx()),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
 
-                SeekbarStyle.ARC_RIBBON -> {
-                    val sag = 8.dp.toPx()
-                    val trackPath = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(padX, midY - sag * 0.4f)
-                        quadraticTo(w * 0.5f, midY + sag, w - padX, midY - sag * 0.4f)
-                    }
-                    drawPath(
-                        path = trackPath,
-                        color = trackMuted,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 3.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        ),
-                    )
-                    val steps = 40
-                    val activeSteps = (steps * clamped).toInt().coerceAtLeast(1)
-                    if (clamped > 0.005f) {
-                        val progPath = androidx.compose.ui.graphics.Path().apply {
-                            for (i in 0..activeSteps) {
-                                val t = (i / steps.toFloat()).coerceIn(0f, clamped)
-                                val inv = 1f - t
-                                val x = inv * inv * padX + 2 * inv * t * (w * 0.5f) + t * t * (w - padX)
-                                val y = inv * inv * (midY - sag * 0.4f) + 2 * inv * t * (midY + sag) + t * t * (midY - sag * 0.4f)
-                                if (i == 0) moveTo(x, y) else lineTo(x, y)
-                            }
-                        }
-                        drawPath(
-                            path = progPath,
-                            color = accent,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 3.4.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            ),
-                        )
-                    }
-                }
-
-                else -> Unit
+        SeekbarStyle.DOT_MATRIX -> {
+            val dots = 32
+            for (i in 0 until dots) {
+                val frac = i / (dots - 1).toFloat()
+                val x = padX + span * frac
+                val active = frac <= clamped
+                drawCircle(
+                    color = if (active) accent else trackMuted,
+                    radius = if (active) 3.1.dp.toPx() else 2.2.dp.toPx(),
+                    center = Offset(x, midY),
+                )
             }
         }
+
+        SeekbarStyle.ARC_RIBBON -> {
+            val sag = 8.dp.toPx()
+            val trackPath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(padX, midY - sag * 0.4f)
+                quadraticTo(w * 0.5f, midY + sag, w - padX, midY - sag * 0.4f)
+            }
+            drawPath(
+                path = trackPath,
+                color = trackMuted,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 3.dp.toPx(),
+                    cap = StrokeCap.Round,
+                ),
+            )
+            val steps = 40
+            val activeSteps = (steps * clamped).toInt().coerceAtLeast(1)
+            if (clamped > 0.005f) {
+                val progPath = androidx.compose.ui.graphics.Path().apply {
+                    for (i in 0..activeSteps) {
+                        val t = (i / steps.toFloat()).coerceIn(0f, clamped)
+                        val inv = 1f - t
+                        val x = inv * inv * padX + 2 * inv * t * (w * 0.5f) + t * t * (w - padX)
+                        val y = inv * inv * (midY - sag * 0.4f) + 2 * inv * t * (midY + sag) + t * t * (midY - sag * 0.4f)
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                }
+                drawPath(
+                    path = progPath,
+                    color = accent,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 3.4.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    ),
+                )
+            }
+        }
+
+        else -> Unit
     }
 }

@@ -31,12 +31,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import app.dazzit.player.dap.dapControlsEnabled
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.dap.usingDapKeys
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
@@ -111,6 +116,13 @@ fun FirstLaunchGesturesTutorialDialog(
         )
     }
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { cards.size })
+    val primaryFocus = remember { FocusRequester() }
+    val keysActive = usingDapKeys() || dapControlsEnabled()
+    LaunchedEffect(pagerState.currentPage, keysActive) {
+        if (keysActive && pagerState.currentPage == cards.lastIndex) {
+            runCatching { primaryFocus.requestFocus() }
+        }
+    }
 
     HigOverlayDialog(
         onDismissRequest = onDismiss,
@@ -131,10 +143,12 @@ fun FirstLaunchGesturesTutorialDialog(
             ) { page ->
                 androidx.compose.foundation.layout.Box(Modifier.pageDepth(pagerState, page)) {
                     val card = cards[page]
+                    val cardScroll = rememberScrollState()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .dapScroll(cardScroll)
+                            .verticalScroll(cardScroll)
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -238,7 +252,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         },
                         style = HigButtonStyle.Filled,
                         size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(1f).height(44.dp),
+                        modifier = Modifier.weight(1f).height(44.dp).focusRequester(primaryFocus),
                     )
                 } else {
                     HigButton(
@@ -246,7 +260,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         onClick = onDismiss,
                         style = HigButtonStyle.Filled,
                         size = HigButtonSize.Large,
-                        modifier = Modifier.fillMaxWidth().height(46.dp),
+                        modifier = Modifier.fillMaxWidth().height(46.dp).focusRequester(primaryFocus),
                     )
                 }
             }

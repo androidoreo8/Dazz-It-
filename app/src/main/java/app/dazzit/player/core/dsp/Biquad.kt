@@ -149,6 +149,28 @@ class BiquadState {
         return y.toFloat()
     }
 
+    /** The same as [process] for every [step]th sample, with the filter kept in local variables. */
+    fun processRun(f: Biquad, samples: FloatArray, from: Int, until: Int, step: Int) {
+        val b0 = f.b0
+        val b1 = f.b1
+        val b2 = f.b2
+        val a1 = f.a1
+        val a2 = f.a2
+        var s1 = z1
+        var s2 = z2
+        var i = from
+        while (i < until) {
+            val xd = samples[i].toDouble()
+            val y = b0 * xd + s1
+            s1 = b1 * xd - a1 * y + s2
+            s2 = b2 * xd - a2 * y
+            samples[i] = y.toFloat()
+            i += step
+        }
+        z1 = s1
+        z2 = s2
+    }
+
     fun reset() {
         z1 = 0.0
         z2 = 0.0

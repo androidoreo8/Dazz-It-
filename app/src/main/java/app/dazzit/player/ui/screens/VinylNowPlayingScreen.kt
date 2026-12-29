@@ -290,10 +290,7 @@ fun VinylNowPlayingScreen(
         motionEnabled = motion.enabled,
         motionSpeed = motion.speed,
     )
-    val platterAngle = basePlatterAngle + motorKickDeg.value
-    androidx.compose.runtime.SideEffect {
-        sharedCtx?.onDiscAngleChanged?.invoke(platterAngle)
-    }
+    val platterAngle = { basePlatterAngle.value + motorKickDeg.value }
 
     // Physical cueing & disc-swap state
     var isTonearmLifted by remember { mutableStateOf(false) }
@@ -980,7 +977,7 @@ fun VinylNowPlayingScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { rotationZ = if (translucent && !vinylCfg.fullDiscArtwork) 0f else platterAngle },
+                            .graphicsLayer { rotationZ = if (translucent && !vinylCfg.fullDiscArtwork) 0f else platterAngle() },
                         contentAlignment = Alignment.Center,
                     ) {
                         if (vinylCfg.fullDiscArtwork) {
@@ -1145,7 +1142,7 @@ fun VinylNowPlayingScreen(
                                     maxDimPx = 420,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .graphicsLayer { rotationZ = platterAngle },
+                                        .graphicsLayer { rotationZ = platterAngle() },
                                 )
                             }
                             Box(
@@ -1622,7 +1619,7 @@ fun VinylNowPlayingScreen(
     }
 }
 
-private fun DrawScope.drawTonearmGeometry(
+internal fun DrawScope.drawTonearmGeometry(
     pivot: Offset,
     scale: Float,
     primaryAccent: Color,

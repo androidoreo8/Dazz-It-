@@ -7,17 +7,12 @@ import app.dazzit.player.ui.DazzitViewModel
 
 // F20 Pro+ key families documented by androidoreo8/SurFi-a-Surfans-F20-Pro-Plus-navigation-upgrade-app.
 // Only handle events received by the focused player. No service or system event injection.
-internal enum class Button(val title: String) {
-    UP("Wheel up"), DOWN("Wheel down"), CENTER("Center"), PLAY("Play button"),
-    PREVIOUS("Reverse"), NEXT("Forward")
-}
-
-internal enum class Action(val label: String, val code: Int? = null) {
-    SYSTEM("Default"), UP("Up", KEYCODE_DPAD_UP), DOWN("Down", KEYCODE_DPAD_DOWN),
-    LEFT("Left", KEYCODE_DPAD_LEFT), RIGHT("Right", KEYCODE_DPAD_RIGHT),
-    SELECT("Select", KEYCODE_DPAD_CENTER), BACK("Back"), PLAY("Play / pause"),
-    PREVIOUS("Previous track"), NEXT("Next track"), REWIND("Back 10 s"), FORWARD("Ahead 10 s"),
-    LIKE("Like / unlike"), APPS("Apps"), SWITCH_MODE("Switch Nav / Media"), RADIAL_MENU("Radial menu")
+private fun Action.directionCode(): Int? = when (this) {
+    Action.UP -> KEYCODE_DPAD_UP
+    Action.DOWN -> KEYCODE_DPAD_DOWN
+    Action.LEFT -> KEYCODE_DPAD_LEFT
+    Action.RIGHT -> KEYCODE_DPAD_RIGHT
+    else -> null
 }
 
 internal fun buttonFor(code: Int): Button? = when (code) {
@@ -35,76 +30,131 @@ internal fun buttonFor(code: Int): Button? = when (code) {
 
 internal fun Context.dapPrefs() = getSharedPreferences("dap_keys", Context.MODE_PRIVATE)
 
+internal const val F20 = "f20"
+internal const val NAV = "surfi_nav_mode"
+internal const val MIGRATED = "mapping_v2"
+
 internal fun Context.mapping(button: Button): Action {
     val stored = dapPrefs().getString(button.name, null)
-    return Action.entries.firstOrNull { it.name == stored } ?: Action.SYSTEM
+    return Action.entries.firstOrNull { it.name == stored } ?: Action.MODE
+}
+
+internal fun Context.enableF20() {
+    dapPrefs().edit().putBoolean(F20, true).putBoolean(NAV, true).apply()
 }
 
 internal class DapControls(private val context: Context) {
-    private val held = mutableMapOf<Long, Action>()
-    private var lastWheelTickMs = 0L
-    fun clear() = held.clear()
+    private val prefs = context.dapPrefs()
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private class Press(val action: Action, val hold: Action?, var timer: Runnable? = null)
+    private val held = mutableMapOf<Long, Press>()
 
-    fun isNavMode(): Boolean = context.dapPrefs().getBoolean("surfi_nav_mode", false)
-
-    fun toggleNavMode(): Boolean {
-        val next = !isNavMode()
-        context.dapPrefs().edit().putBoolean("surfi_nav_mode", next).apply()
-        return next
+    init {
+        // Older builds wrote six literal overrides when the user chose the preset. Look once:
+        // the same six choices made in this build are the person's own.
+        if (!prefs.getBoolean(MIGRATED, false)) {
+            val old = Button.entries.associateWith { context.mapping(it) }
+            val preset = legacyPreset(old)
+            // Reset buttons used to write SYSTEM for every button.
+            prefs.edit().apply {
+                if (!prefs.contains(F20) && (preset || old.values.all { it == Action.SYSTEM })) {
+                    Button.entries.forEach { remove(it.name) }
+                    if (preset) {
+                        putBoolean(F20, true)
+                        putBoolean(NAV, true)
+                    }
+                }
+                putBoolean(MIGRATED, true)
+            }.apply()
+        }
     }
 
-    fun dispatch(event: KeyEvent, forward: (KeyEvent) -> Boolean, perform: (Action) -> Unit): Boolean {
+    fun clear() {
+        handler.removeCallbacksAndMessages(null)
+        held.clear()
+    }
+
+    fun enabled() = prefs.getBoolean(F20, false)
+    fun isNavMode() = enabled() && prefs.getBoolean(NAV, true)
+
+    fun toggleNavMode() {
+        val next = !isNavMode()
+        prefs.edit().putBoolean(F20, true).putBoolean(NAV, next).apply()
+        android.widget.Toast.makeText(context, if (next) "Navigation" else "Media",
+            android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    fun dispatch(event: KeyEvent, forward: (KeyEvent) -> Boolean, perform: (Action) -> Unit): Boolean =
+        dispatch(event, false, forward, perform)
+
+    fun dispatch(event: KeyEvent, menu: Boolean, forward: (KeyEvent) -> Boolean, perform: (Action) -> Unit): Boolean {
         val key = buttonFor(event.keyCode) ?: return false
         val id = (event.deviceId.toLong() shl 32) or event.keyCode.toLong()
-
-        // Non-conflicting rapid-wheel safety debounce for Surfans F20 Pro+ (Android 12)
-        if ((key == Button.UP || key == Button.DOWN) && event.action == ACTION_DOWN &&
-            event.repeatCount == 0 && event.eventTime > 0L && context.mapping(key) != Action.SYSTEM
-        ) {
-            val now = event.eventTime
-            if (lastWheelTickMs > 0L && now > lastWheelTickMs && now - lastWheelTickMs < 15L) return true
-            lastWheelTickMs = now
-        }
-
-        // Non-conflicting hold actions from SurFi:
-        // - Play/Pause (hold): switch Nav <-> Media mode
-        // - Reverse (hold): seek back 10s
-        // - Forward (hold): seek ahead 10s
-        if (event.action == ACTION_DOWN && event.repeatCount == 1 && !event.isCanceled) {
-            val holdAction = when (key) {
-                Button.CENTER -> Action.RADIAL_MENU
-                Button.PLAY -> Action.SWITCH_MODE
-                Button.PREVIOUS -> if (!isNavMode()) Action.REWIND else null
-                Button.NEXT -> if (!isNavMode()) Action.FORWARD else null
-                else -> null
-            }
-            if (holdAction != null) {
-                if (holdAction == Action.SWITCH_MODE) toggleNavMode()
-                perform(holdAction)
-                return true
-            }
-        }
-
-        val action = when (event.action) {
-            ACTION_DOWN -> if (event.repeatCount == 0) {
-                held.remove(id)
-                if (!event.hasNoModifiers()) return false
-                val selected = context.mapping(key)
-                if (selected == Action.SYSTEM) return false
-                held[id] = selected
-                selected
-            } else held[id] ?: return false
-            ACTION_UP -> held.remove(id) ?: return false
-            else -> return false
-        }
-        val code = action.code
-        if (code != null) {
-            forward(KeyEvent(event.downTime, event.eventTime, event.action, code, event.repeatCount,
+        fun send(code: Int, kind: Int) {
+            // Deliver only to the originating view, never the system input queue.
+            forward(KeyEvent(event.downTime, event.eventTime, kind, code, 0,
                 event.metaState, event.deviceId, event.scanCode, event.flags, android.view.InputDevice.SOURCE_DPAD))
-        } else if (!event.isCanceled && event.action == ACTION_DOWN && event.repeatCount == 0) {
-            perform(action)
         }
+        fun invoke(action: Action) {
+            if (action == Action.SWITCH_MODE) toggleNavMode()
+            val code = action.directionCode()
+            if (code != null) {
+                send(code, ACTION_DOWN)
+                send(code, ACTION_UP)
+            } else perform(action)
+        }
+        fun hold(press: Press) {
+            val timer = press.timer ?: return
+            handler.removeCallbacks(timer)
+            press.timer = null
+            press.hold?.let(::invoke)
+        }
+
+        // A hold can open another window before release. Don't let the tail of
+        // that press activate its first button or reach the Android media session.
+        fun mappedTail() = enabled() && event.hasNoModifiers() &&
+            resolveAction(key, context.mapping(key), true, menu || isNavMode()) != Action.SYSTEM
+        if (event.action == ACTION_UP) {
+            val press = held.remove(id) ?: return mappedTail()
+            press.timer?.let { handler.removeCallbacks(it) }
+            if (press.hold != null) {
+                if (press.timer != null && !event.isCanceled) {
+                    if (event.eventTime - event.downTime >= HOLD_MS) hold(press) else invoke(press.action)
+                }
+            } else press.action.directionCode()?.let { send(it, ACTION_UP) }
+            return true
+        }
+        if (event.action != ACTION_DOWN) return false
+        if (event.repeatCount > 0) {
+            val press = held[id] ?: return mappedTail()
+            if (event.isCanceled) {
+                press.timer?.let { handler.removeCallbacks(it) }
+                press.timer = null
+            } else if (event.isLongPress || event.eventTime - event.downTime >= HOLD_MS) hold(press)
+            return true
+        }
+        held.remove(id)?.timer?.let { handler.removeCallbacks(it) }
+        if (!event.hasNoModifiers() || event.isCanceled) return false
+        val mapping = context.mapping(key)
+        val nav = menu || isNavMode()
+        val action = resolveAction(key, mapping, enabled(), nav)
+        if (action == Action.SYSTEM) return false
+        val press = Press(action, holdAction(key, mapping, enabled(), nav))
+        held[id] = press
+        // Defer only keys with a hold action. A wheel detent is one fresh DOWN, even
+        // when several presses have the same timestamp.
+        val direction = action.directionCode()
+        if (press.hold != null) {
+            val timer = Runnable { if (held[id] === press) hold(press) }
+            press.timer = timer
+            handler.postDelayed(timer, HOLD_MS)
+        } else if (direction != null) send(direction, ACTION_DOWN)
+        else invoke(action)
         return true
+    }
+
+    private companion object {
+        const val HOLD_MS = 500L
     }
 }
 

@@ -1,7 +1,10 @@
 package app.dazzit.player.ui.components
 
 import app.dazzit.player.ui.hig.HigSlider
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,7 +82,10 @@ import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.hardware.AudioOutputController
 import app.dazzit.player.hardware.AudioOutputEndpoint
 import app.dazzit.player.hardware.CastRouteInfo
+import app.dazzit.player.hardware.DapDirectOutput
 import app.dazzit.player.hardware.OutputEndpointKind
+import app.dazzit.player.hardware.WiredRouteMatchState
+import app.dazzit.player.hardware.WiredRouteTruth
 import app.dazzit.player.integrations.widdit.WidditJoinRequest
 import app.dazzit.player.integrations.widdit.WidditProtocol
 import app.dazzit.player.integrations.widdit.WidditQueueItem
@@ -90,6 +96,8 @@ import app.dazzit.player.integrations.widdit.attemptWidditAutoSignIn
 import app.dazzit.player.integrations.widdit.onWidditGoogleSignInClicked
 import app.dazzit.player.integrations.widdit.signOutWiddit
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.rememberPopupCardSurface
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import com.google.firebase.Firebase
@@ -155,11 +163,14 @@ fun OutputCastWidditSheet(
     var selectedEndpointId by remember { mutableStateOf<Int?>(null) }
     var endpoints by remember { mutableStateOf<List<AudioOutputEndpoint>>(emptyList()) }
     var castRoutes by remember { mutableStateOf<List<CastRouteInfo>>(emptyList()) }
+    var wiredRouteTruth by remember { mutableStateOf<WiredRouteTruth?>(null) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(refreshNonce, selectedEndpointId) {
         endpoints = controller.listOutputEndpoints(selectedEndpointId)
         castRoutes = controller.listCastRoutes()
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        wiredRouteTruth = am?.let { DapDirectOutput.inspectWiredRouteTruth(context, it) }
     }
 
     app.dazzit.player.ui.hig.HigSheet(
@@ -196,6 +207,8 @@ fun OutputCastWidditSheet(
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 IconButton(
@@ -213,11 +226,20 @@ fun OutputCastWidditSheet(
             }
 
             // 3-Tab Switcher
+            val tinyOutputHub = LocalDazzitAdaptive.current.isTinyScreen
+            val (tabStripBg, tabStripBorder) = rememberPopupCardSurface(
+                fallback = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+            val tabStripShape = RoundedCornerShape(14.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clip(tabStripShape)
+                    .background(tabStripBg)
+                    .then(
+                        if (tabStripBorder != null) Modifier.border(0.75.dp, tabStripBorder, tabStripShape)
+                        else Modifier,
+                    )
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -233,12 +255,12 @@ fun OutputCastWidditSheet(
                         color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = if (tinyOutputHub) 4.dp else 8.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = tab.title,
+                                text = if (tinyOutputHub && tab == OutputHubTab.OUTPUT) "Output" else tab.title,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -279,6 +301,7 @@ fun OutputCastWidditSheet(
                     AudioOutputSection(
                         outputStatus = outputStatus,
                         endpoints = endpoints,
+                        wiredRouteTruth = wiredRouteTruth,
                         onSelectEndpoint = { ep ->
                             val ok = controller.selectOutputEndpoint(ep.id)
                             if (ok) {
@@ -391,12 +414,23 @@ private fun AudioOutputSection(
     endpoints: List<AudioOutputEndpoint>,
     onSelectEndpoint: (AudioOutputEndpoint) -> Unit,
     onOpenSystemSwitcher: () -> Unit,
+    wiredRouteTruth: WiredRouteTruth? = null,
 ) {
+    val context = LocalContext.current
+    val deepPerf = LocalDeepPerformanceMode.current
+    val resolvedTruth = wiredRouteTruth ?: remember(context, endpoints) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        am?.let { DapDirectOutput.inspectWiredRouteTruth(context, it) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Active Rust Fidelity Readout
+        val (activePathBg, activePathBorder) = rememberPopupCardSurface(
+            fallback = MaterialTheme.colorScheme.surfaceContainerLow,
+        )
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = activePathBg,
+            border = activePathBorder?.let { BorderStroke(0.75.dp, it) },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -427,10 +461,124 @@ private fun AudioOutputSection(
             }
         }
 
-        if (endpoints.isEmpty()) {
+        if (resolvedTruth != null) {
+            val (badgeLabel, badgeTint) = when (resolvedTruth.matchState) {
+                WiredRouteMatchState.MATCHED -> "Matched" to Color(0xFF34D399)
+                WiredRouteMatchState.MISMATCH -> "Mismatch" to MaterialTheme.colorScheme.error
+                WiredRouteMatchState.SINGLE_LOGICAL_PORT -> "1 Logical Port" to Color(0xFFFBBF24)
+                WiredRouteMatchState.NO_WIRED_PORT -> "No Wired Port" to MaterialTheme.colorScheme.onSurfaceVariant
+                WiredRouteMatchState.SPEAKER_OVERRIDE -> "Speaker" to MaterialTheme.colorScheme.primary
+                WiredRouteMatchState.SYSTEM_AUTO -> "Auto" to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            val (truthCardBg, _) = rememberPopupCardSurface(
+                fallback = MaterialTheme.colorScheme.surfaceContainerLow,
+            )
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = truthCardBg,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (deepPerf) Modifier else Modifier.border(
+                            width = 1.dp,
+                            color = badgeTint.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(14.dp),
+                        ),
+                    )
+                    .testTag("wired_route_truth_card"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Wired Route Truth",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (deepPerf) MaterialTheme.colorScheme.surfaceContainerHigh
+                            else badgeTint.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeTint,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Requested",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(68.dp),
+                        )
+                        Text(
+                            text = resolvedTruth.requestedLabel,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Actual",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(68.dp),
+                        )
+                        Text(
+                            text = resolvedTruth.actualLabel,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Text(
+                        text = resolvedTruth.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (resolvedTruth.hasFirmwareAmbiguity) badgeTint
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("wired_route_truth_note"),
+                    )
+                }
+            }
+        }
+
+        if (endpoints.isEmpty()) {
+            val (emptyCardBg, emptyCardBorder) = rememberPopupCardSurface(
+                fallback = MaterialTheme.colorScheme.surfaceContainerLow,
+            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = emptyCardBg,
+                border = emptyCardBorder?.let { BorderStroke(0.75.dp, it) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -457,21 +605,27 @@ private fun AudioOutputSection(
                         String.format("%.1f kHz max", maxKhz)
                     } ?: ep.kind.label
 
+                val fallbackEpBg = if (ep.isActive) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                }
+                val (epBg, epBorder) = rememberPopupCardSurface(
+                    selected = ep.isActive,
+                    fallback = fallbackEpBg,
+                )
+                val fallbackEpBorder = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (ep.isActive) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
+                    color = epBg,
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(14.dp))
                         .border(
-                            width = 1.dp,
-                            color = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            width = if (ep.isActive) 1.dp else if (epBorder != null) 0.75.dp else 1.dp,
+                            color = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else (epBorder ?: fallbackEpBorder),
                             shape = RoundedCornerShape(14.dp),
                         )
                         .clickable { onSelectEndpoint(ep) }

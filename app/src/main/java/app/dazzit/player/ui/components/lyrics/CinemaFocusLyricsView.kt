@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.components.lyrics
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**
  * 5. Cinema Focus renderer:
@@ -30,6 +33,8 @@ fun CinemaFocusLyricsView(
     state: LyricsRenderState,
     modifier: Modifier = Modifier,
 ) {
+    val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -48,7 +53,11 @@ fun CinemaFocusLyricsView(
         AnimatedContent(
             targetState = state.activeLine,
             transitionSpec = {
-                fadeIn(tween(420)) togetherWith fadeOut(tween(340))
+                if (animate) {
+                    fadeIn(tween(motion.duration(420))) togetherWith fadeOut(tween(motion.duration(340)))
+                } else {
+                    fadeIn(snap()) togetherWith fadeOut(snap())
+                }
             },
             label = "cinema_focus_line",
         ) { line ->

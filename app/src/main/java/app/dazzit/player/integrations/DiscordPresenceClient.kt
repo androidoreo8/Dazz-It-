@@ -56,13 +56,24 @@ data class DiscordPresenceConfig(
         const val DEFAULT_APPLICATION_ID = "1585184957175963750"
         const val OAUTH2_REDIRECT_URI = "discord-$DEFAULT_APPLICATION_ID:/authorize/callback"
 
+        private val oauthStateGuard = app.dazzit.player.stream.OAuthStateGuard()
+
         @Volatile
         var lastPkceVerifier: String = ""
             private set
 
+        fun newOAuthState(): String = oauthStateGuard.issue()
+
+        fun consumeOAuthState(received: String?): Boolean = oauthStateGuard.consume(received)
+
+        fun clearPkceVerifier() {
+            lastPkceVerifier = ""
+        }
+
         fun buildOAuth2AuthorizeUrl(applicationId: String, state: String): String {
             val id = applicationId.trim().ifBlank { DEFAULT_APPLICATION_ID }
             val redirectUri = if (id == DEFAULT_APPLICATION_ID) OAUTH2_REDIRECT_URI else "discord-$id:/authorize/callback"
+            val safeState = if (state.isNotBlank()) state.also { oauthStateGuard.record(it) } else oauthStateGuard.issue()
             val randomBytes = ByteArray(32).also { java.security.SecureRandom().nextBytes(it) }
             val verifier = android.util.Base64.encodeToString(
                 randomBytes,
@@ -77,7 +88,8 @@ data class DiscordPresenceConfig(
             )
             val encodedRedirect = java.net.URLEncoder.encode(redirectUri, "UTF-8")
             val encodedScope = java.net.URLEncoder.encode("identify", "UTF-8")
-            return "https://discord.com/oauth2/authorize?client_id=$id&response_type=code&redirect_uri=$encodedRedirect&scope=$encodedScope&state=$state&code_challenge=$challenge&code_challenge_method=S256"
+            val encodedState = java.net.URLEncoder.encode(safeState, "UTF-8")
+            return "https://discord.com/oauth2/authorize?client_id=$id&response_type=code&redirect_uri=$encodedRedirect&scope=$encodedScope&state=$encodedState&code_challenge=$challenge&code_challenge_method=S256"
         }
     }
 }
@@ -314,6 +326,7 @@ class DiscordPresenceClient(
      */
     fun exchangeOAuthCode(code: String) {
         val verifier = DiscordPresenceConfig.lastPkceVerifier
+        DiscordPresenceConfig.clearPkceVerifier()
         if (code.isBlank() || verifier.isBlank()) {
             _status.value = _status.value.copy(
                 connectionState = DiscordConnectionState.ERROR,

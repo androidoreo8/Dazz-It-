@@ -155,7 +155,7 @@ fun SmartLyricSyncSettingsCard(
                     )
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "Offline 16 kHz lyric alignment isolated from bit-perfect output.",
+                        text = "Use saved audio to estimate lines and words or check online timing.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -167,7 +167,7 @@ fun SmartLyricSyncSettingsCard(
                 )
             }
 
-            val showBody = enabled || selectedModelIds.isNotEmpty()
+            val showBody = SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE && (enabled || selectedModelIds.isNotEmpty())
             AnimatedVisibility(
                 visible = showBody,
                 enter = if (perfMode) fadeIn() else fadeIn() + expandVertically(),

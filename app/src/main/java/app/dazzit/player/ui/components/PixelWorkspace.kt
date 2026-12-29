@@ -77,13 +77,13 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
     val liquid = liquidSurfaceActive()
     val shape = if (liquid) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(2.dp)
     val frame = if (liquid) Modifier else Modifier.border(higHairline(), colors.onSurface.copy(alpha = 0.45f), shape)
-    val lens = rememberNavLens(active.ordinal)
+    val pill = rememberNavPill(active.ordinal)
     val keyCorner = if (liquid) null else 2.dp
-    NavigationGlass(modifier.fillMaxWidth().navLens(lens, keyCorner).selectableGroup(), shape) {
+    NavigationGlass(modifier.fillMaxWidth().selectableGroup(), shape) {
         if (showBattery) NavBatteryFadeLight(battery.percent, Modifier.matchParentSize())
         Row(
-            Modifier.fillMaxWidth().then(frame).padding(4.dp).navSelection(
-                state = lens,
+            Modifier.fillMaxWidth().then(frame).padding(if (adaptive.isShortWindow) 2.dp else 4.dp).navPill(
+                state = pill,
                 color = if (liquid) navSelectionColor() else colors.primary.copy(alpha = if (solidSurface) 1f else 0.86f),
                 corner = keyCorner,
                 rim = liquid,
@@ -104,7 +104,10 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
                     app.dazzit.player.ui.hig.higSnappySpring(), label = "pixelKeyInk",
                 )
                 Box(
-                    Modifier.weight(1f).defaultMinSize(minHeight = (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(40.dp))
+                    Modifier.weight(1f).defaultMinSize(
+                        minHeight = if (adaptive.isShortWindow) HigSpacing.minTouch
+                        else (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(40.dp),
+                    )
                         .then(key)
                         .selectable(selected, role = Role.Tab) { select(tab) }
                         .padding(horizontal = 4.dp),

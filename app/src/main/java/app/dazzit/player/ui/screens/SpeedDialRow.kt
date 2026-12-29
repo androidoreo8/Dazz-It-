@@ -13,12 +13,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import app.dazzit.player.dap.Action as DapAction
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.dap.dapTarget
+import app.dazzit.player.dap.usingDapKeys
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -168,8 +175,11 @@ internal fun SpeedDialRow(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val keysActive = usingDapKeys()
+    val listState = rememberLazyListState()
     LazyRow(
-        modifier = modifier.fillMaxWidth().testTag("home_speed_dial"),
+        state = listState,
+        modifier = modifier.fillMaxWidth().dapScroll(listState, horizontal = true).testTag("home_speed_dial"),
         contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -179,48 +189,68 @@ internal fun SpeedDialRow(
             val isQuickAdd = playlistId != null && playlistId == quickAddId
             val shape = if (tile.pin.kind == PinKind.ARTIST) CircleShape else ContinuousRoundedShape(12.dp)
             Box {
-                Column(
-                    modifier = Modifier
-                        .width(68.dp)
-                        .applePressScale(0.97f)
-                        .combinedClickable(
-                            onClickLabel = "Open ${tile.title}",
-                            onLongClickLabel = "Pin options",
-                            onLongClick = { menuOpen = true },
-                            onClick = { onOpen(tile) },
-                        ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Box {
-                        StitchTrackArtwork(
-                            uri = tile.art?.uri,
-                            contentDescription = null,
-                            modifier = Modifier.size(60.dp).clip(shape),
-                            maxDimPx = 192,
-                            coverUrl = if (showOnlineArt) tile.art?.coverUrl.orEmpty() else "",
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(
+                        modifier = Modifier
+                            .width(68.dp)
+                            .applePressScale(0.97f)
+                            .dapTarget { action ->
+                                if (action == DapAction.RADIAL_MENU) {
+                                    menuOpen = true
+                                    true
+                                } else false
+                            }
+                            .combinedClickable(
+                                onClickLabel = "Open ${tile.title}",
+                                onLongClickLabel = "Pin options",
+                                onLongClick = { menuOpen = true },
+                                onClick = { onOpen(tile) },
+                            ),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box {
+                            StitchTrackArtwork(
+                                uri = tile.art?.uri,
+                                contentDescription = null,
+                                modifier = Modifier.size(60.dp).clip(shape),
+                                maxDimPx = 192,
+                                coverUrl = if (showOnlineArt) tile.art?.coverUrl.orEmpty() else "",
+                            )
+                            if (isQuickAdd) {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    contentDescription = "Quick add",
+                                    tint = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomEnd)
+                                        .size(20.dp)
+                                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                                        .padding(3.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            tile.title,
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
                         )
-                        if (isQuickAdd) {
+                    }
+                    if (keysActive) {
+                        IconButton(
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(44.dp).testTag("speed_dial_more_${tile.pin.id}"),
+                        ) {
                             Icon(
-                                Icons.AutoMirrored.Outlined.PlaylistAdd,
-                                contentDescription = "Quick add",
-                                tint = MaterialTheme.colorScheme.onPrimary,
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .size(20.dp)
-                                    .background(MaterialTheme.colorScheme.primary, CircleShape)
-                                    .padding(3.dp),
+                                Icons.Outlined.MoreHoriz,
+                                contentDescription = "Options for ${tile.title}",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                     }
-                    Text(
-                        tile.title,
-                        style = MaterialTheme.typography.labelSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
                 }
                 HigPopoverMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     if (playlistId != null) {

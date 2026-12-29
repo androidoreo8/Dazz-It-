@@ -111,7 +111,7 @@ class CrateDiggingAndPolishTest {
     @Test
     fun playerDockActionsNormalizationAndComplementaryMorePartitionCleanly() {
         assertEquals(10, PlayerDockAction.DEFAULT_IDS.size)
-        assertEquals(23, PlayerDockAction.entries.size)
+        assertEquals(24, PlayerDockAction.entries.size)
         assertEquals(listOf("speed_pitch"), PlayerDockAction.normalizeDockIds(listOf("speed_pitch")))
         assertTrue(PlayerDockAction.SPEED_PITCH.id in PlayerDockAction.DEFAULT_IDS)
 

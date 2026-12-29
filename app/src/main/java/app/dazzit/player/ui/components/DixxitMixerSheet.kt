@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,8 +45,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +69,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.core.allowsGradualIntro
 import app.dazzit.player.data.DixxitBandMutes
 import app.dazzit.player.data.DixxitFadeCurve
 import app.dazzit.player.data.DixxitMixConfig
@@ -213,7 +211,7 @@ fun DixxitMixerSheet(
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(
                     title = "Auto transition style",
-                    subtitle = "Pick Club Bass Swap, Smooth Blend, Filter Ride, or Echo Drop from BPM & Camelot key.",
+                    subtitle = "Match the transition to each song’s rhythm, key, vocals and energy.",
                     checked = autoPickStyle,
                     onCheckedChange = { enabled ->
                         autoPickStyle = enabled
@@ -230,8 +228,8 @@ fun DixxitMixerSheet(
                     },
                 )
                 app.dazzit.player.ui.hig.HigToggleRow(
-                    title = "Skip fading silences",
-                    subtitle = "Trim quiet intro/outro dead air and start blending early on fade-outs.",
+                    title = "Skip silence",
+                    subtitle = "Skip silence while keeping the opening notes intact.",
                     checked = autoSkipSilence,
                     onCheckedChange = { enabled ->
                         autoSkipSilence = enabled
@@ -239,37 +237,61 @@ fun DixxitMixerSheet(
                     },
                 )
                 // Optional on-demand ML Vocal Separation pack (0 MB added to APK)
-                val stemScope = rememberCoroutineScope()
-                remember(context) { app.dazzit.player.data.VocalStemPackStore.ensureLoaded(context) }
+                val weakChip = remember(context) { app.dazzit.player.core.LowEndChipsetProfile.detect(context).isWeakChipset }
+                if (!weakChip) remember(context) { app.dazzit.player.data.VocalStemPackStore.ensureLoaded(context) }
                 val stemState by app.dazzit.player.data.VocalStemPackStore.state.collectAsState()
                 var showStemUrlDialog by remember { mutableStateOf(false) }
                 var stemUrlDraft by remember(stemState.modelUrl) { mutableStateOf(stemState.modelUrl) }
                 app.dazzit.player.ui.hig.HigToggleRow(
-                    title = "ML Vocal Clearing (Optional Pack)",
-                    subtitle = stemState.statusNote,
-                    checked = stemState.enabled,
+                    title = "Vocal clearing",
+                    subtitle = if (weakChip) "This player uses lightweight vocal clearing." else stemState.statusNote,
+                    enabled = !weakChip,
+                    checked = !weakChip && stemState.enabled,
                     onCheckedChange = { enabled ->
                         app.dazzit.player.data.VocalStemPackStore.setEnabled(context, enabled)
                     },
                 )
-                if (stemState.enabled) {
-                    Row(
+                if (!weakChip && stemState.enabled) {
+                    val stage = stemState.stage
+                    if (stage == app.dazzit.player.data.VocalPackStage.DOWNLOADING) {
+                        app.dazzit.player.ui.hig.HigProgressBar(
+                            progress = stemState.downloadProgress01,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(
-                            onClick = { showStemUrlDialog = true },
-                            enabled = !stemState.isDownloading,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(if (stemState.modelInstalled) "Update Model URL" else "Download Model")
+                        when (stage) {
+                            app.dazzit.player.data.VocalPackStage.DOWNLOADING -> OutlinedButton(
+                                onClick = { app.dazzit.player.data.VocalStemPackStore.cancelDownload() },
+                                modifier = Modifier.testTag("vocal_pack_cancel"),
+                            ) {
+                                Text("Cancel download", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            app.dazzit.player.data.VocalPackStage.NEEDS_ENGINE -> OutlinedButton(
+                                onClick = { app.dazzit.player.data.VocalStemPackStore.downloadEngine(context) },
+                                modifier = Modifier.testTag("vocal_pack_get_engine"),
+                            ) {
+                                Text("Finish download", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            else -> OutlinedButton(
+                                onClick = { showStemUrlDialog = true },
+                            ) {
+                                Text(
+                                    if (stemState.modelInstalled) "Update URL" else "Download Model",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        if (stemState.modelInstalled) {
+                        if (stemState.modelInstalled && !stemState.isDownloading) {
                             OutlinedButton(
                                 onClick = { app.dazzit.player.data.VocalStemPackStore.removeModel(context) },
-                                modifier = Modifier.weight(1f),
                             ) {
-                                Text("Remove Pack")
+                                Text("Remove Pack", maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
                     }
@@ -284,13 +306,22 @@ fun DixxitMixerSheet(
                                 )
                             },
                             text = {
-                                androidx.compose.material3.OutlinedTextField(
-                                    value = stemUrlDraft,
-                                    onValueChange = { stemUrlDraft = it },
-                                    placeholder = { Text("https://.../vocal_sep.onnx") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = stemUrlDraft,
+                                        onValueChange = { stemUrlDraft = it },
+                                        placeholder = { Text("https://.../vocal_sep.onnx") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    if (!stemState.engineInstalled) {
+                                        Text(
+                                            text = "Adds ${app.dazzit.player.data.VocalStemPackStore.engineSize()} from Maven Central, once.",
+                                            style = app.dazzit.player.ui.hig.HigType.footnote,
+                                            color = app.dazzit.player.ui.hig.rememberHigColors().secondaryLabel,
+                                        )
+                                    }
+                                }
                             },
                             confirmButton = {
                                 app.dazzit.player.ui.hig.HigButton(
@@ -298,9 +329,7 @@ fun DixxitMixerSheet(
                                     onClick = {
                                         val url = stemUrlDraft.trim()
                                         showStemUrlDialog = false
-                                        stemScope.launch {
-                                            app.dazzit.player.data.VocalStemPackStore.downloadModel(context, url)
-                                        }
+                                        app.dazzit.player.data.VocalStemPackStore.downloadModel(context, url)
                                     },
                                     style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                                     size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
@@ -489,16 +518,18 @@ fun DixxitMixerSheet(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     DixxitPreset.entries.forEach { preset ->
                         FilterChip(
                             selected = config.preset == preset,
-                            onClick = { config = config.withPreset(preset) },
+                            onClick = {
+                                val base = if (preset == DixxitPreset.CUSTOM || preset == config.preset) config
+                                    else config.copy(song2EntryOffsetMs = 0L)
+                                config = base.withPreset(preset, p2.allowsGradualIntro()).sanitized()
+                            },
                             label = { Text(preset.label) },
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
@@ -965,6 +996,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCurvePath(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BandMuteRow(
     label: String,
@@ -973,42 +1005,46 @@ private fun BandMuteRow(
     tagPrefix: String,
     onChange: (DixxitBandMutes) -> Unit,
 ) {
-    Row(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = accent,
-            modifier = Modifier.width(56.dp),
         )
-        FilterChip(
-            selected = mutes.lows,
-            onClick = { onChange(mutes.copy(lows = !mutes.lows)) },
-            label = { Text(if (mutes.lows) "Lows OFF" else "Lows") },
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("${tagPrefix}_lows"),
-        )
-        FilterChip(
-            selected = mutes.mids,
-            onClick = { onChange(mutes.copy(mids = !mutes.mids)) },
-            label = { Text(if (mutes.mids) "Mids OFF" else "Mids") },
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("${tagPrefix}_mids"),
-        )
-        FilterChip(
-            selected = mutes.highs,
-            onClick = { onChange(mutes.copy(highs = !mutes.highs)) },
-            label = { Text(if (mutes.highs) "Highs OFF" else "Highs") },
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("${tagPrefix}_highs"),
-        )
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FilterChip(
+                selected = mutes.lows,
+                onClick = { onChange(mutes.copy(lows = !mutes.lows)) },
+                label = { Text(if (mutes.lows) "Lows OFF" else "Lows", maxLines = 1) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("${tagPrefix}_lows"),
+            )
+            FilterChip(
+                selected = mutes.mids,
+                onClick = { onChange(mutes.copy(mids = !mutes.mids)) },
+                label = { Text(if (mutes.mids) "Mids OFF" else "Mids", maxLines = 1) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("${tagPrefix}_mids"),
+            )
+            FilterChip(
+                selected = mutes.highs,
+                onClick = { onChange(mutes.copy(highs = !mutes.highs)) },
+                label = { Text(if (mutes.highs) "Highs OFF" else "Highs", maxLines = 1) },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("${tagPrefix}_highs"),
+            )
+        }
     }
 }
 

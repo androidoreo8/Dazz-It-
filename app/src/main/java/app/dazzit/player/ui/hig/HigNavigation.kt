@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.projectMomentumPx
 import dev.chrisbanes.haze.HazeState
@@ -74,7 +75,7 @@ fun HigLargeTitleBar(
     hazeState: HazeState? = null,
 ) {
     val colors = rememberHigColors()
-    val f = collapseFraction.coerceIn(0f, 1f)
+    val f = if (LocalDazzitAdaptive.current.isShortWindow) 1f else collapseFraction.coerceIn(0f, 1f)
     val (largeAlpha, inlineAlpha) = higTitleAlphas(f)
     val activeHaze = hazeState ?: LocalHigHazeState.current
     Box(modifier.fillMaxWidth()) {

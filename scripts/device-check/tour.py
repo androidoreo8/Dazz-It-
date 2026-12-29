@@ -5,11 +5,12 @@ import pathlib
 import re
 import subprocess
 import sys
+import threading
 import time
 
 import uiautomator2 as u2
 
-APP = "com.aistudio.dazzit.kxmpzq"
+APP = "app.dazzit.player"
 PLAYERS = ["Default", "Dazzle", "Flow", "Cassette Tape", "Vinyl Turntable", "CD Player", "CD Tray", "Spectrum"]
 SCAN = "Scan All Storage"
 CRASH = re.compile(r"FATAL EXCEPTION|ANR in " + re.escape(APP) + r"|Fatal signal")
@@ -109,6 +110,10 @@ def state():
     return (playing.group(1) if playing else None, int(playing.group(2)) if playing else 0, song.group(1) if song else None)
 
 
+def clock():
+    return re.findall(r'text="-?(\d+:\d\d)"', d.dump_hierarchy())
+
+
 def settings_home():
     for _ in range(4):
         if find("Player UI Studio"):
@@ -118,6 +123,7 @@ def settings_home():
         if d.app_current().get("package") != APP:
             start()
     tap("Settings", need=False)
+    tap("Player UI", need=False)  # Settings reopens on the tab used last.
 
 
 def first_run():
@@ -151,17 +157,23 @@ def play_something():
     tap("Library", need=False)
     time.sleep(4)
     shot("library")
+    # The default view shows one cover at a time, so the wanted song may not be on screen.
     if not tap("Third Rail", need=False, wait=8):
-        tap("Songs", need=False)
-        tap("Third Rail")
+        tap("Resume playback")
     time.sleep(5)
-    first = state()
-    time.sleep(4)
-    second = state()
-    print("playback", first, second, flush=True)
-    if "PLAYING" not in str(second[0]) and second[0] != "3" or second[1] <= first[1]:
-        problem(f"playback did not move: {first} -> {second}")
+    # The session only reports a position that drifts, so read the clock on the player itself.
+    tap("Open Player", need=False)
+    time.sleep(3)
+    first = clock()
+    time.sleep(5)
+    second = clock()
+    now = state()
+    print("playback", now, first, second, flush=True)
+    if "PLAYING" not in str(now[0]) and now[0] != "3" or first == second:
+        problem(f"playback did not move: {now} {first} -> {second}")
     shot("playing")
+    d.press("back")
+    time.sleep(2)
 
 
 def players():
@@ -207,6 +219,28 @@ def settings():
     for tab in ("Player UI", "Library Interface", "Widgets UI", "Audio", "DSP", "Appearance", "Storage", "About"):
         if tap(tab, wait=3, need=False):
             shot(f"settings {tab}")
+
+
+def tabs():
+    """The tab bar moving, filmed upright and on its side."""
+    w, h = args.size.split("x")
+    for name, size in (("upright", args.size), ("wide", f"{h}x{w}")):
+        shell(f"wm size {size}")
+        time.sleep(6)
+        film = f"/sdcard/tabs-{name}.mp4"
+        camera = threading.Thread(target=lambda: shell(f"screenrecord --time-limit 12 {film}"))
+        camera.start()
+        time.sleep(2)
+        for tab in ("Home", "Library", "Settings", "Home", "Settings", "Library"):
+            node = find(tab)
+            if node:
+                node.click()
+            time.sleep(0.6)
+        camera.join()
+        adb("pull", film, str(out / f"tabs-{name}.mp4"))
+        shot(f"tabs {name}")
+    shell(f"wm size {args.size}")
+    time.sleep(6)
 
 
 def restart():

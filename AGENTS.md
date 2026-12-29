@@ -7,11 +7,15 @@
 - Work silently until the task is finished. Only message mid-task if you hit an urgent blocker or need a decision you cannot reasonably make yourself.
 - These rules are also for token efficiency and saving effort: skip narration, progress chatter, and unneeded recap.
 
-## Delegation preferences
+## Orchestration & Delegation Rules
 
-Use Antigravity Gemini Helium with High reasoning and DeepSeek Free with Max reasoning for delegated work. Do not use paid DeepSeek or spawn agents of the coordinator's own model. If a preferred model is unavailable, report it without silently switching models.
+Follow [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) (**Dazz It! — Orchestra System**) as the canonical multi-agent rule set:
+- Current 2026-12-29 evidence-based default: **Mode 2 (AGY-led, Neon conductor)** with adaptive routing and the **Mandatory Review Protocol** (follow behavior beyond diff hunks, check runtime/platform compatibility, verify actual behavior, report evidence) defined in `docs/ORCHESTRATION.md`.
+- Select Mode 1 (Claude-led) or Mode 2 (AGY-led Neon/Helium) per milestone, resolve the 64-combination availability matrix (including the OpenCode Muse Ember 1.1 Free / DeepSeek V4.1 Flash 1214 Free overlay), and apply the adaptive model, reasoning, and usage policy per task.
+- Never silently switch from a free route to a billable endpoint, never spawn unauthorized/redundant agents, and report unavailability clearly before falling back via the availability matrix.
+- Follow the project guardrails, usage/progress discipline, and task handoff template in `docs/ORCHESTRATION.md`.
 
-Read `BRIEF.md` and `STATUS.md` first. Then:
+Read `BRIEF.md`, `STATUS.md`, and `docs/ORCHESTRATION.md` first. Then:
 
 1. Work in thin vertical slices. The repo must build and `scripts/check.sh` must pass at every commit.
 2. Run the build and tests yourself. Report what you **verified** and what you **assumed**.
@@ -45,7 +49,8 @@ Translate Apple fluid-interface and HIG principles (`.agents/skills/apple-design
 
 ### 1. Protected Boundaries (Do Not Touch)
 - **Audio & fidelity core:** Never modify `rust-core/`, `OutputStatus` fidelity logic (`rust-core/src/fidelity.rs`, `core/`), or audio engines (`hardware/`, `stream/`) for UI polish.
-- **Mechanical & gameplay rules:** Never alter Open Reel unmounted swipe-pause rules (`OpenReelNowPlayingScreen.kt`, `CassetteNowPlayingScreen.kt`) or `dazu!` / `dazhu` rhythm engines and visualizers.
+- **Mechanical & gameplay rules:** Never alter Open Reel unmounted swipe-pause rules (`OpenReelNowPlayingScreen.kt`, `CassetteNowPlayingScreen.kt`) or `dazu!` / `dazhu` rhythm engines and visualizers. **Rust-migration exemption:** pure `dazu!` / `dazhu` beatmap, storyboard, and rhythm-timing parsers/math *may* be migrated into `rust-core/` as long as gameplay rules, hit windows, scoring, and visual layouts stay identical.
+- **Rust-first portable core:** Keep Kotlin as thin as practical (UI, Compose, widgets, and Android OS APIs only). Audio, DSP, MixxIt!, audio-aware lyrics, analysis, queue, library, metadata, playlists, and protocol/server/network logic belong in `rust-core/` over UniFFI for Android/iOS/desktop portability.
 - **Player & Library layouts:** Preserve the visual layouts and tactile decks of all Now Playing UIs (`*NowPlaying*.kt`, `AnalogPlayerChrome.kt`, `NowPlayingComponents.kt`, `PortableWalkmanCassetteView.kt`) and custom Library view renderers (`LibraryArcViews`, `LibrarySpatialViews`, `LibraryWall3DView`, `LibraryCoverFlowView`, `LibraryCardVisuals`, `SpatialCovers`). Refer to `docs/HIG-AUDIT.md` for the full protected file list.
 
 ### 2. Compose Physics & Gesture Mapping (Feel Over Redesign)

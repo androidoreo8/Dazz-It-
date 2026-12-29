@@ -30,6 +30,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -74,8 +75,13 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -84,6 +90,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -118,6 +125,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -145,6 +153,7 @@ import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.screens.rememberPlayerControlLayoutPrefs
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -726,6 +735,8 @@ fun MissingTrackArtwork(
     }
 }
 
+private enum class RemoteArtworkState { Loading, Loaded, Missing }
+
 @Composable
 fun StitchTrackArtwork(
     uri: Uri?,
@@ -753,12 +764,16 @@ fun StitchTrackArtwork(
     val artState = remember(uriKey, effectiveMaxDimPx, artRevision) {
         mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, effectiveMaxDimPx) })
     }
+    var artMissing by remember(uriKey, effectiveMaxDimPx, artRevision) {
+        mutableStateOf(uri == null || EmbeddedArtCache.isKnownMiss(uri))
+    }
     LaunchedEffect(uriKey, effectiveMaxDimPx, artRevision) {
         if (uri != null) {
             // A preload may have completed after remember() but before this effect started.
             val image = EmbeddedArtCache.getCached(uri, effectiveMaxDimPx)
                 ?: if (!EmbeddedArtCache.isKnownMiss(uri)) EmbeddedArtCache.load(context, uri, effectiveMaxDimPx) else null
             if (image != null) artState.value = image
+            artMissing = image == null
         }
     }
     val resolvedBitmap = artState.value
@@ -779,30 +794,26 @@ fun StitchTrackArtwork(
         )
     } else if (coverUrl.isNotBlank()) {
         val upgradedUrl = remember(coverUrl) { app.dazzit.player.stream.upgradeYouTubeArtworkUrl(coverUrl) }
+        var remoteState by remember(upgradedUrl) { mutableStateOf(RemoteArtworkState.Loading) }
         coil.compose.AsyncImage(
             model = upgradedUrl,
             contentDescription = contentDescription,
             contentScale = if (useFit) ContentScale.Fit else ContentScale.Crop,
-            modifier = effectModifier.background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                        MaterialTheme.colorScheme.surfaceContainerLowest,
-                    ),
-                ),
+            onLoading = { remoteState = RemoteArtworkState.Loading },
+            onSuccess = { remoteState = RemoteArtworkState.Loaded },
+            onError = { remoteState = RemoteArtworkState.Missing },
+            modifier = effectModifier.artworkLoadingShimmer(
+                loading = remoteState == RemoteArtworkState.Loading,
+                artMissing = remoteState == RemoteArtworkState.Missing,
+                showMissingNote = blurRadiusDp == 0.dp,
             ),
         )
     } else {
         Box(
-            modifier = effectModifier.background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
-                        MaterialTheme.colorScheme.surfaceContainerLowest,
-                    ),
-                ),
+            modifier = effectModifier.artworkLoadingShimmer(
+                loading = !artMissing,
+                artMissing = artMissing,
+                showMissingNote = blurRadiusDp == 0.dp,
             ),
         )
     }
@@ -855,8 +866,6 @@ data class SharedPlayerTransitionContext(
     val paintDropletState: PaintDropletTransitionState? = null,
     val onMiniplayerArtworkBoundsChanged: (Rect) -> Unit = {},
     val onPlayerArtworkBoundsChanged: (Rect) -> Unit = {},
-    val discAngleProvider: () -> Float = { 0f },
-    val onDiscAngleChanged: (Float) -> Unit = {},
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -864,6 +873,53 @@ val LocalSharedPlayerTransition = compositionLocalOf<SharedPlayerTransitionConte
 
 /** True while the open player fully hides the screen behind it, so that screen can rest. */
 val LocalPlayerCovers = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** The live song position. Read it in the smallest piece that shows it: every reader updates on each tick. */
+internal val LocalSongPosition = androidx.compose.runtime.staticCompositionLocalOf<State<Long>?> { null }
+
+/**
+ * How much of the song has played, in steps of one screen pixel, so a bar updates only when it would move.
+ * [positionMs] is used where no live position is provided.
+ */
+@Composable
+internal fun rememberPlayedFraction(positionMs: Long, durationMs: Long): State<Float> {
+    val live = LocalSongPosition.current
+    val given = rememberUpdatedState(positionMs)
+    val duration = rememberUpdatedState(durationMs)
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val steps = with(LocalDensity.current) { screenWidth.toPx() }.coerceAtLeast(240f)
+    return remember(live, steps) {
+        derivedStateOf {
+            val total = duration.value
+            if (total <= 0L) {
+                0f
+            } else {
+                val played = ((live?.value ?: given.value).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                (played * steps).toInt() / steps
+            }
+        }
+    }
+}
+
+/** The mini player's progress. Kept apart so a tick updates these two bars and nothing else. */
+@Composable
+private fun BoxScope.MiniplayerSeekFill(played: State<Float>, scrub: State<Float?>, fillModifier: Modifier = Modifier) {
+    val progress = scrub.value ?: played.value
+    if (progress <= 0.002f) return
+    Box(
+        modifier = fillModifier
+            .fillMaxHeight()
+            .fillMaxWidth(progress)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+    )
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .height(2.dp)
+            .fillMaxWidth(progress)
+            .background(MaterialTheme.colorScheme.primary),
+    )
+}
 
 /**
  * Computes the continuously interpolated corner radius (in pixels) for the shared artwork overlay
@@ -1141,6 +1197,40 @@ internal fun NavBatteryFadeLight(
     }
 }
 
+internal data class CornerDockMargins(val end: Dp, val bottom: Dp)
+
+// Mirror the portrait player's outer padding and the 4 dp inside PlayerTransportBar.
+internal fun computePortraitPlaySwipeCornerMargins(
+    isTinyScreen: Boolean,
+    isShortWindow: Boolean,
+    swipeEdgeDp: Float = 0f,
+    swipeBottomDp: Float = 0f,
+): CornerDockMargins = CornerDockMargins(
+    end = (if (isTinyScreen) 10.dp else 20.dp) + 4.dp + swipeEdgeDp.dp,
+    bottom = (if (isTinyScreen || isShortWindow) 8.dp else 20.dp) + 4.dp + swipeBottomDp.dp,
+)
+
+@Composable
+internal fun rememberPortraitPlaySwipeCornerMargins(): CornerDockMargins {
+    val adaptive = LocalDazzitAdaptive.current
+    val prefs = rememberPlayerControlLayoutPrefs()
+    return remember(adaptive.isTinyScreen, adaptive.isShortWindow, prefs.swipeEdgeDp, prefs.swipeBottomDp) {
+        computePortraitPlaySwipeCornerMargins(
+            isTinyScreen = adaptive.isTinyScreen,
+            isShortWindow = adaptive.isShortWindow,
+            swipeEdgeDp = prefs.swipeEdgeDp.toFloat(),
+            swipeBottomDp = prefs.swipeBottomDp.toFloat(),
+        )
+    }
+}
+
+internal fun Modifier.miniplayerFrame(landscape: Boolean): Modifier =
+    if (landscape) {
+        fillMaxWidth()
+            .wrapContentWidth(Alignment.End)
+            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3, max = 260.dp)
+    } else this
+
 /**
  * Shared Stitch miniplayer card rendered identically on Home, Library, and Settings.
  * Tap body -> open Now Playing; swipe horizontal -> next / previous; shuffle + play/pause on right.
@@ -1164,10 +1254,6 @@ fun StitchMiniplayerCard(
     modifier: Modifier = Modifier,
 ) {
     val adaptive = LocalDazzitAdaptive.current
-    val miniFrame = if (adaptive.isLandscape) {
-        modifier.fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally)
-            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3).fillMaxWidth(0.25f)
-    } else modifier
     if (LocalAppUiShell.current == AppUiShell.OBBY) {
         ObbyFloatingMiniplayer(
             track = track,
@@ -1181,18 +1267,19 @@ fun StitchMiniplayerCard(
             onDismissMiniplayer = onDismissMiniplayer,
             coverUrl = track?.coverUrl.orEmpty(),
             isUnavailable = track != null && app.dazzit.player.core.UnavailableTracksStore.isUnavailable(track.id, track.videoId),
-            modifier = miniFrame,
+            modifier = modifier,
         )
         return
     }
     val motion = LocalDazzitMotion.current
     val haptic = LocalHapticFeedback.current
     val sharedCtx = LocalSharedPlayerTransition.current
-    val isMini = adaptive.isLandscape || adaptive.miniplayerMinHeight < 58.dp
-    val contentPadding = if (isMini) 6.dp else 8.dp
-    val actionWidth = if (isMini) 48.dp else 56.dp
-    val artSize = if (isMini) 38.dp else 48.dp
-    val playDiameter = if (isMini) 38.dp else 44.dp
+    val isShort = adaptive.isShortWindow
+    val isMini = isShort || adaptive.isLandscape || adaptive.miniplayerMinHeight < 58.dp
+    val contentPadding = if (isShort) 4.dp else if (isMini) 6.dp else 8.dp
+    val actionWidth = if (isShort) HigSpacing.minTouch else if (isMini) 48.dp else 56.dp
+    val artSize = if (isShort) 36.dp else if (isMini) 38.dp else 48.dp
+    val playDiameter = if (isShort) 36.dp else if (isMini) 38.dp else 44.dp
     val isPixelShell = LocalAppUiShell.current == AppUiShell.PIXEL && !liquidSurfaceActive()
     val pillHeight = maxOf(adaptive.miniplayerMinHeight, artSize + contentPadding * 2f)
     val artworkCorner = if (isPixelShell) 6.dp else concentricArtworkRadius(pillHeight, contentPadding, artSize)
@@ -1213,12 +1300,8 @@ fun StitchMiniplayerCard(
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
     val canShareMorph = shareTransitionEnabled && sharedCtx != null && (ownerTab == null || sharedCtx.activeSourceTab == ownerTab)
 
-    val liveProgress = remember(positionMs, durationMs, track?.durationMs) {
-        val dur = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
-        if (dur > 0L) (positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-    }
+    val played = rememberPlayedFraction(positionMs, if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L))
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
-    val displayProgress = scrubProgressState.value ?: liveProgress
 
     @Composable
     fun MiniplayerCardBody(animatedVisibilityScope: AnimatedVisibilityScope?) {
@@ -1257,7 +1340,7 @@ fun StitchMiniplayerCard(
         )
 
         NavigationGlass(
-            modifier = miniFrame
+            modifier = modifier.miniplayerFrame(adaptive.isLandscape)
                 .then(containerSharedMod)
                 .fillMaxWidth()
                 .testTag("miniplayer_card"),
@@ -1285,6 +1368,7 @@ fun StitchMiniplayerCard(
                                 CustomAccessibilityAction("Dismiss mini player") { latestDismiss(); true },
                             )
                         }
+                        .dapButton { latestOpen() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestOpen() })
                         }
@@ -1336,22 +1420,7 @@ fun StitchMiniplayerCard(
                         .testTag("miniplayer_body"),
                 ) {
                     // Subtle full-body seekbar progress fill behind track metadata
-                    if (displayProgress > 0.002f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(displayProgress)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                .testTag("miniplayer_seek_fill"),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .height(2.dp)
-                                .fillMaxWidth(displayProgress)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
+                    MiniplayerSeekFill(played, scrubProgressState, Modifier.testTag("miniplayer_seek_fill"))
 
                     AnimatedContent(
                         targetState = track,
@@ -1394,7 +1463,7 @@ fun StitchMiniplayerCard(
 
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(if (isMini) 2.dp else 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isShort) 0.dp else if (isMini) 2.dp else 4.dp),
                             ) {
                                 Text(
                                     text = currentTrack?.title ?: "No Track",
@@ -1421,6 +1490,7 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .dapButton { latestShuffle() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestShuffle() })
                         }
@@ -1473,6 +1543,7 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .dapButton { latestToggle() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestToggle() })
                         }
@@ -1639,9 +1710,14 @@ class ScrollChromeCollapseState(
 internal val LocalDockCollapse = androidx.compose.runtime.staticCompositionLocalOf<ScrollChromeCollapseState?> { null }
 
 @Composable
-fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState =
-    LocalDockCollapse.current ?:
-    rememberSaveable(saver = ScrollChromeCollapseState.Saver) { ScrollChromeCollapseState() }
+fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState {
+    val state = LocalDockCollapse.current ?:
+        rememberSaveable(saver = ScrollChromeCollapseState.Saver) { ScrollChromeCollapseState() }
+    if (app.dazzit.player.dap.usingDapKeys()) {
+        androidx.compose.runtime.LaunchedEffect(state) { state.expand() }
+    }
+    return state
+}
 
 /**
  * Retained for call-site compatibility. Scroll collapsing now relies exclusively on
@@ -1664,16 +1740,24 @@ fun stitchDockDeckShape(): androidx.compose.ui.graphics.Shape =
 fun stitchDockTopPadding(
     isCompactVertical: Boolean,
     collapseFraction: Float,
+    isShortWindow: Boolean = false,
 ): androidx.compose.ui.unit.Dp =
-    if (isCompactVertical) {
-        4.dp
-    } else {
-        androidx.compose.ui.unit.lerp(6.dp, 3.dp, collapseFraction.coerceIn(0f, 1f))
+    when {
+        isShortWindow -> 2.dp
+        isCompactVertical -> 4.dp
+        else -> androidx.compose.ui.unit.lerp(6.dp, 3.dp, collapseFraction.coerceIn(0f, 1f))
     }
 
 /** Shared minimum height for the thumb-zone band (Home search bar / Library & Settings category tabs). */
-fun stitchDockThumbBandHeight(isCompactVertical: Boolean): androidx.compose.ui.unit.Dp =
-    if (isCompactVertical) 48.dp else 56.dp
+fun stitchDockThumbBandHeight(
+    isCompactVertical: Boolean,
+    isShortWindow: Boolean = false,
+): androidx.compose.ui.unit.Dp =
+    when {
+        isShortWindow -> HigSpacing.minTouch
+        isCompactVertical -> 48.dp
+        else -> 56.dp
+    }
 
 /** Keep the field laid out at full width while the visible glass grows from the search button. */
 @Composable
@@ -1865,13 +1949,12 @@ fun StitchPrimaryNavBar(
     }
 
     val navShape = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
-    val lens = rememberNavLens(activeTab.ordinal)
+    val pillState = rememberNavPill(activeTab.ordinal)
     val pillHeight = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp)
     app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp)
-            .navLens(lens),
+            .padding(top = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp),
         shape = navShape,
     ) {
         if (showBatteryBar && effectiveCollapse <= 0.01f) {
@@ -1902,7 +1985,7 @@ fun StitchPrimaryNavBar(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = adaptive.navBarMinHeight)
                     .height(IntrinsicSize.Min)
-                    .navSelection(lens, navSelectionColor(indicatorAlpha)) { row ->
+                    .navPill(pillState, navSelectionColor(indicatorAlpha)) { row ->
                         val stride = row.width / tabCount
                         val pill = (stride - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
                         NavTrack(stride, pill, pillHeight.toPx(), (stride - pill) / 2f)
@@ -1981,7 +2064,7 @@ fun StitchPrimaryNavBar(
                                         else -> tab.label
                                     }
                                 }
-                                .padding(vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
+                                .padding(vertical = if (adaptive.isShortWindow) 2.dp else if (adaptive.isTinyScreen) 4.dp else 8.dp)
                                 .testTag("nav_tab_${tab.name.lowercase()}"),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -2079,12 +2162,8 @@ private fun StitchCompactNavMiniplayer(
     val latestDurationMs by rememberUpdatedState(durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L))
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
-    val liveProgress = remember(positionMs, durationMs, track?.durationMs) {
-        val dur = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
-        if (dur > 0L) (positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-    }
+    val played = rememberPlayedFraction(positionMs, if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L))
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
-    val displayProgress = scrubProgressState.value ?: liveProgress
     val cardShape = CircleShape
     val compactPillHeight = 42.dp
     val compactPadding = 4.dp
@@ -2175,21 +2254,7 @@ private fun StitchCompactNavMiniplayer(
                 }
                 .testTag("nav_morphed_miniplayer_body"),
         ) {
-            if (displayProgress > 0.002f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(displayProgress)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .height(2.dp)
-                        .fillMaxWidth(displayProgress)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
+            MiniplayerSeekFill(played, scrubProgressState)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -2240,6 +2305,7 @@ private fun StitchCompactNavMiniplayer(
                 .width(44.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .dapButton { latestShuffle() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestShuffle() })
                 }
@@ -2277,6 +2343,7 @@ private fun StitchCompactNavMiniplayer(
                 .width(48.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .dapButton { latestToggle() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestToggle() })
                 }
@@ -2345,6 +2412,11 @@ fun StitchPrimaryNavRail(
 ) {
     val motion = LocalDazzitMotion.current
     val landscape = LocalDazzitAdaptive.current.isLandscape
+    val pillState = rememberNavPill(activeTab.ordinal)
+    // Measured from the first tab, so the pill fits the labels at any text size.
+    var tabTop by remember { mutableFloatStateOf(0f) }
+    var tabHeight by remember { mutableFloatStateOf(0f) }
+    val tabGap = if (landscape) HigSpacing.half else 12.dp
     val railShape = if (landscape) CircleShape else RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
     Box(
         modifier = modifier
@@ -2362,9 +2434,12 @@ fun StitchPrimaryNavRail(
         contentAlignment = Alignment.Center,
     ) {
     Column(
-        modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1),
+        modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1)
+            .navPill(pillState, navSelectionColor(), corner = if (landscape) null else 14.dp, vertical = true) { bar ->
+                NavTrack(tabHeight + tabGap.toPx(), bar.width, tabHeight, tabTop)
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (landscape) HigSpacing.half else 12.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(tabGap, Alignment.CenterVertically),
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = tab == activeTab
@@ -2378,17 +2453,15 @@ fun StitchPrimaryNavRail(
                 animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railTint_${tab.name}",
             )
-            val dropletVisibility by animateFloatAsState(
-                targetValue = if (selected) 1f else 0f,
-                animationSpec = motion.springSpec(0.90f, 520f),
-                label = "railBg_${tab.name}",
-            )
             val interactionSource = remember { MutableInteractionSource() }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = if (landscape) HigSpacing.x6 else 56.dp)
-                    .navDroplet(visibility = dropletVisibility, cornerRadius = if (landscape) HigSpacing.x3 else 14.dp)
+                    .then(if (tab.ordinal != 0) Modifier else Modifier.onPlaced {
+                        tabTop = it.positionInParent().y
+                        tabHeight = it.size.height.toFloat()
+                    })
                     .clip(if (landscape) CircleShape else RoundedCornerShape(14.dp))
                     .applePressScale(0.97f)
                     .clickable(

@@ -25,6 +25,8 @@ data class DspToneAndGraphicState(
     val replayGain: ReplayGainSettings = ReplayGainSettings(),
     val crossfeed: CrossfeedLevel = CrossfeedLevel.OFF,
     val impulseActive: Boolean = false,
+    val iso226Loudness: Iso226LoudnessSettings = Iso226LoudnessSettings(),
+    val lookaheadLimiter: LookaheadLimiterSettings = LookaheadLimiterSettings(),
 ) {
     fun normalized(): DspToneAndGraphicState {
         val fixedBands = sanitize(graphicEqBandsDb)
@@ -99,12 +101,6 @@ object DspChainComposer {
     ): PeqPreset? {
         val norm = extras.normalized()
         val combinedBands = mutableListOf<PeqBand>()
-        var preampDb = 0.0f
-
-        if (peqEnabled) {
-            preampDb += peqPreset.preampDb
-            combinedBands += peqPreset.bands.filter { it.enabled }
-        }
 
         if (norm.graphicEqEnabled) {
             val count = norm.graphicEqBandsDb.size
@@ -149,15 +145,17 @@ object DspChainComposer {
             }
         }
 
-        if (combinedBands.isEmpty() && abs(preampDb) <= 0.01f) {
+        val base = if (peqEnabled) peqPreset else PeqPreset(peqPreset.name, 0f, emptyList())
+        return base.withSharedBands(combinedBands)
+    }
+
+    private fun PeqPreset.withSharedBands(shared: List<PeqBand>): PeqPreset? {
+        val left = bands.filter { it.enabled } + shared
+        val right = if (dualChannel) rightBands.filter { it.enabled } + shared else emptyList()
+        if (left.isEmpty() && right.isEmpty() && preampDb == 0f && trimForChannel(0) == 0f && trimForChannel(1) == 0f) {
             return null
         }
-
-        return PeqPreset(
-            name = peqPreset.name,
-            preampDb = preampDb,
-            bands = combinedBands,
-        )
+        return copy(bands = left, rightBands = right)
     }
 
     /**
@@ -171,19 +169,15 @@ object DspChainComposer {
         label: String = "Composed",
     ): PeqPreset? {
         if (extraBands.isEmpty()) return base
-        val mergedBands = (base?.bands.orEmpty() + extraBands).filter { it.enabled }
         val maxBoost = if (applyLimiterHeadroom) {
             extraBands.maxOfOrNull { it.gainDb.coerceAtLeast(0f) } ?: 0f
         } else {
             0f
         }
         val preampDb = (base?.preampDb ?: 0f) - (maxBoost * 0.85f)
-        if (mergedBands.isEmpty() && abs(preampDb) <= 0.01f) return null
-        return PeqPreset(
-            name = base?.name ?: label,
-            preampDb = preampDb,
-            bands = mergedBands,
-        )
+        return (base ?: PeqPreset(label, 0f, emptyList()))
+            .copy(preampDb = preampDb)
+            .withSharedBands(extraBands.filter { it.enabled })
     }
 
     fun changesAudio(
@@ -203,6 +197,8 @@ object DspChainComposer {
         if (extras.tubeAmp.isAudiblyChanging()) return true
         if (extras.r2rDac.isAudiblyChanging()) return true
         if (extras.crossfeed != CrossfeedLevel.OFF || extras.impulseActive) return true
+        if (PcmEffects.isIso226Active(extras.iso226Loudness)) return true
+        if (extras.lookaheadLimiter.enabled) return true
         return extras.replayGain.isActive()
     }
 }

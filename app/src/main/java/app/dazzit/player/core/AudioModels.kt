@@ -1,5 +1,7 @@
 package app.dazzit.player.core
 
+import kotlin.math.roundToInt
+
 data class AudioFormat(
     val sampleRate: Int,
     val bitDepth: Int,
@@ -184,7 +186,37 @@ data class PeqPreset(
     val name: String,
     val preampDb: Float,
     val bands: List<PeqBand>,
-)
+    val dualChannel: Boolean = false,
+    val rightBands: List<PeqBand> = emptyList(),
+    val leftTrimDb: Float = 0f,
+    val rightTrimDb: Float = 0f,
+) {
+    fun copyLeftToRight() = copy(rightBands = bands.toList(), rightTrimDb = leftTrimDb)
+    fun copyRightToLeft() = copy(bands = rightBands.toList(), leftTrimDb = rightTrimDb)
+    fun resetChannelTrims() = copy(leftTrimDb = 0f, rightTrimDb = 0f)
+
+    fun bandsForChannel(channel: Int) = if (dualChannel && channel == 1) rightBands else bands
+
+    fun trimForChannel(channel: Int) = when (channel) {
+        0 -> trimDb(leftTrimDb)
+        1 -> trimDb(rightTrimDb)
+        else -> 0f
+    }
+
+    fun isFlat(): Boolean {
+        fun active(band: PeqBand) = band.enabled && when (band.kind) {
+            FilterKind.PEAKING, FilterKind.LOW_SHELF, FilterKind.HIGH_SHELF -> band.gainDb != 0f
+            else -> true
+        }
+        return preampDb == 0f && trimForChannel(0) == 0f && trimForChannel(1) == 0f &&
+            bands.none(::active) && (!dualChannel || rightBands.none(::active))
+    }
+
+    companion object {
+        fun trimDb(value: Float): Float =
+            if (value.isFinite()) (value.coerceIn(-6f, 6f) * 10f).roundToInt() / 10f else 0f
+    }
+}
 
 enum class UsbSyncType {
     ASYNC,

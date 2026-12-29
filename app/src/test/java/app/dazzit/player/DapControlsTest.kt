@@ -22,9 +22,54 @@ class DapControlsTest {
         }
     }
 
+    @Test fun oldPresetMigratesOnceAndPersonalMappingsStay() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val preset = mapOf(Button.UP to Action.UP, Button.DOWN to Action.DOWN, Button.CENTER to Action.SELECT,
+            Button.PREVIOUS to Action.BACK, Button.NEXT to Action.APPS, Button.PLAY to Action.PLAY)
+        fun store(values: Map<Button, Action>) = ctx.dapPrefs().edit().apply {
+            values.forEach { (key, action) -> putString(key.name, action.name) }
+        }.commit()
+
+        ctx.dapPrefs().edit().clear().commit()
+        store(preset)
+        assertTrue(DapControls(ctx).isNavMode())
+        assertTrue(Button.entries.all { ctx.mapping(it) == Action.MODE })
+
+        // The same choices made later, or with navigation switched off, are left alone.
+        store(preset)
+        ctx.dapPrefs().edit().putBoolean(F20, false).commit()
+        assertFalse(DapControls(ctx).enabled())
+        assertEquals(preset, Button.entries.associateWith { ctx.mapping(it) })
+
+        ctx.dapPrefs().edit().clear().commit()
+        val own = preset + (Button.NEXT to Action.LIKE)
+        store(own)
+        assertFalse(DapControls(ctx).enabled())
+        assertEquals(own, Button.entries.associateWith { ctx.mapping(it) })
+
+        // A first run in this build must not claim a preset chosen by hand afterwards.
+        ctx.dapPrefs().edit().clear().commit()
+        DapControls(ctx)
+        store(preset)
+        assertFalse(DapControls(ctx).enabled())
+        assertEquals(preset, Button.entries.associateWith { ctx.mapping(it) })
+    }
+
+    @Test fun canceledPressNeverActs() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        fun send(kind: Int, flags: Int = 0) = controls.dispatch(
+            KeyEvent(100L, 150L, kind, KeyEvent.KEYCODE_CAMERA, 0, 0, 0, 0, flags),
+            { error("unexpected") }, { error("unexpected") })
+        assertTrue(send(KeyEvent.ACTION_DOWN))
+        assertTrue(send(KeyEvent.ACTION_UP, KeyEvent.FLAG_CANCELED))
+    }
+
     @Test fun remapStaysPairedAndDoesNotRepeatTransport() {
         val ctx = RuntimeEnvironment.getApplication()
-        ctx.dapPrefs().edit().putString(Button.UP.name, Action.DOWN.name).commit()
+        ctx.dapPrefs().edit().clear().putString(Button.UP.name, Action.DOWN.name).commit()
         val controls = DapControls(ctx)
         val events = mutableListOf<Int>()
         val actions = mutableListOf<Action>()
@@ -42,5 +87,64 @@ class DapControlsTest {
         assertEquals(Button.CENTER, buttonFor(KeyEvent.KEYCODE_CAMERA))
         assertEquals(Button.PREVIOUS, buttonFor(KeyEvent.KEYCODE_MEDIA_REWIND))
         assertEquals(Button.NEXT, buttonFor(KeyEvent.KEYCODE_MEDIA_FAST_FORWARD))
+    }
+
+    @Test fun wheelDoesNotDebounceOrCountRepeats() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        val actions = mutableListOf<Action>()
+        repeat(24) { i ->
+            val time = 100L + i / 2
+            val code = if (i % 2 == 0) KeyEvent.KEYCODE_VOLUME_DOWN else KeyEvent.KEYCODE_VOLUME_UP
+            fun send(kind: Int, repeat: Int) = controls.dispatch(KeyEvent(time, time, kind, code, repeat),
+                { error("unexpected") }, { actions.add(it) })
+            assertTrue(send(KeyEvent.ACTION_DOWN, 0))
+            assertTrue(send(KeyEvent.ACTION_DOWN, 1))
+            assertTrue(send(KeyEvent.ACTION_UP, 0))
+        }
+        assertEquals(List(24) { if (it % 2 == 0) Action.LATER else Action.EARLIER }, actions)
+    }
+
+    @Test fun holdsNeverAlsoClickAndMediaMenuHasItsOwnNavigation() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        val actions = mutableListOf<Action>()
+        fun send(code: Int, kind: Int, ms: Long = 0, repeat: Int = 0, menu: Boolean = false) =
+            controls.dispatch(KeyEvent(100L, 100L + ms, kind, code, repeat), menu,
+                { error("unexpected") }) { actions.add(it) }
+        val play = KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+        val center = KeyEvent.KEYCODE_CAMERA
+        assertTrue(send(center, KeyEvent.ACTION_DOWN))
+        assertTrue(send(center, KeyEvent.ACTION_UP, 50))
+        assertTrue(send(center, KeyEvent.ACTION_DOWN))
+        assertTrue(send(center, KeyEvent.ACTION_UP, 550))
+        assertTrue(send(play, KeyEvent.ACTION_DOWN))
+        assertTrue(send(play, KeyEvent.ACTION_DOWN, 510, 1))
+        assertTrue(send(play, KeyEvent.ACTION_DOWN, 600, 2))
+        assertTrue(send(play, KeyEvent.ACTION_UP, 700))
+        assertFalse(controls.isNavMode())
+        assertFalse(send(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN))
+        assertTrue(send(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_DOWN, menu = true))
+        assertTrue(send(KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.ACTION_UP, menu = true))
+        assertTrue(send(center, KeyEvent.ACTION_DOWN))
+        assertTrue(send(center, KeyEvent.ACTION_UP, 40))
+        assertEquals(listOf(Action.SELECT, Action.RADIAL_MENU, Action.SWITCH_MODE, Action.LATER,
+            Action.RADIAL_MENU), actions)
+    }
+
+    @Test fun losingFocusCancelsAHoldAndSwallowsTheReleaseInTheNextWindow() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        fun send(kind: Int) = controls.dispatch(KeyEvent(kind, KeyEvent.KEYCODE_CAMERA),
+            { error("unexpected") }, { error("unexpected") })
+        assertTrue(send(KeyEvent.ACTION_DOWN))
+        controls.clear()
+        assertTrue(send(KeyEvent.ACTION_UP))
     }
 }

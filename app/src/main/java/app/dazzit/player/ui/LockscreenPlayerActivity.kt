@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.core.AppPowerPolicy
 import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -53,6 +54,7 @@ class LockscreenPlayerActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppPowerPolicy.initialize(this)
         applyLockscreenWindowFlags()
         PlaybackOwner.attach()
         super.onCreate(savedInstanceState)
@@ -70,6 +72,8 @@ class LockscreenPlayerActivity : ComponentActivity() {
         )
 
         setContent {
+            val power by AppPowerPolicy.state.collectAsState()
+            if (!power.screenInteractive || !power.lockscreenVisible) return@setContent
             val uiState by player.uiState.collectAsState()
             val motion = remember(uiState.settings.animationsEnabled, uiState.settings.animationSpeed) {
                 DazzitMotionConfig(
@@ -134,12 +138,19 @@ class LockscreenPlayerActivity : ComponentActivity() {
         onOpenExplore = leave,
         onOpenStats = leave,
         onOpenDacIt = leave,
+        onOpenPreDazz = leave,
         onEditTags = { leave() },
     )
 
     override fun onStart() {
         super.onStart()
+        AppPowerPolicy.refreshScreen(this)
         player.setLockPlayerVisible(true)
+    }
+
+    override fun onPause() {
+        player.flushListeningProgress()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -149,6 +160,7 @@ class LockscreenPlayerActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        AppPowerPolicy.refreshScreen(this)
         isKeyguardLocked = keyguardManager?.isKeyguardLocked != false
     }
 

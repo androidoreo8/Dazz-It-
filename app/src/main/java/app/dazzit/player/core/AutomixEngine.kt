@@ -1,24 +1,17 @@
 package app.dazzit.player.core
 
 import android.content.Context
-import android.media.AudioFormat as AndroidFormat
-import android.media.MediaCodec
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import android.net.Uri
 import android.util.LruCache
 import app.dazzit.player.data.DixxitBandMutes
 import app.dazzit.player.data.DixxitPreset
 import kotlinx.coroutines.withContext
-import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.log10
 import kotlin.math.pow
-import kotlin.math.sin
 import kotlin.math.sqrt
-import kotlin.math.tanh
 
 /**
  * Camelot Wheel harmonic notation (1A..12A minor, 1B..12B major).
@@ -37,6 +30,23 @@ data class TrackMixProfile(
     val firstBeatOffsetMs: Long = 0L,
     val trimStartMs: Long = 0L,
     val trimEndMs: Long = 0L,
+    val introImmediate: Boolean = false,
+    val introSilenceVerified: Boolean = false,
+    val introAttackSharpness: Float = 0f,
+    val introBassRatio: Float = 0f,
+    val outroBassRatio: Float = 0f,
+    val introVocalDensity: Float = 0f,
+    val outroVocalDensity: Float = 0f,
+    val introRhythmDensity: Float = 0f,
+    val outroRhythmDensity: Float = 0f,
+    val introBrightness: Float = 0f,
+    val outroBrightness: Float = 0f,
+    val outroFadeSlope: Float = 0f,
+    val introRmsDb: Float = -100f,
+    val outroRmsDb: Float = -100f,
+    val introSustained: Boolean = false,
+    val keyConfidence: Float = 0f,
+    val bpmConfidence: Float = 0f,
 )
 
 typealias AutoMixRateMismatchPolicy = uniffi.dazzit_core.AutoMixRateMismatchPolicy
@@ -91,22 +101,58 @@ fun camelotCompatibility(k1: CamelotKey?, k2: CamelotKey?): Float {
     }
 }
 
-/**
- * Picks the cleanest DJ transition preset automatically from BPM gap and Camelot compatibility.
- */
-fun chooseAutoPreset(
-    k1: CamelotKey?,
-    k2: CamelotKey?,
-    bpm1: Float,
-    bpm2: Float,
-): DixxitPreset {
-    val compat = camelotCompatibility(k1, k2)
-    val bpmRatioDiff = abs(bpm1 - bpm2) / maxOf(bpm1, bpm2, 60f)
-    return when {
-        compat >= 0.85f && bpmRatioDiff <= 0.12f -> DixxitPreset.CLUB_BASS_SWAP
-        compat >= 0.60f && bpmRatioDiff <= 0.16f -> DixxitPreset.SMOOTH_BLEND
-        bpmRatioDiff > 0.20f || compat < 0.35f -> DixxitPreset.ECHO_DROP
-        else -> DixxitPreset.FILTER_RIDE
+fun matchingBpm(a: Float, b: Float): Float = when {
+    abs(a - b * 2f) < abs(a - b) -> b * 2f
+    abs(a - b / 2f) < abs(a - b) -> b / 2f
+    else -> b
+}
+
+fun TrackMixProfile?.allowsGradualIntro(): Boolean =
+    this != null && introSilenceVerified && !introImmediate && trimStartMs > 0 &&
+        introAttackSharpness < 0.48f && introVocalDensity < 0.42f &&
+        ((introRhythmDensity >= 0.35f && bpmConfidence >= 0.25f) ||
+            (introSustained && introRhythmDensity < 0.18f && introBrightness < 0.35f))
+
+/** Previewing a pair never changes the history. Only an audible transition commits a pick. */
+class MixStyleSelector {
+    private var last: DixxitPreset? = null
+    private var previous: DixxitPreset? = null
+
+    @Synchronized fun played(style: DixxitPreset) {
+        previous = last
+        last = style
+    }
+
+    @Synchronized fun choose(a: TrackMixProfile?, b: TrackMixProfile?): DixxitPreset {
+        if (a == null || b == null) return DixxitPreset.CLEAN_HANDOFF
+        val gap = abs(a.bpm - matchingBpm(a.bpm, b.bpm)) / a.bpm.coerceAtLeast(1f)
+        val confident = minOf(a.bpmConfidence, b.bpmConfidence) >= 0.25f
+        val close = confident && gap <= 0.09f
+        val key = if (minOf(a.keyConfidence, b.keyConfidence) >= 0.15f)
+            camelotCompatibility(a.key, b.key) else 0.55f
+        val gradual = b.allowsGradualIntro()
+        val scores = linkedMapOf(DixxitPreset.CLEAN_HANDOFF to if (gradual) 35f else 74f)
+        if (a.outroFadeSlope > 0.48f) scores[DixxitPreset.TAIL_GLIDE] = 89f + a.outroFadeSlope * 12
+        if (b.introRmsDb > -40f && a.outroRmsDb > -55f &&
+            (b.introRmsDb - a.outroRmsDb >= 5f || b.introAttackSharpness >= 0.68f)
+        ) scores[DixxitPreset.ENERGY_LIFT] = 91f + b.introAttackSharpness * 4
+        if ((key < 0.35f || confident && gap > 0.17f) &&
+            (a.outroRhythmDensity > 0.5f || a.outroRmsDb > -12f)
+        ) scores[DixxitPreset.ECHO_DROP] = 101f
+        if ((close || key > 0.8f) && minOf(a.outroVocalDensity, b.introVocalDensity) > 0.48f)
+            scores[DixxitPreset.VOCAL_POCKET] = 99f
+        if (gradual) {
+            scores[DixxitPreset.SMOOTH_BLEND] = if (close) 78f else 66f
+            scores[DixxitPreset.FILTER_RIDE] = 66f + 14 * abs(a.outroBrightness - b.introBrightness)
+            if (close && key >= 0.85f && a.outroVocalDensity < 0.5f)
+                scores[DixxitPreset.HARMONIC_BLEND] = 92f
+            if (close && minOf(a.outroRhythmDensity, b.introRhythmDensity) >= 0.4f &&
+                minOf(a.outroBassRatio, b.introBassRatio) >= 0.35f)
+                scores[DixxitPreset.CLUB_BASS_SWAP] = 103f
+        }
+        return scores.maxBy { (style, score) ->
+            score - when (style) { last -> 7f; previous -> 3f; else -> 0f }
+        }.key
     }
 }
 
@@ -136,29 +182,15 @@ fun computeLoudnessMatchGain(rms1Db: Float, rms2Db: Float): Float {
 fun resolveAutomixPhaseLabel(preset: DixxitPreset, progress: Float): String {
     val p = progress.coerceIn(0f, 1f)
     return when (preset) {
-        DixxitPreset.CLUB_BASS_SWAP -> when {
-            p < 0.24f -> "Filter sweep"
-            p < 0.48f -> "Clearing vocals"
-            p < 0.78f -> "Swapping bass"
-            else -> "Handing over"
-        }
-        DixxitPreset.FILTER_RIDE -> when {
-            p < 0.35f -> "Filter sweep"
-            p < 0.58f -> "Clearing vocals"
-            p < 0.80f -> "Opening highs"
-            else -> "Handing over"
-        }
-        DixxitPreset.ECHO_DROP -> when {
-            p < 0.45f -> "Holding beat"
-            p < 0.75f -> "Echo tail"
-            else -> "Handing over"
-        }
-        DixxitPreset.SMOOTH_BLEND -> when {
-            p < 0.30f -> "Matching beat"
-            p < 0.55f -> "Clearing vocals"
-            p < 0.80f -> "Blending"
-            else -> "Handing over"
-        }
+        DixxitPreset.CLEAN_HANDOFF -> "Handing over"
+        DixxitPreset.TAIL_GLIDE -> "Riding the tail"
+        DixxitPreset.HARMONIC_BLEND -> "Harmonic blend"
+        DixxitPreset.ENERGY_LIFT -> if (p < 0.7f) "Making room" else "Energy lift"
+        DixxitPreset.VOCAL_POCKET -> "Clearing vocals"
+        DixxitPreset.CLUB_BASS_SWAP -> if (p < 0.7f) "Trading bass" else "Handing over"
+        DixxitPreset.FILTER_RIDE -> "Filter wash"
+        DixxitPreset.ECHO_DROP -> if (p < 0.62f) "Echo tail" else "Dropping in"
+        DixxitPreset.SMOOTH_BLEND -> "Blending"
         DixxitPreset.CUSTOM -> when {
             p < 0.75f -> "Mixing"
             else -> "Handing over"
@@ -166,125 +198,70 @@ fun resolveAutomixPhaseLabel(preset: DixxitPreset, progress: Float): String {
     }
 }
 
-/**
- * Clean-room stereo biquad filter bank for live Automix transitions.
- * Applies smooth low-cut (bass swap at ~180 Hz) and swept low-pass/high-pass
- * filtering without allocating inside the PCM loop.
- */
+/** Complementary one-pole bands sum exactly to dry. All gains and wash poles ramp per frame. */
 class AutomixDeckFilter(private val maxChannels: Int = 2) {
-    // Low-cut (HPF ~180 Hz) for bass swap
-    private var hpB0 = 1f; private var hpB1 = 0f; private var hpB2 = 0f
-    private var hpA1 = 0f; private var hpA2 = 0f
-    private val hpX1 = FloatArray(maxChannels)
-    private val hpX2 = FloatArray(maxChannels)
-    private val hpY1 = FloatArray(maxChannels)
-    private val hpY2 = FloatArray(maxChannels)
+    private val low = FloatArray(maxChannels)
+    private val body = FloatArray(maxChannels)
+    private val lp = FloatArray(maxChannels)
+    private val hp = FloatArray(maxChannels)
+    private var bass = 1f
+    private var mid = 1f
+    private var air = 1f
+    private var lpPole = 1f
+    private var hpPole = 0f
+    private var lpWet = 0f
+    private var hpWet = 0f
 
-    // Swept LPF for filter sweep / ride
-    private var lpB0 = 1f; private var lpB1 = 0f; private var lpB2 = 0f
-    private var lpA1 = 0f; private var lpA2 = 0f
-    private val lpX1 = FloatArray(maxChannels)
-    private val lpX2 = FloatArray(maxChannels)
-    private val lpY1 = FloatArray(maxChannels)
-    private val lpY2 = FloatArray(maxChannels)
+    private fun pole(hz: Float, rate: Int) = (1.0 - kotlin.math.exp(-2 * PI * hz / rate)).toFloat()
+    private fun gain(db: Float) = if (db == 0f) 1f else 10f.pow(db.coerceIn(-36f, 4f) / 20f)
 
-    private var lastSampleRate = 0
-    private var lastLpCutoffHz = -1f
-    private var lastLpQ = 0.7071f
-    private var lastHpActive = false
-
-    fun reset() {
-        hpX1.fill(0f); hpX2.fill(0f); hpY1.fill(0f); hpY2.fill(0f)
-        lpX1.fill(0f); lpX2.fill(0f); lpY1.fill(0f); lpY2.fill(0f)
-        lastLpCutoffHz = -1f
-        lastLpQ = 0.7071f
-        lastHpActive = false
-    }
-
-    /**
-     * Filters [samples] in place for one deck.
-     * [cutoffHz] controls the swept low-pass (>= 17_000 Hz bypasses the LPF).
-     * [lpQ] adds subtle resonant DJ sweep character when > 0.71.
-     * [mutes.lows] engages the 180 Hz high-pass bass swap cut.
-     */
     fun process(
-        samples: FloatArray,
-        sampleCount: Int,
-        channels: Int,
-        sampleRateHz: Int,
-        mutes: DixxitBandMutes,
-        lpCutoffHz: Float,
-        lpQ: Float = 0.7071f,
+        samples: FloatArray, sampleCount: Int, channels: Int, sampleRateHz: Int,
+        mutes: DixxitBandMutes, lpCutoffHz: Float = 20_000f, lowShelfDb: Float = 0f,
+        highShelfDb: Float = 0f, hpCutoffHz: Float = 0f, midDb: Float = 0f, wet: Float = 1f,
     ) {
-        val ch = channels.coerceIn(1, maxChannels)
-        val sr = sampleRateHz.coerceAtLeast(8_000)
-        val hpActive = mutes.lows
-        val clampedLp = lpCutoffHz.coerceIn(220f, sr * 0.46f)
-        val clampedQ = lpQ.coerceIn(0.6f, 2.6f)
-        val lpActive = clampedLp < minOf(16_500f, sr * 0.42f)
-        val midScale = if (mutes.mids) 0.35f else 1f
-        val highScale = if (mutes.highs) 0.55f else 1f
-        val effectiveGain = midScale * highScale
-
-        if (!hpActive && !lpActive && effectiveGain >= 0.999f) return
-
-        if (sr != lastSampleRate || hpActive != lastHpActive) {
-            if (hpActive) computeHighPass(180f, sr)
-            lastHpActive = hpActive
-        }
-        if (sr != lastSampleRate || kotlin.math.abs(clampedLp - lastLpCutoffHz) > 35f ||
-            kotlin.math.abs(clampedQ - lastLpQ) > 0.08f
-        ) {
-            if (lpActive) computeLowPass(clampedLp, sr, clampedQ)
-            lastLpCutoffHz = clampedLp
-            lastLpQ = clampedQ
-        }
-        lastSampleRate = sr
-
-        var i = 0
-        while (i + ch <= sampleCount) {
-            for (c in 0 until ch) {
-                var x = samples[i + c] * effectiveGain
-                if (hpActive) {
-                    val y = hpB0 * x + hpB1 * hpX1[c] + hpB2 * hpX2[c] - hpA1 * hpY1[c] - hpA2 * hpY2[c]
-                    hpX2[c] = hpX1[c]; hpX1[c] = x
-                    hpY2[c] = hpY1[c]; hpY1[c] = y
-                    x = y
-                }
-                if (lpActive) {
-                    val y = lpB0 * x + lpB1 * lpX1[c] + lpB2 * lpX2[c] - lpA1 * lpY1[c] - lpA2 * lpY2[c]
-                    lpX2[c] = lpX1[c]; lpX1[c] = x
-                    lpY2[c] = lpY1[c]; lpY1[c] = y
-                    x = y
-                }
-                samples[i + c] = x
+        if (channels !in 1..maxChannels) return
+        val frames = minOf(sampleCount, samples.size) / channels
+        if (frames == 0) return
+        val sr = sampleRateHz.coerceAtLeast(8000)
+        val lowPole = pole(160f, sr)
+        val bodyPole = pole(3300f, sr)
+        val amount = wet.coerceIn(0f, 1f)
+        val db = ((if (mutes.lows) 0.03f else gain(lowShelfDb)) - 1f) * amount
+        val dm = ((if (mutes.mids) 0.03f else gain(midDb)) - 1f) * amount
+        val da = ((if (mutes.highs) 0.03f else gain(highShelfDb)) - 1f) * amount
+        val dl = pole(lpCutoffHz.coerceIn(300f, sr * 0.45f), sr) - lpPole
+        val dh = pole(hpCutoffHz.coerceIn(25f, sr * 0.4f), sr) - hpPole
+        val wl = ((18000f - lpCutoffHz) / 5000f).coerceIn(0f, 1f) * amount
+        val wh = (hpCutoffHz / 120f).coerceIn(0f, 1f) * amount
+        val b0 = bass
+        val m0 = mid
+        val a0 = air
+        val l0 = lpPole
+        val h0 = hpPole
+        val lw0 = lpWet
+        val hw0 = hpWet
+        for (frame in 0 until frames) {
+            val t = (frame + 1f) / frames
+            bass = b0 + (1f + db - b0) * t
+            mid = m0 + (1f + dm - m0) * t
+            air = a0 + (1f + da - a0) * t
+            lpPole = l0 + dl * t
+            hpPole = h0 + dh * t
+            lpWet = lw0 + (wl - lw0) * t
+            hpWet = hw0 + (wh - hw0) * t
+            for (c in 0 until channels) {
+                val i = frame * channels + c
+                val x = samples[i]
+                low[c] += lowPole * (x - low[c])
+                body[c] += bodyPole * (x - body[c])
+                var y = x + low[c] * (bass - mid) + body[c] * (mid - air) + x * (air - 1f)
+                lp[c] += lpPole * (y - lp[c])
+                y += (lp[c] - y) * lpWet
+                hp[c] += hpPole * (y - hp[c])
+                samples[i] = y - hp[c] * hpWet
             }
-            i += ch
         }
-    }
-
-    private fun computeHighPass(freqHz: Float, sr: Int) {
-        val w0 = (2.0 * PI * freqHz / sr).toFloat()
-        val cosW = cos(w0)
-        val alpha = sin(w0) / (2f * 0.7071f)
-        val a0 = 1f + alpha
-        hpB0 = ((1f + cosW) * 0.5f) / a0
-        hpB1 = (-(1f + cosW)) / a0
-        hpB2 = ((1f + cosW) * 0.5f) / a0
-        hpA1 = (-2f * cosW) / a0
-        hpA2 = (1f - alpha) / a0
-    }
-
-    private fun computeLowPass(freqHz: Float, sr: Int, q: Float = 0.7071f) {
-        val w0 = (2.0 * PI * freqHz / sr).toFloat()
-        val cosW = cos(w0)
-        val alpha = sin(w0) / (2f * q.coerceIn(0.6f, 2.6f))
-        val a0 = 1f + alpha
-        lpB0 = ((1f - cosW) * 0.5f) / a0
-        lpB1 = (1f - cosW) / a0
-        lpB2 = ((1f - cosW) * 0.5f) / a0
-        lpA1 = (-2f * cosW) / a0
-        lpA2 = (1f - alpha) / a0
     }
 }
 
@@ -294,17 +271,21 @@ class AutomixDeckFilter(private val maxChannels: Int = 2) {
  * stereo side instruments (L-R) wide and natural. Costs < 1% CPU.
  */
 class AutomixVocalDucker {
+    private var lastAmount = 0f
     private var lpLow = 0f
     private var lpHigh = 0f
 
     fun reset() {
+        lastAmount = 0f
         lpLow = 0f
         lpHigh = 0f
     }
 
     fun process(samples: FloatArray, sampleCount: Int, channels: Int, sampleRateHz: Int, duckAmount: Float) {
         val amt = duckAmount.coerceIn(0f, 0.72f)
-        if (amt < 0.01f || channels < 2) return
+        if (channels < 2 || (amt == 0f && lastAmount == 0f)) return
+        val from = lastAmount
+        lastAmount = amt
         val sr = sampleRateHz.coerceAtLeast(8_000).toFloat()
         val aLow = (2f * PI.toFloat() * 300f / sr).coerceIn(0.005f, 0.45f)
         val aHigh = (2f * PI.toFloat() * 3_500f / sr).coerceIn(0.05f, 0.85f)
@@ -317,7 +298,7 @@ class AutomixVocalDucker {
             lpLow += aLow * (mid - lpLow)
             lpHigh += aHigh * (mid - lpHigh)
             val vocalBand = lpHigh - lpLow
-            val duckedMid = mid - vocalBand * amt
+            val duckedMid = mid - vocalBand * (from + (amt - from) * (i + channels) / sampleCount)
             samples[i] = duckedMid + side
             samples[i + 1] = duckedMid - side
             i += channels
@@ -541,11 +522,8 @@ fun mixAutomixBuffers(
     for (i in 0 until sampleCount) {
         val s2 = if (i < deck2.size) deck2[i] else 0f
         val sum = deck1[i] * g1 + s2 * g2
-        deck1[i] = if (kotlin.math.abs(sum) > 0.96f) {
-            tanh(sum.toDouble()).toFloat()
-        } else {
-            sum
-        }
+        val excess = abs(sum) - 0.92f
+        deck1[i] = if (excess <= 0f) sum else kotlin.math.sign(sum) * (0.92f + 0.08f * excess / (0.08f + excess))
     }
 }
 
@@ -557,13 +535,6 @@ fun mixAutomixBuffers(
 object AutomixBpmAnalyzer {
     private val cache = LruCache<String, TrackMixProfile>(256)
 
-    // Krumhansl-Schmuckler major & minor pitch-class profiles (public music-theory constants)
-    private val MAJOR_PROFILE = floatArrayOf(6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f)
-    private val MINOR_PROFILE = floatArrayOf(6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f)
-    // Pitch class (C=0..B=11) -> Camelot wheel number
-    private val MAJOR_CAMELOT = intArrayOf(8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1)
-    private val MINOR_CAMELOT = intArrayOf(5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10)
-
     fun getCachedProfile(uri: Uri?): TrackMixProfile? = uri?.let { cache.get(it.toString()) }
     fun getCachedBpm(uri: Uri?): Float? = getCachedProfile(uri)?.bpm
 
@@ -574,7 +545,8 @@ object AutomixBpmAnalyzer {
         withContext(QuietWork) {
             val key = uri.toString()
             app.dazzit.player.core.MixCueCache.load(context, uri, durationMs)?.let { cache.put(key, it); return@withContext it }
-            val profile = runCatching { estimateProfileFromAudio(context, uri, durationMs) }.getOrNull()
+            val job = coroutineContext[kotlinx.coroutines.Job]
+            val profile = runCatching { estimateProfileFromAudio(context, uri, durationMs) { job?.isActive != false } }.getOrNull()
                 ?.let { MixCueCache.withEdges(context, uri, it) }
             if (profile != null && profile.bpm in 60f..200f) {
                 cache.put(key, profile)
@@ -585,181 +557,168 @@ object AutomixBpmAnalyzer {
             }
         }
 
-    private fun estimateProfileFromAudio(context: Context, uri: Uri, durationMs: Long): TrackMixProfile? {
-        val extractor = MediaExtractor()
-        var codec: MediaCodec? = null
-        try {
-            extractor.setDataSource(context, uri, null)
-            val audioTrack = (0 until extractor.trackCount).firstOrNull { idx ->
-                extractor.getTrackFormat(idx).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: return null
-            extractor.selectTrack(audioTrack)
-            val format = extractor.getTrackFormat(audioTrack)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
-            val sr = format.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8_000)
-            val ch = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+    private fun estimateProfileFromAudio(
+        context: Context, uri: Uri, durationMs: Long, canContinue: () -> Boolean,
+    ): TrackMixProfile? {
+        val startMs = if (durationMs > 30_000L) (durationMs * 0.25).toLong() else 0L
+        // 10 ms energy hop -> 100 Hz onset envelope, collect up to 18 s (1800 hops)
+        val maxHops = 1_800
+        val energyEnv = FloatArray(maxHops)
+        var hopIdx = 0
+        var accEnergy = 0.0
+        var accFrames = 0
+        var totalSq = 0.0
+        var totalSamples = 0L
 
-            val startMs = if (durationMs > 30_000L) (durationMs * 0.25).toLong() else 0L
-            if (startMs > 0L) extractor.seekTo(startMs * 1000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        // Signed Goertzel recurrence carries phase across decoder blocks. Sum power
+        // across short windows so notes at different phases cannot cancel.
+        val chroma = DoubleArray(12)
+        val coeff = DoubleArray(24)
+        val prev = DoubleArray(24)
+        val older = DoubleArray(24)
+        var stride = 1
+        var rate = 0
+        var downsample = 0.0
 
-            codec = MediaCodec.createDecoderByType(mime).apply {
-                configure(format, null, null, 0)
-                start()
+        val ok = decodeAnalysisAudio(context, uri, startUs = startMs * 1000L, canContinue = canContinue) { pcm, frames, sr, ch ->
+            if (rate != sr) {
+                rate = sr
+                stride = (sr / 4000).coerceAtLeast(1)
+                for (bin in coeff.indices) {
+                    val hz = 130.8128 * 2.0.pow(bin / 12.0)
+                    coeff[bin] = 2 * cos(2 * PI * hz * stride / sr)
+                }
             }
-
-            // 10 ms energy hop -> 100 Hz onset envelope, collect up to 18 s (1800 hops)
-            val hopFrames = (sr / 100).coerceAtLeast(80)
-            val maxHops = 1_800
-            val energyEnv = FloatArray(maxHops)
-            var hopIdx = 0
-            var accEnergy = 0.0
-            var accFrames = 0
-            var totalSq = 0.0
-            var totalSamples = 0L
-
-            // Lightweight Goertzel-style 12-pitch-class chroma across octaves 3 & 4 (subsampled every 4th hop)
-            val chroma = DoubleArray(12)
-            val pitchFreqs = DoubleArray(12) { pc -> 130.8128 * 2.0.pow(pc / 12.0) } // C3..B3
-
-            val info = MediaCodec.BufferInfo()
-            var inputDone = false
-            var loops = 0
-            while (hopIdx < maxHops && loops < 1_600) {
-                loops++
-                if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(5_000)
-                    if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx)!!
-                        val n = extractor.readSampleData(inBuf, 0)
-                        if (n < 0) {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        } else {
-                            codec.queueInputBuffer(inIdx, 0, n, extractor.sampleTime, 0)
-                            extractor.advance()
-                        }
+            val hopFrames = sr / 100
+            for (f in 0 until frames) {
+                if (hopIdx >= maxHops) break
+                val s = if (ch == 1) pcm[f] else (pcm[f * ch] + pcm[f * ch + 1]) * 0.5f
+                val sq = (s * s).toDouble()
+                accEnergy += sq
+                totalSq += sq
+                totalSamples++
+                downsample += s
+                if (totalSamples % stride == 0L) {
+                    for (bin in coeff.indices) {
+                        val next = downsample / stride + coeff[bin] * prev[bin] - older[bin]
+                        older[bin] = prev[bin]
+                        prev[bin] = next
                     }
+                    downsample = 0.0
                 }
-                val outIdx = codec.dequeueOutputBuffer(info, 5_000)
-                if (outIdx >= 0) {
-                    val outBuf = codec.getOutputBuffer(outIdx)
-                    if (outBuf != null && info.size > 0) {
-                        outBuf.position(info.offset)
-                        outBuf.limit(info.offset + info.size)
-                        val enc = if (codec.outputFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                            codec.outputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                        } else AndroidFormat.ENCODING_PCM_16BIT
-                        outBuf.order(ByteOrder.LITTLE_ENDIAN)
-                        val frames = when (enc) {
-                            AndroidFormat.ENCODING_PCM_FLOAT -> info.size / (4 * ch)
-                            else -> info.size / (2 * ch)
-                        }
-                        for (f in 0 until frames) {
-                            val s = when (enc) {
-                                AndroidFormat.ENCODING_PCM_FLOAT -> outBuf.getFloat(info.offset + f * ch * 4)
-                                else -> outBuf.getShort(info.offset + f * ch * 2) / 32768f
-                            }
-                            val sq = (s * s).toDouble()
-                            accEnergy += sq
-                            totalSq += sq
-                            totalSamples++
-                            // Accumulate DFT projection for chroma on sparse samples (every 16th frame)
-                            if ((f and 15) == 0 && (hopIdx and 3) == 0) {
-                                val t = (totalSamples.toDouble() / sr)
-                                val w = 2.0 * PI * t
-                                val sd = s.toDouble()
-                                for (pc in 0 until 12) {
-                                    chroma[pc] += abs(sd * cos(w * pitchFreqs[pc])) +
-                                        abs(sd * cos(w * pitchFreqs[pc] * 2.0))
-                                }
-                            }
-                            accFrames++
-                            if (accFrames >= hopFrames) {
-                                if (hopIdx < maxHops) {
-                                    energyEnv[hopIdx++] = sqrt(accEnergy / accFrames).toFloat()
-                                }
-                                accEnergy = 0.0
-                                accFrames = 0
-                            }
-                        }
+                accFrames++
+                if (accFrames >= hopFrames) {
+                    if (hopIdx < maxHops) {
+                        energyEnv[hopIdx++] = sqrt(accEnergy / accFrames).toFloat()
                     }
-                    codec.releaseOutputBuffer(outIdx, false)
-                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                    if (hopIdx % 30 == 0) {
+                        for (bin in coeff.indices) {
+                            val x = prev[bin]
+                            val y = older[bin]
+                            chroma[bin % 12] += (x * x + y * y - coeff[bin] * x * y).coerceAtLeast(0.0)
+                        }
+                        prev.fill(0.0)
+                        older.fill(0.0)
+                    }
+                    accEnergy = 0.0
+                    accFrames = 0
                 }
             }
-            if (hopIdx < 300) return null
-
-            val rms = sqrt((totalSq / totalSamples.coerceAtLeast(1)).coerceAtLeast(1e-8))
-            val rmsDb = (20.0 * log10(rms)).toFloat().coerceIn(-36f, 0f)
-
-            val flux = FloatArray(hopIdx)
-            for (i in 1 until hopIdx) {
-                val d = energyEnv[i] - energyEnv[i - 1]
-                if (d > 0f) flux[i] = d
-            }
-
-            val minLag = 33
-            val maxLag = 86
-            var bestLag = 50
-            var bestScore = -1.0
-            for (lag in minLag..maxLag) {
-                var sum = 0.0
-                val count = hopIdx - lag
-                var i = 0
-                while (i < count) {
-                    sum += flux[i] * flux[i + lag]
-                    i++
-                }
-                val norm = sum / count.coerceAtLeast(1)
-                val bpm = 6_000f / lag
-                val prior = 1.0 + 0.12 * kotlin.math.exp(-((bpm - 122f) * (bpm - 122f)) / (2f * 36f * 36f))
-                val score = norm * prior
-                if (score > bestScore) {
-                    bestScore = score
-                    bestLag = lag
-                }
-            }
-            var bpm = 6_000f / bestLag
-            while (bpm < 80f) bpm *= 2f
-            while (bpm > 168f) bpm *= 0.5f
-            val roundedBpm = kotlin.math.round(bpm * 10f) / 10f
-
-            // Estimate downbeat / Beat-1 phase offset modulo beat period (10 ms hops)
-            val beatPeriodHops = (6_000f / roundedBpm).toInt().coerceIn(25, 100)
-            var bestPhase = 0
-            var bestPhaseEnergy = -1.0
-            for (phase in 0 until beatPeriodHops) {
-                var e = 0.0
-                var k = phase
-                while (k < hopIdx) {
-                    e += flux[k]
-                    k += beatPeriodHops
-                }
-                if (e > bestPhaseEnergy) {
-                    bestPhaseEnergy = e
-                    bestPhase = phase
-                }
-            }
-            val firstBeatOffsetMs = bestPhase * 10L
-
-            val detectedKey = detectCamelotKey(chroma)
-            return TrackMixProfile(
-                bpm = roundedBpm,
-                key = detectedKey,
-                rmsDb = rmsDb,
-                firstBeatOffsetMs = firstBeatOffsetMs,
-            )
-        } finally {
-            runCatching { codec?.stop(); codec?.release() }
-            runCatching { extractor.release() }
+            hopIdx < maxHops
         }
+        if (!canContinue() || (!ok && hopIdx < maxHops)) return null
+        if (hopIdx < 300) return null
+
+        val rms = sqrt((totalSq / totalSamples.coerceAtLeast(1)).coerceAtLeast(1e-8))
+        val rmsDb = (20.0 * log10(rms)).toFloat().coerceIn(-36f, 0f)
+
+        val flux = FloatArray(hopIdx)
+        for (i in 1 until hopIdx) {
+            val d = energyEnv[i] - energyEnv[i - 1]
+            if (d > 0f) flux[i] = d
+        }
+
+        val minLag = 33
+        val maxLag = 86
+        var bestLag = 50
+        var bestScore = -1.0
+        for (lag in minLag..maxLag) {
+            var sum = 0.0
+            val count = hopIdx - lag
+            var i = 0
+            while (i < count) {
+                sum += flux[i] * flux[i + lag]
+                i++
+            }
+            val norm = sum / count.coerceAtLeast(1)
+            val bpm = 6_000f / lag
+            val prior = 1.0 + 0.12 * kotlin.math.exp(-((bpm - 122f) * (bpm - 122f)) / (2f * 36f * 36f))
+            val score = norm * prior
+            if (score > bestScore) {
+                bestScore = score
+                bestLag = lag
+            }
+        }
+        var bpm = 6_000f / bestLag
+        while (bpm < 80f) bpm *= 2f
+        while (bpm > 168f) bpm *= 0.5f
+        val roundedBpm = kotlin.math.round(bpm * 10f) / 10f
+
+        // Estimate downbeat / Beat-1 phase offset modulo beat period (10 ms hops)
+        val beatPeriodHops = (6_000f / roundedBpm).toInt().coerceIn(25, 100)
+        var bestPhase = 0
+        var bestPhaseEnergy = -1.0
+        for (phase in 0 until beatPeriodHops) {
+            var e = 0.0
+            var k = phase
+            while (k < hopIdx) {
+                e += flux[k]
+                k += beatPeriodHops
+            }
+            if (e > bestPhaseEnergy) {
+                bestPhaseEnergy = e
+                bestPhase = phase
+            }
+        }
+        val firstBeatOffsetMs = (startMs + bestPhase * 10L) % (beatPeriodHops * 10L)
+        val power = flux.sumOf { (it * it).toDouble() } / hopIdx
+        val confidence = (bestScore / power.coerceAtLeast(1e-10)).toFloat().coerceIn(0f, 1f)
+
+        val (detectedKey, keyConfidence) = MixKeyDetector.detect(chroma)
+        return TrackMixProfile(
+            bpm = roundedBpm,
+            key = detectedKey,
+            keyConfidence = keyConfidence,
+            bpmConfidence = confidence,
+            rmsDb = rmsDb,
+            firstBeatOffsetMs = firstBeatOffsetMs,
+        )
+    }
+}
+
+/** Compare centered, unit-length templates so the higher mean of the minor profile
+ * cannot turn flat/noisy audio into a confident minor-key match. */
+internal object MixKeyDetector {
+    private fun normalized(values: FloatArray): FloatArray {
+        val mean = values.average().toFloat()
+        val length = sqrt(values.sumOf { val v = (it - mean).toDouble(); v * v }).toFloat()
+        if (length < 1e-6f) return FloatArray(values.size)
+        return FloatArray(values.size) { (values[it] - mean) / length }
     }
 
-    private fun detectCamelotKey(chroma: DoubleArray): CamelotKey? {
+    // Krumhansl-Schmuckler major & minor pitch-class profiles (public music-theory constants)
+    private val MAJOR_PROFILE = normalized(floatArrayOf(6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f))
+    private val MINOR_PROFILE = normalized(floatArrayOf(6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f))
+    // Pitch class (C=0..B=11) -> Camelot wheel number
+    private val MAJOR_CAMELOT = intArrayOf(8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1)
+    private val MINOR_CAMELOT = intArrayOf(5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10)
+
+    fun detect(chroma: DoubleArray): Pair<CamelotKey?, Float> {
         val sum = chroma.sum()
-        if (sum <= 1e-6) return null
-        val norm = FloatArray(12) { (chroma[it] / sum).toFloat() }
+        if (!sum.isFinite() || sum <= 1e-6) return null to 0f
+        val norm = normalized(FloatArray(12) { (chroma[it] / sum).toFloat() })
         var bestScore = Float.NEGATIVE_INFINITY
+        var runnerUp = Float.NEGATIVE_INFINITY
         var bestKey: CamelotKey? = null
         for (root in 0 until 12) {
             var maj = 0f
@@ -769,15 +728,17 @@ object AutomixBpmAnalyzer {
                 maj += c * MAJOR_PROFILE[i]
                 min += c * MINOR_PROFILE[i]
             }
-            if (maj > bestScore) {
-                bestScore = maj
-                bestKey = CamelotKey(MAJOR_CAMELOT[root], 'B')
-            }
-            if (min > bestScore) {
-                bestScore = min
-                bestKey = CamelotKey(MINOR_CAMELOT[root], 'A')
+            for (minor in 0..1) {
+                val score = if (minor == 1) min else maj
+                if (score > bestScore) {
+                    runnerUp = bestScore
+                    bestScore = score
+                    bestKey = if (minor == 1) CamelotKey(MINOR_CAMELOT[root], 'A')
+                        else CamelotKey(MAJOR_CAMELOT[root], 'B')
+                } else runnerUp = maxOf(runnerUp, score)
             }
         }
-        return bestKey
+        if (bestScore <= 0.2f || bestScore - runnerUp <= 1e-5f) return null to 0f
+        return bestKey to ((bestScore - runnerUp) * 4f).coerceIn(0f, 1f)
     }
 }

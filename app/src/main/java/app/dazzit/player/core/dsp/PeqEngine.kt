@@ -149,59 +149,61 @@ object PeqEngine {
         }
     }
 
-    fun changesAudio(preset: PeqPreset): Boolean {
-        if (preset.preampDb != 0.0f) return true
-        return preset.bands.any { b ->
-            b.enabled && (
-                b.gainDb != 0.0f ||
-                    (b.kind != FilterKind.PEAKING && b.kind != FilterKind.LOW_SHELF && b.kind != FilterKind.HIGH_SHELF)
-                )
-        }
-    }
+    fun changesAudio(preset: PeqPreset): Boolean = !preset.isFlat()
 
-    private fun designed(preset: PeqPreset, fs: Double): List<Biquad> =
-        preset.bands
-            .asSequence()
-            .filter { it.enabled }
-            .mapNotNull { b ->
-                Biquad.design(
-                    kind = b.kind,
-                    fs = fs,
-                    f0 = b.freqHz.toDouble(),
-                    gainDb = b.gainDb.toDouble(),
-                    q = b.q.toDouble(),
-                )
-            }
-            .toList()
+    fun responseDb(preset: PeqPreset, sampleRate: Int, freqHz: Float): Float =
+        responseDbForChannel(preset, sampleRate, 0, freqHz)
 
-    fun responseDb(preset: PeqPreset, sampleRate: Int, freqHz: Float): Float {
-        val fs = sampleRate.toDouble()
-        var total = preset.preampDb.toDouble()
-        for (f in designed(preset, fs)) {
-            total += f.responseDb(fs, freqHz.toDouble())
+    fun responseDbForChannel(preset: PeqPreset, sampleRate: Int, channel: Int, freqHz: Float): Float =
+        Response(preset, sampleRate).responseDbForChannel(channel, freqHz)
+
+    /** Design once for an entire graph or PCM stream. Only filter memory is mutable, in PeqProcessor. */
+    class Response(preset: PeqPreset, sampleRate: Int) {
+        private val fs = sampleRate.toDouble()
+        private val left = design(preset.bands)
+        private val right = if (preset.dualChannel) design(preset.rightBands) else left
+        private val preamp = preset.preampDb
+        private val leftTrim = preset.trimForChannel(0)
+        private val rightTrim = preset.trimForChannel(1)
+
+        private fun design(bands: List<PeqBand>): Array<Biquad> = bands.mapNotNull { b ->
+            if (!b.enabled) null else Biquad.design(
+                b.kind, fs, b.freqHz.toDouble(), b.gainDb.toDouble(), b.q.toDouble(),
+            )
+        }.toTypedArray()
+
+        internal fun filters(channel: Int) = if (channel == 1) right else left
+
+        internal fun gainDb(channel: Int) = preamp + when (channel) {
+            0 -> leftTrim
+            1 -> rightTrim
+            else -> 0f
         }
-        return total.toFloat()
+
+        fun responseDbForChannel(channel: Int, freqHz: Float): Float {
+            var total = gainDb(channel).toDouble()
+            for (filter in filters(channel)) total += filter.responseDb(fs, freqHz.toDouble())
+            return total.toFloat()
+        }
     }
 
     fun recommendedPreampDb(preset: PeqPreset, sampleRate: Int): Float {
-        val fs = sampleRate.toDouble()
-        val filters = designed(preset, fs)
-        val top = fs * 0.5
-        var peak = 0.0
-        fun measure(f: Double) {
-            var sum = 0.0
-            for (b in filters) {
-                sum += b.responseDb(fs, f)
+        val response = Response(preset.copy(preampDb = 0f), sampleRate)
+        val top = sampleRate * 0.5
+        var peak = 0f
+        for (channel in 0..1) {
+            if (channel == 1 && !preset.dualChannel && preset.trimForChannel(0) == preset.trimForChannel(1)) break
+            fun measure(f: Float) {
+                peak = maxOf(peak, response.responseDbForChannel(channel, f))
             }
-            if (sum > peak) peak = sum
+            measure(0f)
+            for (i in 0..480) measure(top.pow(i.toDouble() / 480.0).toFloat())
+            // High-Q boosts can lie entirely between two points of the logarithmic sweep.
+            for (band in preset.bandsForChannel(channel)) {
+                if (band.enabled && band.freqHz < top) measure(band.freqHz)
+            }
         }
-        measure(0.0)
-        for (i in 0..480) measure(top.pow(i.toDouble() / 480.0))
-        // High-Q boosts can lie entirely between two points of the logarithmic sweep.
-        for (band in preset.bands) {
-            if (band.enabled && band.freqHz < top) measure(band.freqHz.toDouble())
-        }
-        return (-peak).toFloat()
+        return -peak
     }
 
     /**
@@ -230,36 +232,33 @@ class PeqProcessor(
     sampleRate: Int,
     channels: Int,
 ) {
-    private val filters: List<Biquad> = preset.bands
-        .filter { it.enabled }
-        .mapNotNull { b ->
-            Biquad.design(
-                kind = b.kind,
-                fs = sampleRate.toDouble(),
-                f0 = b.freqHz.toDouble(),
-                gainDb = b.gainDb.toDouble(),
-                q = b.q.toDouble(),
-            )
-        }
-    private val channelCount: Int = channels.coerceAtLeast(1)
-    private val states: Array<Array<BiquadState>> =
-        Array(channelCount) { Array(filters.size) { BiquadState() } }
-    private val preamp: Float = 10.0f.pow(preset.preampDb / 20.0f)
+    private val channelCount = channels.coerceAtLeast(1)
+    private val response = PeqEngine.Response(preset, sampleRate)
+    private val gains = FloatArray(channelCount) { 10f.pow(response.gainDb(it) / 20f) }
+    private val states = Array(channelCount) { ch ->
+        Array(response.filters(ch).size) { BiquadState() }
+    }
+
+    fun responseDbForChannel(channel: Int, freqHz: Float) = response.responseDbForChannel(channel, freqHz)
 
     fun processInterleaved(samples: FloatArray, sampleCount: Int = samples.size) {
         val usable = sampleCount - (sampleCount % channelCount)
-        var i = 0
-        while (i < usable) {
-            for (ch in 0 until channelCount) {
-                var x = samples[i + ch] * preamp
-                val chStates = states[ch]
-                for (fIdx in filters.indices) {
-                    x = chStates[fIdx].process(filters[fIdx], x)
+        for (ch in 0 until channelCount) {
+            val gain = gains[ch]
+            if (gain != 1f) {
+                var i = ch
+                while (i < usable) {
+                    samples[i] *= gain
+                    i += channelCount
                 }
-                samples[i + ch] = softLimitSample(x)
             }
-            i += channelCount
+            val filters = response.filters(ch)
+            val chStates = states[ch]
+            for (fIdx in filters.indices) {
+                chStates[fIdx].processRun(filters[fIdx], samples, ch, usable, channelCount)
+            }
         }
+        for (i in 0 until usable) samples[i] = softLimitSample(samples[i])
     }
 
     companion object {

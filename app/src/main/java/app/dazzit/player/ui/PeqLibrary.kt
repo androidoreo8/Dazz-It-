@@ -49,9 +49,7 @@ class PeqLibrary internal constructor(
     }.getOrNull()
 
     internal fun updateCurrent(enabled: Boolean, preset: PeqPreset) {
-        if (prefs.contains("current")) {
-            prefs.edit().putBoolean("enabled", enabled).putString("current", PeqProfiles.toJson(preset)).apply()
-        }
+        prefs.edit().putBoolean("enabled", enabled).putString("current", PeqProfiles.toJson(preset)).apply()
     }
 
     internal suspend fun restore(snapshot: BackupEqualizerSnapshot): PeqPreset {
@@ -96,10 +94,9 @@ class PeqLibrary internal constructor(
     fun save(preset: PeqPreset): Boolean {
         val name = preset.name.trim()
         if (name.isEmpty()) return false
-        val copy = preset.copy(name = name, bands = preset.bands.toList())
-        val json = runCatching {
-            PeqProfiles.toJson(copy).also { PeqProfiles.parse(name, it) }
-        }.getOrNull() ?: return false
+        val json = runCatching { PeqProfiles.toJson(preset.copy(name = name)) }.getOrNull() ?: return false
+        // Use the same validated, detached snapshot for activation and on-disk storage.
+        val copy = runCatching { PeqProfiles.parse(name, json) }.getOrNull() ?: return false
         prefs.edit().putString(PROFILE + name, json).apply()
         saved[name] = copy
         entries.value = sortedProfiles()

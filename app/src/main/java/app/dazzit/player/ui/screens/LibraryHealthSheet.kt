@@ -7,6 +7,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,7 +18,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -74,13 +78,16 @@ internal fun LibraryHealthSheet(vm: DazzitViewModel, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthSession, online: Boolean) {
     val colors = rememberHigColors()
     val editTags = LocalPlayerExtraActions.current.onEditTags
     val side = Modifier.padding(horizontal = HigSpacing.x2)
+    val listState = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxWidth().navigationBarsPadding().testTag("library_health_sheet"),
+        Modifier.fillMaxWidth().dapScroll(listState).navigationBarsPadding().testTag("library_health_sheet"),
+        state = listState,
         contentPadding = PaddingValues(vertical = HigSpacing.x2),
     ) {
         item(key = "top") {
@@ -99,7 +106,10 @@ private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthS
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library_health_message"),
                 )
                 if (state.busy && state.total > 0) HigProgressBar(state.done.toFloat() / state.total)
-                Row(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                    verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                ) {
                     if (state.scanning || state.searching) {
                         HigButton("Stop", session::stop, Modifier.testTag("library_health_stop"), HigButtonStyle.Gray)
                     } else {

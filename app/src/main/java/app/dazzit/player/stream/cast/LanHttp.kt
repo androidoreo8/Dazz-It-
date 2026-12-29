@@ -21,17 +21,19 @@ internal object LanHttp {
 
     class Reply(val status: Int, val body: String)
 
-    fun isLocalAddress(address: InetAddress): Boolean {
-        if (address.isSiteLocalAddress || address.isLinkLocalAddress || address.isLoopbackAddress) return true
-        val bytes = address.address
-        // IPv6 unique local, fc00::/7.
-        return bytes.size == 16 && (bytes[0].toInt() and 0xFE) == 0xFC
-    }
+    fun isLocalAddress(address: InetAddress): Boolean =
+        app.dazzit.player.stream.isLocalInetAddress(address)
 
-    fun get(url: URL, timeoutMs: Int = 4_000): Reply = request(url, "GET", emptyMap(), null, timeoutMs)
+    fun get(url: URL, timeoutMs: Int = 4_000, maxBody: Int = MAX_BODY): Reply =
+        request(url, "GET", emptyMap(), null, timeoutMs, maxBody)
 
-    fun post(url: URL, headers: Map<String, String>, body: ByteArray, timeoutMs: Int = 6_000): Reply =
-        request(url, "POST", headers, body, timeoutMs)
+    fun post(
+        url: URL,
+        headers: Map<String, String>,
+        body: ByteArray,
+        timeoutMs: Int = 6_000,
+        maxBody: Int = MAX_BODY,
+    ): Reply = request(url, "POST", headers, body, timeoutMs, maxBody)
 
     private fun request(
         url: URL,
@@ -39,6 +41,7 @@ internal object LanHttp {
         headers: Map<String, String>,
         body: ByteArray?,
         timeoutMs: Int,
+        maxBody: Int = MAX_BODY,
     ): Reply {
         if (!url.protocol.equals("http", ignoreCase = true)) throw IOException("Not a plain HTTP device")
         val host = url.host.removePrefix("[").removeSuffix("]")
@@ -53,7 +56,7 @@ internal object LanHttp {
                 if (body != null) write(body)
                 flush()
             }
-            return readReply(BufferedInputStream(socket.getInputStream()))
+            return readReply(BufferedInputStream(socket.getInputStream()), maxBody)
         }
     }
 
@@ -115,7 +118,7 @@ internal object LanHttp {
         return head.toString().toByteArray(Charsets.ISO_8859_1)
     }
 
-    fun readReply(input: InputStream): Reply {
+    fun readReply(input: InputStream, maxBody: Int = MAX_BODY): Reply {
         val status = readLine(input).split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException("Bad reply")
         var length: Int? = null
         var chunked = false
@@ -130,9 +133,9 @@ internal object LanHttp {
             if (name.equals("Transfer-Encoding", true)) chunked = value.contains("chunked", true)
         }
         val body = when {
-            chunked -> readChunked(input)
-            length != null -> readExactly(input, length)
-            else -> readToEnd(input)
+            chunked -> readChunked(input, maxBody)
+            length != null -> readExactly(input, length, maxBody)
+            else -> readToEnd(input, maxBody)
         }
         return Reply(status, body.toString(Charsets.UTF_8))
     }
@@ -152,8 +155,8 @@ internal object LanHttp {
         return line.toString("ISO-8859-1")
     }
 
-    private fun readExactly(input: InputStream, length: Int): ByteArray {
-        if (length < 0 || length > MAX_BODY) throw IOException("Reply too large")
+    private fun readExactly(input: InputStream, length: Int, maxBody: Int): ByteArray {
+        if (length < 0 || length > maxBody) throw IOException("Reply too large")
         val bytes = ByteArray(length)
         var filled = 0
         while (filled < length) {
@@ -164,26 +167,26 @@ internal object LanHttp {
         return bytes
     }
 
-    private fun readChunked(input: InputStream): ByteArray {
+    private fun readChunked(input: InputStream, maxBody: Int): ByteArray {
         val out = ByteArrayOutputStream()
         while (true) {
             val size = readLine(input).substringBefore(';').trim().toIntOrNull(16)
                 ?: throw IOException("Bad chunk")
             if (size == 0) return out.toByteArray()
-            if (size < 0 || size > MAX_BODY - out.size()) throw IOException("Reply too large")
-            out.write(readExactly(input, size))
+            if (size < 0 || size > maxBody - out.size()) throw IOException("Reply too large")
+            out.write(readExactly(input, size, maxBody))
             readLine(input)
         }
     }
 
-    private fun readToEnd(input: InputStream): ByteArray {
+    private fun readToEnd(input: InputStream, maxBody: Int): ByteArray {
         val out = ByteArrayOutputStream()
         val buffer = ByteArray(8 * 1024)
         while (true) {
             val count = input.read(buffer)
             if (count == -1) return out.toByteArray()
             out.write(buffer, 0, count)
-            if (out.size() > MAX_BODY) throw IOException("Reply too large")
+            if (out.size() > maxBody) throw IOException("Reply too large")
         }
     }
 }

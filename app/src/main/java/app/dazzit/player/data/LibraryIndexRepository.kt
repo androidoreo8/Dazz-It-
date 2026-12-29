@@ -9,10 +9,16 @@ import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
+import kotlinx.serialization.json.encodeToStream
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 @Serializable
 data class LibraryFolderEntry(
@@ -140,6 +146,25 @@ data class LibraryIndexState(
 
 internal const val LEGACY_TONE_ID = "ref-tone-96"
 
+private fun PersistedLibraryTrack.isKept() = !isReferenceTone && id != LEGACY_TONE_ID && !uriString.isNullOrBlank()
+
+/** Called under the index mutex. Never truncate a live index, even when the final move fails. */
+internal fun replaceIndex(target: File, write: (FileOutputStream) -> Unit) {
+    val tmp = File(target.path + ".tmp")
+    try {
+        FileOutputStream(tmp).use { out ->
+            write(out)
+            out.flush()
+            out.fd.sync()
+        }
+        Files.move(tmp.toPath(), target.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+    } finally {
+        tmp.delete()
+    }
+}
+
+/** Reads and writes straight through the file, so a large library is never also held as one long text. */
+@OptIn(ExperimentalSerializationApi::class)
 class LibraryIndexRepository(private val context: Context) {
 
     private val json = Json {
@@ -156,10 +181,16 @@ class LibraryIndexRepository(private val context: Context) {
     private fun readFromFile(file: File): LibraryIndexState? {
         if (!file.exists() || file.length() == 0L) return null
         return runCatching {
-            val saved = json.decodeFromString<LibraryIndexState>(file.readText())
-            val tracks = saved.tracks.filterNot { it.isReferenceTone || it.id == LEGACY_TONE_ID || it.uriString.isNullOrBlank() }
-            saved.copy(tracks = tracks)
+            val saved = file.inputStream().use { json.decodeFromStream<LibraryIndexState>(it) }
+            saved.copy(tracks = saved.tracks.filter { it.isKept() })
         }.getOrNull()
+    }
+
+    /** Whether the saved index is readable and has songs. A file this app just wrote or read needs no second look. */
+    private fun hasSavedTracks(): Boolean {
+        val known = knownGood
+        return (known != null && known == FileStamp.of(indexFile)) ||
+            readFromFile(indexFile)?.tracks?.isNotEmpty() == true
     }
 
     suspend fun load(): LibraryIndexState = withContext(Dispatchers.IO) {
@@ -167,10 +198,14 @@ class LibraryIndexRepository(private val context: Context) {
             // Only restore .bak when primary is missing/empty/corrupt JSON, so an intentional
             // empty index (user cleared all folders) is respected.
             val primary = readFromFile(indexFile)
-            if (primary != null) return@withLock primary
+            if (primary != null) {
+                knownGood = FileStamp.of(indexFile).takeIf { primary.tracks.isNotEmpty() }
+                return@withLock primary
+            }
+            knownGood = null
             val backup = readFromFile(backupFile)
             if (backup != null) {
-                runCatching { backupFile.copyTo(indexFile, overwrite = true) }
+                runCatching { replaceIndex(indexFile) { out -> backupFile.inputStream().use { it.copyTo(out) } } }
                 return@withLock backup
             }
             LibraryIndexState()
@@ -179,37 +214,29 @@ class LibraryIndexRepository(private val context: Context) {
 
     suspend fun save(state: LibraryIndexState) = withContext(Dispatchers.IO) {
         sharedIndexMutex.withLock {
-            try {
-                val encoded = json.encodeToString(state).toByteArray(Charsets.UTF_8)
-                val tmp = File(context.filesDir, "library_index.json.tmp")
-                java.io.FileOutputStream(tmp).use { out ->
-                    out.write(encoded)
-                    out.flush()
-                    out.fd.sync()
-                }
+            replaceIndex(indexFile) { out ->
+                json.encodeToStream(state, out)
                 // Preserve a valid non-empty previous index as .bak before swapping.
                 // Never overwrite a non-empty backup with an empty-tracks index.
-                val previous = readFromFile(indexFile)
-                if (previous != null && previous.tracks.isNotEmpty()) {
-                    runCatching { indexFile.copyTo(backupFile, overwrite = true) }
+                if (hasSavedTracks()) {
+                    replaceIndex(backupFile) { backup -> indexFile.inputStream().use { it.copyTo(backup) } }
                 }
-                if (!tmp.renameTo(indexFile)) {
-                    java.io.FileOutputStream(indexFile).use { out ->
-                        out.write(encoded)
-                        out.flush()
-                        out.fd.sync()
-                    }
-                    tmp.delete()
-                }
-            } catch (e: Exception) {
-                runCatching { File(context.filesDir, "library_index.json.tmp").delete() }
-                throw e
             }
+            knownGood = FileStamp.of(indexFile).takeIf { state.tracks.any { track -> track.isKept() } }
         }
     }
 
     companion object {
         private val sharedIndexMutex = kotlinx.coroutines.sync.Mutex()
+
+        /** Only used while holding [sharedIndexMutex]. */
+        private var knownGood: FileStamp? = null
+    }
+}
+
+private data class FileStamp(val path: String, val length: Long, val modifiedMs: Long) {
+    companion object {
+        fun of(file: File) = FileStamp(file.path, file.length(), file.lastModified())
     }
 }
 

@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.hig.cardVeil
 import android.Manifest
@@ -157,6 +158,14 @@ import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.dap.DapControls
+import app.dazzit.player.dap.DapWindow
+import app.dazzit.player.dap.DapRadialQuickMenuBus
+import app.dazzit.player.dap.dapPrefs
+import app.dazzit.player.dap.enableF20
+import app.dazzit.player.dap.F20
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.Action as DapAction
 import app.dazzit.player.dap.dapPlayback
 import app.dazzit.player.dap.DapApps
@@ -229,8 +238,16 @@ data class ModuleDetailsRoute(val moduleId: String)
 
 class MainActivity : ComponentActivity() {
 
-    private val dapControls by lazy { DapControls(this) }
+    internal val dapControls by lazy { DapControls(this) }
+    internal val dapKeys = mutableStateOf(false)
+    internal val dapWindows = mutableMapOf<android.view.View, DapWindow>()
+    internal var mainDapWindow: DapWindow? = null
     private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
+
+    internal fun openDapApps() {
+        DapRadialQuickMenuBus.dismiss()
+        showDapApps.value = true
+    }
 
     /** While a speaker is playing, the volume keys belong to it. */
     private fun speakerVolumeKey(event: android.view.KeyEvent): Boolean {
@@ -239,7 +256,7 @@ class MainActivity : ComponentActivity() {
             android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -4
             else -> return false
         }
-        if (dapControls.isNavMode() || !player.cast.active) return false
+        if (!player.cast.active) return false
         if (player.cast.state.value.volume == null) return false
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             player.cast.adjustVolume(step) { level ->
@@ -249,9 +266,74 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        AppPowerPolicy.interact()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_SCROLL) AppPowerPolicy.interact()
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        AppPowerPolicy.interact()
+        val surface = mainDapWindow
+        // Without DAP keys the volume keys work even before the first page is ready.
+        val handled = if (surface != null && hasWindowFocus()) routeDap(surface, event) else volumeKey(event)
+        return handled || super.dispatchKeyEvent(event)
+    }
+
+    /** Reverse steps back. On a top page it goes to the tab bar, then leaves unless this is Home. */
+    private fun dapBack(surface: DapWindow) {
+        if (dapControls.enabled() && !onBackPressedDispatcher.hasEnabledCallbacks()) {
+            if (surface.toLast()) return
+            val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+            if (home == packageName) return
+        }
+        onBackPressedDispatcher.onBackPressed()
+    }
+
+    internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
+        if (dapControls.dispatch(event, surface.menu, { key ->
+                dapKeys.value = true
+                // The first press only shows where focus is.
+                if (surface.enter()) surface.forward(key) else true
+            }) { action ->
+                when (action) {
+                    DapAction.BACK, DapAction.SELECT, DapAction.EARLIER, DapAction.LATER -> {
+                        dapKeys.value = true
+                        surface.navigate(action) { dapBack(surface) }
+                        surface.view.invalidate()
+                    }
+                    DapAction.RADIAL_MENU -> {
+                        dapKeys.value = true
+                        if (surface.target?.invoke(action) != true) {
+                            DapRadialQuickMenuBus.toggle()
+                        }
+                    }
+                    DapAction.APPS -> {
+                        dapKeys.value = true
+                        openDapApps()
+                    }
+                    DapAction.SWITCH_MODE -> {
+                        dapKeys.value = dapControls.isNavMode()
+                        DapRadialQuickMenuBus.dismiss()
+                        if (dapKeys.value) surface.enter()
+                        surface.view.invalidate()
+                    }
+                    else -> player.dapPlayback(action)
+                }
+            }) return true
+        // The volume HUD is drawn in the main window, so dialogs keep the system one.
+        if (surface !== mainDapWindow) return dapControls.enabled() && speakerVolumeKey(event)
+        return volumeKey(event)
+    }
+
+    private fun volumeKey(event: android.view.KeyEvent): Boolean {
         if (speakerVolumeKey(event)) return true
-        if (!dapControls.isNavMode() &&
+        if (
             (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
             app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(this).customVolumeHudEnabled
@@ -270,15 +352,18 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
-        if (hasWindowFocus() && dapControls.dispatch(event, { super.dispatchKeyEvent(it) }) { action ->
-                when (action) {
-                    DapAction.BACK -> onBackPressedDispatcher.onBackPressed()
-                    DapAction.RADIAL_MENU -> app.dazzit.player.dap.DapRadialQuickMenuBus.toggle()
-                    DapAction.APPS -> showDapApps.value = true
-                    else -> player.dapPlayback(action)
-                }
-            }) return true
-        return super.dispatchKeyEvent(event)
+        return false
+    }
+
+    private fun handleHome(intent: Intent) {
+        if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
+        // An enabled Home alias is an opt-in, including upgrades from a previous build.
+        val alias = android.content.ComponentName(this, "app.dazzit.player.DapHome")
+        if (!dapControls.enabled() && !dapPrefs().contains(F20) && (packageManager.getComponentEnabledSetting(alias) ==
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                app.dazzit.player.dap.DapLauncherManager.isEnabled(this))) enableF20()
+        dapKeys.value = dapControls.enabled()
+        openDapApps()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -288,16 +373,24 @@ class MainActivity : ComponentActivity() {
 
     private val player by lazy { PlaybackOwner.player(application) }
 
-    private var stoppedAtMs = 0L
+    private var leavingForLock = false
     private var screenOffRegistered = false
 
     /** Puts the lockscreen player up when the screen is locked while Dazz It! is in front. */
     private val screenOffReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
+            val off = intent.action == Intent.ACTION_SCREEN_OFF
+            AppPowerPolicy.update { it.copy(screenInteractive = !off) }
+            if (!off) {
+                leavingForLock = false
+                return
+            }
+            if (AppPowerPolicy.state.value.lockscreenVisible || isFinishing || isDestroyed) return
             val state = player.uiState.value
             if (!state.settings.lockscreenPlayer || !state.isPlaying) return
             val inFront = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
-                android.os.SystemClock.elapsedRealtime() - stoppedAtMs < 2_000L
+                leavingForLock
+            leavingForLock = false
             if (!inFront) return
             runCatching {
                 startActivity(
@@ -318,22 +411,29 @@ class MainActivity : ComponentActivity() {
     private var freezeMonitor: java.util.concurrent.ScheduledFuture<*>? = null
     override fun onStart() {
         super.onStart()
+        leavingForLock = false
+        AppPowerPolicy.refreshScreen(this)
+        AppPowerPolicy.interact()
         freezeMonitor = app.dazzit.player.hardware.PlaybackDiagnosticsLog.watchForeground()
         player.setAppVisible(true)
     }
 
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        app.dazzit.player.ui.components.EmbeddedArtCache.trim(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            app.dazzit.player.hardware.LyricsRomanizer.releaseDictionary()
-        }
+    override fun onResume() {
+        super.onResume()
+        AppPowerPolicy.refreshScreen(this)
+    }
+
+    override fun onPause() {
+        player.flushListeningProgress()
+        super.onPause()
     }
 
     override fun onStop() {
         freezeMonitor?.cancel(false)
-        stoppedAtMs = android.os.SystemClock.elapsedRealtime()
-        if (!isChangingConfigurations) player.setAppVisible(false)
+        leavingForLock = !isChangingConfigurations &&
+            getSystemService(android.os.PowerManager::class.java)?.isInteractive == false
+        if (isChangingConfigurations) AppPowerPolicy.update { it.copy(appVisible = false) }
+        else player.setAppVisible(false)
         super.onStop()
     }
 
@@ -341,16 +441,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasCategory(Intent.CATEGORY_HOME) && hasWindowFocus()) showDapApps.value = true
+        handleHome(intent)
         setIntent(intent)
         widgetDestination.value = intent.getStringExtra(app.dazzit.player.widget.EXTRA_WIDGET_OPEN)
         player.muzoConnect.handle(intent.data)
         player.handleDiscordOAuthRedirect(intent.data)
         app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
-        player.setAppVisible(true)
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) player.setAppVisible(true)
     }
 
-    @OptIn(ExperimentalSharedTransitionApi::class)
+    @OptIn(ExperimentalSharedTransitionApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         if (Build.VERSION.SDK_INT >= 31) {
             runCatching {
@@ -377,10 +477,11 @@ class MainActivity : ComponentActivity() {
                 previousHandler?.uncaughtException(thread, throwable)
             }
         }
+        AppPowerPolicy.initialize(this)
         PlaybackOwner.attach()
         runCatching {
             androidx.core.content.ContextCompat.registerReceiver(
-                this, screenOffReceiver, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+                this, screenOffReceiver, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) },
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             screenOffRegistered = true
@@ -395,17 +496,22 @@ class MainActivity : ComponentActivity() {
             player.handleDiscordOAuthRedirect(data)
         }
         if (savedInstanceState == null) app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
+        if (savedInstanceState == null) intent?.let(::handleHome)
+        val firstState = player.uiState.value
         setContent {
+            app.dazzit.player.dap.BindDapWindow()
             val vm = player
-            val originalState by vm.uiState.collectAsStateWithLifecycle()
+            // The position moves many times a second. Only the open player and the mini player follow it.
+            val originalState by vm.screenState.collectAsStateWithLifecycle(firstState)
+            val songPosition = vm.songPosition.collectAsStateWithLifecycle(firstState.positionMs)
             val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
-            val uiState = if (!performance.value) originalState else originalState.copy(
-                settings = originalState.settings.copy(animationsEnabled = false,
-                    showArtworkWaveOverlay = false, lyricsCanvasBackdrop = false))
+            val uiState = remember(originalState, performance.value) { originalState.withPerformance(performance.value) }
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
-    var showOutputHubSheet by remember { mutableStateOf(false) }
+            var showDapQueue by remember { mutableStateOf(false) }
+            var showOutputHubSheet by remember { mutableStateOf(false) }
+            var showPreDazzSheet by remember { mutableStateOf(false) }
     LaunchedEffect(vm) {
         for (message in vm.receiverExits) {
             showOutputHubSheet = false
@@ -603,12 +709,30 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(widgetDestination.value) {
                 val destination = widgetDestination.value ?: return@LaunchedEffect
                 navController.currentBackStackEntryFlow.first()
-                if (destination == "recap") {
-                    isPlayerExpanded = false
-                    navController.navigate(DazzWazzItRoute) { launchSingleTop = true }
-                } else {
-                    LibraryCategory.entries.firstOrNull { "library:${it.name}" == destination }
-                        ?.let { handleViewLocalMetadata(it, "") }
+                when {
+                    destination == "recap" -> {
+                        isPlayerExpanded = false
+                        navController.navigate(DazzWazzItRoute) { launchSingleTop = true }
+                    }
+                    destination == "search" -> {
+                        isPlayerExpanded = false
+                        navController.navigate(ExploreSearchRoute()) { launchSingleTop = true }
+                    }
+                    destination.startsWith("find:") ->
+                        handleViewLocalMetadata(LibraryCategory.SONGS, destination.removePrefix("find:"))
+                    destination.startsWith("library:") -> {
+                        val parts = destination.split(":", limit = 3)
+                        val category = LibraryCategory.entries.firstOrNull { it.name == parts[1] }
+                        val item = parts.getOrNull(2)
+                        if (category != null && item == null) {
+                            handleViewLocalMetadata(category, "")
+                        } else if (category != null) {
+                            app.dazzit.player.ui.screens.LibraryOpenRequest.place.value =
+                                app.dazzit.player.ui.screens.LibraryPlace(category, item)
+                            isPlayerExpanded = false
+                            navigateTopLevel(PrimaryNavTab.LIBRARY)
+                        }
+                    }
                 }
                 widgetDestination.value = null
             }
@@ -808,7 +932,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 AttachFrameMetricsTelemetry(
-                    uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
+                    uiState.isStartupReady && uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
                 )
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val dest = backStackEntry?.destination
@@ -895,7 +1019,14 @@ class MainActivity : ComponentActivity() {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 app.dazzit.player.ui.components.ShortcutPlaylistSheetHost(uiState, vm)
                 SharedTransitionLayout {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                // Stop at the end instead of jumping to the top on a fast spin.
+                // Turning back from the first control still reaches the tab bar.
+                val wheelEdge = if (dapKeys.value) Modifier.focusProperties {
+                    onExit = {
+                        if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Next) cancelFocusChange()
+                    }
+                }.focusGroup() else Modifier
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().then(wheelEdge)) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,
@@ -903,6 +1034,11 @@ class MainActivity : ComponentActivity() {
                         label = "splashRevealAlpha",
                     )
 
+                    val playerSettled = remember { mutableStateOf(false) }
+                    val power = AppPowerPolicy.state.collectAsState()
+                    val playerCovers = remember {
+                        { !power.value.appVisible || !power.value.screenInteractive || (isPlayerExpanded && playerSettled.value) }
+                    }
                     val railSource = app.dazzit.player.ui.components.LocalRailBackdrop.current
                     val wallpaper = Modifier.fillMaxSize().then(
                         if (railSource != null) Modifier.higBlurSource(railSource) else Modifier
@@ -912,6 +1048,7 @@ class MainActivity : ComponentActivity() {
                             pageIndex = xmbPageIndex,
                             darkTheme = uiState.settings.darkTheme,
                             isPlaying = uiState.isPlaying,
+                            covered = playerCovers,
                             waveState = waveState,
                             xmbColorTheme = uiState.settings.xmbColorTheme,
                             xmbGradientVariant = uiState.settings.xmbGradientVariant,
@@ -1042,25 +1179,24 @@ class MainActivity : ComponentActivity() {
                                 isPlayerExpanded = false
                                 navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
                             },
+                            onOpenPreDazz = { showPreDazzSheet = true },
                         )
                     }
 
-                    val playerSettled = remember { mutableStateOf(false) }
-                    val playerCovers = remember { { isPlayerExpanded && playerSettled.value } }
                     CompositionLocalProvider(
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
                         LocalPopupHost provides androidx.compose.ui.platform.LocalView.current,
                         app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
+                        app.dazzit.player.ui.components.LocalSongPosition provides songPosition,
                         LocalPlayerExtraActions provides playerExtraActions,
+                        app.dazzit.player.ui.components.LocalNavPill provides app.dazzit.player.ui.components.rememberSharedNavPill(activeTopTab),
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
                             isExpanded = isPlayerExpanded,
                             activeSourceTab = activeTopTab,
                             playerUiStyle = uiState.settings.playerUiStyle,
                             morphProgressProvider = { playerArtworkMorphProgress },
-                            discAngleProvider = { paintDropletState.targetDiscAngleDeg },
-                            onDiscAngleChanged = { deg -> paintDropletState.targetDiscAngleDeg = deg },
                             transitionStyle = uiState.settings.miniplayerTransitionStyle,
                             paintDropletState = paintDropletState,
                             onMiniplayerArtworkBoundsChanged = { rect ->
@@ -1071,9 +1207,16 @@ class MainActivity : ComponentActivity() {
                             },
                         ),
                     ) {
+                    val deckFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    val wheel = dapKeys.value
+                    app.dazzit.player.dap.DapPlace(backStackEntry?.id to isPlayerExpanded, restore = !isPlayerExpanded)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            // Nothing behind an open player may take focus.
+                            .then(if (wheel) Modifier.focusProperties {
+                                onEnter = { if (isPlayerExpanded) cancelFocusChange() }
+                            }.focusGroup() else Modifier)
                             // Only the foreground player moves. Never scale the destination.
                             // A fully open player hides everything here, so the screen behind it costs nothing.
                             .graphicsLayer { alpha = if (playerCovers()) 0f else splashContentAlpha },
@@ -1132,8 +1275,8 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
-                            app.dazzit.player.ui.components.NowPlayingDeckHost(
-                                uiState = uiState,
+                            LiveState(vm, performance.value) { live -> app.dazzit.player.ui.components.NowPlayingDeckHost(
+                                uiState = live,
                                 vm = vm,
                                 onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
                                 onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
@@ -1149,7 +1292,7 @@ class MainActivity : ComponentActivity() {
                                 onNavigateProbe = { navController.navigate(ProbeRoute) },
                                 onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
                                 onViewLocalMetadata = handleViewLocalMetadata,
-                            )
+                            ) }
                         }
 
                         composable<LibraryRoute> {
@@ -1338,8 +1481,8 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) {
                                 vm.refreshStreamNetworkAndUsb()
                             }
-                            StreamReceiverScreen(
-                                uiState = uiState,
+                            LiveState(vm, performance.value) { live -> StreamReceiverScreen(
+                                uiState = live,
                                 onBack = { navController.popBackStack() },
                                 onStartReceiver = { vm.startStreamReceiver() },
                                 onStopReceiver = vm::stopStreamReceiver,
@@ -1357,7 +1500,7 @@ class MainActivity : ComponentActivity() {
                             onControlDacIt = vm::controlDacIt,
                             onSeekDacIt = vm::seekTo,
                                 onShowTransientStatus = vm::setTransientStatus,
-                            )
+                            ) }
                         }
 
                         composable<PlayerUiStudioRoute>(
@@ -1618,12 +1761,24 @@ class MainActivity : ComponentActivity() {
                         exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        LaunchedEffect(wheel, isPlayerExpanded) {
+                            // A deck can need a few frames before its buttons take focus.
+                            if (wheel && isPlayerExpanded) repeat(60) {
+                                if (deckFocus.requestFocus()) return@LaunchedEffect
+                                androidx.compose.runtime.withFrameNanos { }
+                            }
+                        }
                         // Keep the dragged position until the outgoing surface is disposed.
                         // Only an interrupted dismissal should pull the player back up.
                         val sheetDragOffsetY = remember { Animatable(0f) }
-                        LaunchedEffect(isPlayerExpanded) {
+                        val animateSheet = motion.enabled && !performance.value
+                        LaunchedEffect(isPlayerExpanded, animateSheet) {
                             if (isPlayerExpanded && sheetDragOffsetY.value != 0f) {
-                                sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                if (animateSheet) {
+                                    sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                } else {
+                                    sheetDragOffsetY.snapTo(0f)
+                                }
                             }
                         }
                         LaunchedEffect(transition) {
@@ -1658,22 +1813,29 @@ class MainActivity : ComponentActivity() {
                                 .graphicsLayer {
                                     translationY = sheetDragOffsetY.value
                                 }
+                                .then(if (wheel) Modifier.focusRequester(deckFocus).focusGroup() else Modifier)
                                 .then(sharedBoundsModifier)
                                 .clip(sheetShape)
-                                // Absorb any unconsumed taps/scrolls so users can never interact
-                                // with Home/Library/Settings behind any expanded player UI.
-                                .pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                                .changes
-                                                .forEach { it.consume() }
+                                // Absorb unconsumed touches only while expanded so users can touch
+                                // Home/Library/Settings immediately once dismissal begins.
+                                .then(
+                                    if (isPlayerExpanded) {
+                                        Modifier.pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                                        .changes
+                                                        .forEach { it.consume() }
+                                                }
+                                            }
                                         }
-                                    }
-                                },
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         ) {
                             val handleSheetDragDelta: (Float) -> Unit = { dy ->
-                                coroutineScope.launch {
+                                coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                     val candidate = sheetDragOffsetY.value + dy
                                     val next = if (candidate < 0f) {
                                         rubberBandPx(candidate, maxHeightPx * 0.28f, constant = 0.45f)
@@ -1689,21 +1851,29 @@ class MainActivity : ComponentActivity() {
                                     isPlayerExpanded = false
                                 } else {
                                     coroutineScope.launch {
-                                        sheetDragOffsetY.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = motion.momentumSpringSpec(),
-                                            initialVelocity = vy,
-                                        )
+                                        if (animateSheet) {
+                                            sheetDragOffsetY.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = motion.momentumSpringSpec(),
+                                                initialVelocity = vy,
+                                            )
+                                        } else {
+                                            sheetDragOffsetY.snapTo(0f)
+                                        }
                                     }
                                 }
                             }
                             val handleSheetDragCancel: () -> Unit = {
                                 coroutineScope.launch {
-                                    sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                    if (animateSheet) {
+                                        sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                    } else {
+                                        sheetDragOffsetY.snapTo(0f)
+                                    }
                                 }
                             }
-                            app.dazzit.player.ui.components.NowPlayingDeckHost(
-                                uiState = uiState,
+                            LiveState(vm, performance.value) { live -> app.dazzit.player.ui.components.NowPlayingDeckHost(
+                                uiState = live,
                                 vm = vm,
                                 onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
                                 onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
@@ -1734,7 +1904,7 @@ class MainActivity : ComponentActivity() {
                                 onSheetDragDelta = handleSheetDragDelta,
                                 onSheetDragEnd = handleSheetDragEnd,
                                 onSheetDragCancel = handleSheetDragCancel,
-                            )
+                            ) }
                         }
                     }
 
@@ -1933,14 +2103,40 @@ class MainActivity : ComponentActivity() {
                             .padding(end = 14.dp),
                     )
                     app.dazzit.player.dap.DapRadialQuickMenuOverlay(
-                        isNavMode = dapControls.isNavMode(),
+                        navigationMode = dapControls::isNavMode,
                         isPlaying = uiState.isPlaying,
                         onPlayPause = { vm.togglePlayPause() },
-                        onToggleLyrics = { vm.toggleLyrics() },
-                        onOpenQueue = { showOutputHubSheet = true },
+                        onToggleLyrics = {
+                            isPlayerExpanded = true
+                            vm.toggleLyrics()
+                        },
+                        onPrevious = { vm.skipPrevious() },
+                        onNext = { vm.skipNext() },
+                        onOrder = { vm.cyclePlaybackMode() },
+                        onOpenQueue = { showDapQueue = true },
                         onToggleLike = { vm.toggleLikeTrack() },
-                        onSwitchMode = { dapControls.toggleNavMode() },
+                        onSwitchMode = {
+                            dapControls.toggleNavMode()
+                            dapKeys.value = dapControls.isNavMode()
+                        },
                     )
+                    if (showDapQueue) CompositionLocalProvider(app.dazzit.player.dap.LocalDapMenu provides true) {
+                        app.dazzit.player.ui.hig.HigSheet(onDismissRequest = { showDapQueue = false }) {
+                            CompositionLocalProvider(
+                                app.dazzit.player.ui.screens.LocalSortQueueByHarmony provides vm::sortUpNextByAutomixHarmony,
+                            ) {
+                                app.dazzit.player.ui.screens.QueueSheet(
+                                    uiState = uiState,
+                                    onPlayFromUpNext = { showDapQueue = false; vm.playFromUpNext(it) },
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    onToggleAutoContinue = vm::setQueueAutoContinueEnabled,
+                                    onToggleStopAfterTrack = vm::toggleStopAfterTrack,
+                                )
+                            }
+                        }
+                    }
                     clusterLaunch.flight?.let { source ->
                         if (isPlayerExpanded && playerArtworkMorphProgress < 0.999f) {
                             app.dazzit.player.ui.components.ClusterFlight(
@@ -2011,6 +2207,15 @@ class MainActivity : ComponentActivity() {
                             onSaveWidditDisplayName = vm::setWidditDisplayName,
                         )
                     }
+                    if (showPreDazzSheet) {
+                        app.dazzit.player.ui.components.PreDazzSheet(
+                            localTracks = uiState.queue,
+                            readMain = vm::preDazzMain,
+                            onPlayNext = vm::playNext,
+                            onAddToQueue = vm::enqueueTrack,
+                            onDismiss = { showPreDazzSheet = false },
+                        )
+                    }
                     } // Shared overlay depth includes Output and global dialogs.
                     if (splashOverlayActive) {
                         LaunchWave(
@@ -2032,6 +2237,22 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** What the player's performance switch turns off. */
+private fun app.dazzit.player.ui.DazzitUiState.withPerformance(on: Boolean) = if (!on) this else copy(
+    settings = settings.copy(animationsEnabled = false, showArtworkWaveOverlay = false, lyricsCanvasBackdrop = false),
+)
+
+/** Follows the song position inside [content] only, so its ticks never redraw the app around it. */
+@androidx.compose.runtime.Composable
+private fun LiveState(
+    vm: DazzitViewModel,
+    performance: Boolean,
+    content: @androidx.compose.runtime.Composable (app.dazzit.player.ui.DazzitUiState) -> Unit,
+) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    content(remember(state, performance) { state.withPerformance(performance) })
 }
 
 private fun applyPreferredRefreshRate(

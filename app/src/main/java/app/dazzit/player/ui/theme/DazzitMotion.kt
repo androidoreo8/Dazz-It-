@@ -177,9 +177,11 @@ data class DazzitMotionConfig(
         baseMs: Int = 520,
     ): FiniteAnimationSpec<Float> {
         if (!enabled || baseMs <= 0) return snap()
-        return tween(
-            durationMillis = duration(baseMs),
-            easing = AppleIceGlideEasing,
+        // Tightly damped spring with a settle time matching the legacy tween so retargets keep velocity.
+        val responseSeconds = (baseMs / 1000f * 0.72f).coerceIn(0.18f, 0.75f)
+        return spring(
+            dampingRatio = 0.88f,
+            stiffness = higSpringStiffness(responseSeconds, clampedSpeed),
         )
     }
 

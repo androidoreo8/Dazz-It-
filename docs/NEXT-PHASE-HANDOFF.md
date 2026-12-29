@@ -85,3 +85,26 @@ Expose `AutoMixState` over UniFFI to Now Playing:
 - **Hardware Guardrail:** Default `MixxIt!` to `OFF` when `LowEndChipsetProfile.isLowEnd` is true (e.g., Surfans F20 Pro+).
 
 *Note: another app fixing these issues does not establish that Dazz It! has them.*
+
+## Clean-Room Feature Ideas (vs. Kanso 0.6.0)
+
+*Public feature ideas only — clean-room implementations from open specs (`ISO 226`, RBJ EQ, etc.), never copying proprietary code or assets.*
+
+### Worth adding soon
+1. **ISO 226 equal-loudness compensation** — volume-scaled bass/treble curve for quiet headphone/IEM listening.
+2. **Independent L/R PEQ + L/R fine gains** — separate filters and gain trims per channel, plus copy `L → R`, for imbalance correction.
+3. **Lookahead peak limiter** — prevents clipping when stacking EQ, tube, or convolution boosts.
+4. **Delay-matched A/B excerpts** — time-align short excerpts alongside loudness matching in the rebuilt DazzU blind test.
+5. **1–5 star ratings + combined filters / saved views** — richer local library organization alongside likes and pins.
+
+### Nice later
+- **DSP project export (settings + WAV IR bundle)** — shareable room/headphone correction packs.
+- **Four-path stereo FIR matrix** (`LL`, `LR`, `RL`, `RR`) — true matrix convolution for speaker/crossfeed power users.
+- **Browsable guest artists / full credits** — multi-value credit tag parsing and browsing.
+- **Jewel-case artwork style** — optional tactile cover presentation.
+- **DSP CPU / latency graph** — live overhead readout for weaker DAPs (e.g., Surfans F20 Pro+).
+
+### Skip for now
+- **DLNA receiving & AirPlay** — niche on phone/DAP; AirPlay is experimental/finicky.
+- **2.1 crossover routing** — desktop/multichannel only.
+

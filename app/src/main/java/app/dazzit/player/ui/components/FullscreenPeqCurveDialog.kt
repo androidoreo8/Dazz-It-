@@ -74,6 +74,7 @@ fun FullscreenPeqCurveDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
+        app.dazzit.player.dap.BindDapWindow(onDismiss)
         Column(
             modifier = Modifier
                 .fillMaxSize()

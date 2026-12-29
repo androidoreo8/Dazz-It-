@@ -38,7 +38,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.R
+import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LyricsWindowStyle
+import app.dazzit.player.hardware.JapaneseDictionary
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.screens.LocalAudioTools
@@ -200,6 +202,9 @@ internal fun LyricLanguageSettings(before: @Composable () -> Unit = {}, after: @
             { choosing = true }, "lyrics_translate_to")
         after()
     }
+    if (settings.autoRomanizeLyrics) {
+        JapaneseDictionaryNote(localOnly = settings.homeFeedMode == HomeFeedMode.LOCAL)
+    }
     Text(
         "Lyrics stay on device. Google ML Kit downloads models over Wi-Fi and may send usage and diagnostic data.",
         Modifier.padding(horizontal = HigSpacing.x2), style = HigType.footnote,
@@ -232,16 +237,49 @@ internal fun LyricLanguageSettings(before: @Composable () -> Unit = {}, after: @
     }
 }
 
+/** True once Japanese lines can be romanized in full. Use it as a key to redo them. */
+@Composable
+internal fun rememberJapaneseDictionaryReady(): Boolean {
+    val state by JapaneseDictionary.state.collectAsState()
+    return state == JapaneseDictionary.State.Ready
+}
+
+@Composable
+private fun JapaneseDictionaryNote(localOnly: Boolean) {
+    val state by JapaneseDictionary.state.collectAsState()
+    val gutter = Modifier.padding(horizontal = HigSpacing.x2)
+    val message = when (val current = state) {
+        JapaneseDictionary.State.Ready -> return
+        is JapaneseDictionary.State.Downloading -> "Downloading Japanese dictionary: ${current.percent}%"
+        is JapaneseDictionary.State.Failed -> current.message
+        JapaneseDictionary.State.Missing ->
+            "Japanese romanization needs a 13 MB download. It starts by itself on unmetered Wi-Fi."
+    }
+    Text(
+        if (localOnly) "Japanese romanization needs a download. Leave Local mode to get it." else message,
+        gutter,
+        style = HigType.footnote,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (!localOnly && state !is JapaneseDictionary.State.Downloading) {
+        HigButton("Download", { JapaneseDictionary.request(userAsked = true) }, gutter, style = HigButtonStyle.Gray)
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LyricDisplayButton(romanized: Boolean, onRomanize: () -> Unit) {
+internal fun LyricDisplayButton(
+    romanized: Boolean,
+    onRomanize: () -> Unit,
+    buttonSize: androidx.compose.ui.unit.Dp = HigSpacing.x6,
+) {
     val vm = LocalAudioTools.current ?: return
     val state by vm.uiState.collectAsState()
     val settings = state.settings
     var open by remember { mutableStateOf(false) }
     val active = settings.translateLyrics || romanized
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(HigSpacing.x6).background(if (active) colors.primary else colors.surfaceContainerHigh, CircleShape)
+    Box(Modifier.size(buttonSize).background(if (active) colors.primary else colors.surfaceContainerHigh, CircleShape)
         .higPressable(onClick = { open = true }).testTag("lyrics_romanize_toggle"),
         contentAlignment = Alignment.Center) {
         Icon(Icons.Outlined.Translate, "Lyrics language and style", tint = if (active) colors.onPrimary else colors.onSurface)

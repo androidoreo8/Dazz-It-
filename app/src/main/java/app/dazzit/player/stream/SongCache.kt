@@ -24,7 +24,10 @@ class SongCache(
     private var intro: StreamIntro? = null
     @Volatile private var epoch = 0L
     @Volatile var settings = StreamSettings(
-        preferred = Resolver.entries.find { it.name == prefs.getString("resolver", "") } ?: Resolver.InnerTube,
+        preferred = prefs.getString("resolver", "").let { saved ->
+            if (saved == "NewPipeExtractor") Resolver.InnerTubeAlt
+            else Resolver.entries.find { it.name == saved } ?: Resolver.InnerTube
+        },
         fallback = prefs.getBoolean("fallback", true),
         preferLocal = prefs.getBoolean("local", true),
         mixed = prefs.getBoolean("mixed", false),
@@ -69,6 +72,12 @@ class SongCache(
     }
 
     fun saved() = entries().mapNotNull { runCatching { read(it) }.getOrNull() }
+
+    /** Complete published entries only. Never resolve, fetch or start a range reader. */
+    internal fun cachedAudioUri(videoId: String): Uri? {
+        if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return null
+        return runCatching { read(File(root, videoId)).uri }.getOrNull()
+    }
 
     internal fun checkMatch(videoId: String, options: StreamSettings, session: InnerTubeSession?) {
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))

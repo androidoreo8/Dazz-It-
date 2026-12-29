@@ -1,64 +1,99 @@
 package app.dazzit.player.widget
 
-import android.app.Application
-import android.app.PendingIntent
+import app.dazzit.player.core.AppPowerPolicy
 import android.appwidget.AppWidgetManager
-import android.appwidget.AppWidgetProvider
 import android.content.BroadcastReceiver
-import android.content.ComponentName
+import android.content.ComponentCallbacks2
 import android.content.Context
-import android.content.Intent
-import android.media.AudioManager
+import android.content.res.Configuration
 import android.os.SystemClock
 import android.util.Log
-import app.dazzit.player.MainActivity
+import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.computeDazzWazzItSummary
 import app.dazzit.player.hardware.MediaSessionSnapshot
-import app.dazzit.player.hardware.PlaybackOwner
-import app.dazzit.player.hardware.PlaybackSessionBridge
 import app.dazzit.player.ui.screens.IzDazzItNotificationGuard
+import java.time.LocalDate
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
-/** The last track the widgets showed, so they still make sense after the app process is gone. */
+/** The last song and listening numbers the widgets showed, so they still make sense after the app is gone. */
 internal object WidgetStateStore {
     private const val PREFS = "dazzit_widget_state"
+    private const val KEY_STATS = "stats"
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private fun prefs(context: Context) = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun save(context: Context, state: WidgetPlayerState) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        prefs(context).edit()
             .putString("title", state.title)
             .putString("artist", state.artist)
+            .putString("album", state.album)
             .putString("uri", state.uri)
             .putString("cover", state.coverUrl)
             .putString("codec", state.codec)
+            .putString("mode", state.mode)
+            .putBoolean("liked", state.liked)
             .putLong("position", state.positionMs)
             .putLong("duration", state.durationMs)
             .apply()
     }
 
     fun load(context: Context): WidgetPlayerState? {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val state = WidgetPlayerState(
-            title = prefs.getString("title", "").orEmpty(),
-            artist = prefs.getString("artist", "").orEmpty(),
-            uri = prefs.getString("uri", "").orEmpty(),
-            coverUrl = prefs.getString("cover", "").orEmpty(),
-            codec = prefs.getString("codec", "").orEmpty(),
+        val prefs = prefs(context)
+        fun text(key: String) = prefs.getString(key, "").orEmpty()
+        return WidgetPlayerState(
+            title = text("title"),
+            artist = text("artist"),
+            album = text("album"),
+            uri = text("uri"),
+            coverUrl = text("cover"),
+            codec = text("codec"),
+            mode = text("mode"),
+            liked = prefs.getBoolean("liked", false),
             positionMs = prefs.getLong("position", 0L),
             durationMs = prefs.getLong("duration", 0L),
-        )
-        return state.takeIf { it.hasTrack }
+        ).takeIf { it.hasTrack }
     }
+
+    fun saveStats(context: Context, stats: WidgetStatsState) {
+        prefs(context).edit().putString(KEY_STATS, json.encodeToString(stats)).apply()
+    }
+
+    fun stats(context: Context): WidgetStatsState =
+        prefs(context).getString(KEY_STATS, null)
+            ?.let { text -> runCatching { json.decodeFromString<WidgetStatsState>(text) }.getOrNull() }
+            ?: WidgetStatsState()
+}
+
+/** The numbers a stats widget needs, out of the whole history. */
+internal fun widgetStats(data: ListeningStatsData, today: LocalDate): WidgetStatsState {
+    val summary = computeDazzWazzItSummary(data, today.toString())
+    return WidgetStatsState(
+        date = today.toString(),
+        todayMs = summary.todayListeningMs,
+        todayPlays = summary.todayPlays,
+        week = (6L downTo 0L).map { data.dailyMs[today.minusDays(it).toString()] ?: 0L },
+        streak = summary.currentStreakDays,
+        topArtist = summary.topArtists.firstOrNull()?.artist.orEmpty(),
+        topSong = summary.topTracks.firstOrNull()?.title.orEmpty(),
+    )
 }
 
 /**
- * Keeps the home-screen widgets in step with playback. Widget drawing happens on one background
- * thread, in order, so a slow artwork decode can never overtake a newer state.
+ * Keeps the home-screen widgets in step with playback. Drawing happens on one background thread, in
+ * order, so a slow cover can never overtake a newer state, and a widget that would look the same as
+ * before is not drawn again.
  */
 internal object WidgetUpdater {
     private val executor = Executors.newSingleThreadExecutor { task ->
@@ -69,41 +104,154 @@ internal object WidgetUpdater {
     private var live: WidgetPlayerState? = null
     private var pushed: WidgetPlayerState? = null
     private var pushedAtMs = 0L
+    // Discover placements once on the widget thread. Provider callbacks maintain the list.
+    @Volatile private var placements: List<PlacedWidget>? = null
+    private var observingScreen = false
+    private var pendingStats: Pair<ListeningStatsData, LocalDate>? = null
+
+    @Synchronized private fun ready(app: Context): Boolean {
+        if (!observingScreen) {
+            observingScreen = true
+            AppPowerPolicy.initialize(app)
+            CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+                AppPowerPolicy.state.map { it.screenInteractive }.distinctUntilChanged().drop(1).collect { on ->
+                    if (on && placements?.isEmpty() != true) run(null) {
+                        if (!AppPowerPolicy.state.value.screenInteractive || placed(app).isEmpty()) return@run
+                        live?.takeIf { it.hasTrack }?.let { WidgetStateStore.save(app, it) }
+                        synchronized(this@WidgetUpdater) { pendingStats.also { pendingStats = null } }?.let {
+                            saveStatsIfPlaced(app, it.first, it.second)
+                        }
+                        refresh(app) { _, _ -> true }
+                    }
+                }
+            }
+        }
+        return AppPowerPolicy.state.value.screenInteractive && placements?.isEmpty() != true
+    }
+
+    private fun placed(app: Context): List<PlacedWidget> {
+        placements?.let { return it }
+        val found = WidgetStore.placed(app)
+        return synchronized(this) { placements ?: found.also { placements = it } }
+    }
+
+    /** The player's own level while it drives a DAC directly; Android's volume means nothing then. */
+    @Volatile
+    var playerLevel: Float? = null
+        private set
+
+    private var lastPlayId: String? = null
+    private var watching = false
+    private val shown = ConcurrentHashMap<Int, WidgetSignature>()
 
     // Widget thread only. The settings observer behind volumeChanged fires for unrelated changes too.
-    private var shownVolume: Pair<Int, Boolean>? = null
+    private var shownVolume: WidgetVolume? = null
+
+    val hasPlayer: Boolean get() = live != null
 
     /** Called for every session snapshot, so it must stay cheap when nothing visible changed. */
     @Synchronized
     fun publish(context: Context, snapshot: MediaSessionSnapshot) {
-        val state = snapshot.toWidgetState()
+        val state = snapshot.toWidgetState(live)
         live = state
         val now = SystemClock.elapsedRealtime()
-        if (!shouldPushWidgets(pushed, state, now - pushedAtMs)) return
+        val app = context.applicationContext
+        if (!ready(app)) return
+        val last = pushed
+        val every = if (WidgetViews.isWeak(app)) 60_000L else 30_000L
+        if (!shouldPushWidgets(last, state, now - pushedAtMs, every)) return
+        val onlyTime = last != null && last.copy(positionMs = 0L) == state.copy(positionMs = 0L)
         pushed = state
         pushedAtMs = now
-        val app = context.applicationContext
         run(null) {
+            if (!ready(app) || placed(app).isEmpty()) return@run
             if (state.hasTrack) WidgetStateStore.save(app, state)
-            refreshAll(app)
+            refresh(app) { kind, _ -> kind.showsSong || !onlyTime && kind == WidgetKind.STATS }
         }
     }
 
     fun current(context: Context): WidgetPlayerState =
         resolveWidgetState(live, WidgetStateStore.load(context), IzDazzItNotificationGuard.active)
 
-    /** System volume may have changed while the app is alive. */
-    fun volumeChanged(context: Context) {
+    /** The volume may have changed while the app is alive. */
+    fun volumeChanged(context: Context, level: Float? = null) {
         val app = context.applicationContext
+        playerLevel = level
+        if (!ready(app)) return
         run(null) {
-            val audio = app.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@run
-            val level = audio.getStreamVolume(AudioManager.STREAM_MUSIC) to
-                audio.isStreamMute(AudioManager.STREAM_MUSIC)
-            if (level != shownVolume) {
-                shownVolume = level
-                refresh(app, DazzitVolumeWidgetProvider())
+            if (!ready(app) || placed(app).isEmpty()) return@run
+            val volume = WidgetViews.volume(app, level)
+            if (volume != shownVolume) {
+                shownVolume = volume
+                refresh(app, ::showsVolume)
             }
         }
+    }
+
+    /** Leaving the app is when a new theme, like, pin or playlist has to be on the home screen. */
+    fun appHidden(context: Context) {
+        val app = context.applicationContext
+        if (!ready(app)) return
+        run(null) {
+            if (!ready(app) || placed(app).isEmpty()) return@run
+            refresh(app) { _, _ -> true }
+            WidgetPickerPreviews.publish(app)
+        }
+    }
+
+    /** One widget got a new look. */
+    fun configChanged(context: Context, widgetId: Int, kind: WidgetKind) {
+        val app = context.applicationContext
+        rememberPlacement(widgetId, kind)
+        if (ready(app)) run(null) {
+            if (ready(app)) draw(app, AppWidgetManager.getInstance(app) ?: return@run, widgetId, kind)
+        }
+    }
+
+    /** Listening was written down. Stats follow in visible steps, shelves only when another song was played. */
+    fun listened(context: Context, stats: ListeningStatsData, today: LocalDate) {
+        val app = context.applicationContext
+        synchronized(this) {
+            if (!ready(app)) {
+                if (placements?.none { it.kind == WidgetKind.STATS } != true) pendingStats = stats to today
+                return
+            }
+        }
+        run(null) {
+            if (!ready(app)) {
+                synchronized(this) { pendingStats = stats to today }
+                return@run
+            }
+            val placed = placed(app)
+            if (placed.isEmpty()) return@run
+            val played = stats.playLog.firstOrNull()?.id
+            val another = played != lastPlayId
+            lastPlayId = played
+            val changed = saveStatsIfPlaced(app, stats, today)
+            if (another || changed) refresh(app) { kind, config ->
+                (changed && kind == WidgetKind.STATS) || (another && kind == WidgetKind.LIBRARY &&
+                    (config.source == WidgetSource.RECENT || config.source == WidgetSource.MOST_PLAYED))
+            }
+        }
+    }
+
+    private fun saveStatsIfPlaced(app: Context, stats: ListeningStatsData, today: LocalDate): Boolean {
+        if (placed(app).none { it.kind == WidgetKind.STATS }) return false
+        val next = widgetStats(stats, today)
+        if (!statsWorthDrawing(WidgetStateStore.stats(app).takeIf { it.date.isNotEmpty() }, next)) return false
+        WidgetStateStore.saveStats(app, next)
+        return true
+    }
+
+    @Synchronized private fun rememberPlacement(id: Int, kind: WidgetKind) {
+        val known = placements ?: return
+        if (known.none { it.id == id }) placements = known + PlacedWidget(id, kind)
+    }
+
+    @Synchronized fun forget(ids: IntArray) {
+        ids.forEach { shown.remove(it) }
+        placements = placements?.filterNot { it.id in ids }
+        if (placements?.isEmpty() == true) pendingStats = null
     }
 
     /** Draws off the main thread; [pending] keeps a receiving process alive until it is done. */
@@ -113,136 +261,92 @@ internal object WidgetUpdater {
                 work()
             } catch (error: Exception) {
                 Log.w("DazzItWidgets", "Widget update failed", error)
+            } catch (error: OutOfMemoryError) {
+                WidgetArt.clear()
+                Log.w("DazzItWidgets", "Widget update ran out of memory", error)
             } finally {
                 pending?.finish()
             }
         }
     }
 
-    private fun refreshAll(context: Context) {
-        refresh(context, DazzitPlayerWidgetProvider())
-        refresh(context, DazzitHomeWidgetProvider())
-        refresh(context, DazzitTripWidgetProvider())
-    }
-
-    private fun refresh(context: Context, provider: PlaybackWidget) {
+    private fun refresh(context: Context, wanted: (WidgetKind, WidgetConfig) -> Boolean) {
+        if (!ready(context)) return
+        val placed = placed(context)
+        if (placed.isEmpty()) return
+        watch(context)
         val manager = AppWidgetManager.getInstance(context) ?: return
-        val ids = manager.getAppWidgetIds(ComponentName(context, provider.javaClass))
-        ids.forEach { provider.render(context, manager, it) }
-    }
-
-    private fun refresh(context: Context, provider: DazzitVolumeWidgetProvider) {
-        val manager = AppWidgetManager.getInstance(context) ?: return
-        val ids = manager.getAppWidgetIds(ComponentName(context, DazzitVolumeWidgetProvider::class.java))
-        if (ids.isNotEmpty()) provider.onUpdate(context, manager, ids)
-    }
-
-    private fun MediaSessionSnapshot.toWidgetState(): WidgetPlayerState = WidgetPlayerState(
-        title = track?.title.orEmpty(),
-        artist = track?.artist.orEmpty(),
-        uri = track?.uri?.toString().orEmpty(),
-        coverUrl = track?.coverUrl.orEmpty(),
-        codec = track?.codec?.name.orEmpty(),
-        route = route.orEmpty(),
-        positionMs = positionMs,
-        durationMs = durationMs,
-        isPlaying = isPlaying,
-    )
-}
-
-/** Base of the widgets that show and control playback. */
-abstract class PlaybackWidget : AppWidgetProvider() {
-
-    /** Runs on the widget thread. */
-    internal abstract fun render(context: Context, manager: AppWidgetManager, widgetId: Int)
-
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val app = context.applicationContext
-        WidgetUpdater.run(goAsync()) { ids.forEach { render(app, manager, it) } }
-    }
-
-    override fun onAppWidgetOptionsChanged(
-        context: Context,
-        manager: AppWidgetManager,
-        widgetId: Int,
-        newOptions: android.os.Bundle,
-    ) {
-        val app = context.applicationContext
-        WidgetUpdater.run(goAsync()) { render(app, manager, widgetId) }
-    }
-
-    override fun onReceive(context: Context, intent: Intent) {
-        val action = intent.action
-        if (action != null && WidgetCommands.isCommand(action)) {
-            WidgetCommands.handle(context.applicationContext, action, goAsync())
-        } else {
-            super.onReceive(context, intent)
+        placed.forEach { widget ->
+            if (wanted(widget.kind, WidgetStore.load(context, widget.id, widget.kind))) {
+                draw(context, manager, widget.id, widget.kind)
+            }
         }
     }
-}
 
-/**
- * Widget buttons arrive as broadcasts and drive the same player as the app. A service start from a
- * widget would do nothing useful on a cold process, where the last track is restored a moment later.
- */
-internal object WidgetCommands {
-    const val PLAY = "app.dazzit.player.widget.PLAY"
-    const val PAUSE = "app.dazzit.player.widget.PAUSE"
-    const val NEXT = "app.dazzit.player.widget.NEXT"
-    const val PREVIOUS = "app.dazzit.player.widget.PREVIOUS"
+    /** Widget thread only. Skips a widget that already looks right, unless the system asked for it. */
+    fun draw(context: Context, manager: AppWidgetManager, widgetId: Int, kind: WidgetKind, force: Boolean = false) {
+        if (force || placements?.none { it.id == widgetId } == true) rememberPlacement(widgetId, kind)
+        if (!ready(context.applicationContext)) return
+        val config = WidgetStore.load(context, widgetId, kind)
+        val sizes = WidgetViews.sizes(manager.getAppWidgetOptions(widgetId), kind)
+        val content = runBlocking { WidgetViews.content(context, kind, config, current(context)) }
+        val signature = WidgetViews.signature(kind, config, sizes, content)
+        if (!force && shown[widgetId] == signature) return
+        if (!ready(context)) return
+        val views = WidgetViews.build(context, widgetId, kind, config, sizes, content)
+        if (!ready(context)) return
+        manager.updateAppWidget(widgetId, views)
+        shown[widgetId] = signature
+    }
 
-    fun isCommand(action: String): Boolean =
-        action == PLAY || action == PAUSE || action == NEXT || action == PREVIOUS
+    /** Follows the system between light and dark for as long as the app is alive. */
+    @Synchronized
+    private fun watch(context: Context) {
+        if (watching) return
+        watching = true
+        context.registerComponentCallbacks(object : ComponentCallbacks2 {
+            private var dark = WidgetViews.systemDark(context)
 
-    fun intent(context: Context, receiver: Class<out PlaybackWidget>, action: String): PendingIntent =
-        PendingIntent.getBroadcast(
-            context,
-            0,
-            Intent(context, receiver).setAction(action).addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            override fun onConfigurationChanged(newConfig: Configuration) {
+                val now = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK != Configuration.UI_MODE_NIGHT_NO
+                if (now == dark) return
+                dark = now
+                run(null) { refresh(context) { _, config -> config.tone == WidgetTone.AUTO } }
+            }
+
+            override fun onTrimMemory(level: Int) {
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) WidgetArt.clear()
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = WidgetArt.clear()
+        })
+    }
+
+    private fun MediaSessionSnapshot.toWidgetState(last: WidgetPlayerState?): WidgetPlayerState {
+        val uri = track?.uri?.toString().orEmpty()
+        val title = track?.title.orEmpty()
+        val sameSong = last != null && last.uri == uri && last.title == title
+        return WidgetPlayerState(
+            title = title,
+            artist = track?.artist.orEmpty(),
+            album = track?.album.orEmpty(),
+            uri = uri,
+            coverUrl = track?.coverUrl.orEmpty(),
+            codec = track?.codec?.name.orEmpty(),
+            route = route.orEmpty(),
+            positionMs = positionMs,
+            durationMs = durationMs,
+            isPlaying = isPlaying,
+            liked = liked,
+            mode = playbackMode,
+            before = when {
+                last == null || track == null -> WidgetNeighbour()
+                sameSong -> last.before
+                last.hasTrack -> WidgetNeighbour(last.title, last.uri, last.coverUrl)
+                else -> last.before
+            },
+            after = upNext?.let { WidgetNeighbour(it.title, it.uri?.toString().orEmpty(), it.coverUrl) } ?: WidgetNeighbour(),
         )
-
-    fun handle(context: Context, action: String, pending: BroadcastReceiver.PendingResult?) {
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
-            try {
-                // A fresh process is not playing anything, so there is nothing to pause or wake.
-                val idle = action == PAUSE && PlaybackSessionBridge.currentSnapshot().track == null
-                val app = context as? Application
-                if (!idle && app != null) {
-                    val player = PlaybackOwner.player(app)
-                    val ready = withTimeoutOrNull(7_000L) { player.uiState.first { it.activeTrack != null } }
-                    if (ready != null) {
-                        val transport = player.sessionTransport
-                        when (action) {
-                            PLAY -> transport.onPlayFromSession()
-                            PAUSE -> transport.onPauseFromSession()
-                            NEXT -> transport.onSkipNextFromSession()
-                            PREVIOUS -> transport.onSkipPreviousFromSession()
-                        }
-                        // Stay alive long enough for playback to start its foreground service.
-                        delay(800L)
-                    }
-                }
-            } catch (error: Exception) {
-                Log.w("DazzItWidgets", "Widget command failed", error)
-            } finally {
-                pending?.finish()
-            }
-        }
     }
 }
-
-/** Where a widget button should land inside the app; read by MainActivity. */
-internal const val EXTRA_WIDGET_OPEN = "dazzit_widget_open"
-
-internal fun openAppIntent(context: Context, requestCode: Int, destination: String? = null): PendingIntent =
-    PendingIntent.getActivity(
-        context,
-        requestCode,
-        Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-            if (destination != null) putExtra(EXTRA_WIDGET_OPEN, destination)
-        },
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )

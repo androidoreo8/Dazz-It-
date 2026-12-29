@@ -353,7 +353,7 @@ object XmbAudioPipelineTelemetry {
         } else {
             val decoder = when {
                 isPeer -> "BPA1 Native PCM"
-                track.videoId != null -> "InnerTube / NewPipe (${track.codec.name})"
+                track.videoId != null -> "InnerTube (${track.codec.name})"
                 track.codec.isDsd() -> "Direct DSD / DsdFilter"
                 uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia / Native"
                 else -> "MediaCodec / Symphonia"
@@ -721,12 +721,24 @@ fun XmbAudioPipelineSheet(
             }
 
             // Clean minimalist Reference-style Signal Flow Chart with subtle animated flow lines
+            val inPopupGlass = app.dazzit.player.ui.hig.LocalInPopupGlass.current && !perfMode
+            val isDarkSurface = app.dazzit.player.ui.hig.rememberHigColors().isDark
+            val flowChartBg = if (inPopupGlass) {
+                Color(0xFF0E1016).copy(alpha = if (isDarkSurface) 0.54f else 0.78f)
+            } else {
+                PipelineCanvasBg
+            }
+            val flowChartBorder = if (inPopupGlass) {
+                Color.White.copy(alpha = if (isDarkSurface) 0.12f else 0.18f)
+            } else {
+                PipelineCanvasBorder
+            }
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = PipelineCanvasBg,
+                color = flowChartBg,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(1.dp, PipelineCanvasBorder, RoundedCornerShape(18.dp))
+                    .border(1.dp, flowChartBorder, RoundedCornerShape(18.dp))
                     .testTag("pipeline_flow_chart"),
             ) {
                 Column(

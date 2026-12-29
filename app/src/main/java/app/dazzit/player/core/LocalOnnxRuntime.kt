@@ -3,6 +3,7 @@ package app.dazzit.player.core
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.content.Context
 import java.io.File
 import java.nio.FloatBuffer
 
@@ -18,22 +19,24 @@ data class OnnxModelMetadata(
  * - Smart Lyric Sync (SenseVoice-onnx / Silero VAD)
  * - Auto-Lyrics last-resort transcription pipeline
  *
+ * The native libraries are not in the APK. [OnnxRuntimePack] downloads and loads them.
+ *
  * Strictly isolated from the real-time AudioTrack / USB DAC output thread.
  */
 object LocalOnnxRuntime {
     @Volatile private var env: OrtEnvironment? = null
 
-    fun isAvailable(): Boolean = runCatching {
-        if (env == null) env = OrtEnvironment.getEnvironment()
-        env != null
-    }.getOrDefault(false)
+    /** Fails with a message fit to show when the libraries are absent, damaged or can't start. */
+    fun prepare(context: Context): Result<Unit> = runCatching { OnnxRuntimePack.load(context) }
 
-    private fun requireEnv(): OrtEnvironment =
-        env ?: OrtEnvironment.getEnvironment().also { env = it }
+    private fun requireEnv(context: Context): OrtEnvironment = env ?: run {
+        OnnxRuntimePack.load(context)
+        OrtEnvironment.getEnvironment().also { env = it }
+    }
 
-    fun inspectModel(modelFile: File): Result<OnnxModelMetadata> = runCatching {
+    fun inspectModel(context: Context, modelFile: File): Result<OnnxModelMetadata> = runCatching {
         require(modelFile.isFile && modelFile.length() > 0L) { "Model file missing or empty." }
-        val ortEnv = requireEnv()
+        val ortEnv = requireEnv(context)
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(2)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
@@ -54,11 +57,12 @@ object LocalOnnxRuntime {
      * pipelines avoid reloading the model graph on every frame (100x faster & lower battery).
      */
     fun <T> withSession(
+        context: Context,
         modelFile: File,
         block: (OrtEnvironment, OrtSession) -> T,
     ): Result<T> = runCatching {
         require(modelFile.isFile && modelFile.length() > 0L) { "Model file missing or empty." }
-        val ortEnv = requireEnv()
+        val ortEnv = requireEnv(context)
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(2)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
@@ -96,11 +100,12 @@ object LocalOnnxRuntime {
      * and returns the flattened output float array.
      */
     fun runFloatModel(
+        context: Context,
         modelFile: File,
         inputName: String? = null,
         inputData: FloatArray,
         inputShape: LongArray,
-    ): Result<FloatArray> = withSession(modelFile) { ortEnv, session ->
+    ): Result<FloatArray> = withSession(context, modelFile) { ortEnv, session ->
         runOnSession(ortEnv, session, inputName, inputData, inputShape).getOrThrow()
     }
 

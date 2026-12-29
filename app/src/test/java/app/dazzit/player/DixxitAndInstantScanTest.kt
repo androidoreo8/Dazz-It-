@@ -118,7 +118,7 @@ class DixxitAndInstantScanTest {
             song2EntryOffsetMs = 5_000L,
             tempoMode = DixxitTempoMode.BLEND_BOTH,
             song1Mutes = DixxitBandMutes(lows = true),
-        ).withPreset(DixxitPreset.CLUB_BASS_SWAP)
+        ).withPreset(DixxitPreset.CLUB_BASS_SWAP, allowGradual = true)
 
         val saved = store.saveMix(cfg)
         val reloaded = store.getMix("s1", "s2")
@@ -132,12 +132,13 @@ class DixxitAndInstantScanTest {
         assertTrue(beforeEntry.inMix)
         assertTrue(!beforeEntry.song2Active)
         assertEquals(0f, beforeEntry.song2Gain, 0.001f)
-        assertTrue(beforeEntry.song2Mutes.lows)
+        assertTrue(!beforeEntry.song2Mutes.lows)
 
-        // Past midpoint, club bass swap cuts Song 1 lows and blends tempo cleanly
+        // Explicit mutes survive the preset. The bass trade itself never sets a mute.
         val afterMid = reloaded.evaluateAtSong1Ms(172_000L)
         assertTrue(afterMid.song2Active)
         assertTrue(afterMid.song1Mutes.lows)
+        assertTrue(!afterMid.song2Mutes.lows)
         assertTrue(afterMid.song1TempoRatio > 1.0f)
         assertTrue(afterMid.song2TempoRatio < 1.0f)
 

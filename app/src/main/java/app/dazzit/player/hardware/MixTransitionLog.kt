@@ -14,6 +14,7 @@ object MixTransitionLog {
         FIRST_MIXED_FRAME,
         QUIET_TAIL_TRIGGER,
         UNDERRUN,
+        HANDOFF_DELAYED,
         HANDOFF_COMPLETE,
         FALLBACK_PLAIN,
     }
@@ -41,12 +42,12 @@ object MixTransitionLog {
     fun record(
         event: Event,
         detailCode: Int? = null,
-        timestampMs: Long = System.currentTimeMillis(),
+        timestampMs: Long = -1L,
     ) {
         if (!enabled) return
         synchronized(lock) {
             if (!enabled) return
-            buffer[next] = Entry(timestampMs = timestampMs, event = event, detailCode = detailCode)
+            buffer[next] = Entry(timestampMs = if (timestampMs < 0) System.currentTimeMillis() else timestampMs, event = event, detailCode = detailCode)
             next = (next + 1) % MAX_ENTRIES
             if (count < MAX_ENTRIES) count++
         }

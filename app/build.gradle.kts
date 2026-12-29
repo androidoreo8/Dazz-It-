@@ -5,12 +5,24 @@ plugins {
     alias(libs.plugins.google.services) apply false
 }
 
-val hasGoogleServicesJson = listOf(
+// A legacy Firebase client cannot serve the new application ID. Check the
+// Android client field in every supplied variant before enabling the plugin.
+val googleConfigs = listOf(
     "google-services.json",
     "src/debug/google-services.json",
     "src/Debug/google-services.json",
     "src/release/google-services.json",
-).any { file(it).exists() }
+    "src/Release/google-services.json",
+).map { file(it) }.filter { it.isFile }
+val hasGoogleServicesJson = googleConfigs.isNotEmpty() && googleConfigs.all { config ->
+    val json = groovy.json.JsonSlurper().parse(config) as? Map<*, *>
+    val clients = json?.get("client") as? List<*>
+    clients?.any { client ->
+        val info = (client as? Map<*, *>)?.get("client_info") as? Map<*, *>
+        val androidClient = info?.get("android_client_info") as? Map<*, *>
+        androidClient?.get("package_name") == "app.dazzit.player"
+    } == true
+}
 
 if (hasGoogleServicesJson) {
     apply(plugin = "com.google.gms.google-services")
@@ -27,7 +39,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.dazzit.kxmpzq"
+        applicationId = "app.dazzit.player"
         // Other ABIs may have JNA libraries but no matching Rust engine.
         if (hasGeneratedUniffi) {
             val nativeAbi = providers.environmentVariable("DAZZIT_ABI").orElse("arm64-v8a").get()
@@ -39,8 +51,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 151
-        versionName = "1.0.17-nightly.1"
+        versionCode = 154
+        versionName = "1.0.17-nightly.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -101,6 +113,13 @@ android {
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/DEPENDENCIES"
             excludes += "**/*.proto"
+            // Fetched on first need by JapaneseDictionary. Unit tests still read them from the jar.
+            excludes += "com/atilika/kuromoji/ipadic/*.bin"
+        }
+        jniLibs {
+            // 18 MB that only optional models use. OnnxRuntimePack downloads them when needed.
+            excludes += "**/libonnxruntime.so"
+            excludes += "**/libonnxruntime4j_jni.so"
         }
     }
 
@@ -120,9 +139,6 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 dependencies {
     implementation(files("libs/discord_partner_sdk.jar"))
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1") {
-        exclude(group = "com.google.protobuf", module = "protobuf-javalite")
-    }
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("net.crizin:korean-romanizer:2.0.1")
     implementation("io.github.biezhi:TinyPinyin:2.0.3.RELEASE")
@@ -131,6 +147,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    // Update the byte ranges and hashes in OnnxRuntimePack.kt together with this version.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.browser)

@@ -33,8 +33,11 @@ object VocalStemPreRenderer {
     private const val HOP_SIZE = 512
 
     fun stemCacheFile(context: Context, uri: Uri): File {
+        // A fallback render can finish after an engine download, or an old model after an update.
+        val pack = VocalStemPackStore.ensureLoaded(context)
+        val model = if (pack.modelInstalled && pack.engineInstalled) pack.modelSha256Short ?: "legacy" else "fallback"
         val hash = MessageDigest.getInstance("SHA-1")
-            .digest(uri.toString().toByteArray(Charsets.UTF_8))
+            .digest("$model:$uri".toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
             .take(16)
         val dir = VocalStemPackStore.stemCacheDir(context).apply { mkdirs() }
@@ -55,16 +58,16 @@ object VocalStemPreRenderer {
      * Returns null if missing, corrupt, or empty.
      */
     fun readCachedOutroStem(context: Context, uri: Uri?): CachedOutroStem? {
-        if (uri == null) return null
+        if (uri == null || LowEndChipsetProfile.detect(context).isWeakChipset) return null
         val file = stemCacheFile(context, uri)
-        if (!file.isFile || file.length() <= 8L) return null
+        if (!file.isFile || file.length() !in 9L..(48L * 1024 * 1024)) return null
         return runCatching {
             val raw = file.readBytes()
             val buf = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN)
             val sr = buf.int
             val frames = buf.int
             val expectedFloats = frames * 2
-            if (sr <= 0 || frames <= 0 || raw.size < 8 + expectedFloats * 4) return null
+            if (sr <= 0 || frames <= 0 || raw.size.toLong() != 8L + frames * 8L) return null
             val samples = FloatArray(expectedFloats) { buf.float }
             CachedOutroStem(sampleRate = sr, frames = frames, samples = samples)
         }.getOrNull()
@@ -76,16 +79,20 @@ object VocalStemPreRenderer {
         durationMs: Long,
     ): Result<File> = withContext(QuietWork) {
         runCatching {
+            check(!LowEndChipsetProfile.detect(context).isWeakChipset) { "Vocal rendering disabled on this device" }
             val outFile = stemCacheFile(context, uri)
             if (outFile.isFile && outFile.length() > 0L) return@runCatching outFile
             val modelFile = VocalStemPackStore.modelFile(context)
             val modelMeta = if (modelFile.isFile && modelFile.length() > 0L) {
-                LocalOnnxRuntime.inspectModel(modelFile).getOrNull()
+                LocalOnnxRuntime.inspectModel(context, modelFile)
+                    .onFailure { VocalStemPackStore.noticeLostEngine(context) }
+                    .getOrNull()
             } else null
 
             val pcm = decodeTrailingStereoFloat(context, uri, durationMs, OUTRO_SECONDS * 1000L)
                 ?: error("Could not decode trailing audio window.")
             val processed = applyVocalRemovalFrames(
+                context = context,
                 stereo = pcm.samples,
                 sampleRate = pcm.sampleRate,
                 modelFile = if (modelMeta != null) modelFile else null,
@@ -195,6 +202,7 @@ object VocalStemPreRenderer {
     }
 
     private fun applyVocalRemovalFrames(
+        context: Context,
         stereo: FloatArray,
         sampleRate: Int,
         modelFile: File?,
@@ -299,7 +307,7 @@ object VocalStemPreRenderer {
         }
 
         if (modelFile != null) {
-            val ran = LocalOnnxRuntime.withSession(modelFile) { ortEnv, session ->
+            val ran = LocalOnnxRuntime.withSession(context, modelFile) { ortEnv, session ->
                 processAllFrames(ortEnv, session)
             }
             if (ran.isFailure) processAllFrames(null, null)

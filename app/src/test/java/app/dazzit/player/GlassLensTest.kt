@@ -4,8 +4,6 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import app.dazzit.player.ui.hig.LIQUID_DISPERSION_PX
 import app.dazzit.player.ui.hig.LiquidGlassAgsl
-import app.dazzit.player.ui.hig.NavLensShader
-import androidx.compose.ui.geometry.Rect
 import app.dazzit.player.ui.hig.velocityToLightTilt
 import org.junit.Assert.assertNotNull
 import org.junit.Test
@@ -35,13 +33,6 @@ class GlassLensTest {
             setFloatUniform("tintScale", 1f)
         }
         assertNotNull(RenderEffect.createRuntimeShaderEffect(lens, "inputShader"))
-    }
-
-    @Test
-    fun nativeRendererCompilesTheTabLens() {
-        val lens = RuntimeShader(NavLensShader.SRC)
-        assertNotNull(NavLensShader.effect(lens, Rect(10f, 4f, 90f, 60f), 28f, 1f, 2.75f))
-        assertNotNull(NavLensShader.create())
     }
 
     @Test

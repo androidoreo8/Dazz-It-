@@ -8,6 +8,9 @@
 
 use std::sync::Mutex;
 
+use crate::engine::cue_preview::{
+    CuePlaybackState, CuePreviewEngine, CuePreviewError, CueRouteCombo, CueRouteTarget,
+};
 use crate::fidelity;
 
 // ---------------------------------------------------------------------
@@ -845,6 +848,125 @@ impl Default for Player {
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex as StdMutex};
+
+    #[test]
+    fn cue_preview_parses_android_ids_and_usb_topology() {
+        assert_eq!(
+            cue_route_target("aaudio", 17, 1, 2).unwrap(),
+            CueRouteTarget::Aaudio { device_id: 17 }
+        );
+        assert_eq!(
+            cue_route_target("direct_usb", 42, 3, 9).unwrap(),
+            CueRouteTarget::DirectUsb {
+                usb_fd: 42,
+                bus: 3,
+                address: 9,
+            }
+        );
+    }
+
+    #[test]
+    fn cue_preview_rejects_matching_devices_and_unknown_kinds_before_decode() {
+        let engine = RustCuePreviewEngine::new();
+        for (main, cue, id, reason) in [
+            ("aaudio", "aaudio", 7, "same output device"),
+            ("direct_usb", "direct_usb", 8, "same output device"),
+            ("unknown", "aaudio", 8, "unknown"),
+            ("aaudio", "unknown", 8, "unknown"),
+        ] {
+            let result = engine.load(
+                String::new(),
+                main.into(),
+                7,
+                1,
+                2,
+                cue.into(),
+                id,
+                1,
+                2,
+                vec![],
+            );
+            assert!(matches!(result, Err(PlayerError::Output { msg }) if msg.contains(reason)));
+        }
+        let kind = "aaudio";
+        let result = engine.load(
+            String::new(),
+            kind.into(),
+            7,
+            0,
+            0,
+            kind.into(),
+            8,
+            0,
+            0,
+            vec![],
+        );
+        assert!(matches!(result, Err(PlayerError::Decode { .. })));
+    }
+
+    #[test]
+    fn cue_preview_status_and_load_share_route_names() {
+        let engine = RustCuePreviewEngine {
+            inner: CuePreviewEngine::new(Arc::new(|route, cfg, descriptors| {
+                if matches!(route, CueRouteTarget::Aaudio { .. }) {
+                    assert_eq!(descriptors, None);
+                    return Ok(Box::new(crate::output::MockAudioSink::new(cfg)));
+                }
+                assert_eq!(descriptors, Some([1, 2, 3].as_slice()));
+                Err(PlayerError::UsbHardware {
+                    msg: "DAC disconnected".into(),
+                })
+            })),
+        };
+        engine.set_volume(0.25);
+        let status = || serde_json::from_str::<serde_json::Value>(&engine.status_json()).unwrap();
+        assert_eq!(
+            status(),
+            serde_json::json!({
+                "state": "Stopped", "route_combo": null, "position_ms": 0,
+                "duration_ms": 0, "volume": 0.25, "underruns": 0, "last_error": null,
+            })
+        );
+
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/audio/tiny.wav");
+        for (main, cue, expected) in [
+            ("direct_usb", "aaudio", "DirectUsbMainAndAaudioCue"),
+            ("aaudio", "direct_usb", "AaudioMainAndDirectUsbCue"),
+            ("aaudio", "aaudio", "DualAaudio"),
+            ("direct_usb", "direct_usb", "DualDirectUsb"),
+        ] {
+            let combo = engine
+                .load(
+                    path.into(),
+                    main.into(),
+                    7,
+                    1,
+                    2,
+                    cue.into(),
+                    8,
+                    1,
+                    3,
+                    if cue == "direct_usb" {
+                        vec![1, 2, 3]
+                    } else {
+                        vec![]
+                    },
+                )
+                .unwrap();
+            assert_eq!(combo, expected);
+            assert_eq!(status()["route_combo"], expected);
+            if cue == "direct_usb" {
+                assert!(matches!(
+                    engine.play(),
+                    Err(PlayerError::UsbHardware { .. })
+                ));
+                assert!(status()["last_error"].is_string());
+            } else {
+                engine.play().unwrap();
+                assert_eq!(status()["state"], "Playing");
+            }
+        }
+    }
 
     struct Recorder(Arc<StdMutex<Vec<OutputStatus>>>);
     impl PlaybackObserver for Recorder {
@@ -1989,6 +2111,31 @@ impl MixTransition {
         outgoing
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn blend_with_fx(
+        &self,
+        mut outgoing: Vec<u8>,
+        incoming: Vec<u8>,
+        envelope: crate::automix::MixEnvelope,
+        fx_a: crate::automix::MixDeckFxParams,
+        fx_b: crate::automix::MixDeckFxParams,
+        vocal_duck: f32,
+        echo_bpm: f32,
+        echo_wet: f32,
+    ) -> Vec<u8> {
+        self.playback.lock().unwrap().blend_with_fx(
+            &mut outgoing,
+            &incoming,
+            envelope,
+            fx_a,
+            fx_b,
+            vocal_duck,
+            echo_bpm,
+            echo_wet,
+        );
+        outgoing
+    }
+
     pub fn phase(&self) -> crate::automix::AutoMixPhase {
         self.playback.lock().unwrap().phase()
     }
@@ -2003,7 +2150,7 @@ impl MixTransition {
     }
 }
 
-/// Scan an independently opened descriptor on the analysis worker. Rust closes it.
+/// Scan intro and outro composition on the analysis worker. Rust closes the descriptor.
 #[uniffi::export]
 pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {
     crate::mix_cues::analyze_mix_edges(fd)
@@ -2012,4 +2159,921 @@ pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {
 #[uniffi::export]
 pub fn analyze_stream_intro(bytes: Vec<u8>) -> Option<u64> {
     crate::mix_cues::stream_intro(bytes)
+}
+
+// Separate, read-only analysis. Times are media times, before display offsets.
+#[derive(uniffi::Record)]
+pub struct TimingSourceLine {
+    pub text: String,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    pub word_starts: Vec<i64>,
+}
+
+#[derive(uniffi::Record)]
+pub struct TimingSource {
+    pub lines: Vec<TimingSourceLine>,
+    pub online: bool,
+}
+
+#[derive(uniffi::Record, Debug)]
+pub struct EstimatedWord {
+    pub text: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+#[derive(uniffi::Record, Debug)]
+pub struct LineEstimate {
+    pub index: i32,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub confidence: f32,
+    pub words: Vec<EstimatedWord>,
+    pub word_confidence: f32,
+}
+
+#[derive(uniffi::Record, Debug, Default)]
+pub struct SongTiming {
+    pub candidate: i32,
+    pub lines: Vec<LineEstimate>,
+    pub offset_ms: i32,
+    pub drift_ppm: i32,
+    pub suggest_only: bool,
+    pub wrong_version: bool,
+}
+
+#[uniffi::export(callback_interface)]
+pub trait TimingBudget: Send + Sync {
+    fn can_continue(&self) -> bool;
+}
+
+/// Consumes the detached descriptor even on early exit.
+#[uniffi::export]
+pub fn analyze_lyric_timing(
+    fd: i32,
+    sources: Vec<TimingSource>,
+    budget: Box<dyn TimingBudget>,
+) -> Option<SongTiming> {
+    crate::lyric_sync::timing::analyze(fd, &sources, budget.as_ref())
+}
+
+/// Analysis-only stream for Android's software codecs. Holds feature frames,
+/// never the entire decoded song. Dropping an unfinished scan discards it.
+#[derive(uniffi::Object)]
+pub struct LyricPcmScan {
+    sources: Vec<TimingSource>,
+    inner: Mutex<Option<crate::lyric_sync::timing::Scanner>>,
+}
+
+#[uniffi::export]
+impl LyricPcmScan {
+    #[uniffi::constructor]
+    pub fn new(sources: Vec<TimingSource>) -> Self {
+        Self {
+            sources,
+            inner: Mutex::new(Some(crate::lyric_sync::timing::Scanner::new())),
+        }
+    }
+
+    /// Interleaved stereo S16LE, 8 kHz. Reject partial frames and oversized blocks.
+    pub fn push_pcm(&self, pcm: Vec<u8>) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.as_mut().is_some_and(|s| s.push_stereo_bytes(&pcm)) {
+            return true;
+        }
+        *inner = None;
+        false
+    }
+
+    pub fn finish(&self, budget: Box<dyn TimingBudget>) -> Option<SongTiming> {
+        let scanner = self.inner.lock().unwrap().take()?;
+        crate::lyric_sync::timing::finish(scanner, &self.sources, budget.as_ref())
+    }
+}
+
+// ---------------------------------------------------------------------
+// Unified Rust playback engine, standalone DSP, DSD modulator, telemetry
+// (Never fabricates OutputStatus; `fidelity.rs` remains the sole authority.)
+// ---------------------------------------------------------------------
+
+fn bytes_to_f32_le(bytes: &[u8]) -> Vec<f32> {
+    bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect()
+}
+
+fn map_crossfeed_level(level: u8) -> crate::dsp::crossfeed::CrossfeedLevel {
+    match level {
+        1 => crate::dsp::crossfeed::CrossfeedLevel::Light,
+        2 => crate::dsp::crossfeed::CrossfeedLevel::Medium,
+        3 => crate::dsp::crossfeed::CrossfeedLevel::Strong,
+        _ => crate::dsp::crossfeed::CrossfeedLevel::Off,
+    }
+}
+
+/// Factual properties read back from the native audio output stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct NativeOutputFacts {
+    pub sample_rate: u32,
+    pub channels: u8,
+    pub bit_depth: u16,
+    pub is_float: bool,
+    pub is_exclusive: bool,
+    pub sharing_mode: i32,
+    pub device_id: i32,
+    pub frames_per_burst: u32,
+    pub buffer_size_frames: u32,
+    pub is_aaudio: bool,
+}
+
+#[derive(uniffi::Object)]
+pub struct RustPlaybackEngine {
+    inner: crate::engine::playback::PlaybackEngine,
+}
+
+#[uniffi::export]
+impl RustPlaybackEngine {
+    #[uniffi::constructor]
+    pub fn new_native(weak_device: bool, device_id: Option<i32>) -> Self {
+        Self {
+            inner: crate::engine::playback::PlaybackEngine::new_native(weak_device, device_id),
+        }
+    }
+
+    pub fn open_fd(
+        &self,
+        input_fd: i32,
+        hint_ext: String,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Result<DecodedTrackFormat, PlayerError> {
+        let ext = (!hint_ext.is_empty()).then_some(hint_ext.as_str());
+        let f = self.inner.open_fd(input_fd, ext, start_ms, end_ms)?;
+        Ok(DecodedTrackFormat {
+            sample_rate: f.sample_rate,
+            channels: f.channels,
+            bit_depth: f.bit_depth,
+            duration_ms: f.duration_ms.unwrap_or(0),
+        })
+    }
+
+    pub fn queue_next_fd(
+        &self,
+        input_fd: i32,
+        hint_ext: String,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Result<bool, PlayerError> {
+        let ext = (!hint_ext.is_empty()).then_some(hint_ext.as_str());
+        self.inner.queue_next_fd(input_fd, ext, start_ms, end_ms)
+    }
+
+    pub fn play(&self) -> Result<(), PlayerError> {
+        self.inner.play()
+    }
+
+    pub fn pause(&self) {
+        self.inner.pause();
+    }
+
+    pub fn resume(&self) {
+        self.inner.resume();
+    }
+
+    pub fn stop(&self) {
+        self.inner.stop();
+    }
+
+    pub fn seek_ms(&self, position_ms: u64) -> Result<u64, PlayerError> {
+        self.inner.seek_ms(position_ms)
+    }
+
+    pub fn set_dsp_peq(&self, preset: Option<PeqPreset>) {
+        self.inner.set_dsp_peq(preset);
+    }
+
+    pub fn set_dsp_crossfeed(&self, level: u8) {
+        self.inner.set_dsp_crossfeed(map_crossfeed_level(level));
+    }
+
+    pub fn set_dsp_loudness(&self, enabled: bool, volume_db: f32, strength: f32) {
+        self.inner
+            .set_dsp_loudness(crate::dsp::loudness::Iso226LoudnessSettings {
+                enabled,
+                attenuation_db: volume_db,
+                strength,
+                ..Default::default()
+            });
+    }
+
+    pub fn set_dsp_limiter(&self, enabled: bool, ceiling_db: f32) {
+        self.inner
+            .set_dsp_limiter(crate::dsp::limiter::LookaheadLimiterSettings {
+                enabled,
+                ceiling_db,
+                ..Default::default()
+            });
+    }
+
+    pub fn set_dsp_replay_gain(&self, enabled: bool, gain_db: f32) {
+        self.inner.set_dsp_replay_gain(enabled, gain_db, true);
+    }
+
+    pub fn set_volume_linear(&self, gain: f32) {
+        self.inner.set_volume_linear(gain);
+    }
+
+    pub fn position_ms(&self) -> u64 {
+        self.inner.position_ms()
+    }
+
+    pub fn duration_ms(&self) -> u64 {
+        self.inner.duration_ms()
+    }
+
+    pub fn is_playing(&self) -> bool {
+        self.inner.is_playing()
+    }
+
+    pub fn is_eof(&self) -> bool {
+        self.inner.is_eof()
+    }
+
+    pub fn is_dsp_active(&self) -> bool {
+        self.inner.is_dsp_active()
+    }
+
+    pub fn underrun_count(&self) -> u32 {
+        self.inner.underrun_count()
+    }
+
+    pub fn granted_output_facts(&self) -> Option<NativeOutputFacts> {
+        self.inner.granted_facts().map(|facts| NativeOutputFacts {
+            sample_rate: facts.sample_rate,
+            channels: facts.channels,
+            bit_depth: facts.bit_depth,
+            is_float: facts.is_float,
+            is_exclusive: facts.is_exclusive,
+            sharing_mode: facts.sharing_mode,
+            device_id: facts.device_id,
+            frames_per_burst: facts.frames_per_burst,
+            buffer_size_frames: facts.buffer_size_frames,
+            is_aaudio: matches!(facts.backend, crate::output::OutputBackendKind::Aaudio),
+        })
+    }
+}
+
+fn cue_route_target(
+    kind: &str,
+    device_id: i32,
+    bus: u8,
+    address: u8,
+) -> Result<CueRouteTarget, PlayerError> {
+    match kind {
+        "aaudio" => Ok(CueRouteTarget::Aaudio { device_id }),
+        "direct_usb" => Ok(CueRouteTarget::DirectUsb {
+            usb_fd: device_id,
+            bus,
+            address,
+        }),
+        _ => Err(PlayerError::Output {
+            msg: format!("unknown cue preview route kind: {kind}"),
+        }),
+    }
+}
+
+fn cue_combo_name(combo: CueRouteCombo) -> &'static str {
+    match combo {
+        CueRouteCombo::DirectUsbMainAndAaudioCue => "DirectUsbMainAndAaudioCue",
+        CueRouteCombo::AaudioMainAndDirectUsbCue => "AaudioMainAndDirectUsbCue",
+        CueRouteCombo::DualAaudio => "DualAaudio",
+        CueRouteCombo::DualDirectUsb => "DualDirectUsb",
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct RustCuePreviewEngine {
+    inner: CuePreviewEngine,
+}
+
+impl Default for RustCuePreviewEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RustCuePreviewEngine {
+    fn player_error(&self, error: CuePreviewError) -> PlayerError {
+        match error {
+            CuePreviewError::Decode { msg } => PlayerError::Decode { msg },
+            // The engine wraps both backends' sink errors in OutputOpenFailed.
+            CuePreviewError::OutputOpenFailed { msg }
+                if matches!(
+                    self.inner.status().cue_route,
+                    Some(CueRouteTarget::DirectUsb { .. })
+                ) =>
+            {
+                PlayerError::UsbHardware { msg }
+            }
+            _ => PlayerError::Output {
+                msg: error.to_string(),
+            },
+        }
+    }
+}
+
+#[uniffi::export]
+impl RustCuePreviewEngine {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Self {
+            inner: CuePreviewEngine::new(CuePreviewEngine::default_sink_factory()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn load(
+        &self,
+        path: String,
+        main_kind: String,
+        main_device_id: i32,
+        main_usb_bus: u8,
+        main_usb_addr: u8,
+        cue_kind: String,
+        cue_device_id: i32,
+        cue_usb_bus: u8,
+        cue_usb_addr: u8,
+        cue_usb_descriptors: Vec<u8>,
+    ) -> Result<String, PlayerError> {
+        // Even an unknown route kind must silence the previous preview.
+        let main = cue_route_target(&main_kind, main_device_id, main_usb_bus, main_usb_addr)
+            .inspect_err(|_| self.inner.stop())?;
+        let cue = cue_route_target(&cue_kind, cue_device_id, cue_usb_bus, cue_usb_addr)
+            .inspect_err(|_| self.inner.stop())?;
+        let combo = self
+            .inner
+            .load_with_usb_descriptors(
+                path,
+                main,
+                cue,
+                if cue_usb_descriptors.is_empty() {
+                    None
+                } else {
+                    Some(cue_usb_descriptors)
+                },
+            )
+            .map_err(|e| self.player_error(e))?;
+        Ok(cue_combo_name(combo).into())
+    }
+
+    pub fn play(&self) -> Result<(), PlayerError> {
+        self.inner.play().map_err(|e| self.player_error(e))
+    }
+
+    pub fn pause(&self) {
+        self.inner.pause();
+    }
+
+    pub fn seek_ms(&self, position_ms: u64) -> Result<u64, PlayerError> {
+        self.inner
+            .seek_ms(position_ms)
+            .map_err(|e| self.player_error(e))
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.inner.set_volume(volume);
+    }
+
+    pub fn stop(&self) {
+        self.inner.stop();
+    }
+
+    pub fn status_json(&self) -> String {
+        let status = self.inner.status();
+        let state = match status.state {
+            CuePlaybackState::Stopped => "Stopped",
+            CuePlaybackState::Playing => "Playing",
+            CuePlaybackState::Paused => "Paused",
+        };
+        serde_json::json!({
+            "state": state,
+            "route_combo": status.route_combo.map(cue_combo_name),
+            "position_ms": status.position_ms,
+            "duration_ms": status.duration_ms,
+            "volume": status.volume_linear,
+            "underruns": status.underruns,
+            "last_error": status.last_error,
+        })
+        .to_string()
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct RustDspChainHandle {
+    inner: Mutex<crate::dsp::chain::RustDspChain>,
+}
+
+#[uniffi::export]
+impl RustDspChainHandle {
+    #[uniffi::constructor]
+    pub fn new(sample_rate: u32) -> Self {
+        Self {
+            inner: Mutex::new(crate::dsp::chain::RustDspChain::new(sample_rate)),
+        }
+    }
+
+    pub fn set_peq(&self, preset: Option<PeqPreset>) {
+        let config = match preset {
+            Some(p) => crate::dsp::peq::DualChannelPeqConfig::from_mono(p),
+            None => crate::dsp::peq::DualChannelPeqConfig::default(),
+        };
+        self.inner.lock().unwrap().set_peq(&config);
+    }
+
+    pub fn set_crossfeed(&self, level: u8) {
+        self.inner
+            .lock()
+            .unwrap()
+            .set_crossfeed(map_crossfeed_level(level));
+    }
+
+    pub fn set_loudness(&self, enabled: bool, volume_db: f32, strength: f32) {
+        self.inner
+            .lock()
+            .unwrap()
+            .set_loudness(crate::dsp::loudness::Iso226LoudnessSettings {
+                enabled,
+                attenuation_db: volume_db,
+                strength,
+                ..Default::default()
+            });
+    }
+
+    pub fn set_limiter(&self, enabled: bool, ceiling_db: f32) {
+        self.inner
+            .lock()
+            .unwrap()
+            .set_limiter(crate::dsp::limiter::LookaheadLimiterSettings {
+                enabled,
+                ceiling_db,
+                ..Default::default()
+            });
+    }
+
+    pub fn set_replay_gain(&self, enabled: bool, gain_db: f32) {
+        self.inner
+            .lock()
+            .unwrap()
+            .set_replay_gain(enabled, gain_db, false);
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.inner.lock().unwrap().is_active()
+    }
+
+    pub fn process_f32_bytes(&self, pcm: Vec<u8>) -> Vec<u8> {
+        let mut chain = self.inner.lock().unwrap();
+        if !chain.is_active() {
+            return pcm;
+        }
+        let mut samples = bytes_to_f32_le(&pcm);
+        chain.process(&mut samples);
+        samples.into_iter().flat_map(f32::to_le_bytes).collect()
+    }
+
+    pub fn reset(&self) {
+        self.inner.lock().unwrap().reset();
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct RustDsdModulator {
+    inner: Mutex<crate::dsd_modulator::PcmToDsdModulator>,
+}
+
+#[uniffi::export]
+impl RustDsdModulator {
+    #[uniffi::constructor]
+    pub fn new(input_rate: u32, dsd_multiplier: u16, dop_mode: bool) -> Result<Self, PlayerError> {
+        let target = match dsd_multiplier {
+            64 => crate::dsd_modulator::DsdTargetRate::Dsd64,
+            128 => crate::dsd_modulator::DsdTargetRate::Dsd128,
+            256 => crate::dsd_modulator::DsdTargetRate::Dsd256,
+            512 => crate::dsd_modulator::DsdTargetRate::Dsd512,
+            other => {
+                return Err(PlayerError::Decode {
+                    msg: format!("unsupported DSD multiplier: {other}"),
+                });
+            }
+        };
+        let output_format = if dop_mode {
+            crate::dsd_modulator::DsdOutputFormat::Dop24In32
+        } else {
+            crate::dsd_modulator::DsdOutputFormat::RawUac2I32
+        };
+        let cfg = crate::dsd_modulator::DsdModulatorConfig::new(input_rate, target)
+            .with_output_format(output_format);
+        let modulator = crate::dsd_modulator::PcmToDsdModulator::new(cfg)
+            .map_err(|e| PlayerError::Decode { msg: e.to_string() })?;
+        Ok(Self {
+            inner: Mutex::new(modulator),
+        })
+    }
+
+    pub fn process_f32_to_i32_words(&self, pcm_f32_bytes: Vec<u8>) -> Vec<i32> {
+        let mut samples = bytes_to_f32_le(&pcm_f32_bytes);
+        if samples.len() % 2 != 0 {
+            samples.pop();
+        }
+        if samples.is_empty() {
+            return Vec::new();
+        }
+        let frames = samples.len() / 2;
+        let mut modulator = self.inner.lock().unwrap();
+        let cap = match modulator.config().output_format {
+            crate::dsd_modulator::DsdOutputFormat::Dop24In32 => modulator.max_dop_words(frames),
+            _ => modulator.max_raw_uac2_words(frames),
+        };
+        let mut out = vec![0i32; cap];
+        match modulator.process_into(&samples, &mut out) {
+            Ok(written) => {
+                out.truncate(written);
+                out
+            }
+            Err(_) => Vec::new(),
+        }
+    }
+
+    pub fn reset(&self) {
+        self.inner.lock().unwrap().reset();
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct RustTelemetryBus {
+    inner: Mutex<crate::telemetry::TelemetryEngine>,
+    epoch: std::time::Instant,
+}
+
+impl Default for RustTelemetryBus {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[uniffi::export]
+impl RustTelemetryBus {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        let mut engine = crate::telemetry::TelemetryEngine::new();
+        engine.set_active_readers(true);
+        Self {
+            inner: Mutex::new(engine),
+            epoch: std::time::Instant::now(),
+        }
+    }
+
+    pub fn push_f32_bytes(&self, pcm: Vec<u8>, sample_rate: u32, channels: u8) {
+        let samples = bytes_to_f32_le(&pcm);
+        self.inner.lock().unwrap().push_interleaved_f32(
+            &samples,
+            sample_rate,
+            usize::from(channels),
+        );
+    }
+
+    pub fn snapshot_json(&self, bin_count: u32) -> String {
+        let now_ms = self.epoch.elapsed().as_millis().min(u64::MAX as u128) as u64;
+        let snap = self
+            .inner
+            .lock()
+            .unwrap()
+            .compute_snapshot(bin_count as usize, now_ms, 0);
+        serde_json::json!({
+            "is_active": snap.is_active,
+            "sample_rate_hz": snap.sample_rate_hz,
+            "left_peak_db": snap.left_peak_db,
+            "right_peak_db": snap.right_peak_db,
+            "left_rms_db": snap.left_rms_db,
+            "right_rms_db": snap.right_rms_db,
+            "left_vu": snap.left_vu,
+            "right_vu": snap.right_vu,
+            "left_clipped": snap.left_clipped,
+            "right_clipped": snap.right_clipped,
+            "bins": snap.bins,
+            "waveform": snap.waveform.as_slice(),
+            "min_freq_hz": snap.min_freq_hz,
+            "max_freq_hz": snap.max_freq_hz,
+            "estimated_cutoff_hz": snap.estimated_cutoff_hz,
+            "computed_at_ms": snap.computed_at_ms,
+        })
+        .to_string()
+    }
+
+    pub fn reset(&self) {
+        let mut engine = self.inner.lock().unwrap();
+        engine.reset();
+        engine.set_active_readers(true);
+    }
+}
+
+// ---------------------------------------------------------------------
+// Unified JSON/pure-math helpers across planner, analysis, EQ, playlists,
+// social recap, YouTube Music InnerTube resolver, and rhythm beatmaps.
+// ---------------------------------------------------------------------
+
+fn parse_camelot_key_value(val: &serde_json::Value) -> Option<crate::mix_planner::CamelotKey> {
+    if let Some(s) = val.as_str() {
+        let trimmed = s.trim();
+        if trimmed.len() < 2 {
+            return None;
+        }
+        let (num_part, mode_part) = trimmed.split_at(trimmed.len() - 1);
+        let number = num_part.parse::<u8>().ok()?;
+        let is_major = match mode_part.to_ascii_uppercase().as_str() {
+            "B" => true,
+            "A" => false,
+            _ => return None,
+        };
+        return crate::mix_planner::CamelotKey::new(number, is_major);
+    }
+    let obj = val.as_object()?;
+    let number = obj.get("number")?.as_u64()? as u8;
+    let is_major = obj.get("is_major")?.as_bool()?;
+    crate::mix_planner::CamelotKey::new(number, is_major)
+}
+
+fn parse_mix_style_name(raw: &str) -> Option<crate::mix_planner::MixStyle> {
+    use crate::mix_planner::MixStyle;
+    let normalized = raw.trim().to_ascii_lowercase().replace(['-', '_', ' '], "");
+    match normalized.as_str() {
+        "smoothblend" => Some(MixStyle::SmoothBlend),
+        "clubbassswap" => Some(MixStyle::ClubBassSwap),
+        "echodrop" => Some(MixStyle::EchoDrop),
+        "filterride" => Some(MixStyle::FilterRide),
+        "cleanhandoff" => Some(MixStyle::CleanHandoff),
+        "tailglide" => Some(MixStyle::TailGlide),
+        "harmonicblend" => Some(MixStyle::HarmonicBlend),
+        "energylift" => Some(MixStyle::EnergyLift),
+        "vocalpocket" => Some(MixStyle::VocalPocket),
+        "custom" => Some(MixStyle::Custom),
+        _ => None,
+    }
+}
+
+fn mix_style_name(style: crate::mix_planner::MixStyle) -> &'static str {
+    use crate::mix_planner::MixStyle;
+    match style {
+        MixStyle::SmoothBlend => "SmoothBlend",
+        MixStyle::ClubBassSwap => "ClubBassSwap",
+        MixStyle::EchoDrop => "EchoDrop",
+        MixStyle::FilterRide => "FilterRide",
+        MixStyle::CleanHandoff => "CleanHandoff",
+        MixStyle::TailGlide => "TailGlide",
+        MixStyle::HarmonicBlend => "HarmonicBlend",
+        MixStyle::EnergyLift => "EnergyLift",
+        MixStyle::VocalPocket => "VocalPocket",
+        MixStyle::Custom => "Custom",
+    }
+}
+
+fn tempo_mode_name(mode: crate::mix_planner::TempoMode) -> &'static str {
+    use crate::mix_planner::TempoMode;
+    match mode {
+        TempoMode::BlendBoth => "BlendBoth",
+        TempoMode::LockSong1 => "LockSong1",
+        TempoMode::LockSong2 => "LockSong2",
+        TempoMode::Original => "Original",
+    }
+}
+
+fn parse_track_mix_features(
+    json: &str,
+) -> Result<crate::mix_planner::TrackMixFeatures, PlayerError> {
+    let val: serde_json::Value =
+        serde_json::from_str(json).map_err(|e| PlayerError::Decode { msg: e.to_string() })?;
+    let mut f = crate::mix_planner::TrackMixFeatures::default();
+    if let Some(obj) = val.as_object() {
+        let get_u64 = |k: &str, d: u64| obj.get(k).and_then(|v| v.as_u64()).unwrap_or(d);
+        let get_f32 = |k: &str, d: f32| {
+            obj.get(k)
+                .and_then(|v| v.as_f64())
+                .map(|x| x as f32)
+                .unwrap_or(d)
+        };
+        let get_bool = |k: &str, d: bool| obj.get(k).and_then(|v| v.as_bool()).unwrap_or(d);
+
+        f.duration_ms = get_u64("duration_ms", f.duration_ms);
+        f.bpm = get_f32("bpm", f.bpm);
+        f.bpm_confidence = get_f32("bpm_confidence", f.bpm_confidence);
+        if let Some(k) = obj.get("key") {
+            f.key = parse_camelot_key_value(k);
+        }
+        f.key_confidence = get_f32("key_confidence", f.key_confidence);
+        f.rms_db = get_f32("rms_db", f.rms_db);
+        f.first_beat_offset_ms = get_u64("first_beat_offset_ms", f.first_beat_offset_ms);
+        f.trim_start_ms = get_u64("trim_start_ms", f.trim_start_ms);
+        f.trim_end_ms = get_u64("trim_end_ms", f.trim_end_ms);
+        f.intro_silence_verified = get_bool("intro_silence_verified", f.intro_silence_verified);
+        f.intro_immediate = get_bool("intro_immediate", f.intro_immediate);
+        f.intro_attack_sharpness = get_f32("intro_attack_sharpness", f.intro_attack_sharpness);
+        f.intro_bass_ratio = get_f32("intro_bass_ratio", f.intro_bass_ratio);
+        f.outro_bass_ratio = get_f32("outro_bass_ratio", f.outro_bass_ratio);
+        f.intro_vocal_density = get_f32("intro_vocal_density", f.intro_vocal_density);
+        f.outro_vocal_density = get_f32("outro_vocal_density", f.outro_vocal_density);
+        f.intro_rhythm_density = get_f32("intro_rhythm_density", f.intro_rhythm_density);
+        f.outro_rhythm_density = get_f32("outro_rhythm_density", f.outro_rhythm_density);
+        f.intro_brightness = get_f32("intro_brightness", f.intro_brightness);
+        f.outro_brightness = get_f32("outro_brightness", f.outro_brightness);
+        f.outro_fade_slope = get_f32("outro_fade_slope", f.outro_fade_slope);
+        f.intro_rms_db = get_f32("intro_rms_db", f.intro_rms_db);
+        f.outro_rms_db = get_f32("outro_rms_db", f.outro_rms_db);
+        f.intro_sustained = get_bool("intro_sustained", f.intro_sustained);
+    }
+    Ok(f)
+}
+
+#[uniffi::export]
+pub fn rust_choose_mix_style_json(
+    profile_a_json: String,
+    profile_b_json: String,
+    history_json: String,
+) -> Result<String, PlayerError> {
+    let song1 = parse_track_mix_features(&profile_a_json)?;
+    let song2 = parse_track_mix_features(&profile_b_json)?;
+    let recent_styles: Vec<crate::mix_planner::MixStyle> = if history_json.trim().is_empty() {
+        Vec::new()
+    } else {
+        let arr: Vec<String> = serde_json::from_str(&history_json)
+            .map_err(|e| PlayerError::Decode { msg: e.to_string() })?;
+        arr.iter().filter_map(|s| parse_mix_style_name(s)).collect()
+    };
+    let scored = crate::mix_planner::score_styles(&song1, &song2, &recent_styles, false);
+    let opts = crate::mix_planner::PlanOptions {
+        recent_styles: &recent_styles,
+        ..Default::default()
+    };
+    let plan = crate::mix_planner::plan_transition(&song1, &song2, &opts);
+    let scores_json: Vec<serde_json::Value> = scored
+        .into_iter()
+        .map(|(style, score)| {
+            serde_json::json!({
+                "style": mix_style_name(style),
+                "score": score,
+            })
+        })
+        .collect();
+    Ok(serde_json::json!({
+        "style": mix_style_name(plan.style),
+        "tempo_mode": tempo_mode_name(plan.tempo_mode),
+        "mix_start_ms": plan.mix_start_ms,
+        "mix_end_ms": plan.mix_end_ms,
+        "song2_entry_offset_ms": plan.song2_entry_offset_ms,
+        "song1_bpm": plan.song1_bpm,
+        "song2_bpm": plan.song2_bpm,
+        "match_half_time": plan.match_half_time,
+        "gradual_intro": plan.gradual_intro,
+        "protected_intro": plan.protected_intro,
+        "intro_entry_gain": plan.intro_entry_gain,
+        "intro_ramp_ms": plan.intro_ramp_ms,
+        "loudness_match_gain": plan.loudness_match_gain,
+        "key_compatibility": plan.key_compatibility,
+        "bpm_ratio_diff": plan.bpm_ratio_diff,
+        "scores": scores_json,
+    })
+    .to_string())
+}
+
+#[uniffi::export]
+pub fn rust_analyze_pcm_json(pcm_f32_bytes: Vec<u8>, sample_rate: u32, channels: u8) -> String {
+    let samples = bytes_to_f32_le(&pcm_f32_bytes);
+    let analysis =
+        crate::analysis::analyze_pcm_window(&samples, sample_rate, usize::from(channels));
+    serde_json::to_string(&analysis).unwrap_or_else(|_| "{}".to_string())
+}
+
+#[uniffi::export]
+pub fn rust_solve_geq_to_peq(gains_db: Vec<f32>) -> Result<PeqPreset, PlayerError> {
+    if gains_db.len() != 10 {
+        return Err(PlayerError::InvalidPreset {
+            msg: format!("expected 10 GEQ gains, got {}", gains_db.len()),
+        });
+    }
+    let mut arr = [0.0f32; 10];
+    arr.copy_from_slice(&gains_db);
+    let solved = crate::eq_solver::geq_to_peq(&arr);
+    let bands = solved
+        .bands
+        .into_iter()
+        .map(|b| PeqBand {
+            enabled: true,
+            kind: match b.kind {
+                crate::eq_solver::SolverFilterKind::Peaking => FilterKind::Peaking,
+                crate::eq_solver::SolverFilterKind::LowShelf => FilterKind::LowShelf,
+                crate::eq_solver::SolverFilterKind::HighShelf => FilterKind::HighShelf,
+            },
+            freq_hz: b.freq_hz,
+            gain_db: b.gain_db,
+            q: b.q,
+        })
+        .collect();
+    Ok(PeqPreset {
+        name: "Graphic EQ".to_string(),
+        preamp_db: solved.preamp_db,
+        bands,
+    })
+}
+
+#[uniffi::export]
+pub fn rust_parse_playlist_text(format_hint: String, text: String) -> Result<String, PlayerError> {
+    let fmt = format_hint.trim().to_ascii_lowercase();
+    match fmt.as_str() {
+        "m3u" | "m3u8" => {
+            let entries = crate::playlists::parse_m3u(&text);
+            serde_json::to_string(&entries).map_err(|e| PlayerError::Decode { msg: e.to_string() })
+        }
+        "pls" => {
+            let entries = crate::playlists::parse_pls(&text);
+            serde_json::to_string(&entries).map_err(|e| PlayerError::Decode { msg: e.to_string() })
+        }
+        "xspf" => {
+            let entries = crate::playlists::parse_xspf(&text);
+            serde_json::to_string(&entries).map_err(|e| PlayerError::Decode { msg: e.to_string() })
+        }
+        "jspf" => {
+            let entries =
+                crate::playlists::parse_jspf(&text).map_err(|msg| PlayerError::Decode { msg })?;
+            serde_json::to_string(&entries).map_err(|e| PlayerError::Decode { msg: e.to_string() })
+        }
+        "cue" => {
+            let tracks = crate::playlists::parse_cue(&text);
+            serde_json::to_string(&tracks).map_err(|e| PlayerError::Decode { msg: e.to_string() })
+        }
+        other => Err(PlayerError::Decode {
+            msg: format!("unsupported playlist format: {other}"),
+        }),
+    }
+}
+
+#[uniffi::export]
+pub fn rust_export_recap_code(payload_json: String) -> Result<String, PlayerError> {
+    let payload: crate::social_recap::RecapCodePayload = serde_json::from_str(&payload_json)
+        .map_err(|e| PlayerError::Decode { msg: e.to_string() })?;
+    crate::social_recap::encode_recap_code(&payload)
+        .map_err(|e| PlayerError::Decode { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn rust_decode_recap_code(code: String) -> Result<String, PlayerError> {
+    let payload = crate::social_recap::decode_recap_code(&code)
+        .map_err(|e| PlayerError::Decode { msg: e.to_string() })?;
+    serde_json::to_string(&payload).map_err(|e| PlayerError::Decode { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn rust_yt_build_player_request(
+    video_id: String,
+    client: String,
+) -> Result<String, PlayerError> {
+    let parsed_client = crate::yt_resolver::InnerTubeClient::from_str_lossy(&client);
+    let spec = crate::yt_resolver::build_player_request(&video_id, parsed_client, None, None, None)
+        .map_err(|e| PlayerError::Network { msg: e.to_string() })?;
+    serde_json::to_string(&spec).map_err(|e| PlayerError::Network { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn rust_yt_parse_player_streams(
+    response_json: String,
+    prefer_opus: bool,
+    max_bitrate_bps: u32,
+) -> Result<String, PlayerError> {
+    let parsed = crate::yt_resolver::parse_player_response(&response_json)
+        .map_err(|e| PlayerError::Extractor { msg: e.to_string() })?;
+    let policy = crate::yt_resolver::StreamSelectionPolicy {
+        prefer_opus,
+        max_bitrate_bps,
+        now_epoch_s: None,
+    };
+    let best = crate::yt_resolver::select_best_audio_stream(&parsed.streams, &policy).ok();
+    Ok(serde_json::json!({
+        "video_id": parsed.video_id,
+        "title": parsed.title,
+        "author": parsed.author,
+        "duration_ms": parsed.duration_ms,
+        "has_cipher_only_streams": parsed.has_cipher_only_streams,
+        "selected_stream": best,
+        "streams": parsed.streams,
+    })
+    .to_string())
+}
+
+#[uniffi::export]
+pub fn rust_parse_osu_beatmap_json(raw_osu: String) -> Result<String, PlayerError> {
+    let beatmap = crate::rhythm_engine::parse_osu_beatmap(&raw_osu);
+    serde_json::to_string(&beatmap).map_err(|e| PlayerError::Decode { msg: e.to_string() })
 }

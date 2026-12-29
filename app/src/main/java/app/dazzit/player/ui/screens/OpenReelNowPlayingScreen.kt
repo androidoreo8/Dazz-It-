@@ -590,48 +590,7 @@ internal fun OpenReelDeckStage(
         ) {
             // Skeuomorphic brushed deck plate + reels + tape path + head block (NO outer border)
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-
-                // Brushed aluminum horizontal micro-grain texture across the open deck face
-                val grainCount = 60
-                for (i in 0 until grainCount) {
-                    val gy = (h * i) / grainCount
-                    val alpha = if (i % 3 == 0) 0.032f else 0.014f
-                    drawLine(
-                        color = Color.White.copy(alpha = alpha),
-                        start = Offset(0f, gy),
-                        end = Offset(w, gy),
-                        strokeWidth = 1f,
-                    )
-                }
-
-                // Machined corner chassis screws
-                val screwInset = 18.dp.toPx()
-                val screwPositions = listOf(
-                    Offset(screwInset, screwInset),
-                    Offset(w - screwInset, screwInset),
-                    Offset(screwInset, h - screwInset),
-                    Offset(w - screwInset, h - screwInset),
-                )
-                screwPositions.forEach { pos ->
-                    drawCircle(color = Color(0xFF14181F), radius = 6.dp.toPx(), center = pos)
-                    drawCircle(
-                        brush = Brush.linearGradient(
-                            listOf(Color(0xFFCBD5E1), Color(0xFF334155)),
-                            start = pos - Offset(4f, 4f),
-                            end = pos + Offset(4f, 4f),
-                        ),
-                        radius = 4.2.dp.toPx(),
-                        center = pos,
-                    )
-                    drawLine(
-                        color = Color(0xFF0F172A),
-                        start = pos + Offset(-3.dp.toPx(), -1.5.dp.toPx()),
-                        end = pos + Offset(3.dp.toPx(), 1.5.dp.toPx()),
-                        strokeWidth = 1.4.dp.toPx(),
-                    )
-                }
+                drawOpenReelPlate()
 
                 // Recessed circular platter wells behind each reel
                 listOf(supplyCenter to baseReelR, takeupCenter to baseReelR).forEach { (center, r) ->
@@ -698,52 +657,15 @@ internal fun OpenReelDeckStage(
                     )
                 }
 
-                // Skeuomorphic magnetic head bridge assembly
-                val bridgeW = 68.dp.toPx()
-                val bridgeH = 38.dp.toPx()
-                drawRoundRect(
-                    color = Color.Black.copy(alpha = 0.50f),
-                    topLeft = Offset(headCenter.x - bridgeW * 0.5f, headCenter.y - bridgeH * 0.36f + 4.dp.toPx()),
-                    size = Size(bridgeW, bridgeH),
-                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                )
-                drawRoundRect(
-                    brush = Brush.verticalGradient(listOf(Color(0xFF3A414C), Color(0xFF1A1E25))),
-                    topLeft = Offset(headCenter.x - bridgeW * 0.5f, headCenter.y - bridgeH * 0.44f),
-                    size = Size(bridgeW, bridgeH),
-                    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-                )
-                drawRoundRect(
-                    brush = Brush.horizontalGradient(listOf(Color(0xFF94A3B8), Color(0xFFF1F5F9), Color(0xFF64748B))),
-                    topLeft = Offset(headCenter.x - bridgeW * 0.32f, headCenter.y - bridgeH * 0.30f),
-                    size = Size(bridgeW * 0.64f, 11.dp.toPx()),
-                    cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                )
-                // Head tension LED status jewel
-                drawCircle(
-                    color = when {
+                drawOpenReelHead(
+                    headCenter = headCenter,
+                    guides = listOf(guideLeft, guideRight),
+                    lamp = when {
                         activelySpinning -> Color(0xFF4ADE80)
                         tapeThreaded && leftReelMounted && rightReelMounted -> Color(0xFFFBBF24)
                         else -> Color(0xFFEF4444)
                     },
-                    radius = 4.5.dp.toPx(),
-                    center = Offset(headCenter.x, headCenter.y + 8.dp.toPx()),
                 )
-
-                // Chrome machined guide rollers & pinch capstan
-                listOf(guideLeft, guideRight).forEach { pos ->
-                    drawCircle(color = Color.Black.copy(alpha = 0.52f), radius = 14.dp.toPx(), center = pos + Offset(0f, 3.dp.toPx()))
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            listOf(Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFF334155)),
-                            center = pos - Offset(3f, 3f),
-                            radius = 14.dp.toPx(),
-                        ),
-                        radius = 12.dp.toPx(),
-                        center = pos,
-                    )
-                    drawCircle(color = Color(0xFF1E293B), radius = 4.dp.toPx(), center = pos)
-                }
 
                 // Draw Supply (Left) & Take-Up (Right) Flanged NAB Reels
                 drawOpenReelSpool(
@@ -988,7 +910,7 @@ fun OpenReelNowPlayingScreen(
     }
 }
 
-private fun DrawScope.drawOpenReelSpool(
+internal fun DrawScope.drawOpenReelSpool(
     light: app.dazzit.player.ui.components.DeckLight?,
     center: Offset,
     outerRadius: Float,
@@ -1137,5 +1059,94 @@ private fun DrawScope.drawOpenReelSpool(
                 ),
             )
         }
+    }
+}
+
+/** Brushed face and corner screws of the reel deck. */
+internal fun DrawScope.drawOpenReelPlate() {
+    // Brushed aluminum horizontal micro-grain texture across the open deck face
+    val grainCount = 60
+    for (i in 0 until grainCount) {
+        val gy = (size.height * i) / grainCount
+        val alpha = if (i % 3 == 0) 0.032f else 0.014f
+        drawLine(
+            color = Color.White.copy(alpha = alpha),
+            start = Offset(0f, gy),
+            end = Offset(size.width, gy),
+            strokeWidth = 1f,
+        )
+    }
+
+    // Machined corner chassis screws
+    val screwInset = 18.dp.toPx()
+    val screwPositions = listOf(
+        Offset(screwInset, screwInset),
+        Offset(size.width - screwInset, screwInset),
+        Offset(screwInset, size.height - screwInset),
+        Offset(size.width - screwInset, size.height - screwInset),
+    )
+    screwPositions.forEach { pos ->
+        drawCircle(color = Color(0xFF14181F), radius = 6.dp.toPx(), center = pos)
+        drawCircle(
+            brush = Brush.linearGradient(
+                listOf(Color(0xFFCBD5E1), Color(0xFF334155)),
+                start = pos - Offset(4f, 4f),
+                end = pos + Offset(4f, 4f),
+            ),
+            radius = 4.2.dp.toPx(),
+            center = pos,
+        )
+        drawLine(
+            color = Color(0xFF0F172A),
+            start = pos + Offset(-3.dp.toPx(), -1.5.dp.toPx()),
+            end = pos + Offset(3.dp.toPx(), 1.5.dp.toPx()),
+            strokeWidth = 1.4.dp.toPx(),
+        )
+    }
+}
+
+/** Head bridge, its lamp and the guide rollers of the reel deck. */
+internal fun DrawScope.drawOpenReelHead(headCenter: Offset, guides: List<Offset>, lamp: Color) {
+    // Skeuomorphic magnetic head bridge assembly
+    val bridgeW = 68.dp.toPx()
+    val bridgeH = 38.dp.toPx()
+    drawRoundRect(
+        color = Color.Black.copy(alpha = 0.50f),
+        topLeft = Offset(headCenter.x - bridgeW * 0.5f, headCenter.y - bridgeH * 0.36f + 4.dp.toPx()),
+        size = Size(bridgeW, bridgeH),
+        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+    )
+    drawRoundRect(
+        brush = Brush.verticalGradient(listOf(Color(0xFF3A414C), Color(0xFF1A1E25))),
+        topLeft = Offset(headCenter.x - bridgeW * 0.5f, headCenter.y - bridgeH * 0.44f),
+        size = Size(bridgeW, bridgeH),
+        cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+    )
+    drawRoundRect(
+        brush = Brush.horizontalGradient(listOf(Color(0xFF94A3B8), Color(0xFFF1F5F9), Color(0xFF64748B))),
+        topLeft = Offset(headCenter.x - bridgeW * 0.32f, headCenter.y - bridgeH * 0.30f),
+        size = Size(bridgeW * 0.64f, 11.dp.toPx()),
+        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+    )
+    // Head tension LED status jewel
+    drawCircle(
+        color = lamp,
+        radius = 4.5.dp.toPx(),
+        center = Offset(headCenter.x, headCenter.y + 8.dp.toPx()),
+    )
+
+    // Chrome machined guide rollers & pinch capstan
+    guides.forEach { pos ->
+        drawCircle(color = Color.Black.copy(alpha = 0.52f), radius = 14.dp.toPx(), center = pos + Offset(0f, 3.dp.toPx()))
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(Color(0xFFF8FAFC), Color(0xFF94A3B8), Color(0xFF334155)),
+                center = pos - Offset(3f, 3f),
+                radius = 14.dp.toPx(),
+            ),
+            radius = 12.dp.toPx(),
+            center = pos,
+        )
+        drawCircle(color = Color(0xFF1E293B), radius = 4.dp.toPx(), center = pos)
     }
 }

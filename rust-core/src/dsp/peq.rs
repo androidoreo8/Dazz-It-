@@ -11,8 +11,85 @@ use crate::api::{FilterKind, PeqBand, PeqPreset, PlayerError};
 use crate::dsp::biquad::{Biquad, BiquadState};
 
 pub const MAX_BANDS: usize = 64;
+pub const MIN_TRIM_DB: f32 = -6.0;
+pub const MAX_TRIM_DB: f32 = 6.0;
 const MAX_ABS_GAIN_DB: f32 = 40.0;
 const DEFAULT_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// Clamps a per-channel fine trim to `[-6.0, +6.0]` dB (non-finite maps to `0.0`).
+#[inline]
+pub fn trim_db_sanitized(db: f32) -> f32 {
+    if db.is_finite() {
+        db.clamp(MIN_TRIM_DB, MAX_TRIM_DB)
+    } else {
+        0.0
+    }
+}
+
+/// Independent dual-channel (L/R) PEQ configuration with per-channel fine trims (`-6..+6 dB`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct DualChannelPeqConfig {
+    pub enabled: bool,
+    pub left: PeqPreset,
+    pub right: PeqPreset,
+    pub left_trim_db: f32,
+    pub right_trim_db: f32,
+}
+
+impl Default for DualChannelPeqConfig {
+    fn default() -> Self {
+        let empty = PeqPreset {
+            name: "Flat".to_string(),
+            preamp_db: 0.0,
+            bands: Vec::new(),
+        };
+        Self {
+            enabled: false,
+            left: empty.clone(),
+            right: empty,
+            left_trim_db: 0.0,
+            right_trim_db: 0.0,
+        }
+    }
+}
+
+impl DualChannelPeqConfig {
+    pub fn from_mono(preset: PeqPreset) -> Self {
+        Self {
+            enabled: true,
+            left: preset.clone(),
+            right: preset,
+            left_trim_db: 0.0,
+            right_trim_db: 0.0,
+        }
+    }
+
+    pub fn from_dual(
+        left: PeqPreset,
+        right: PeqPreset,
+        left_trim_db: f32,
+        right_trim_db: f32,
+    ) -> Self {
+        Self {
+            enabled: true,
+            left,
+            right,
+            left_trim_db: trim_db_sanitized(left_trim_db),
+            right_trim_db: trim_db_sanitized(right_trim_db),
+        }
+    }
+
+    /// True if enabling this config would change either Left or Right samples.
+    pub fn changes_audio(&self) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        changes_audio(&self.left)
+            || changes_audio(&self.right)
+            || trim_db_sanitized(self.left_trim_db) != 0.0
+            || trim_db_sanitized(self.right_trim_db) != 0.0
+    }
+}
 
 fn err(msg: impl Into<String>) -> PlayerError {
     PlayerError::InvalidPreset { msg: msg.into() }
@@ -270,6 +347,167 @@ impl PeqProcessor {
     }
 }
 
+/// Combined response (preamp + trim + enabled bands) in dB at `freq_hz` for channel `0` (L) or `1` (R).
+pub fn response_db_for_channel(
+    config: &DualChannelPeqConfig,
+    sample_rate: u32,
+    channel: usize,
+    freq_hz: f32,
+) -> f32 {
+    let fs = sample_rate as f64;
+    let (preset, trim) = if channel == 1 {
+        (&config.right, trim_db_sanitized(config.right_trim_db))
+    } else {
+        (&config.left, trim_db_sanitized(config.left_trim_db))
+    };
+    let mut total = f64::from(if preset.preamp_db.is_finite() {
+        preset.preamp_db
+    } else {
+        0.0
+    }) + f64::from(trim);
+    for f in designed(preset, fs) {
+        total += f.response_db(fs, freq_hz as f64);
+    }
+    total as f32
+}
+
+/// Clipping-safe preamp (`<= 0 dB`) covering both Left and Right filter curves and trims.
+pub fn recommended_preamp_db_dual(config: &DualChannelPeqConfig, sample_rate: u32) -> f32 {
+    let fs = sample_rate as f64;
+    let top = (fs * 0.5).min(20_000.0);
+    let mut peak = 0.0f64;
+    for (preset, trim) in [
+        (&config.left, trim_db_sanitized(config.left_trim_db)),
+        (&config.right, trim_db_sanitized(config.right_trim_db)),
+    ] {
+        let filters = designed(preset, fs);
+        let trim = f64::from(trim);
+        for i in 0..=400 {
+            let f = 20.0 * (top / 20.0).powf(i as f64 / 400.0);
+            let sum: f64 = trim + filters.iter().map(|b| b.response_db(fs, f)).sum::<f64>();
+            peak = peak.max(sum);
+        }
+        // High-Q boosts can peak between log-sweep points.
+        for band in &preset.bands {
+            if band.enabled && f64::from(band.freq_hz) > 0.0 && f64::from(band.freq_hz) < fs * 0.5 {
+                let sum: f64 = trim
+                    + filters
+                        .iter()
+                        .map(|b| b.response_db(fs, band.freq_hz as f64))
+                        .sum::<f64>();
+                peak = peak.max(sum);
+            }
+        }
+    }
+    (-peak) as f32
+}
+
+/// Zero-allocation-hot-path Dual-Channel (L/R) stereo PEQ processor with independent
+/// Left/Right biquad cascades and per-channel fine trims (`-6..+6 dB`).
+pub struct DualChannelPeqProcessor {
+    left_filters: Vec<Biquad>,
+    right_filters: Vec<Biquad>,
+    left_state: Vec<BiquadState>,
+    right_state: Vec<BiquadState>,
+    left_gain: f32,
+    right_gain: f32,
+    active: bool,
+}
+
+impl DualChannelPeqProcessor {
+    /// Creates an inactive flat processor with zero heap allocations.
+    pub fn flat() -> Self {
+        Self {
+            left_filters: Vec::new(),
+            right_filters: Vec::new(),
+            left_state: Vec::new(),
+            right_state: Vec::new(),
+            left_gain: 1.0,
+            right_gain: 1.0,
+            active: false,
+        }
+    }
+
+    pub fn new(config: &DualChannelPeqConfig, sample_rate: u32) -> Self {
+        let mut proc = Self::flat();
+        proc.configure(config, sample_rate);
+        proc
+    }
+
+    /// Configures filter coefficients and trims off the audio thread, reusing existing allocations.
+    pub fn configure(&mut self, config: &DualChannelPeqConfig, sample_rate: u32) {
+        self.active = config.changes_audio();
+        if !self.active {
+            self.left_filters.clear();
+            self.right_filters.clear();
+            self.left_state.clear();
+            self.right_state.clear();
+            self.left_gain = 1.0;
+            self.right_gain = 1.0;
+            return;
+        }
+        let fs = sample_rate.max(1) as f64;
+        self.left_filters.clear();
+        self.left_filters.extend(designed(&config.left, fs));
+        self.right_filters.clear();
+        self.right_filters.extend(designed(&config.right, fs));
+        self.left_state.clear();
+        self.left_state
+            .resize(self.left_filters.len(), BiquadState::default());
+        self.right_state.clear();
+        self.right_state
+            .resize(self.right_filters.len(), BiquadState::default());
+
+        let preamp_l = if config.left.preamp_db.is_finite() {
+            config.left.preamp_db
+        } else {
+            0.0
+        };
+        let preamp_r = if config.right.preamp_db.is_finite() {
+            config.right.preamp_db
+        } else {
+            0.0
+        };
+        let total_l = preamp_l + trim_db_sanitized(config.left_trim_db);
+        let total_r = preamp_r + trim_db_sanitized(config.right_trim_db);
+        self.left_gain = 10f32.powf(total_l / 20.0);
+        self.right_gain = 10f32.powf(total_r / 20.0);
+    }
+
+    #[inline]
+    pub fn is_active(&self) -> bool {
+        self.active
+    }
+
+    pub fn reset(&mut self) {
+        self.left_state.fill(BiquadState::default());
+        self.right_state.fill(BiquadState::default());
+    }
+
+    /// Process stereo interleaved `f32` samples in place with zero heap allocations.
+    /// Exact bit-transparent no-op when inactive.
+    pub fn process_interleaved(&mut self, samples: &mut [f32]) {
+        if !self.active {
+            return;
+        }
+        let left_gain = self.left_gain;
+        let right_gain = self.right_gain;
+        for frame in samples.as_chunks_mut::<2>().0 {
+            let mut l = (if frame[0].is_finite() { frame[0] } else { 0.0 }) * left_gain;
+            for (f, st) in self.left_filters.iter().zip(self.left_state.iter_mut()) {
+                l = st.process(f, l);
+            }
+            frame[0] = l;
+
+            let mut r = (if frame[1].is_finite() { frame[1] } else { 0.0 }) * right_gain;
+            for (f, st) in self.right_filters.iter().zip(self.right_state.iter_mut()) {
+                r = st.process(f, r);
+            }
+            frame[1] = r;
+        }
+    }
+}
+
 #[test]
 fn studio_graphic_limits() {
     for count in [1, 10, 32, 64] {
@@ -431,5 +669,90 @@ Filter 3: ON HSC Fc 10000 Hz Gain -2.0 dB Q 0.70
         let r = response_db(&p, 44_100, 1000.0);
         assert!((r - 6.0).abs() < 0.05, "{r}");
         let _ = PeqProcessor::new(&p, 44_100, 2);
+    }
+
+    #[test]
+    fn dual_channel_bypass_is_bit_transparent() {
+        let flat = parse_text("Flat", "Filter 1: ON PK Fc 1000 Hz Gain 0 dB Q 1\n").unwrap();
+        let cfg = DualChannelPeqConfig::from_dual(flat.clone(), flat, 0.0, -0.0);
+        assert!(!cfg.changes_audio());
+        let mut proc = DualChannelPeqProcessor::new(&cfg, 48_000);
+        assert!(!proc.is_active());
+        let mut samples = [-0.0f32, 1.5, f32::from_bits(0x7fc0_0001), -0.5];
+        let bits = samples.map(f32::to_bits);
+        proc.process_interleaved(&mut samples);
+        assert_eq!(samples.map(f32::to_bits), bits);
+
+        // Disabled config with active bands & trims must stay inactive
+        let hot = parse_text(
+            "Hot",
+            "Preamp: 3 dB\nFilter 1: ON PK Fc 1000 Hz Gain 6 dB Q 1\n",
+        )
+        .unwrap();
+        let disabled = DualChannelPeqConfig {
+            enabled: false,
+            left: hot.clone(),
+            right: hot,
+            left_trim_db: 4.0,
+            right_trim_db: -4.0,
+        };
+        assert!(!disabled.changes_audio());
+        proc.configure(&disabled, 48_000);
+        assert!(!proc.is_active());
+    }
+
+    #[test]
+    fn dual_channel_keeps_left_and_right_independent_with_clamped_trims() {
+        let left = parse_text("L", "Filter 1: ON PK Fc 1000 Hz Gain 6 dB Q 1\n").unwrap();
+        let right = parse_text("R", "Filter 1: ON PK Fc 1000 Hz Gain -6 dB Q 1\n").unwrap();
+        let cfg = DualChannelPeqConfig::from_dual(left, right, 12.0, -12.0);
+        assert_eq!(cfg.left_trim_db, MAX_TRIM_DB);
+        assert_eq!(cfg.right_trim_db, MIN_TRIM_DB);
+        assert!(cfg.changes_audio());
+
+        // Check response helper reflects trim + band per channel
+        let resp_l = response_db_for_channel(&cfg, 48_000, 0, 1000.0);
+        let resp_r = response_db_for_channel(&cfg, 48_000, 1, 1000.0);
+        assert!((resp_l - 12.0).abs() < 0.05, "resp_l={resp_l}");
+        assert!((resp_r + 12.0).abs() < 0.05, "resp_r={resp_r}");
+
+        let rec = recommended_preamp_db_dual(&cfg, 48_000);
+        assert!(rec < -11.8 && rec > -12.2, "rec={rec}");
+
+        let mut proc = DualChannelPeqProcessor::new(&cfg, 48_000);
+        assert!(proc.is_active());
+        let mut buf: Vec<f32> = (0..48_000)
+            .flat_map(|n| {
+                let s =
+                    (2.0 * std::f64::consts::PI * 1000.0 * n as f64 / 48_000.0).sin() as f32 * 0.1;
+                [s, s]
+            })
+            .collect();
+        proc.process_interleaved(&mut buf);
+        let tail = &buf.as_chunks::<2>().0[24_000..];
+        let peak_l = tail.iter().fold(0.0f32, |m, f| m.max(f[0].abs()));
+        let peak_r = tail.iter().fold(0.0f32, |m, f| m.max(f[1].abs()));
+        let db_l = 20.0 * (peak_l / 0.1).log10();
+        let db_r = 20.0 * (peak_r / 0.1).log10();
+        assert!((db_l - 12.0).abs() < 0.1, "db_l={db_l}");
+        assert!((db_r + 12.0).abs() < 0.1, "db_r={db_r}");
+
+        proc.reset();
+        let mut zeros = [0.0f32; 8];
+        proc.process_interleaved(&mut zeros);
+        assert!(zeros.iter().all(|&s| s == 0.0));
+    }
+
+    #[test]
+    fn dual_channel_trim_only_activates_processor() {
+        let flat = parse_text("Flat", "Filter 1: ON PK Fc 1000 Hz Gain 0 dB Q 1\n").unwrap();
+        let cfg = DualChannelPeqConfig::from_dual(flat.clone(), flat, 0.0, -6.0);
+        assert!(cfg.changes_audio());
+        let mut proc = DualChannelPeqProcessor::new(&cfg, 48_000);
+        assert!(proc.is_active());
+        let mut buf = [0.5f32, 0.5, 0.5, 0.5];
+        proc.process_interleaved(&mut buf);
+        assert_eq!(buf[0], 0.5);
+        assert!((buf[1] - 0.5 * 10f32.powf(-6.0 / 20.0)).abs() < 1e-6);
     }
 }

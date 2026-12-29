@@ -27,6 +27,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal class UsbDirectPcmSink private constructor(
     val deviceId: Int,
+    val deviceName: String,
     override val activeAltSetting: UsbAudioAltSetting?,
     override val clockLockedRateHz: Int,
     private val connection: UsbDeviceConnection,
@@ -236,6 +237,7 @@ internal class UsbDirectPcmSink private constructor(
                 return OpenResult.Ready(
                     UsbDirectPcmSink(
                         deviceId = device.deviceId,
+                        deviceName = device.deviceName,
                         activeAltSetting = alt,
                         clockLockedRateHz = sampleRateHz,
                         connection = conn,

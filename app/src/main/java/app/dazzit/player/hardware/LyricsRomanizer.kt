@@ -2,7 +2,12 @@ package app.dazzit.player.hardware
 
 import com.atilika.kuromoji.ipadic.Tokenizer
 import com.github.promeg.pinyinhelper.Pinyin
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.crizin.KoreanRomanizer
 import java.util.Locale
@@ -28,12 +33,16 @@ enum class CjkLanguageContext {
  * full-Kanji Japanese lines inside Japanese songs are accurately romanized with Kuromoji
  * rather than being mistaken for Chinese Pinyin.
  *
+ * The Japanese dictionary is downloaded on first need ([JapaneseDictionary]). Until then kana-only
+ * lines are romanized by rule and lines with Kanji are left as they are.
+ *
  * Heavy tokenizer initialization is lazily executed on [Dispatchers.Default] so startup and the
- * main UI thread are never blocked. Results are cached in memory for smooth lyrics scrolling.
+ * main UI thread are never blocked. The tokenizer is let go after a short idle spell. Results are cached in memory for smooth lyrics scrolling.
  */
 object LyricsRomanizer {
 
     private const val MAX_CACHE_SIZE = 3072
+    private const val TOKENIZER_IDLE_MS = 90_000L
 
     // Japanese-specific Shinjitai / Kokuji / iteration characters absent from standard Simplified Chinese
     private val JAPANESE_EXCLUSIVE_CHARS: Set<Char> = setOf(
@@ -60,6 +69,8 @@ object LyricsRomanizer {
     @Volatile
     private var tokenizerInstance: Tokenizer? = null
     private val tokenizerLock = Any()
+    private val releaseScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var releaseJob: Job? = null
 
     // Evict old lines individually so a full cache never invalidates an entire song.
     private val lineCache = Collections.synchronizedMap(
@@ -74,11 +85,14 @@ object LyricsRomanizer {
         tokenizerInstance = null
     }
 
-    private fun getOrInitTokenizer(): Tokenizer {
-        tokenizerInstance?.let { return it }
-        return synchronized(tokenizerLock) {
-            tokenizerInstance ?: Tokenizer().also { tokenizerInstance = it }
+    private fun getOrInitTokenizer(): Tokenizer? = synchronized(tokenizerLock) {
+        val tokenizer = tokenizerInstance ?: JapaneseDictionary.newTokenizer()?.also { tokenizerInstance = it }
+        releaseJob?.cancel()
+        releaseJob = releaseScope.launch {
+            delay(TOKENIZER_IDLE_MS)
+            tokenizerInstance = null
         }
+        tokenizer
     }
 
     /**
@@ -200,7 +214,11 @@ object LyricsRomanizer {
                 (languageContext == CjkLanguageContext.JAPANESE && hasCjk && !hasHangul)
 
             val result = if (treatAsJapanese) {
-                romanizeJapaneseLine(text)
+                romanizeJapaneseLine(text) ?: run {
+                    // Not cached, so the line is redone once the dictionary is here.
+                    JapaneseDictionary.request()
+                    return@withContext romanizeWithoutDictionary(text)
+                }
             } else {
                 romanizeKoreanAndChineseSegments(text)
             }
@@ -226,7 +244,8 @@ object LyricsRomanizer {
         val treatAsJapanese = hasKana ||
             (languageContext == CjkLanguageContext.JAPANESE && hasCjk && !hasHangul)
         val result = if (treatAsJapanese) {
-            romanizeJapaneseLine(text)
+            // Tag matching alone does not start the download.
+            romanizeJapaneseLine(text) ?: return romanizeWithoutDictionary(text)
         } else {
             romanizeKoreanAndChineseSegments(text)
         }
@@ -263,8 +282,16 @@ object LyricsRomanizer {
         result
     }
 
-    private fun romanizeJapaneseLine(text: String): String {
-        val tokenizer = getOrInitTokenizer()
+    /** Kana and Hangul follow fixed rules. A line with Kanji needs readings, so it stays as it is. */
+    internal fun romanizeWithoutDictionary(text: String): String =
+        if (containsCjkIdeograph(text)) {
+            text
+        } else {
+            romanizeKoreanAndChineseSegments(katakanaToHepburn(hiraganaToKatakana(text)))
+        }
+
+    private fun romanizeJapaneseLine(text: String): String? {
+        val tokenizer = getOrInitTokenizer() ?: return null
         val tokens = tokenizer.tokenize(text)
         if (tokens.isEmpty()) return text
 

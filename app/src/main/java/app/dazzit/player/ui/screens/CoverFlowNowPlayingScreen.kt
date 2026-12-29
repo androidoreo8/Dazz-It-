@@ -72,6 +72,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -261,6 +262,7 @@ fun CoverFlowNowPlayingScreen(
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
             "dac_it" -> extraActions.onOpenDacIt()
+            "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
         }
     }
@@ -1112,6 +1114,7 @@ private fun CoverFlowTrackHeader(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
+                .dapButton { onOpenInfo() }
                 .pointerInput(activeTrack?.id) {
                     detectTapGestures(
                         onTap = { onOpenInfo() },

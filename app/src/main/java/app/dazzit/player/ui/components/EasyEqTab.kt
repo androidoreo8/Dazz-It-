@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -28,8 +29,13 @@ import androidx.compose.material.icons.outlined.SurroundSound
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import app.dazzit.player.dap.Action as DapAction
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.dap.dapTarget
+import app.dazzit.player.dap.usingDapKeys
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -258,9 +264,10 @@ fun EasyEqTab(
         }
 
         // 5. Protection & Advanced ViPER-Inspired Modules (clean-room labels)
+        val keysActive = usingDapKeys()
         HigListSection(header = "Dynamics & Room FX") {
-            Box(
-                modifier = Modifier.combinedClickable(
+            Row(
+                modifier = Modifier.fillMaxWidth().combinedClickable(
                     onClick = {},
                     onLongClick = {
                         showInfo(
@@ -269,16 +276,39 @@ fun EasyEqTab(
                         )
                     },
                 ),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 HigToggleRow(
                     title = "Output Limiter",
                     subtitle = "Prevents clipping when boosting bass or EQ",
                     checked = profile.outputLimiter,
                     onCheckedChange = { en -> EasyEqPrefs.updateActiveProfile(context) { it.copy(outputLimiter = en) } },
+                    modifier = Modifier.weight(1f).dapTarget { action ->
+                        if (action == DapAction.RADIAL_MENU) {
+                            showInfo(
+                                "Output Limiter",
+                                "Prevents harsh digital clipping and protects your ears and drivers when bass or loudness boosts are turned up.",
+                            )
+                            true
+                        } else false
+                    },
                 )
+                if (keysActive) {
+                    IconButton(
+                        onClick = {
+                            showInfo(
+                                "Output Limiter",
+                                "Prevents harsh digital clipping and protects your ears and drivers when bass or loudness boosts are turned up.",
+                            )
+                        },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(Icons.Outlined.Info, contentDescription = "About Output Limiter", tint = colors.secondaryLabel)
+                    }
+                }
             }
-            Box(
-                modifier = Modifier.combinedClickable(
+            Row(
+                modifier = Modifier.fillMaxWidth().combinedClickable(
                     onClick = {},
                     onLongClick = {
                         showInfo(
@@ -287,13 +317,36 @@ fun EasyEqTab(
                         )
                     },
                 ),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 HigToggleRow(
                     title = "Loudness Leveling (AGC)",
                     subtitle = "Balances volume across different tracks",
                     checked = profile.loudnessLevelingAgc,
                     onCheckedChange = { en -> EasyEqPrefs.updateActiveProfile(context) { it.copy(loudnessLevelingAgc = en) } },
+                    modifier = Modifier.weight(1f).dapTarget { action ->
+                        if (action == DapAction.RADIAL_MENU) {
+                            showInfo(
+                                "Loudness Leveling (AGC)",
+                                "Automatically balances quiet and loud songs toward a consistent perceived loudness target (LUFS).",
+                            )
+                            true
+                        } else false
+                    },
                 )
+                if (keysActive) {
+                    IconButton(
+                        onClick = {
+                            showInfo(
+                                "Loudness Leveling (AGC)",
+                                "Automatically balances quiet and loud songs toward a consistent perceived loudness target (LUFS).",
+                            )
+                        },
+                        modifier = Modifier.size(44.dp),
+                    ) {
+                        Icon(Icons.Outlined.Info, contentDescription = "About Loudness Leveling", tint = colors.secondaryLabel)
+                    }
+                }
             }
             Column(
                 modifier = Modifier
@@ -310,7 +363,26 @@ fun EasyEqTab(
                     .padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("5-Band Soft Compressor", style = HigType.body, color = colors.label)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("5-Band Soft Compressor", style = HigType.body, color = colors.label, modifier = Modifier.weight(1f))
+                    if (keysActive) {
+                        IconButton(
+                            onClick = {
+                                showInfo(
+                                    "5-Band Soft Compressor",
+                                    "Gently lifts quiet details and tames sudden loud peaks across 5 frequency bands. Night mode gives maximum comfort at low volume.",
+                                )
+                            },
+                            modifier = Modifier.size(44.dp),
+                        ) {
+                            Icon(Icons.Outlined.Info, contentDescription = "About 5-Band Soft Compressor", tint = colors.secondaryLabel)
+                        }
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -359,8 +431,13 @@ fun EasyEqTab(
     // Long-press effect documentation sheet
     activeDoc?.let { doc ->
         HigSheet(onDismissRequest = { activeDoc = null }) {
+            val docScroll = rememberScrollState()
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dapScroll(docScroll)
+                    .verticalScroll(docScroll)
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(doc.title, style = HigType.title3.copy(fontWeight = FontWeight.Bold), color = colors.label)
@@ -380,6 +457,7 @@ fun EasyEqTab(
             onDismissRequest = { showDazzu = false },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
+            app.dazzit.player.dap.BindDapWindow({ showDazzu = false })
             DazzUSoundProfileScreen(
                 onBack = { showDazzu = false },
                 onApplyProfile = { name, apoText ->
@@ -419,7 +497,15 @@ private fun EasyEqSliderRow(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(title, style = HigType.subheadline, color = colors.label)
+            Text(title, style = HigType.subheadline, color = colors.label, modifier = Modifier.weight(1f))
+            if (usingDapKeys()) {
+                IconButton(
+                    onClick = { onLongPressDoc(title, docText) },
+                    modifier = Modifier.size(44.dp),
+                ) {
+                    Icon(Icons.Outlined.Info, contentDescription = "About $title", tint = colors.secondaryLabel)
+                }
+            }
             NumericReadout(pctLabel, style = HigType.caption1.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
         }
         HigSlider(

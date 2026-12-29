@@ -480,8 +480,9 @@ fun CassetteNowPlayingScreen(
         else -> 0f
     }
 
-    val leftReelAngle = leftReelAccumDeg + motorKickDeg.value + reelStrainDeg
-    val rightReelAngle = rightReelAccumDeg + motorKickDeg.value + reelStrainDeg
+    // Read only while drawing: a turning reel must not rebuild the whole deck every frame.
+    val leftReelAngle = { leftReelAccumDeg + motorKickDeg.value + reelStrainDeg }
+    val rightReelAngle = { rightReelAccumDeg + motorKickDeg.value + reelStrainDeg }
 
     // Smooth shell lift/drag/swap animations
     val shellFollowTxPx by animateFloatAsState(
@@ -911,8 +912,8 @@ fun CassetteNowPlayingScreen(
         PortableWalkmanCassetteDeck(
             uiState = uiState,
             cassetteCfg = cassetteCfg,
-            leftReelDeg = leftReelAccumDeg + motorKickDeg.value,
-            rightReelDeg = rightReelAccumDeg + motorKickDeg.value,
+            leftReelDeg = { leftReelAccumDeg + motorKickDeg.value },
+            rightReelDeg = { rightReelAccumDeg + motorKickDeg.value },
             progress = fullProgress,
             isFullscreenLandscape = true,
             onTogglePlayPause = { togglePlaybackWithDeck() },
@@ -1107,8 +1108,8 @@ fun CassetteNowPlayingScreen(
             PortableWalkmanCassetteDeck(
                 uiState = uiState,
                 cassetteCfg = cassetteCfg,
-                leftReelDeg = leftReelAccumDeg + motorKickDeg.value,
-                rightReelDeg = rightReelAccumDeg + motorKickDeg.value,
+                leftReelDeg = { leftReelAccumDeg + motorKickDeg.value },
+                rightReelDeg = { rightReelAccumDeg + motorKickDeg.value },
                 progress = progress,
                 isFullscreenLandscape = false,
                 onTogglePlayPause = { togglePlaybackWithDeck() },
@@ -1714,135 +1715,15 @@ fun CassetteNowPlayingScreen(
                                                 .fillMaxSize()
                                                 .then(overlayZMod),
                                         ) {
-                                            val w = size.width
-                                            val h = size.height
-                                            // Subtle top radial cyan bloom matching .cassette-window
-                                            drawRect(
-                                                brush = Brush.radialGradient(
-                                                    colors = listOf(accent.copy(alpha = 0.08f), Color.Transparent),
-                                                    center = Offset(w * 0.5f, h * 0.25f),
-                                                    radius = w * 0.55f,
-                                                ),
-                                            )
-
-                                            val leftCenter = Offset(w * 0.22f, h * 0.50f)
-                                            val rightCenter = Offset(w * 0.78f, h * 0.50f)
-                                            val hubR = (h * 0.21f).coerceIn(11.dp.toPx(), 17.dp.toPx())
-                                            val maxSpoolR = (h * 0.45f).coerceAtLeast(hubR + 10.dp.toPx())
-                                            val tapePack = app.dazzit.player.ui.components.computeRealisticTapePackState(progress)
-
-                                            // True common-tangent connecting ribbon with smooth white -> splice -> oxide transition
-                                            val ribbonCol = when (cassetteCfg.tapeColor) {
-                                                app.dazzit.player.data.TapeMagneticColor.CLASSIC_BROWN -> Color(0xFF6B4226)
-                                                app.dazzit.player.data.TapeMagneticColor.JET_BLACK -> Color(0xFF22252A)
-                                                app.dazzit.player.data.TapeMagneticColor.CHROME_COBALT -> Color(0xFF2E4360)
-                                                app.dazzit.player.data.TapeMagneticColor.METAL_SILVER -> Color(0xFF586472)
-                                            }
-                                            val leaderCol = Color(0xFFEDF3F8).copy(alpha = 0.86f)
-                                            val spliceCol = Color(0xFFD6CFC4).copy(alpha = 0.88f)
-                                            val supplyR = if (tapePack.supplyLeaderOnly || tapePack.supplyPackFraction <= 0.01f) {
-                                                hubR + 1.9.dp.toPx()
-                                            } else {
-                                                hubR + 2.2.dp.toPx() + (maxSpoolR - hubR - 2.2.dp.toPx()).coerceAtLeast(0f) * tapePack.supplyPackFraction.coerceIn(0f, 1f)
-                                            }
-                                            val takeUpR = if (tapePack.takeUpLeaderOnly || tapePack.takeUpPackFraction <= 0.01f) {
-                                                hubR + 1.9.dp.toPx()
-                                            } else {
-                                                hubR + 2.2.dp.toPx() + (maxSpoolR - hubR - 2.2.dp.toPx()).coerceAtLeast(0f) * tapePack.takeUpPackFraction.coerceIn(0f, 1f)
-                                            }
-                                            val (tanStart, tanEnd) = app.dazzit.player.ui.components.computeExternalCommonTangent(
-                                                c1 = leftCenter,
-                                                r1 = supplyR,
-                                                c2 = rightCenter,
-                                                r2 = takeUpR,
-                                                bottomSide = true,
-                                            )
-                                            val leftBlend = tapePack.supplyLeaderBlend
-                                            val rightBlend = tapePack.takeUpLeaderBlend
-                                            val leftEdgeCol = when {
-                                                leftBlend <= 0.01f -> ribbonCol.copy(alpha = 0.88f)
-                                                leftBlend < 0.48f -> androidx.compose.ui.graphics.lerp(ribbonCol, spliceCol, leftBlend / 0.48f)
-                                                else -> androidx.compose.ui.graphics.lerp(spliceCol, leaderCol, (leftBlend - 0.48f) / 0.52f)
-                                            }
-                                            val rightEdgeCol = when {
-                                                rightBlend <= 0.01f -> ribbonCol.copy(alpha = 0.88f)
-                                                rightBlend < 0.48f -> androidx.compose.ui.graphics.lerp(ribbonCol, spliceCol, rightBlend / 0.48f)
-                                                else -> androidx.compose.ui.graphics.lerp(spliceCol, leaderCol, (rightBlend - 0.48f) / 0.52f)
-                                            }
-                                            drawLine(
-                                                brush = Brush.linearGradient(
-                                                    0.0f to leftEdgeCol,
-                                                    0.38f to ribbonCol.copy(alpha = 0.86f),
-                                                    0.62f to ribbonCol.copy(alpha = 0.86f),
-                                                    1.0f to rightEdgeCol,
-                                                    start = tanStart,
-                                                    end = tanEnd,
-                                                ),
-                                                start = tanStart,
-                                                end = tanEnd,
-                                                strokeWidth = 1.65.dp.toPx(),
-                                                cap = StrokeCap.Round,
-                                            )
-
-                                            drawCustomizedTapeSpoolAndHexHub(
-                                                textureEnabled = deckLight != null,
-                                                center = leftCenter,
-                                                hubR = hubR,
-                                                maxSpoolR = maxSpoolR,
-                                                packFraction = tapePack.supplyPackFraction,
-                                                leaderOnly = tapePack.supplyLeaderOnly,
-                                                angleDeg = leftReelAngle,
-                                                reelFinish = cassetteCfg.reelFinish,
-                                                reelColorMode = cassetteCfg.reelColorMode,
-                                                customReelColorArgb = cassetteCfg.customReelColorArgb,
-                                                albumAccent = accent,
-                                                tapeColor = cassetteCfg.tapeColor,
-                                                outlineColor = outline,
-                                                leaderBlend = tapePack.supplyLeaderBlend,
-                                            )
-                                            drawCustomizedTapeSpoolAndHexHub(
-                                                textureEnabled = deckLight != null,
-                                                center = rightCenter,
-                                                hubR = hubR,
-                                                maxSpoolR = maxSpoolR,
-                                                packFraction = tapePack.takeUpPackFraction,
-                                                leaderOnly = tapePack.takeUpLeaderOnly,
-                                                angleDeg = rightReelAngle,
-                                                reelFinish = cassetteCfg.reelFinish,
-                                                reelColorMode = cassetteCfg.reelColorMode,
-                                                customReelColorArgb = cassetteCfg.customReelColorArgb,
-                                                albumAccent = accent,
-                                                tapeColor = cassetteCfg.tapeColor,
-                                                outlineColor = outline,
-                                                leaderBlend = tapePack.takeUpLeaderBlend,
-                                            )
-
-                                            // Center 5 Vertical Tape Window Scale Marks (8/12/8/12/8 dp alternating)
-                                            val tickWidth = 3.5.dp.toPx()
-                                            val tickGap = 5.dp.toPx()
-                                            val totalTicksW = 5 * tickWidth + 4 * tickGap
-                                            val startX = (w - totalTicksW) * 0.5f
-                                            val heights = listOf(8.dp.toPx(), 12.dp.toPx(), 8.dp.toPx(), 12.dp.toPx(), 8.dp.toPx())
-                                            heights.forEachIndexed { idx, th ->
-                                                val tx = startX + idx * (tickWidth + tickGap)
-                                                drawRoundRect(
-                                                    color = if (idx % 2 == 1) accent.copy(alpha = 0.80f) else outlineVariant,
-                                                    topLeft = Offset(tx, (h - th) * 0.5f),
-                                                    size = Size(tickWidth, th),
-                                                    cornerRadius = CornerRadius(tickWidth * 0.5f, tickWidth * 0.5f),
-                                                )
-                                            }
-
-                                            // Diagonal 118° Acrylic Glass Reflection Glare
-                                            drawRect(
-                                                brush = Brush.linearGradient(
-                                                    0.18f to Color.Transparent,
-                                                    0.28f to Color.White.copy(alpha = 0.06f),
-                                                    0.34f to accent.copy(alpha = 0.05f),
-                                                    0.44f to Color.Transparent,
-                                                    start = Offset(0f, 0f),
-                                                    end = Offset(w * 0.85f, h * 0.45f),
-                                                ),
+                                            drawCassetteTapeWindow(
+                                                config = cassetteCfg,
+                                                progress = progress,
+                                                leftAngle = leftReelAngle(),
+                                                rightAngle = rightReelAngle(),
+                                                accent = accent,
+                                                outline = outline,
+                                                outlineVariant = outlineVariant,
+                                                textured = deckLight != null,
                                             )
                                         }
                                     }
@@ -2247,7 +2128,7 @@ fun CassetteNowPlayingScreen(
                             val activeSegs = when {
                                 isStraining -> segs - 1
                                 uiState.isPlaying || effectiveSeekDir != 0 -> {
-                                    val pulse = abs(sin(Math.toRadians((leftReelAngle * 2.3).toDouble()))).toFloat()
+                                    val pulse = abs(sin(Math.toRadians((leftReelAngle() * 2.3).toDouble()))).toFloat()
                                     (8 + (pulse * 8f)).toInt().coerceIn(4, segs)
                                 }
                                 else -> 2
@@ -2450,4 +2331,147 @@ private fun WalkmanHoldPianoKey(
             )
         }
     }
+}
+
+/** What shows through a cassette's window: reels, tape between them, scale marks and glare. Shared with the widgets. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCassetteTapeWindow(
+    config: app.dazzit.player.data.CassettePlayerConfig,
+    progress: Float,
+    leftAngle: Float,
+    rightAngle: Float,
+    accent: Color,
+    outline: Color,
+    outlineVariant: Color,
+    textured: Boolean,
+) {
+    val w = size.width
+    val h = size.height
+    // Subtle top radial cyan bloom matching .cassette-window
+    drawRect(
+        brush = Brush.radialGradient(
+            colors = listOf(accent.copy(alpha = 0.08f), Color.Transparent),
+            center = Offset(w * 0.5f, h * 0.25f),
+            radius = w * 0.55f,
+        ),
+    )
+
+    val leftCenter = Offset(w * 0.22f, h * 0.50f)
+    val rightCenter = Offset(w * 0.78f, h * 0.50f)
+    val hubR = (h * 0.21f).coerceIn(11.dp.toPx(), 17.dp.toPx())
+    val maxSpoolR = (h * 0.45f).coerceAtLeast(hubR + 10.dp.toPx())
+    val tapePack = app.dazzit.player.ui.components.computeRealisticTapePackState(progress)
+
+    // True common-tangent connecting ribbon with smooth white -> splice -> oxide transition
+    val ribbonCol = when (config.tapeColor) {
+        app.dazzit.player.data.TapeMagneticColor.CLASSIC_BROWN -> Color(0xFF6B4226)
+        app.dazzit.player.data.TapeMagneticColor.JET_BLACK -> Color(0xFF22252A)
+        app.dazzit.player.data.TapeMagneticColor.CHROME_COBALT -> Color(0xFF2E4360)
+        app.dazzit.player.data.TapeMagneticColor.METAL_SILVER -> Color(0xFF586472)
+    }
+    val leaderCol = Color(0xFFEDF3F8).copy(alpha = 0.86f)
+    val spliceCol = Color(0xFFD6CFC4).copy(alpha = 0.88f)
+    val supplyR = if (tapePack.supplyLeaderOnly || tapePack.supplyPackFraction <= 0.01f) {
+        hubR + 1.9.dp.toPx()
+    } else {
+        hubR + 2.2.dp.toPx() + (maxSpoolR - hubR - 2.2.dp.toPx()).coerceAtLeast(0f) * tapePack.supplyPackFraction.coerceIn(0f, 1f)
+    }
+    val takeUpR = if (tapePack.takeUpLeaderOnly || tapePack.takeUpPackFraction <= 0.01f) {
+        hubR + 1.9.dp.toPx()
+    } else {
+        hubR + 2.2.dp.toPx() + (maxSpoolR - hubR - 2.2.dp.toPx()).coerceAtLeast(0f) * tapePack.takeUpPackFraction.coerceIn(0f, 1f)
+    }
+    val (tanStart, tanEnd) = app.dazzit.player.ui.components.computeExternalCommonTangent(
+        c1 = leftCenter,
+        r1 = supplyR,
+        c2 = rightCenter,
+        r2 = takeUpR,
+        bottomSide = true,
+    )
+    val leftBlend = tapePack.supplyLeaderBlend
+    val rightBlend = tapePack.takeUpLeaderBlend
+    val leftEdgeCol = when {
+        leftBlend <= 0.01f -> ribbonCol.copy(alpha = 0.88f)
+        leftBlend < 0.48f -> androidx.compose.ui.graphics.lerp(ribbonCol, spliceCol, leftBlend / 0.48f)
+        else -> androidx.compose.ui.graphics.lerp(spliceCol, leaderCol, (leftBlend - 0.48f) / 0.52f)
+    }
+    val rightEdgeCol = when {
+        rightBlend <= 0.01f -> ribbonCol.copy(alpha = 0.88f)
+        rightBlend < 0.48f -> androidx.compose.ui.graphics.lerp(ribbonCol, spliceCol, rightBlend / 0.48f)
+        else -> androidx.compose.ui.graphics.lerp(spliceCol, leaderCol, (rightBlend - 0.48f) / 0.52f)
+    }
+    drawLine(
+        brush = Brush.linearGradient(
+            0.0f to leftEdgeCol,
+            0.38f to ribbonCol.copy(alpha = 0.86f),
+            0.62f to ribbonCol.copy(alpha = 0.86f),
+            1.0f to rightEdgeCol,
+            start = tanStart,
+            end = tanEnd,
+        ),
+        start = tanStart,
+        end = tanEnd,
+        strokeWidth = 1.65.dp.toPx(),
+        cap = StrokeCap.Round,
+    )
+
+    drawCustomizedTapeSpoolAndHexHub(
+        textureEnabled = textured,
+        center = leftCenter,
+        hubR = hubR,
+        maxSpoolR = maxSpoolR,
+        packFraction = tapePack.supplyPackFraction,
+        leaderOnly = tapePack.supplyLeaderOnly,
+        angleDeg = leftAngle,
+        reelFinish = config.reelFinish,
+        reelColorMode = config.reelColorMode,
+        customReelColorArgb = config.customReelColorArgb,
+        albumAccent = accent,
+        tapeColor = config.tapeColor,
+        outlineColor = outline,
+        leaderBlend = tapePack.supplyLeaderBlend,
+    )
+    drawCustomizedTapeSpoolAndHexHub(
+        textureEnabled = textured,
+        center = rightCenter,
+        hubR = hubR,
+        maxSpoolR = maxSpoolR,
+        packFraction = tapePack.takeUpPackFraction,
+        leaderOnly = tapePack.takeUpLeaderOnly,
+        angleDeg = rightAngle,
+        reelFinish = config.reelFinish,
+        reelColorMode = config.reelColorMode,
+        customReelColorArgb = config.customReelColorArgb,
+        albumAccent = accent,
+        tapeColor = config.tapeColor,
+        outlineColor = outline,
+        leaderBlend = tapePack.takeUpLeaderBlend,
+    )
+
+    // Center 5 Vertical Tape Window Scale Marks (8/12/8/12/8 dp alternating)
+    val tickWidth = 3.5.dp.toPx()
+    val tickGap = 5.dp.toPx()
+    val totalTicksW = 5 * tickWidth + 4 * tickGap
+    val startX = (w - totalTicksW) * 0.5f
+    val heights = listOf(8.dp.toPx(), 12.dp.toPx(), 8.dp.toPx(), 12.dp.toPx(), 8.dp.toPx())
+    heights.forEachIndexed { idx, th ->
+        val tx = startX + idx * (tickWidth + tickGap)
+        drawRoundRect(
+            color = if (idx % 2 == 1) accent.copy(alpha = 0.80f) else outlineVariant,
+            topLeft = Offset(tx, (h - th) * 0.5f),
+            size = Size(tickWidth, th),
+            cornerRadius = CornerRadius(tickWidth * 0.5f, tickWidth * 0.5f),
+        )
+    }
+
+    // Diagonal 118° Acrylic Glass Reflection Glare
+    drawRect(
+        brush = Brush.linearGradient(
+            0.18f to Color.Transparent,
+            0.28f to Color.White.copy(alpha = 0.06f),
+            0.34f to accent.copy(alpha = 0.05f),
+            0.44f to Color.Transparent,
+            start = Offset(0f, 0f),
+            end = Offset(w * 0.85f, h * 0.45f),
+        ),
+    )
 }

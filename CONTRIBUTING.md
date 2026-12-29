@@ -25,6 +25,8 @@ Open an issue at [GitHub Issues](https://github.com/androidoreo8/Dazz-It-/issues
 
 ## Pull Requests & Development Rules
 
+By submitting a pull request or contribution after the PolyForm Noncommercial 1.0.0 cutover, you confirm you have the right to contribute the work and grant **androidoreo8** a perpetual, worldwide, non-exclusive license to use, modify, redistribute, and sublicense your contribution under both **PolyForm Noncommercial License 1.0.0** and individual commercial licenses granted per [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md).
+
 Please follow the project rules in `AGENTS.md`:
 1. Keep changes focused and ensure the app builds cleanly.
 2. Only `rust-core/src/fidelity.rs` may produce `OutputStatus` — never fake `"Bit-Perfect"` output.

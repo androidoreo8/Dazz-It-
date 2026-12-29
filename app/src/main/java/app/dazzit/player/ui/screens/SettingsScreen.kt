@@ -30,12 +30,10 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -150,6 +148,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
@@ -157,13 +156,11 @@ import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.SystemUpdateAlt
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.theme.XmbColorTheme
 import app.dazzit.player.ui.theme.XmbGradientVariant
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -176,9 +173,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -221,6 +216,12 @@ import app.dazzit.player.data.formatRescanInterval
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.FidelityStatusPill
+import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
+import app.dazzit.player.ui.components.SubpageSwipePillBar
+import app.dazzit.player.ui.components.subpageRailInset
+import dev.chrisbanes.haze.HazeState
+import app.dazzit.player.ui.components.bounceRejectOverscroll
+import androidx.compose.foundation.layout.imePadding
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
@@ -247,7 +248,6 @@ import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.higBlurSource
-import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
 import app.dazzit.player.ui.hig.NavigationGlass
@@ -453,11 +453,14 @@ fun SettingsScreen(
     androidx.compose.runtime.LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
-    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val isShort = adaptive.isShortWindow
+    val showSettingsMiniplayer = app.dazzit.player.ui.theme.shouldShowSettingsMiniplayer(adaptive.heightDp)
+    val isCompactVertical = adaptive.isCompactVertical
     val imeVisible = rememberIsImeVisible()
     val hideBottomChromeForKeyboard = searchExpanded && imeVisible
     val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
     val canMorphMiniplayer = uiState.isMiniplayerVisible &&
+        showSettingsMiniplayer &&
         !adaptive.useNavigationRail &&
         !hideBottomChromeForKeyboard &&
         appUiShell.supportsCollapsedNavMiniplayer
@@ -493,9 +496,9 @@ fun SettingsScreen(
             )
         }
 
-        var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
+        var shadowSurfaceHeightPx by remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val dockBackdrop = rememberDockBackdrop()
-        val dockInset = if (dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
+        val dockInset = if (adaptive.isLandscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
 
         Box(
             modifier = Modifier
@@ -507,6 +510,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (dockBackdrop != null) Modifier.higBlurSource(dockBackdrop) else Modifier)
+                    .padding(start = if (adaptive.isLandscape) subpageRailInset else 0.dp)
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.Center),
                 verticalArrangement = Arrangement.SpaceBetween,
@@ -517,24 +521,69 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .statusBarsPadding(),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = adaptive.horizontalPadding)
-                            .padding(
-                                top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
-                                bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
-                            ),
-                    ) {
-                        Text(
-                            text = "Settings",
-                            style = if (adaptive.isTinyScreen) {
-                                MaterialTheme.typography.titleLarge
-                            } else {
-                                MaterialTheme.typography.headlineMedium
-                            },
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                    if (isShort) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = HigSpacing.minTouch)
+                                .padding(horizontal = adaptive.horizontalPadding, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = if (searchQuery.isBlank()) activeCategory.label else "Settings",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (!adaptive.isLandscape) IconButton(
+                                onClick = {
+                                    if (searchExpanded) {
+                                        searchExpanded = false
+                                        searchQuery = ""
+                                    } else {
+                                        searchExpanded = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(HigSpacing.minTouch)
+                                    .applePressScale(0.92f)
+                                    .clip(CircleShape)
+                                    .testTag("settings_search_toggle"),
+                            ) {
+                                Icon(
+                                    imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
+                                    tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = adaptive.horizontalPadding)
+                                .padding(
+                                    top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
+                                    bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
+                                ),
+                        ) {
+                            Text(
+                                text = "Settings",
+                                style = if (adaptive.isTinyScreen) {
+                                    MaterialTheme.typography.titleLarge
+                                } else {
+                                    MaterialTheme.typography.headlineMedium
+                                },
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
 
@@ -544,14 +593,17 @@ fun SettingsScreen(
                     val rankedResults = remember(normalizedQuery) {
                         SettingsSearchEngine.search(normalizedQuery)
                     }
+                    val searchList = rememberLazyListState()
                     LazyColumn(
+                        state = searchList,
                         modifier = Modifier
                             .weight(1f)
+                            .dapScroll(searchList, dockInset)
                             .fillMaxWidth()
                             .nestedScroll(collapseState.nestedScrollConnection)
                             .observeVerticalScrollForChrome(collapseState)
                             .testTag("settings_search_results"),
-                        contentPadding = PaddingValues(start = settingsGutter, end = settingsGutter, top = 16.dp, bottom = 16.dp + dockInset),
+                        contentPadding = PaddingValues(start = settingsGutter, end = settingsGutter, top = if (isShort) 4.dp else 16.dp, bottom = 16.dp + dockInset),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (rankedResults.isEmpty()) {
@@ -649,6 +701,11 @@ fun SettingsScreen(
                         LazyColumn(
                             state = categoryListState,
                             modifier = Modifier
+                                .dapScroll(categoryListState, dockInset)
+                                .bounceRejectOverscroll(
+                                    categoryListState,
+                                    enabled = category == SettingsCategory.LIBRARY_UI || category == SettingsCategory.WIDGETS_UI,
+                                )
                                 .fillMaxSize()
                                 .nestedScroll(collapseState.nestedScrollConnection)
                                 .testTag("settings_category_list_${category.name.lowercase()}"),
@@ -656,16 +713,18 @@ fun SettingsScreen(
                                 // One width for everything, with room at both edges to scroll without touching a row.
                                 start = settingsGutter,
                                 end = settingsGutter,
-                                top = 12.dp,
-                                bottom = dockInset + if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
+                                top = if (isShort) 4.dp else 12.dp,
+                                bottom = dockInset + if (isShort) 16.dp else if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isShort) 10.dp else 14.dp),
                         ) {
-                            item(key = "oneui_half_header_${category.name}") {
-                                OneUiSettingsCategoryHeader(
-                                    category = category,
-                                    height = oneUiHeaderHeight,
-                                )
+                            if (!isShort) {
+                                item(key = "oneui_half_header_${category.name}") {
+                                    OneUiSettingsCategoryHeader(
+                                        category = category,
+                                        height = oneUiHeaderHeight,
+                                    )
+                                }
                             }
                             when (category) {
                                 SettingsCategory.PLAYER_UI -> {
@@ -1662,6 +1721,9 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                                SettingsCategory.WIDGETS_UI -> {
+                                    item(key = "g_widgets") { app.dazzit.player.widget.WidgetsUiSection(settings) }
+                                }
                                 SettingsCategory.DSP_PEQ -> {
                                     item(key = "g_eq") {
                                         SettingsGroup(null) {
@@ -1740,7 +1802,51 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
+                                    item(key = "g_safety") {
+                                        val isoSettings by app.dazzit.player.data.Iso226LoudnessPrefs.state.collectAsStateWithLifecycle()
+                                        val limiterSettings by app.dazzit.player.data.LookaheadLimiterPrefs.state.collectAsStateWithLifecycle()
+                                        val vol01 = uiState.volume.coerceIn(0f, 1f)
+                                        val attenuationDb = when {
+                                            vol01 >= 0.995f -> 0f
+                                            vol01 <= 0.001f -> -48f
+                                            else -> (20.0 * kotlin.math.log10(vol01.toDouble())).toFloat().coerceAtLeast(-48f)
+                                        }
+                                        val safetyCtx = androidx.compose.ui.platform.LocalContext.current
+                                        SettingsGroup("Loudness & Safety") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "ISO 226 Loudness",
+                                                valueBadge = if (isoSettings.enabled) "${isoSettings.referenceDb.toInt()} dB" else "Off",
+                                                icon = Icons.Outlined.GraphicEq,
+                                                expanded = expandedSubmenuId == "dsp_iso226",
+                                                tag = "settings_group_dsp_iso226",
+                                                onClick = { handleSubmenuTap("dsp_iso226") },
+                                            ) {
+                                                Iso226LoudnessControls(
+                                                    settings = isoSettings,
+                                                    attenuationDb = attenuationDb,
+                                                    pureMode = settings.pureMode,
+                                                    onUpdate = { app.dazzit.player.data.Iso226LoudnessPrefs.update(safetyCtx, it) },
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Lookahead Limiter",
+                                                valueBadge = if (limiterSettings.enabled) "${limiterSettings.ceilingDb} dB" else "Off",
+                                                icon = Icons.Outlined.Tune,
+                                                expanded = expandedSubmenuId == "dsp_limiter",
+                                                tag = "settings_group_dsp_limiter",
+                                                onClick = { handleSubmenuTap("dsp_limiter") },
+                                            ) {
+                                                LookaheadLimiterControls(
+                                                    settings = limiterSettings,
+                                                    pureMode = settings.pureMode,
+                                                    onUpdate = { app.dazzit.player.data.LookaheadLimiterPrefs.update(safetyCtx, it) },
+                                                )
+                                            }
+                                        }
+                                    }
                                     item(key = "g_chain") {
+                                        val isoStatus by app.dazzit.player.data.Iso226LoudnessPrefs.state.collectAsStateWithLifecycle()
+                                        val limiterStatus by app.dazzit.player.data.LookaheadLimiterPrefs.state.collectAsStateWithLifecycle()
                                         SettingsGroup(null) {
                                             run {
                                                 val ditherSummary = if (settings.ditherSettings.enabled) {
@@ -1755,6 +1861,8 @@ fun SettingsScreen(
                                                         if (settings.tubeAmp.enabled) "Tube" else null,
                                                         if (settings.r2rDac.enabled) "R2R" else null,
                                                         if (settings.ditherSettings.enabled) "Dither" else null,
+                                                        if (isoStatus.enabled) "Loudness" else null,
+                                                        if (limiterStatus.enabled) "Limiter" else null,
                                                         if (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) "Crossfeed" else null,
                                                         if (settings.impulseEnabled) "Correction" else null,
                                                     ).ifEmpty { listOf("Off") }.let { if (settings.pureMode) listOf("Pure Mode") else it }.joinToString(" · "),
@@ -1771,6 +1879,8 @@ fun SettingsScreen(
                                                         settings.tuning432.summaryLabel,
                                                     )
                                                     FactLine("Tube Amp Sim", if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off")
+                                                    FactLine("ISO 226 Loudness", if (isoStatus.enabled) "${isoStatus.referenceDb.toInt()} dB" else "Off")
+                                                    FactLine("Lookahead Limiter", if (limiterStatus.enabled) "${limiterStatus.ceilingDb} dB" else "Off")
                                                     FactLine("Dither", ditherSummary)
                                                 }
                                             }
@@ -2515,14 +2625,12 @@ fun SettingsScreen(
                 if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
             }
 
-            // Lower Stack: Shadowed container (shortened-from-left Miniplayer -> XMB Category Tabs -> NavBar)
-            // + independent Floating Search Pill on bottom-left (outside the shadow container).
             val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
             var pillWidthPx by remember { mutableIntStateOf(0) }
             var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
+            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, isShort)
             val measuredPillWidthDp = if (pillWidthPx > 0) {
                 with(density) { pillWidthPx.toDp() }
             } else {
@@ -2541,19 +2649,105 @@ fun SettingsScreen(
                 }
             }
 
+            val categoryBar: @Composable (Modifier) -> Unit = { placement ->
+                XmbSettingsCategoryBar(
+                    selectedIndex = selectedTab,
+                    modifier = placement,
+                    dockBackdrop = dockBackdrop,
+                    onSelect = { idx ->
+                        searchExpanded = false
+                        searchQuery = ""
+                        onSelectSettingsCategory(SettingsCategory.entries[idx])
+                    },
+                )
+            }
+            val miniplayer: @Composable () -> Unit = {
+                StitchMiniplayerCard(
+                    track = activeOrFirst,
+                    isPlaying = uiState.isPlaying,
+                    onOpenNowPlaying = onOpenNowPlaying,
+                    onSkipNext = onSkipNext,
+                    onSkipPrevious = onSkipPrevious,
+                    onShufflePlay = onShufflePlay,
+                    onTogglePlayPause = onTogglePlayPause,
+                    onDismissMiniplayer = onDismissMiniplayer,
+                    positionMs = uiState.positionMs,
+                    durationMs = uiState.durationMs,
+                    onSeekTo = onSeekTo,
+                    ownerTab = PrimaryNavTab.SETTINGS,
+                    shareTransitionEnabled = collapseFraction < 0.5f,
+                )
+            }
+            val actionDock: @Composable (Modifier) -> Unit = { placement ->
+                NavigationGlass(
+                    shape = CircleShape,
+                    hazeState = dockBackdrop,
+                    modifier = placement
+                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                        .testTag("settings_bottom_search_dock"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = {
+                                if (searchExpanded) {
+                                    searchExpanded = false
+                                    searchQuery = ""
+                                } else {
+                                    searchExpanded = true
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
+                                .applePressScale(0.92f)
+                                .clip(CircleShape)
+                                .testTag("settings_search_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                modifier = Modifier.glassIconShadow(),
+                                contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
+                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (adaptive.isLandscape && !hideBottomChromeForKeyboard) {
+                categoryBar(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(HigSpacing.x1))
+            }
             StitchDockDeck(
                 backdrop = dockBackdrop,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
-                    .align(Alignment.BottomCenter)
+                    .align(if (adaptive.isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
                     .onSizeChanged { shadowSurfaceHeightPx = it.height },
             ) {
+                val placement = if (adaptive.isLandscape) {
+                    val cornerMargins = rememberPortraitPlaySwipeCornerMargins()
+                    Modifier.align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(
+                            start = subpageRailInset,
+                            end = cornerMargins.end,
+                            bottom = if (hideBottomChromeForKeyboard) 0.dp else cornerMargins.bottom,
+                        )
+                } else {
+                    Modifier.fillMaxWidth().oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
+                }
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard),
-                    verticalArrangement = Arrangement.spacedBy(0.dp),
+                    modifier = placement,
+                    horizontalAlignment = Alignment.End,
                 ) {
                     // OneUI Thumb-Reach Search Bar — lifts cleanly flush above keyboard in portrait & landscape
                     AnimatedVisibility(
@@ -2618,48 +2812,42 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (!hideBottomChromeForKeyboard) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = adaptive.horizontalPadding)
-                            .padding(top = surfaceTopPadding),
-                    ) {
-                        AnimatedVisibility(
-                            visible = uiState.isMiniplayerVisible,
-                            enter = motion.expandVerticalEnter(280),
-                            exit = motion.shrinkVerticalExit(220),
+                    if (!hideBottomChromeForKeyboard && adaptive.isLandscape) {
+                        actionDock(Modifier)
+                        if (uiState.isMiniplayerVisible) {
+                            Spacer(Modifier.height(HigSpacing.x1))
+                            miniplayer()
+                        }
+                    } else if (!hideBottomChromeForKeyboard) {
+                    if (showSettingsMiniplayer) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = adaptive.horizontalPadding)
+                                .padding(top = surfaceTopPadding),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onSizeChanged { miniplayerSlotHeightPx = it.height },
+                            AnimatedVisibility(
+                                visible = uiState.isMiniplayerVisible,
+                                enter = motion.expandVerticalEnter(280),
+                                exit = motion.shrinkVerticalExit(220),
                             ) {
-                                StitchCollapsibleMiniplayerSlot(
-                                    collapseFraction = collapseFraction,
-                                    bottomGap = adaptive.footerSpacing,
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { miniplayerSlotHeightPx = it.height },
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    StitchCollapsibleMiniplayerSlot(
+                                        collapseFraction = collapseFraction,
+                                        bottomGap = adaptive.footerSpacing,
                                     ) {
-                                        Spacer(modifier = Modifier.width(pillReserveWidthDp))
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            StitchMiniplayerCard(
-                                                track = activeOrFirst,
-                                                isPlaying = uiState.isPlaying,
-                                                onOpenNowPlaying = onOpenNowPlaying,
-                                                onSkipNext = onSkipNext,
-                                                onSkipPrevious = onSkipPrevious,
-                                                onShufflePlay = onShufflePlay,
-                                                onTogglePlayPause = onTogglePlayPause,
-                                                onDismissMiniplayer = onDismissMiniplayer,
-                                                positionMs = uiState.positionMs,
-                                                durationMs = uiState.durationMs,
-                                                onSeekTo = onSeekTo,
-                                                ownerTab = PrimaryNavTab.SETTINGS,
-                                                shareTransitionEnabled = collapseFraction < 0.5f,
-                                            )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Spacer(modifier = Modifier.width(pillReserveWidthDp))
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                miniplayer()
+                                            }
                                         }
                                     }
                                 }
@@ -2675,34 +2863,7 @@ fun SettingsScreen(
                             .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical))
-                                .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
-                                .drawWithContent {
-                                    drawContent()
-                                    drawRect(
-                                        brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                                            0f to Color.Transparent,
-                                            0.07f to Color.Black,
-                                            0.93f to Color.Black,
-                                            1f to Color.Transparent,
-                                        ),
-                                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn,
-                                    )
-                                },
-                            contentAlignment = Alignment.BottomCenter,
-                        ) {
-                            XmbSettingsCategoryBar(
-                                selectedIndex = selectedTab,
-                                onSelect = { idx ->
-                                    searchExpanded = false
-                                    searchQuery = ""
-                                    onSelectSettingsCategory(SettingsCategory.entries[idx])
-                                },
-                            )
-                        }
+                        categoryBar(Modifier.fillMaxWidth())
 
                         if (!adaptive.useNavigationRail) {
                             Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -2714,7 +2875,7 @@ fun SettingsScreen(
                                 hideStatusBar = settings.hideStatusBar,
                                 batteryBarEnabled = settings.batteryBarIndicatorEnabled,
                                 collapseFraction = collapseFraction,
-                                collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
+                                collapsedMiniplayerVisible = uiState.isMiniplayerVisible && showSettingsMiniplayer,
                                 miniplayerTrack = activeOrFirst,
                                 isPlaying = uiState.isPlaying,
                                 positionMs = uiState.positionMs,
@@ -2731,7 +2892,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (!hideBottomChromeForKeyboard) {
+            if (!adaptive.isLandscape && !hideBottomChromeForKeyboard && showSettingsMiniplayer) {
             val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
             val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
             val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
@@ -2766,51 +2927,13 @@ fun SettingsScreen(
                     .padding(horizontal = adaptive.horizontalPadding),
                 contentAlignment = Alignment.BottomStart,
             ) {
-                NavigationGlass(
-                        shape = CircleShape,
-                        hazeState = dockBackdrop,
-                    modifier = Modifier
-                        .offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
+                actionDock(
+                    Modifier.offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
                         .onSizeChanged {
                             pillWidthPx = it.width
                             pillHeightPx = it.height
-                        }
-                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
-                        .testTag("settings_bottom_search_dock"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (searchExpanded) {
-                                    searchExpanded = false
-                                    searchQuery = ""
-                                } else {
-                                    searchExpanded = true
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                                .applePressScale(0.92f)
-                                .clip(CircleShape)
-                                .testTag("settings_search_toggle"),
-                        ) {
-                            Icon(
-                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                modifier = Modifier.glassIconShadow(),
-                                contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
-                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
-                }
+                        },
+                )
             }
             }
         }
@@ -2988,199 +3111,121 @@ private fun OneUiSettingsCategoryHeader(
 @Composable
 private fun XmbSettingsCategoryBar(
     selectedIndex: Int,
+    modifier: Modifier,
+    dockBackdrop: HazeState?,
     onSelect: (Int) -> Unit,
 ) {
-    val motion = LocalDazzitMotion.current
-    val scrollState = rememberScrollState()
-    Column(modifier = Modifier.fillMaxWidth()) {
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            // Show ~3 full items with a peek sliver of the next tab to invite horizontal swiping
-            val itemWidth = maxWidth / 3.25f
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(scrollState),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SettingsCategory.entries.forEachIndexed { idx, cat ->
-                    val selected = idx == selectedIndex
-                    val interactionSource = remember { MutableInteractionSource() }
-                    val tint by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = motion.tweenSpec(200),
-                        label = "settingsCatTint",
-                    )
-                    val indicatorColor by animateColorAsState(
-                        targetValue = if (selected) MaterialTheme.colorScheme.primary
-                        else Color.Transparent,
-                        animationSpec = motion.tweenSpec(200),
-                        label = "settingsCatBarColor",
-                    )
-                    val iconScale by animateFloatAsState(
-                        targetValue = if (selected) 1.07f else 1.0f,
-                        animationSpec = motion.springSpec(dampingRatio = 0.78f, baseStiffness = 460f),
-                        label = "settingsCatScale",
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(itemWidth)
-                            .minimumInteractiveComponentSize()
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = if (selected) null else LocalIndication.current,
-                            role = Role.Tab,
-                            onClick = { if (!selected) onSelect(idx) },
-                        )
-                        .semantics { contentDescription = cat.label }
-                        .padding(vertical = 5.dp)
-                        .testTag("settings_cat_$idx"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Canvas(
-                            modifier = Modifier
-                                .size(24.dp)
-                                .scale(iconScale),
-                        ) {
-                            val sx = size.width / 24f
-                            val sy = size.height / 24f
-                            val stroke = Stroke(
-                                width = (if (selected) 1.75f else 1.65f).dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            )
-                            when (idx) {
-                                0 -> {
-                                    listOf(6f, 12f, 18f).forEach { x ->
-                                        drawLine(tint, Offset(x * sx, 4f * sy), Offset(x * sx, 20f * sy), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                                    }
-                                    drawCircle(tint, radius = 2f * sx, center = Offset(6f * sx, 9f * sy))
-                                    drawCircle(tint, radius = 2f * sx, center = Offset(12f * sx, 15f * sy))
-                                    drawCircle(tint, radius = 2f * sx, center = Offset(18f * sx, 10f * sy))
-                                }
-                                SettingsCategory.AUDIO_DAC.ordinal -> {
-                                    // USB Dongle DAC icon (USB-C connector -> flex cable -> DAC body + output jack)
-                                    drawRoundRect(
-                                        tint,
-                                        Offset(1.4f * sx, 10.6f * sy),
-                                        Size(1.5f * sx, 2.8f * sy),
-                                        CornerRadius(0.6f * sx),
-                                        style = stroke,
-                                    )
-                                    drawRoundRect(
-                                        tint,
-                                        Offset(2.9f * sx, 9.2f * sy),
-                                        Size(3.9f * sx, 5.6f * sy),
-                                        CornerRadius(1.2f * sx),
-                                        style = stroke,
-                                    )
-                                    val cable = androidx.compose.ui.graphics.Path().apply {
-                                        moveTo(6.8f * sx, 12f * sy)
-                                        cubicTo(8.3f * sx, 10.4f * sy, 9.7f * sx, 13.6f * sy, 11.2f * sx, 12f * sy)
-                                    }
-                                    drawPath(cable, tint, style = stroke)
-                                    drawRoundRect(
-                                        tint,
-                                        Offset(11.2f * sx, 7.6f * sy),
-                                        Size(8.8f * sx, 8.8f * sy),
-                                        CornerRadius(2.0f * sx),
-                                        style = stroke,
-                                    )
-                                    drawCircle(
-                                        tint,
-                                        radius = 1.15f * sx,
-                                        center = Offset(15.6f * sx, 12f * sy),
-                                    )
-                                    drawRoundRect(
-                                        tint,
-                                        Offset(20.0f * sx, 9.9f * sy),
-                                        Size(2.3f * sx, 4.2f * sy),
-                                        CornerRadius(0.9f * sx),
-                                        style = stroke,
-                                    )
-                                }
-                                SettingsCategory.LIBRARY_UI.ordinal -> {
-                                    // Stacked books / bookshelf icon for Library Interface
-                                    drawRoundRect(tint, Offset(4f * sx, 5f * sy), Size(16f * sx, 4.2f * sy), CornerRadius(1.2f * sx), style = stroke)
-                                    drawRoundRect(tint, Offset(5.5f * sx, 9.8f * sy), Size(14.5f * sx, 4.2f * sy), CornerRadius(1.2f * sx), style = stroke)
-                                    drawRoundRect(tint, Offset(3.5f * sx, 14.6f * sy), Size(16.5f * sx, 4.4f * sy), CornerRadius(1.2f * sx), style = stroke)
-                                    drawLine(tint, Offset(8f * sx, 7.1f * sy), Offset(16f * sx, 7.1f * sy), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
-                                    drawLine(tint, Offset(9f * sx, 11.9f * sy), Offset(16f * sx, 11.9f * sy), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
-                                }
-                                3 -> {
-                                    // Headphones icon swapped onto DSP/PEQ category
-                                    val arc = androidx.compose.ui.graphics.Path().apply {
-                                        moveTo(4f * sx, 14f * sy)
-                                        lineTo(4f * sx, 12f * sy)
-                                        cubicTo(4f * sx, 7.6f * sy, 7.6f * sx, 4f * sy, 12f * sx, 4f * sy)
-                                        cubicTo(16.4f * sx, 4f * sy, 20f * sx, 7.6f * sy, 20f * sx, 12f * sy)
-                                        lineTo(20f * sx, 14f * sy)
-                                    }
-                                    drawPath(arc, tint, style = stroke)
-                                    drawRoundRect(tint, Offset(3f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
-                                    drawRoundRect(tint, Offset(17.5f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
-                                }
-                                SettingsCategory.STREAMING.ordinal -> {
-                                    drawCircle(tint, 1.7f * sx, Offset(12f * sx, 19f * sy))
-                                    for (r in listOf(6f, 10f, 14f)) {
-                                        drawArc(tint, 225f, 90f, false,
-                                            Offset((12f - r) * sx, (19f - r) * sy),
-                                            Size(2 * r * sx, 2 * r * sy), style = stroke)
-                                    }
-                                }
-                                else -> {
-                                    drawCircle(tint, radius = 9f * sx, center = Offset(12f * sx, 12f * sy), style = stroke)
-                                    drawLine(tint, Offset(12f * sx, 11f * sy), Offset(12f * sx, 16f * sy), strokeWidth = stroke.width, cap = StrokeCap.Round)
-                                    drawCircle(tint, radius = 0.9f * sx, center = Offset(12f * sx, 8f * sy))
-                                }
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(20.dp)
-                                .height(2.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(indicatorColor),
-                        )
+    val adaptive = LocalDazzitAdaptive.current
+    val iconSize = if (adaptive.isShortWindow && !adaptive.isLandscape) 20.dp else 24.dp
+    SubpageSwipePillBar(
+        count = SettingsCategory.entries.size,
+        selectedIndex = selectedIndex,
+        label = { SettingsCategory.entries[it].label },
+        tag = { idx -> "settings_cat_$idx" },
+        modifier = modifier,
+        dockBackdrop = dockBackdrop,
+        onSelect = onSelect,
+    ) { idx, tint, selected ->
+        Canvas(Modifier.size(iconSize).glassIconShadow()) {
+            val sx = size.width / 24f
+            val sy = size.height / 24f
+            val stroke = Stroke(
+                width = (if (selected) 1.75f else 1.65f).dp.toPx(),
+                cap = StrokeCap.Round,
+                join = StrokeJoin.Round,
+            )
+            when (idx) {
+                SettingsCategory.PLAYER_UI.ordinal -> {
+                    listOf(6f, 12f, 18f).forEach { x ->
+                        drawLine(tint, Offset(x * sx, 4f * sy), Offset(x * sx, 20f * sy), strokeWidth = stroke.width, cap = StrokeCap.Round)
                     }
+                    drawCircle(tint, radius = 2f * sx, center = Offset(6f * sx, 9f * sy))
+                    drawCircle(tint, radius = 2f * sx, center = Offset(12f * sx, 15f * sy))
+                    drawCircle(tint, radius = 2f * sx, center = Offset(18f * sx, 10f * sy))
+                }
+                SettingsCategory.AUDIO_DAC.ordinal -> {
+                    // USB Dongle DAC icon (USB-C connector -> flex cable -> DAC body + output jack)
+                    drawRoundRect(
+                        tint,
+                        Offset(1.4f * sx, 10.6f * sy),
+                        Size(1.5f * sx, 2.8f * sy),
+                        CornerRadius(0.6f * sx),
+                        style = stroke,
+                    )
+                    drawRoundRect(
+                        tint,
+                        Offset(2.9f * sx, 9.2f * sy),
+                        Size(3.9f * sx, 5.6f * sy),
+                        CornerRadius(1.2f * sx),
+                        style = stroke,
+                    )
+                    val cable = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(6.8f * sx, 12f * sy)
+                        cubicTo(8.3f * sx, 10.4f * sy, 9.7f * sx, 13.6f * sy, 11.2f * sx, 12f * sy)
+                    }
+                    drawPath(cable, tint, style = stroke)
+                    drawRoundRect(
+                        tint,
+                        Offset(11.2f * sx, 7.6f * sy),
+                        Size(8.8f * sx, 8.8f * sy),
+                        CornerRadius(2.0f * sx),
+                        style = stroke,
+                    )
+                    drawCircle(
+                        tint,
+                        radius = 1.15f * sx,
+                        center = Offset(15.6f * sx, 12f * sy),
+                    )
+                    drawRoundRect(
+                        tint,
+                        Offset(20.0f * sx, 9.9f * sy),
+                        Size(2.3f * sx, 4.2f * sy),
+                        CornerRadius(0.9f * sx),
+                        style = stroke,
+                    )
+                }
+                SettingsCategory.LIBRARY_UI.ordinal -> {
+                    // Stacked books / bookshelf icon for Library Interface
+                    drawRoundRect(tint, Offset(4f * sx, 5f * sy), Size(16f * sx, 4.2f * sy), CornerRadius(1.2f * sx), style = stroke)
+                    drawRoundRect(tint, Offset(5.5f * sx, 9.8f * sy), Size(14.5f * sx, 4.2f * sy), CornerRadius(1.2f * sx), style = stroke)
+                    drawRoundRect(tint, Offset(3.5f * sx, 14.6f * sy), Size(16.5f * sx, 4.4f * sy), CornerRadius(1.2f * sx), style = stroke)
+                    drawLine(tint, Offset(8f * sx, 7.1f * sy), Offset(16f * sx, 7.1f * sy), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
+                    drawLine(tint, Offset(9f * sx, 11.9f * sy), Offset(16f * sx, 11.9f * sy), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
+                }
+                SettingsCategory.WIDGETS_UI.ordinal -> {
+                    // One wide widget over two small ones
+                    drawRoundRect(tint, Offset(3.5f * sx, 4f * sy), Size(17f * sx, 7f * sy), CornerRadius(2f * sx), style = stroke)
+                    drawRoundRect(tint, Offset(3.5f * sx, 14f * sy), Size(7f * sx, 6f * sy), CornerRadius(1.8f * sx), style = stroke)
+                    drawRoundRect(tint, Offset(13.5f * sx, 14f * sy), Size(7f * sx, 6f * sy), CornerRadius(1.8f * sx), style = stroke)
+                }
+                SettingsCategory.DSP_PEQ.ordinal -> {
+                    // Headphones icon swapped onto DSP/PEQ category
+                    val arc = androidx.compose.ui.graphics.Path().apply {
+                        moveTo(4f * sx, 14f * sy)
+                        lineTo(4f * sx, 12f * sy)
+                        cubicTo(4f * sx, 7.6f * sy, 7.6f * sx, 4f * sy, 12f * sx, 4f * sy)
+                        cubicTo(16.4f * sx, 4f * sy, 20f * sx, 7.6f * sy, 20f * sx, 12f * sy)
+                        lineTo(20f * sx, 14f * sy)
+                    }
+                    drawPath(arc, tint, style = stroke)
+                    drawRoundRect(tint, Offset(3f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
+                    drawRoundRect(tint, Offset(17.5f * sx, 13f * sy), Size(3.5f * sx, 6f * sy), CornerRadius(1.5f * sx), style = stroke)
+                }
+                SettingsCategory.STREAMING.ordinal -> {
+                    drawCircle(tint, 1.7f * sx, Offset(12f * sx, 19f * sy))
+                    for (r in listOf(6f, 10f, 14f)) {
+                        drawArc(tint, 225f, 90f, false,
+                            Offset((12f - r) * sx, (19f - r) * sy),
+                            Size(2 * r * sx, 2 * r * sy), style = stroke)
+                    }
+                }
+                else -> {
+                    drawCircle(tint, radius = 9f * sx, center = Offset(12f * sx, 12f * sy), style = stroke)
+                    drawLine(tint, Offset(12f * sx, 11f * sy), Offset(12f * sx, 16f * sy), strokeWidth = stroke.width, cap = StrokeCap.Round)
+                    drawCircle(tint, radius = 0.9f * sx, center = Offset(12f * sx, 8f * sy))
                 }
             }
         }
-        }
-        // Subtle horizontal swipe progress bar matching Library's 3-item scrollable tab strip
-        val maxScroll = scrollState.maxValue
-        if (maxScroll > 0) {
-            val scrollFrac = (scrollState.value.toFloat() / maxScroll.toFloat()).coerceIn(0f, 1f)
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 3.dp)
-                    .height(2.5.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
-            ) {
-                val thumbW = (maxWidth * 0.42f).coerceAtLeast(36.dp)
-                val travel = (maxWidth - thumbW).coerceAtLeast(0.dp)
-                Box(
-                    modifier = Modifier
-                        .offset(x = travel * scrollFrac)
-                        .width(thumbW)
-                        .height(2.5.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)),
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
     }
 }
 
@@ -3496,10 +3541,12 @@ private fun SettingsSubmenuGroupCard(
             LocalGroupedRows provides false,
             app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
         ) {
+            val scroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .dapScroll(scroll)
+                    .verticalScroll(scroll)
                     .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding)
                     .padding(bottom = HigSpacing.x3),
                 verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
