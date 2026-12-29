@@ -25,6 +25,8 @@ class PositionTickTest {
         val paused = playing.copy(isPlaying = false, playbackState = PlaybackState.Paused(1_000L))
         assertFalse(paused.sameExceptPosition(playing))
         assertFalse(playing.copy(playbackState = PlaybackState.Buffering).sameExceptPosition(playing))
+        assertFalse(playing.copy(playbackState = PlaybackState.Playing(1_100L, 61_000L)).sameExceptPosition(playing))
+        assertFalse(playing.copy(positionMs = 1_100L, sleepTimerRemainingMinutes = 2).sameExceptPosition(playing))
         assertFalse(playing.copy(positionMs = 1_100L, volume = 0.1f).sameExceptPosition(playing))
         assertFalse(playing.copy(positionMs = 0L, transientStatus = "Saved").sameExceptPosition(playing))
     }

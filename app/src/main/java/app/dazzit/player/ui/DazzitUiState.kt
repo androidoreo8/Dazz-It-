@@ -227,11 +227,12 @@ data class DazzitUiState(
     internal fun sameExceptPosition(other: DazzitUiState): Boolean {
         val here = playbackState
         val there = other.playbackState
-        val sameKind = (here is PlaybackState.Playing && there is PlaybackState.Playing) ||
+        val sameExceptTime = (here is PlaybackState.Playing && there is PlaybackState.Playing &&
+            here.durationMs == there.durationMs) ||
             (here is PlaybackState.Paused && there is PlaybackState.Paused)
         return this == other.copy(
             positionMs = positionMs,
-            playbackState = if (sameKind) here else there,
+            playbackState = if (sameExceptTime) here else there,
         )
     }
 
