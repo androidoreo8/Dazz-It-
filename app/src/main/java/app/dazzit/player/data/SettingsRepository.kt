@@ -20,6 +20,9 @@ import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.integrations.DiscordPresenceConfig
 import app.dazzit.player.integrations.ScrobbleConfig
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -724,7 +727,7 @@ data class UserSettings(
     val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
     val miniplayerTransitionStyle: MiniplayerTransitionStyle = MiniplayerTransitionStyle.PAINT_DROPLET,
     val miniplayerManualToggleEnabled: Boolean = false,
-    val performanceTelemetryEnabled: Boolean = true,
+    val performanceTelemetryEnabled: Boolean = !app.dazzit.player.core.AppPowerPolicy.state.value.weakChipset,
     val rescanIntervalValue: Int = 1,
     val rescanIntervalUnit: RescanIntervalUnit = RescanIntervalUnit.DAYS,
     val smartTransitions: Boolean = true,
@@ -1218,7 +1221,7 @@ class SettingsRepository(private val context: Context) {
             autoPlayOnLibrarySelect = prefs[Keys.AUTO_PLAY_ON_LIBRARY_SELECT] ?: false,
             firstTapInstaPlay = prefs[Keys.FIRST_TAP_INSTA_PLAY] ?: false,
             playerUiStyle = PlayerUiStyle.fromStoredName(prefs[Keys.PLAYER_UI_STYLE]),
-            performanceTelemetryEnabled = prefs[Keys.PERFORMANCE_TELEMETRY_ENABLED] ?: true,
+            performanceTelemetryEnabled = prefs[Keys.PERFORMANCE_TELEMETRY_ENABLED] ?: false,
             rescanIntervalValue = (prefs[Keys.RESCAN_INTERVAL_VALUE] ?: 1).coerceIn(0, 365),
             rescanIntervalUnit = RescanIntervalUnit.fromStoredName(prefs[Keys.RESCAN_INTERVAL_UNIT]),
             smartTransitions = prefs[Keys.SMART_TRANSITIONS] ?: true,
@@ -1540,7 +1543,22 @@ class SettingsRepository(private val context: Context) {
         bootPrefs.edit().putString("last_nav_tab", tabName).apply()
     }
 
-    fun savePlaybackCheckpointSync(checkpoint: PersistedPlaybackCheckpoint?) {
+    // Shared by successive player owners. A slow write cannot finish after its replacement.
+    private object CheckpointWriter {
+        val pending = Channel<() -> Unit>(Channel.CONFLATED)
+        init {
+            CoroutineScope(Dispatchers.IO).launch {
+                for (write in pending) runCatching { write() }
+                    .onFailure { android.util.Log.w("DazzIt", "Checkpoint save failed", it) }
+            }
+        }
+    }
+
+    fun savePlaybackCheckpoint(checkpoint: PersistedPlaybackCheckpoint?) {
+        CheckpointWriter.pending.trySend { writePlaybackCheckpoint(checkpoint) }
+    }
+
+    private fun writePlaybackCheckpoint(checkpoint: PersistedPlaybackCheckpoint?) {
         val editor = bootPrefs.edit()
         if (checkpoint == null) {
             editor.remove("last_playback_checkpoint_json")

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.core.AppPowerPolicy
 import android.net.Uri
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
@@ -12,12 +13,16 @@ internal fun boundedPosition(position: Long, duration: Long): Long =
 
 internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoint) -> Unit) {
     private var lastWrite: Long? = null
+    private var lastId: String? = null
 
     @Synchronized
     fun persist(st: DazzitUiState, force: Boolean, now: Long) {
-        if (!force && lastWrite?.let { now - it < 4500L } == true) return
+        if (!force && st.activeTrack?.id == lastId &&
+            lastWrite?.let { now - it < AppPowerPolicy.checkpointIntervalMs() } == true
+        ) return
         val track = st.activeTrack?.takeIf(::canRestore) ?: return
         save(snapshot(track, st.positionMs, st.durationMs))
+        lastId = track.id
         lastWrite = now
     }
 

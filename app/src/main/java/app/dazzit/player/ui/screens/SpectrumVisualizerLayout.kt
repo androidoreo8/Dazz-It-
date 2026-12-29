@@ -36,7 +36,9 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import app.dazzit.player.ui.components.runVisualizerFrames
+import app.dazzit.player.ui.components.systemMotionOff
+import app.dazzit.player.ui.components.visualizerVisible
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,7 +117,8 @@ fun SpectrumVisualizerLayout(
     val adaptive = LocalDazzitAdaptive.current
     val motion = LocalDazzitMotion.current
     val deepPerf = LocalDeepPerformanceMode.current
-    val freezeMotion = deepPerf || !motion.enabled
+    val visible = visualizerVisible()
+    val freezeMotion = deepPerf || !motion.enabled || systemMotionOff()
     val accent = MaterialTheme.colorScheme.primary
     val onAccent = if (accent.luminance() > 0.55f) Color(0xFF0A0B0E) else Color.White
     val hairline = higHairline()
@@ -145,8 +148,8 @@ fun SpectrumVisualizerLayout(
     var frameRevision by remember { mutableIntStateOf(0) }
 
     // Single static snapshot in frozen mode; null (flat quiet baseline) when paused/stopped.
-    val frozenSnapshot = remember(freezeMotion, isLivePlaying, uiState.activeTrack?.id) {
-        if (freezeMotion && isLivePlaying) {
+    val frozenSnapshot = remember(visible, freezeMotion, isLivePlaying, uiState.activeTrack?.id) {
+        if (visible && freezeMotion && isLivePlaying) {
             LiveAudioTelemetryBus.computeSnapshot(binCount = SPECTRUM_BAND_COUNT)
                 .takeIf { it.isActive }
         } else {
@@ -155,30 +158,29 @@ fun SpectrumVisualizerLayout(
     }
 
     // Live animation loop runs strictly while playing and motion is permitted.
-    LaunchedEffect(isLivePlaying, freezeMotion, uiState.activeTrack?.id) {
-        if (!isLivePlaying || freezeMotion) return@LaunchedEffect
+    LaunchedEffect(isLivePlaying, freezeMotion, uiState.activeTrack?.id, visible) {
+        if (!visible || !isLivePlaying || freezeMotion) return@LaunchedEffect
         var lastNanos = 0L
-        while (true) {
-            withFrameNanos { nowNanos ->
-                val dtSec = if (lastNanos == 0L) {
-                    1f / 60f
-                } else {
-                    ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, MAX_FRAME_DT_SEC)
-                }
-                lastNanos = nowNanos
-
-                val snap = LiveAudioTelemetryBus.computeSnapshot(binCount = SPECTRUM_BAND_COUNT)
-                liveMinFreqHz = snap.minFreqHz
-                liveMaxFreqHz = snap.maxFreqHz
-                stepSpectrumBallistics(
-                    binsDb = if (snap.isActive) snap.spectrumBinsDb else null,
-                    barLevels = barLevels,
-                    peakHolds = peakHolds,
-                    peakTimers = peakTimers,
-                    dtSec = dtSec,
-                )
-                frameRevision++
+        val display = LiveAudioTelemetryBus.Display(SPECTRUM_BAND_COUNT)
+        runVisualizerFrames { nowNanos ->
+            val dtSec = if (lastNanos == 0L) {
+                1f / 60f
+            } else {
+                ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, MAX_FRAME_DT_SEC)
             }
+            lastNanos = nowNanos
+
+            val snap = LiveAudioTelemetryBus.readFrame(display)
+            liveMinFreqHz = snap.minFreqHz
+            liveMaxFreqHz = snap.maxFreqHz
+            stepSpectrumBallistics(
+                binsDb = if (snap.isActive) snap.spectrumBinsDb else null,
+                barLevels = barLevels,
+                peakHolds = peakHolds,
+                peakTimers = peakTimers,
+                dtSec = dtSec,
+            )
+            frameRevision++
         }
     }
 

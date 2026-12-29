@@ -8,7 +8,6 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -19,8 +18,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalConfiguration
+import android.view.ViewTreeObserver
 
 data class BatteryAndPinState(
     val percent: Int,
@@ -131,12 +132,16 @@ fun rememberBatteryAndPinState(): BatteryAndPinState {
     }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(context, lifecycle) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
-                isScreenPinned = queryIsScreenPinned(context)
-                delay(3_000L)
-            }
+    val view = LocalView.current
+    DisposableEffect(context, lifecycle, view, LocalConfiguration.current) {
+        fun refresh() { isScreenPinned = queryIsScreenPinned(context) }
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_RESUME) refresh() }
+        val focus = ViewTreeObserver.OnWindowFocusChangeListener { if (it) refresh() }
+        lifecycle.addObserver(observer)
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            view.viewTreeObserver.takeIf { it.isAlive }?.removeOnWindowFocusChangeListener(focus)
         }
     }
 

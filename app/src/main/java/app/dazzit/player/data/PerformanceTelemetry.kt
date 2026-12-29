@@ -1,5 +1,6 @@
 package app.dazzit.player.data
 
+import app.dazzit.player.core.AppPowerPolicy
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
@@ -7,6 +8,8 @@ import android.view.FrameMetrics
 import android.view.Window
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -49,7 +52,7 @@ data class FeatureOpStats(
 )
 
 data class TelemetrySnapshot(
-    val enabled: Boolean = true,
+    val enabled: Boolean = false,
     val currentLocation: String = "Home",
     val screenProfileLabel: String = "Unknown",
     val locations: List<LocationPerfStats> = emptyList(),
@@ -143,7 +146,7 @@ object PerformanceTelemetry {
     private val locations = linkedMapOf<String, MutableLocationAccumulator>()
     private val ops = linkedMapOf<String, MutableOpAccumulator>()
 
-    @Volatile private var enabled = true
+    @Volatile private var enabled = false
     @Volatile private var activeLocation = "Home"
     @Volatile private var screenProfile = "Unknown"
     @Volatile private var artHits = 0L
@@ -166,6 +169,7 @@ object PerformanceTelemetry {
     }
 
     fun setEnabled(isEnabled: Boolean) {
+        if (enabled == isEnabled) return
         enabled = isEnabled
         emitSnapshot(force = true)
     }
@@ -176,18 +180,19 @@ object PerformanceTelemetry {
         layoutMs: Float = 0f,
         drawMs: Float = 0f,
     ) {
-        if (!enabled) return
+        if (!enabled || !AppPowerPolicy.isUiActivelyVisible()) return
         synchronized(lock) { locations.getOrPut(location) { MutableLocationAccumulator(location) }.record(totalMs, layoutMs, drawMs) }
         emitIfDue()
     }
 
     fun recordOperation(feature: String, durationMs: Float) {
-        if (!enabled) return
+        if (!enabled || !AppPowerPolicy.isUiActivelyVisible()) return
         synchronized(lock) { ops.getOrPut(feature) { MutableOpAccumulator(feature) }.record(durationMs) }
         emitIfDue()
     }
 
     fun recordArtCacheAccess(hit: Boolean) {
+        if (!enabled) return
         if (hit) artHits++ else artMisses++
     }
 
@@ -243,6 +248,10 @@ object PerformanceTelemetry {
     }
 
     private fun emitSnapshot(force: Boolean) {
+        if (!enabled) {
+            if (_snapshot.value.enabled) _snapshot.value = _snapshot.value.copy(enabled = false)
+            return
+        }
         val now = System.currentTimeMillis()
         if (!force && now - lastEmitMs < EMIT_INTERVAL_MS) return
         lastEmitMs = now
@@ -275,9 +284,11 @@ object PerformanceTelemetry {
 @Composable
 fun AttachFrameMetricsTelemetry(enabled: Boolean) {
     val context = LocalContext.current
-    DisposableEffect(context, enabled) {
+    val power by AppPowerPolicy.state.collectAsState()
+    val listening = enabled && power.screenInteractive && power.appVisible
+    DisposableEffect(context, listening) {
         val window: Window? = (context as? Activity)?.window
-        if (window == null || !enabled) {
+        if (window == null || !listening) {
             onDispose { }
         } else {
             val handler = Handler(Looper.getMainLooper())

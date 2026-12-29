@@ -11,6 +11,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.widget.DazzWazzItWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -602,6 +604,7 @@ class ListeningStatsRepository(private val context: Context) {
                     .getOrDefault(ListeningStatsData())
             }
         }
+        .flowOn(Dispatchers.IO)
 
     suspend fun recordPlayStart(track: LibraryTrack, hourOfDay: Int, dateIso: String) {
         var latest = ListeningStatsData()

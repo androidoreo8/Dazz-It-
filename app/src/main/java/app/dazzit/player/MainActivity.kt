@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.hig.cardVeil
 import android.Manifest
@@ -265,7 +266,18 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        AppPowerPolicy.interact()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_SCROLL) AppPowerPolicy.interact()
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        AppPowerPolicy.interact()
         val surface = mainDapWindow
         // Without DAP keys the volume keys work even before the first page is ready.
         val handled = if (surface != null && hasWindowFocus()) routeDap(surface, event) else volumeKey(event)
@@ -361,16 +373,24 @@ class MainActivity : ComponentActivity() {
 
     private val player by lazy { PlaybackOwner.player(application) }
 
-    private var stoppedAtMs = 0L
+    private var leavingForLock = false
     private var screenOffRegistered = false
 
     /** Puts the lockscreen player up when the screen is locked while Dazz It! is in front. */
     private val screenOffReceiver = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
+            val off = intent.action == Intent.ACTION_SCREEN_OFF
+            AppPowerPolicy.update { it.copy(screenInteractive = !off) }
+            if (!off) {
+                leavingForLock = false
+                return
+            }
+            if (AppPowerPolicy.state.value.lockscreenVisible || isFinishing || isDestroyed) return
             val state = player.uiState.value
             if (!state.settings.lockscreenPlayer || !state.isPlaying) return
             val inFront = lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) ||
-                android.os.SystemClock.elapsedRealtime() - stoppedAtMs < 2_000L
+                leavingForLock
+            leavingForLock = false
             if (!inFront) return
             runCatching {
                 startActivity(
@@ -391,14 +411,29 @@ class MainActivity : ComponentActivity() {
     private var freezeMonitor: java.util.concurrent.ScheduledFuture<*>? = null
     override fun onStart() {
         super.onStart()
+        leavingForLock = false
+        AppPowerPolicy.refreshScreen(this)
+        AppPowerPolicy.interact()
         freezeMonitor = app.dazzit.player.hardware.PlaybackDiagnosticsLog.watchForeground()
         player.setAppVisible(true)
     }
 
+    override fun onResume() {
+        super.onResume()
+        AppPowerPolicy.refreshScreen(this)
+    }
+
+    override fun onPause() {
+        player.flushListeningProgress()
+        super.onPause()
+    }
+
     override fun onStop() {
         freezeMonitor?.cancel(false)
-        stoppedAtMs = android.os.SystemClock.elapsedRealtime()
-        if (!isChangingConfigurations) player.setAppVisible(false)
+        leavingForLock = !isChangingConfigurations &&
+            getSystemService(android.os.PowerManager::class.java)?.isInteractive == false
+        if (isChangingConfigurations) AppPowerPolicy.update { it.copy(appVisible = false) }
+        else player.setAppVisible(false)
         super.onStop()
     }
 
@@ -412,7 +447,7 @@ class MainActivity : ComponentActivity() {
         player.muzoConnect.handle(intent.data)
         player.handleDiscordOAuthRedirect(intent.data)
         app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
-        player.setAppVisible(true)
+        if (lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) player.setAppVisible(true)
     }
 
     @OptIn(ExperimentalSharedTransitionApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -442,10 +477,11 @@ class MainActivity : ComponentActivity() {
                 previousHandler?.uncaughtException(thread, throwable)
             }
         }
+        AppPowerPolicy.initialize(this)
         PlaybackOwner.attach()
         runCatching {
             androidx.core.content.ContextCompat.registerReceiver(
-                this, screenOffReceiver, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
+                this, screenOffReceiver, android.content.IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) },
                 androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
             )
             screenOffRegistered = true
@@ -895,7 +931,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 AttachFrameMetricsTelemetry(
-                    uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
+                    uiState.isStartupReady && uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
                 )
                 val backStackEntry by navController.currentBackStackEntryAsState()
                 val dest = backStackEntry?.destination
@@ -998,7 +1034,10 @@ class MainActivity : ComponentActivity() {
                     )
 
                     val playerSettled = remember { mutableStateOf(false) }
-                    val playerCovers = remember { { isPlayerExpanded && playerSettled.value } }
+                    val power = AppPowerPolicy.state.collectAsState()
+                    val playerCovers = remember {
+                        { !power.value.appVisible || !power.value.screenInteractive || (isPlayerExpanded && playerSettled.value) }
+                    }
                     val railSource = app.dazzit.player.ui.components.LocalRailBackdrop.current
                     val wallpaper = Modifier.fillMaxSize().then(
                         if (railSource != null) Modifier.higBlurSource(railSource) else Modifier

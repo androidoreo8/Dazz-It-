@@ -193,7 +193,7 @@ fun XmbPspGoWallpaper(
 ) {
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
     val perfMode = LocalDeepPerformanceMode.current
-    val animateWaves = motion.enabled && !perfMode
+    val animateWaves = motion.enabled && !perfMode && !systemMotionOff()
     val prevPage = androidx.compose.runtime.remember { androidx.compose.runtime.mutableFloatStateOf(pageIndex) }
 
     androidx.compose.runtime.LaunchedEffect(pageIndex, animateWaves) {
@@ -447,7 +447,7 @@ fun XmbSilkWaveBackdrop(
 ) {
     val perfMode = LocalDeepPerformanceMode.current
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
-    val frozen = perfMode || !motion.enabled
+    val frozen = perfMode || !motion.enabled || systemMotionOff()
     var clockSec by remember { androidx.compose.runtime.mutableDoubleStateOf(phaseOffset.toDouble()) }
 
     val weakChip = rememberWeakChip()
