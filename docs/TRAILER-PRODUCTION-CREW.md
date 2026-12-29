@@ -7,26 +7,27 @@
 
 ## 1. Recommended Model-to-Role Crew
 
-| Role | Recommended Model | Backup | Responsibility & Deliverable |
-|---|---|---|---|
-| **Director & Orchestrator** | **Gemini Neon (High)** | Claude Opus 5.6 | Owns overall vision, pacing, shot approvals, task routing, and final cut sign-off. Approves every phase gate before GPU renders start. |
-| **Script, Hook & Copy Lead** | **Claude Opus 5.6** | Claude Opus 5.5 | Writes the 45–60 s story arc, sharp opening hook, and short on-screen title cards. Enforces plain, audiophile-honest copy (no hype claims). |
-| **Director of Photography (DOP)** | **Claude Opus 5.5** *(or 5.6)* | GPT-6.3 Astra | Designs camera angles, lenses, parallax moves, depth of field, deck hero framing (cassette, vinyl, CD, open reel, Dazzle), and match-cuts. |
-| **Art Director — Lighting, Color & Look-Dev** | **GPT-6.3 Astra** | Claude Opus 5.5 | Locks the dark obsidian OLED palette, glass/rim-light references, color-grade/LUT spec, typography scale, and visual unity across `Daxx`, `Obby`, and `Pixel`. |
-| **Storyboard & Beat-Sheet Lead** | **GPT-6.3 Astra** | Gemini Neon (High) | Converts script + music BPM/markers into a frame-accurate shot sheet (timecode, duration, visual source, transition, SFX cue, backup shot). |
-| **Motion Graphics & Kinetic-Type Lead** | **Claude Sonnet 5.6** | GPT-6.3 Astra | Builds animated title cards, UI callout overlays, mask wipes, and compositing scripts (e.g., Remotion / Blender / Python / FFmpeg). |
-| **Colab GPU Operator & Pipeline Lead** *(Master Workhorse)* | **Claude Sonnet 5.6** | Gemini Helium (High) | Owns the shared Colab bridge, render/upscale/encoding scripts, single-GPU job queue, retries, dependency pins, and versioned outputs. |
-| **Sound Designer & Edit-Sync Lead** | **Claude Sonnet 5.6** | Claude Opus 5.6 | Cuts strictly to the music track's transients/phrases, places subtle deck SFX (reel click, switch snap, tonearm drop), and balances final loudness. |
-| **Asset, Capture & Proxy Workhorse(s)** | **Gemini Helium (High)** | — *(run 2–4 parallel)* | Runs an emulator on the latest repo build, captures **new** screenshots and video recordings, pulls exact repo assets/source specs (colors, icons, springs, layouts), builds animatic proxies and contact sheets, and logs file manifests. |
-| **Continuity, Brand & Fidelity QA** | **GPT-6.3 Astra** | Claude Opus 5.5 | Reviews contact sheets and draft cuts for aspect/crop bugs, unreadable text, mismatched color, awkward cuts, and **fidelity truth** violations. |
-| **Mastering & Multi-Format Export** | **Gemini Helium (High)** | Claude Sonnet 5.6 | Runs final verified FFmpeg exports (`16:9` 4K/1080p60, `9:16` Shorts/Reels, compressed loop, thumbnail frames, captions, SHA-256 manifest). |
+| Role | Recommended Model | Reasoning Level | Backup | Responsibility & Deliverable |
+|---|---|---|---|---|
+| **Director & Orchestrator** | **Gemini Neon** | **High** *(bump to Extra at final cut lock)* | Claude Opus 5.6 (`High`) | Owns overall vision, pacing, shot approvals, task routing, and final cut sign-off. Approves every phase gate before GPU renders start. |
+| **Script, Hook & Copy Lead** | **Claude Opus 5.6** | **High** | Claude Opus 5.5 (`High`) | Writes the 45–60 s story arc, sharp opening hook, and short on-screen title cards. Enforces plain, audiophile-honest copy (no hype claims). |
+| **Director of Photography (DOP)** | **Claude Opus 5.5** *(or 5.6)* | **Extra** *(taste-heavy camera work)* | GPT-6.3 Astra (`High`) | Designs camera angles, lenses, parallax moves, depth of field, deck hero framing (cassette, vinyl, CD, open reel, Dazzle), and match-cuts. |
+| **Art Director — Lighting, Color & Look-Dev** | **GPT-6.3 Astra** | **High** | Claude Opus 5.5 (`High`) | Locks the dark obsidian OLED palette, glass/rim-light references, color-grade/LUT spec, typography scale, and visual unity across `Daxx`, `Obby`, and `Pixel`. |
+| **Storyboard & Beat-Sheet Lead** | **GPT-6.3 Astra** | **High** | Gemini Neon (`Medium`) | Converts script + music BPM/markers into a frame-accurate shot sheet (timecode, duration, visual source, transition, SFX cue, backup shot). |
+| **Motion Graphics & Kinetic-Type Lead** | **Claude Sonnet 5.6** | **High** | GPT-6.3 Astra (`High`) | Builds animated title cards, UI callout overlays, mask wipes, and compositing scripts (e.g., Remotion / Blender / Python / FFmpeg). |
+| **Colab GPU Operator & Pipeline Lead** *(Master Workhorse)* | **Claude Sonnet 5.6** | **High** | Gemini Helium (`High`) | Owns the shared Colab bridge, render/upscale/encoding scripts, single-GPU job queue, retries, dependency pins, and versioned outputs. |
+| **Sound Designer & Edit-Sync Lead** | **Claude Sonnet 5.6** | **Medium** *(High for dense multi-stem mixes)* | Claude Opus 5.6 (`Medium`) | Cuts strictly to the music track's transients/phrases, places subtle deck SFX (reel click, switch snap, tonearm drop), and balances final loudness. |
+| **Asset, Capture & Proxy Workhorse(s)** | **Gemini Helium** | **Medium** *(High for tricky emulator scripts or source extraction)* | — *(run 2–4 parallel)* | Runs an emulator on the latest repo build, captures **new** screenshots and video recordings, pulls exact repo assets/source specs (colors, icons, springs, layouts), builds animatic proxies and contact sheets, and logs file manifests. |
+| **Continuity, Brand & Fidelity QA** | **GPT-6.3 Astra** | **Extra** *(catches subtle frame & claim bugs)* | Claude Opus 5.5 (`High`) | Reviews contact sheets and draft cuts for aspect/crop bugs, unreadable text, mismatched color, awkward cuts, and **fidelity truth** violations. |
+| **Mastering & Multi-Format Export** | **Gemini Helium** | **Low** *(Medium only to debug encode failures)* | Claude Sonnet 5.6 (`Low`) | Runs final verified FFmpeg exports (`16:9` 4K/1080p60, `9:16` Shorts/Reels, compressed loop, thumbnail frames, captions, SHA-256 manifest). |
 
 ### Why this split works
-- **Neon (High)** stays focused on high-level direction and decisions instead of burning context on render logs.
-- **Opus 5.5 / 5.6** handles taste-heavy storytelling, camera language, and restraint (knowing what to cut).
-- **Astra 6.3** shines on structured specs, beat-sheet math, visual look-dev consistency, and ruthless QA.
-- **Sonnet 5.6** is the reliable builder/integrator for motion code, sound-synced edits, and the Colab pipeline.
-- **Helium (High)** scales out fast, repetitive work (captures, proxies, contact sheets, multi-format encodes) without bottlenecking the creative leads.
+- **Neon (`High`)** stays focused on high-level direction and decisions instead of burning context on render logs.
+- **Opus 5.5 / 5.6 (`High`–`Extra`)** handles taste-heavy storytelling, camera language, and restraint (knowing what to cut).
+- **Astra 6.3 (`High`–`Extra`)** shines on structured specs, beat-sheet math, visual look-dev consistency, and ruthless QA.
+- **Sonnet 5.6 (`Medium`–`High`)** is the reliable builder/integrator for motion code, sound-synced edits, and the Colab pipeline.
+- **Helium (`Low`–`Medium`)** scales out fast, repetitive work (captures, proxies, contact sheets, multi-format encodes) without bottlenecking the creative leads.
+- **Reasoning budget rule:** Use `Extra` only where one missed detail hurts the whole trailer (DOP and final QA). Use `Low`/`Medium` for deterministic FFmpeg, asset, and proxy tasks — bump up one step only if a job retries twice.
 
 ---
 
@@ -90,6 +91,7 @@ Paste the details from the Colab server that **Helium** already configured and r
 ```text
 Role: <Role from table above>
 Model: <Assigned model>
+Reasoning level: <Low | Medium | High | Extra>
 Input folder: trailer/<phase_in>/
 Output folder: trailer/<phase_out>/
 Done when: <exact deliverable + resolution/duration/format>
