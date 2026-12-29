@@ -17,7 +17,7 @@
 | **Motion Graphics & Kinetic-Type Lead** | **Claude Sonnet 5.6** | GPT-6.3 Astra | Builds animated title cards, UI callout overlays, mask wipes, and compositing scripts (e.g., Remotion / Blender / Python / FFmpeg). |
 | **Colab GPU Operator & Pipeline Lead** *(Master Workhorse)* | **Claude Sonnet 5.6** | Gemini Helium (High) | Owns the shared Colab bridge, render/upscale/encoding scripts, single-GPU job queue, retries, dependency pins, and versioned outputs. |
 | **Sound Designer & Edit-Sync Lead** | **Claude Sonnet 5.6** | Claude Opus 5.6 | Cuts strictly to the music track's transients/phrases, places subtle deck SFX (reel click, switch snap, tonearm drop), and balances final loudness. |
-| **Asset, Capture & Proxy Workhorse(s)** | **Gemini Helium (High)** | — *(run 2–4 parallel)* | Captures clean app clips/screenshots, trims/crops/masks assets, builds low-res animatic proxies and contact sheets, and logs file manifests. |
+| **Asset, Capture & Proxy Workhorse(s)** | **Gemini Helium (High)** | — *(run 2–4 parallel)* | Runs an emulator on the latest repo build, captures **new** screenshots and video recordings, pulls exact repo assets/source specs (colors, icons, springs, layouts), builds animatic proxies and contact sheets, and logs file manifests. |
 | **Continuity, Brand & Fidelity QA** | **GPT-6.3 Astra** | Claude Opus 5.5 | Reviews contact sheets and draft cuts for aspect/crop bugs, unreadable text, mismatched color, awkward cuts, and **fidelity truth** violations. |
 | **Mastering & Multi-Format Export** | **Gemini Helium (High)** | Claude Sonnet 5.6 | Runs final verified FFmpeg exports (`16:9` 4K/1080p60, `9:16` Shorts/Reels, compressed loop, thumbnail frames, captions, SHA-256 manifest). |
 
@@ -71,8 +71,13 @@ Paste the details from the Colab server that **Helium** already configured and r
 
 ---
 
-## 4. Non-Negotiable Dazz It! Brand & Truth Rules
+## 4. Non-Negotiable Dazz It! Brand, Real-Asset & Truth Rules
 
+- **Use real app elements — never fake mockups:**
+  - **Run an emulator with the latest repo build** (e.g., current `wip/152` or release APK) to inspect live behavior and transitions.
+  - **Capture new, high-resolution screenshots and smooth video recordings** directly from the emulator (and hardware later if available) — clean status bar, crisp dark theme, no test junk or personal info.
+  - **Reference actual repo assets and source code** (exact Compose colors, spacing, icons, `DazzitMotion` spring curves, shaders, deck layouts, widget renderers, and strings) so any motion graphics, overlays, or 3D/Colab hero renders match the real app pixel-for-pixel and feel-for-feel.
+  - **Do not rely on stale or placeholder screenshots** from older builds or unrelated mockups.
 - **Fidelity honesty:** Never show `"Bit-Perfect"` on YouTube Music, mixed, resampled, wireless/Bluetooth, or unverified clips. Show it only on authentic lossless local / verified direct-USB shots.
 - **Real product identity:** Keep the dark OLED audiophile look and real decks (`Cassette`, `Open Reel`, `Vinyl`, `CD`, `Dazzle`, widgets, lyrics, shells). Do not invent features not shipped in the app.
 - **Clean-room & audio licensing:** Only use original assets, genuine app captures, and licensed/royalty-free music and SFX (no proprietary app footage, fonts, or copyrighted tracks without rights).
@@ -89,6 +94,7 @@ Input folder: trailer/<phase_in>/
 Output folder: trailer/<phase_out>/
 Done when: <exact deliverable + resolution/duration/format>
 Constraints: Follow docs/TRAILER-PRODUCTION-CREW.md. Never overwrite approved takes.
+Real assets: Run an emulator on the latest repo build for NEW screenshots/video, and reference real repo assets/source code (colors, motion springs, shaders, icons, layouts).
 If using Colab: acquire locks/gpu.lock, test at proxy scale first, write job JSON receipt.
 Report back to: Director (Gemini Neon High) with file paths, duration, and open blockers.
 ```
