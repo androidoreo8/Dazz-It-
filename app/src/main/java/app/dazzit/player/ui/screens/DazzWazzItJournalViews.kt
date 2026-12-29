@@ -221,6 +221,7 @@ private fun TimelineEntryRow(
         StitchTrackArtwork(
             uri = matchingTrack?.uri,
             contentDescription = "${entry.title} artwork",
+            maxDimPx = 336,
             modifier = Modifier
                 .size(42.dp)
                 .clip(RoundedCornerShape(8.dp)),

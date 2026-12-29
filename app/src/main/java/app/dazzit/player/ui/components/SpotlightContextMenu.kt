@@ -616,7 +616,7 @@ fun SpotlightContextMenuHost(
                                 StitchTrackArtwork(
                                     uri = activeTarget.track.uri,
                                     contentDescription = activeTarget.title,
-                                    maxDimPx = 0,
+                                    maxDimPx = 336,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }

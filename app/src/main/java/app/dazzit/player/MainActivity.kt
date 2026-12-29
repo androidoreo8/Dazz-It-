@@ -393,14 +393,6 @@ class MainActivity : ComponentActivity() {
         player.setAppVisible(true)
     }
 
-    override fun onTrimMemory(level: Int) {
-        super.onTrimMemory(level)
-        app.dazzit.player.ui.components.EmbeddedArtCache.trim(level)
-        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
-            app.dazzit.player.hardware.LyricsRomanizer.releaseDictionary()
-        }
-    }
-
     override fun onStop() {
         freezeMonitor?.cancel(false)
         stoppedAtMs = android.os.SystemClock.elapsedRealtime()

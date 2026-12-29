@@ -355,7 +355,7 @@ fun ArtistDetailScreen(
                                         StitchTrackArtwork(
                                             uri = heroTrack?.uri,
                                             contentDescription = artistName,
-                                            maxDimPx = 0,
+                                            maxDimPx = 480,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
@@ -781,7 +781,7 @@ fun ArtistDetailScreen(
                                                     StitchTrackArtwork(
                                                         uri = sample?.uri,
                                                         contentDescription = other,
-                                                        maxDimPx = 0,
+                                                        maxDimPx = 480,
                                                         modifier = Modifier.fillMaxSize(),
                                                     )
                                                 }
@@ -988,7 +988,7 @@ private fun DiscographyAlbumRow(
                     StitchTrackArtwork(
                         uri = leadTrack.uri,
                         contentDescription = title,
-                        maxDimPx = 0,
+                        maxDimPx = 336,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1062,7 +1062,7 @@ private fun DiscographyTrackRow(
                 StitchTrackArtwork(
                     uri = track.uri,
                     contentDescription = track.title,
-                    maxDimPx = 0,
+                    maxDimPx = 336,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -106,6 +106,7 @@ fun TrackActionsSheet(
                 StitchTrackArtwork(
                     uri = track.uri,
                     contentDescription = "${track.title} artwork",
+                    maxDimPx = 336,
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(6.dp)),

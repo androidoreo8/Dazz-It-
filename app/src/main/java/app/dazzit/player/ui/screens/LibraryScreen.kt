@@ -2199,6 +2199,7 @@ private fun LibraryDrillDownOverlay(
                             StitchTrackArtwork(
                                 uri = track.uri,
                                 contentDescription = "${track.title} artwork",
+                                maxDimPx = 336,
                                 coverUrl = track.coverUrl,
                                 isUnavailable = isMissingStream,
                                 modifier = Modifier
