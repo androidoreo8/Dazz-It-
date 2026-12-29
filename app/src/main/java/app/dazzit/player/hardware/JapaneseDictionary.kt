@@ -3,6 +3,7 @@ package app.dazzit.player.hardware
 import android.content.Context
 import android.os.SystemClock
 import app.dazzit.player.net.openHttp
+import app.dazzit.player.net.withCancellableHttp
 import com.atilika.kuromoji.dict.CharacterDefinitions
 import com.atilika.kuromoji.dict.ConnectionCosts
 import com.atilika.kuromoji.dict.InsertedDictionary
@@ -100,7 +101,8 @@ internal object JapaneseDictionary {
     fun request(userAsked: Boolean = false) {
         val context = appContext ?: return
         val target = directory ?: return
-        if (mutableState.value == State.Ready || download?.isActive == true) return
+        // Cancellation can still be unwinding the previous job and deleting its .part file.
+        if (mutableState.value == State.Ready || download?.isCompleted == false) return
         val last = failedAt
         if (!userAsked && last != null && SystemClock.elapsedRealtime() - last < RETRY_AFTER_MS) return
         download = scope.launch {
@@ -115,11 +117,14 @@ internal object JapaneseDictionary {
                 if (context.noBackupFilesDir.usableSpace < FREE_BYTES_NEEDED) {
                     throw IOException("Free up 60 MB and try again.")
                 }
-                fetch(jar) { percent ->
-                    ensureActive()
-                    if (!allowed()) throw CancellationException("Connection may no longer be used")
-                    mutableState.value = State.Downloading(percent)
+                withCancellableHttp {
+                    fetch(jar) { percent ->
+                        ensureActive()
+                        if (!allowed()) throw CancellationException("Connection may no longer be used")
+                        mutableState.value = State.Downloading(percent)
+                    }
                 }
+                ensureActive()
                 unpack(jar, target)
                 failedAt = null
                 mutableState.value = State.Ready
@@ -127,6 +132,9 @@ internal object JapaneseDictionary {
                 mutableState.value = State.Missing
                 throw e
             } catch (e: Exception) {
+                // Cancelling a blocked HTTP read can surface as an IOException.
+                mutableState.value = State.Missing
+                ensureActive()
                 failedAt = SystemClock.elapsedRealtime()
                 mutableState.value = State.Failed(
                     e.message?.takeIf { it.startsWith("Free up") } ?: "Download failed. Try again.",

@@ -6,6 +6,8 @@ import android.content.Context
 import app.dazzit.player.core.LocalOnnxRuntime
 import app.dazzit.player.core.OnnxPackException
 import app.dazzit.player.core.OnnxRuntimePack
+import app.dazzit.player.hardware.ArtworkVideo
+import app.dazzit.player.hardware.VideoNetwork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +30,10 @@ enum class VocalPackStage { NO_MODEL, DOWNLOADING, NEEDS_ENGINE, READY }
 
 /** What to do about a missing engine when a song wants it and nobody tapped anything. */
 internal enum class EngineFetch { NONE, ASK, START }
+
+/** A model request is always for a whole file, never a range. */
+internal fun completeModelResponse(code: Int, received: Long, expected: Long): Boolean =
+    code == 200 && received > 0L && (expected < 0L || received == expected)
 
 /** Only unmetered connections are used unasked, and only once per run. */
 internal fun engineFetch(stage: VocalPackStage, online: Boolean, unmetered: Boolean, tried: Boolean): EngineFetch = when {
@@ -145,6 +151,7 @@ object VocalStemPackStore {
 
     @Synchronized
     fun cancelDownload() {
+        if (download?.isActive == true) engineTried = true
         download?.cancel()
     }
 
@@ -168,8 +175,6 @@ object VocalStemPackStore {
     fun downloadModel(context: Context, rawUrl: String) = startDownload(context) { app ->
         val url = rawUrl.trim()
         if (!url.startsWith("https://", ignoreCase = true)) throw OnnxPackException("Model URL must use HTTPS.")
-        app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_URL, url).apply()
-        _state.update { it.copy(modelUrl = url) }
         fetchModel(app, url)
         fetchEngine(app)
     }
@@ -191,7 +196,7 @@ object VocalStemPackStore {
             }
             EngineFetch.START -> {
                 engineTried = true
-                downloadEngine(context)
+                startDownload(context) { app -> fetchEngine(app, automatic = true) }
                 "Downloading vocal clearing (${engineSize()})"
             }
         }
@@ -258,7 +263,7 @@ object VocalStemPackStore {
                 }
                 try {
                     val code = conn.responseCode
-                    if (code !in 200..299) throw OnnxPackException("Model download failed (HTTP $code).")
+                    if (code != 200) throw OnnxPackException("Model download failed (HTTP $code).")
                     val total = conn.contentLengthLong
                     var saved = 0L
                     conn.inputStream.use { input ->
@@ -275,15 +280,25 @@ object VocalStemPackStore {
                             }
                         }
                     }
-                    if (saved == 0L) throw OnnxPackException("The model file was empty.")
+                    if (!completeModelResponse(code, saved, total)) {
+                        throw OnnxPackException("The model download was incomplete.")
+                    }
                 } finally {
                     conn.disconnect()
                 }
             }
             currentCoroutineContext().ensureActive()
+            // Keep the previous model and URL if the new link returned HTML or an unusable file.
+            if (target.isFile) {
+                LocalOnnxRuntime.inspectModel(app, tmp).getOrElse {
+                    throw OnnxPackException("Could not open the new model. Kept the previous one.", it)
+                }
+                currentCoroutineContext().ensureActive()
+            }
             if (!tmp.renameTo(target)) throw OnnxPackException("Could not save the model.")
             val shortSha = digest.digest().take(6).joinToString("") { "%02x".format(it) }
-            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_SHA, shortSha).apply()
+            app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putString(KEY_URL, url).putString(KEY_SHA, shortSha).apply()
             trimStemCache(app)
         } catch (e: Exception) {
             // A cancelled request can surface as a network error.
@@ -294,10 +309,18 @@ object VocalStemPackStore {
         }
     }
 
-    private suspend fun fetchEngine(app: Context) {
+    private suspend fun fetchEngine(app: Context, automatic: Boolean = false) {
         if (OnnxRuntimePack.isInstalled(app)) return
         val model = modelFile(app).length()
-        OnnxRuntimePack.download(app) { showProgress(model, model, it, OnnxRuntimePack.downloadBytes) }
+        // Called before connecting (including after a queued job) and throughout the range transfer.
+        var nextNetworkCheck = 0L
+        OnnxRuntimePack.download(app) { saved ->
+            if (automatic && saved >= nextNetworkCheck) {
+                if (ArtworkVideo.network(app) != VideoNetwork.WIFI) throw CancellationException("Metered network")
+                nextNetworkCheck = saved + 256 * 1024
+            }
+            showProgress(model, model, saved, OnnxRuntimePack.downloadBytes)
+        }
         // Prepared while the engine was missing, so without the model.
         stemCacheDir(app).deleteRecursively()
     }

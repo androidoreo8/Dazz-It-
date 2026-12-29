@@ -33,8 +33,11 @@ object VocalStemPreRenderer {
     private const val HOP_SIZE = 512
 
     fun stemCacheFile(context: Context, uri: Uri): File {
+        // A fallback render can finish after an engine download, or an old model after an update.
+        val pack = VocalStemPackStore.ensureLoaded(context)
+        val model = if (pack.modelInstalled && pack.engineInstalled) pack.modelSha256Short ?: "legacy" else "fallback"
         val hash = MessageDigest.getInstance("SHA-1")
-            .digest(uri.toString().toByteArray(Charsets.UTF_8))
+            .digest("$model:$uri".toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
             .take(16)
         val dir = VocalStemPackStore.stemCacheDir(context).apply { mkdirs() }

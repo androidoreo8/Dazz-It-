@@ -9,6 +9,7 @@ import app.dazzit.player.data.EngineFetch
 import app.dazzit.player.data.VocalPackStage
 import app.dazzit.player.data.VocalStemPackState
 import app.dazzit.player.data.engineFetch
+import app.dazzit.player.data.completeModelResponse
 import app.dazzit.player.data.packProgress
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -107,6 +108,14 @@ class OnnxRuntimePackTest {
         // A sign-in page or a server that ignores ranges.
         assertFalse(OnnxRuntimePack.isExpectedRange(200, null, 10L, 99L))
         assertFalse(OnnxRuntimePack.isExpectedRange(416, "bytes */500", 10L, 99L))
+    }
+
+    @Test fun partialResponsesCannotReplaceAVocalModel() {
+        assertFalse(completeModelResponse(206, 50, 50))
+        assertFalse(completeModelResponse(200, 50, 100))
+        assertFalse(completeModelResponse(200, 0, -1))
+        assertTrue(completeModelResponse(200, 100, 100))
+        assertTrue(completeModelResponse(200, 100, -1))
     }
 
     @Test fun installsCheckedReadOnlyFiles() {
