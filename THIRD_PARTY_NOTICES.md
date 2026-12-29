@@ -34,7 +34,6 @@ Proprietary components are governed by the linked terms and are not open source.
 - Discord Social SDK (app/libs/discord_partner_sdk.jar) - Discord Social SDK Terms (proprietary) - Copyright Discord Inc. - https://support-dev.discord.com/hc/en-us/articles/30225844245271-Discord-Social-SDK-Terms
 - Java Native Access (JNA) 5.17.0 - dual-licensed Apache License 2.0 OR LGPL-2.1-or-later; Dazz It! uses it under the Apache License 2.0 - Copyright JNA contributors - https://github.com/java-native-access/jna
 - ONNX Runtime Android 1.20.0 (native libraries download on demand from Maven Central) - MIT License - Copyright (c) Microsoft Corporation - https://github.com/microsoft/onnxruntime
-- NewPipeExtractor v0.27.1 - GNU General Public License v3.0 or later - Copyright TeamNewPipe and contributors - https://github.com/TeamNewPipe/NewPipeExtractor
 - Kuromoji IPADIC 0.9.0 - Apache License 2.0 (including MeCab IPADIC 2.7.0-20070801 under the NAIST and ICOT Free Software notices below) - Copyright 2010-2018 Atilika Inc. and contributors - https://github.com/atilika/kuromoji
 - Korean Romanizer 2.0.1 - MIT License - Copyright (c) 2014-2018 by crizin - https://github.com/crizin/korean-romanizer
 - TinyPinyin 2.0.3.RELEASE - Apache License 2.0 - Copyright TinyPinyin contributors (fork of promeG/TinyPinyin) - https://github.com/biezhi/TinyPinyin

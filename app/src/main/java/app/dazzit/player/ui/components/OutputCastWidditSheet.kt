@@ -96,7 +96,6 @@ import app.dazzit.player.integrations.widdit.onWidditGoogleSignInClicked
 import app.dazzit.player.integrations.widdit.signOutWiddit
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
-import app.dazzit.player.ui.theme.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import com.google.firebase.Firebase

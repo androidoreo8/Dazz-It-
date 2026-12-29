@@ -353,7 +353,7 @@ object XmbAudioPipelineTelemetry {
         } else {
             val decoder = when {
                 isPeer -> "BPA1 Native PCM"
-                track.videoId != null -> "InnerTube / NewPipe (${track.codec.name})"
+                track.videoId != null -> "InnerTube (${track.codec.name})"
                 track.codec.isDsd() -> "Direct DSD / DsdFilter"
                 uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia / Native"
                 else -> "MediaCodec / Symphonia"

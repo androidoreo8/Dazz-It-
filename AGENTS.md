@@ -7,11 +7,14 @@
 - Work silently until the task is finished. Only message mid-task if you hit an urgent blocker or need a decision you cannot reasonably make yourself.
 - These rules are also for token efficiency and saving effort: skip narration, progress chatter, and unneeded recap.
 
-## Delegation preferences
+## Orchestration & Delegation Rules
 
-Use Antigravity Gemini Helium with High reasoning and DeepSeek Free with Max reasoning for delegated work. Do not use paid DeepSeek or spawn agents of the coordinator's own model. If a preferred model is unavailable, report it without silently switching models.
+Follow [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) (**Dazz It! — Orchestra System**) as the canonical multi-agent rule set:
+- Select Mode 1 (Claude-led) or Mode 2 (AGY-led Neon/Helium) per milestone, resolve the 64-combination availability matrix (including the OpenCode Muse Ember 1.1 Free / DeepSeek V4.1 Flash 1214 Free overlay), and apply the adaptive model, reasoning, and usage policy per task.
+- Never silently switch from a free route to a billable endpoint, never spawn unauthorized/redundant agents, and report unavailability clearly before falling back via the availability matrix.
+- Follow the project guardrails, usage/progress discipline, and task handoff template in `docs/ORCHESTRATION.md`.
 
-Read `BRIEF.md` and `STATUS.md` first. Then:
+Read `BRIEF.md`, `STATUS.md`, and `docs/ORCHESTRATION.md` first. Then:
 
 1. Work in thin vertical slices. The repo must build and `scripts/check.sh` must pass at every commit.
 2. Run the build and tests yourself. Report what you **verified** and what you **assumed**.

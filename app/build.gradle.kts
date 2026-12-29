@@ -127,9 +127,6 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 dependencies {
     implementation(files("libs/discord_partner_sdk.jar"))
     implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1") {
-        exclude(group = "com.google.protobuf", module = "protobuf-javalite")
-    }
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("net.crizin:korean-romanizer:2.0.1")
     implementation("io.github.biezhi:TinyPinyin:2.0.3.RELEASE")

@@ -7,11 +7,6 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
 import org.json.JSONArray
 import org.json.JSONObject
-import org.schabi.newpipe.extractor.NewPipe
-import org.schabi.newpipe.extractor.ServiceList
-import org.schabi.newpipe.extractor.downloader.Downloader
-import org.schabi.newpipe.extractor.downloader.Request
-import org.schabi.newpipe.extractor.downloader.Response
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
@@ -327,31 +322,11 @@ internal fun searchCatalogueRanked(
         }
     }
 
-    // Final fallback: search general YouTube music videos & audio uploads when YouTube Music has no match
+    // Final fallback: search broader YouTube Music / video uploads without music-only params
     if (result.tracks.isEmpty()) {
         val ytVideos = runCatching {
-            val extractor = ServiceList.YouTube.getSearchExtractor(clean)
-            extractor.fetchPage()
-            extractor.initialPage.items
-                .filterIsInstance<org.schabi.newpipe.extractor.stream.StreamInfoItem>()
-                .take(8)
-                .mapNotNull { item ->
-                    val id = Regex("(?:v=|youtu\\.be/|shorts/)([A-Za-z0-9_-]{11})")
-                        .find(item.url.orEmpty())?.groupValues?.getOrNull(1) ?: return@mapNotNull null
-                    val thumb = item.thumbnails.maxByOrNull { it.width }?.url.orEmpty()
-                    LibraryTrack(
-                        id = "yt:$id",
-                        title = item.name.orEmpty().ifBlank { clean },
-                        artist = item.uploaderName.orEmpty(),
-                        album = "YouTube",
-                        codec = app.dazzit.player.core.LocalCodec.OPUS,
-                        format = app.dazzit.player.core.AudioFormat(48_000, 16, 2),
-                        durationMs = (item.duration.coerceAtLeast(0L)) * 1000L,
-                        bitrateKbps = 0,
-                        videoId = id,
-                        coverUrl = upgradeYouTubeArtworkUrl(thumb),
-                    )
-                }
+            val data = request("search", JSONObject().put("query", clean))
+            parseTrackNodes(data, limit = 8)
         }.onFailure { failures?.record(it) }.getOrDefault(emptyList())
         if (ytVideos.isNotEmpty()) {
             result = result.copy(tracks = ytVideos)
@@ -453,25 +428,30 @@ internal fun fetchAccountProfile(session: InnerTubeSession): InnerTubeAccountPro
 
 data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rate: Int)
 
-private object Pipe : Downloader() {
-    init { NewPipe.init(this) }
-    override fun execute(request: Request): Response {
-        val c = connect(request.url())
+private object InnerTubeMedia {
+    private val CLIENTS = listOf("ANDROID_MUSIC", "IOS_MUSIC", "WEB_REMIX")
+
+    private fun postRustSpec(id: String, client: String): String {
+        val spec = JSONObject(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client))
+        val url = spec.getString("url")
+        val body = spec.getString("body_json")
+        val c = connect(url)
         try {
-            c.requestMethod = request.httpMethod()
-            request.headers().forEach { (k, v) -> c.setRequestProperty(k, v.joinToString(", ")) }
-            request.dataToSend()?.let { bytes ->
-                c.doOutput = true
-                c.outputStream.use { it.write(bytes) }
+            c.requestMethod = "POST"
+            val headers = spec.optJSONArray("headers")
+            if (headers != null) {
+                for (i in 0 until headers.length()) {
+                    val pair = headers.optJSONArray(i) ?: continue
+                    if (pair.length() >= 2) {
+                        c.setRequestProperty(pair.getString(0), pair.getString(1))
+                    }
+                }
             }
-            val input = if (c.responseCode >= 400) c.errorStream else c.inputStream
-            return Response(
-                c.responseCode,
-                c.responseMessage.orEmpty(),
-                c.headerFields.filterKeys { it != null },
-                input?.bufferedReader()?.use { it.readText() }.orEmpty(),
-                c.url.toString(),
-            )
+            c.doOutput = true
+            c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = c.responseCode
+            if (code >= 400) throw IOException("InnerTube player HTTP $code")
+            return c.inputStream.bufferedReader().use { it.readText() }
         } finally {
             c.disconnect()
         }
@@ -479,26 +459,59 @@ private object Pipe : Downloader() {
 
     /** Not synchronized: a slow picture must never hold up the sound. */
     fun pictureUrl(id: String): String? {
-        val ex = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
-        ex.fetchPage()
-        // H.264 only: 480p, then 360p, then 240p. Every supported phone decodes these in hardware.
-        val byItag = ex.videoOnlyStreams.filter { it.isUrl }.associateBy { it.itag }
-        return listOf(135, 134, 133).firstNotNullOfOrNull { byItag[it] }?.content
+        for (client in CLIENTS) {
+            val raw = runCatching { postRustSpec(id, client) }.getOrNull() ?: continue
+            val adaptive = runCatching {
+                JSONObject(raw).optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
+            }.getOrNull() ?: continue
+            val byItag = mutableMapOf<Int, String>()
+            for (i in 0 until adaptive.length()) {
+                val f = adaptive.optJSONObject(i) ?: continue
+                val u = f.optString("url")
+                if (u.startsWith("https://")) {
+                    byItag[f.optInt("itag")] = u
+                }
+            }
+            val found = listOf(135, 134, 133).firstNotNullOfOrNull { byItag[it] }
+            if (found != null) return found
+        }
+        return null
     }
 
-    @Synchronized
-    fun formats(id: String): List<Stream> {
-        val ex = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
-        ex.fetchPage()
-        return ex.audioStreams.mapNotNull {
-            if (!it.isUrl) return@mapNotNull null
-            val codec = when (it.itag) {
-                249, 250, 251 -> LocalCodec.OPUS
-                139, 140, 141 -> LocalCodec.AAC
-                else -> return@mapNotNull null
+    fun formats(id: String, preferOpus: Boolean): List<Stream> {
+        var lastErr: Exception? = null
+        for (client in CLIENTS) {
+            try {
+                val raw = postRustSpec(id, client)
+                val parsed = JSONObject(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, 0u))
+                val arr = parsed.optJSONArray("streams") ?: continue
+                val out = mutableListOf<Stream>()
+                for (i in 0 until arr.length()) {
+                    val s = arr.optJSONObject(i) ?: continue
+                    if (!s.optBoolean("is_audio_only", false)) continue
+                    val codec = when {
+                        s.optBoolean("is_opus", false) -> LocalCodec.OPUS
+                        s.optBoolean("is_aac", false) -> LocalCodec.AAC
+                        else -> continue
+                    }
+                    val u = s.optString("url")
+                    if (u.isBlank()) continue
+                    val rate = s.optInt("sample_rate_hz", if (codec == LocalCodec.OPUS) 48000 else 44100)
+                    out += Stream(
+                        url = u,
+                        codec = codec,
+                        kbps = s.optInt("bitrate_bps") / 1000,
+                        rate = rate.takeIf { it > 0 } ?: if (codec == LocalCodec.OPUS) 48000 else 44100,
+                    )
+                }
+                if (out.isNotEmpty()) return out
+            } catch (e: LinkageError) {
+                throw IOException("Rust InnerTube resolver unavailable", e)
+            } catch (e: Exception) {
+                lastErr = e
             }
-            Stream(it.content, codec, it.averageBitrate, if (codec == LocalCodec.OPUS) 48000 else 44100)
         }
+        throw lastErr ?: IOException("No direct audio streams returned by InnerTube")
     }
 }
 
@@ -520,7 +533,7 @@ internal fun youtubeMusicVideoUrl(title: String, artist: String): String? {
                 candidateDurationSec = null,
             ).matched
     }?.videoId ?: return null
-    return Pipe.pictureUrl(id)?.takeIf { url ->
+    return InnerTubeMedia.pictureUrl(id)?.takeIf { url ->
         url.startsWith("https://") && URL(url).host.endsWith(".googlevideo.com")
     }
 }
@@ -553,7 +566,7 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
         resolvedStreamCache.remove(cacheKey)
     }
     val formats = if (resolver == Resolver.NewPipeExtractor) {
-        Pipe.formats(id)
+        InnerTubeMedia.formats(id, deviceSupportsOpus)
     } else {
         val response = request("player", JSONObject().put("videoId", id), session)
         val list = response.getJSONObject("streamingData").getJSONArray("adaptiveFormats")
