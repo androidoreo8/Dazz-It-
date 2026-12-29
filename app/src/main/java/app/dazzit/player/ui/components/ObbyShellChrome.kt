@@ -41,6 +41,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapButton
+import app.dazzit.player.dap.dapFocusBoundary
+import app.dazzit.player.dap.dapScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -296,13 +299,15 @@ fun FirstLaunchShellPickerDialog(
 
     Dialog(
         onDismissRequest = { onConfirm(selected.value) },
-        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+        properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false),
     ) {
-        app.dazzit.player.dap.BindDapWindow({ /* The first-run choice is required. */ })
+        app.dazzit.player.dap.BindDapWindow({ onConfirm(selected.value) })
+        val scroll = rememberScrollState()
         PopupGlass(
             shape = shape,
             modifier = Modifier
                 .fillMaxWidth()
+                .dapFocusBoundary()
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value
@@ -314,7 +319,8 @@ fun FirstLaunchShellPickerDialog(
             Column(
                 modifier = Modifier.fillMaxWidth()
                     .padding(20.dp)
-                    .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                    .dapScroll(scroll)
+                    .verticalScroll(scroll)
                     .testTag("first_launch_shell_picker"),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {

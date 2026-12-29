@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapFocusBoundary
 import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
@@ -149,6 +150,7 @@ fun HigPopoverMenu(
         PopupGlass(
             shape = shape,
             modifier = modifier.then(keys)
+                .dapFocusBoundary()
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale

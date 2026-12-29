@@ -70,4 +70,46 @@ class DapNavigationTest {
         assertEquals(8, value)
         assertEquals(2, finished)
     }
+
+    @Test fun autoPlayRestChecksCategoryAndCurrentTrack() {
+        assertEquals(450L, AUTO_PLAY_REST_MS)
+        assertTrue(shouldTriggerAutoPlay("track-2", "track-1", autoPlayEnabled = true, isSingleTrackCategory = true))
+        assertFalse(shouldTriggerAutoPlay("track-1", "track-1", autoPlayEnabled = true, isSingleTrackCategory = true))
+        assertFalse(shouldTriggerAutoPlay(null, "track-1", autoPlayEnabled = true, isSingleTrackCategory = true))
+        assertFalse(shouldTriggerAutoPlay("track-2", "track-1", autoPlayEnabled = false, isSingleTrackCategory = true))
+        assertFalse(shouldTriggerAutoPlay("track-2", "track-1", autoPlayEnabled = true, isSingleTrackCategory = false))
+    }
+
+    @Test fun letterJumpFindsDistinctLettersAndBoundaries() {
+        val letters = listOf('A', 'A', 'B', 'B', 'B', 'M', 'Z')
+        assertEquals(listOf('A', 'B', 'M', 'Z'), distinctLetters(letters))
+        assertEquals(0, jumpToLetterIndex(letters, 'A'))
+        assertEquals(2, jumpToLetterIndex(letters, 'B'))
+        assertNull(jumpToLetterIndex(letters, 'Q'))
+        assertEquals(2, nextLetterJumpIndex(letters, 0, 1))
+        assertEquals(2, nextLetterJumpIndex(letters, 1, 1))
+        assertEquals(5, nextLetterJumpIndex(letters, 3, 1))
+        assertNull(nextLetterJumpIndex(letters, 6, 1))
+        assertEquals(2, nextLetterJumpIndex(letters, 5, -1))
+        assertEquals(0, nextLetterJumpIndex(letters, 4, -1))
+        assertNull(nextLetterJumpIndex(letters, 1, -1))
+        assertNull(nextLetterJumpIndex(emptyList(), 0, 1))
+        assertNull(nextLetterJumpIndex(letters, 2, 0))
+    }
+
+    @Test fun fastWheelBurstRequiresConsecutiveSameDirectionTurnsAndLongList() {
+        assertFalse(shouldUseLetterJumpBurst(39))
+        assertTrue(shouldUseLetterJumpBurst(40))
+        val burst = WheelBurstTracker(minTurns = 4, maxGapMs = 140L)
+        assertFalse(burst.record(100L, 1))
+        assertFalse(burst.record(180L, 1))
+        assertFalse(burst.record(260L, 1))
+        assertTrue(burst.record(350L, 1))
+        // Direction flip or slow gap resets the streak.
+        assertFalse(burst.record(400L, -1))
+        assertFalse(burst.record(480L, -1))
+        assertFalse(burst.record(700L, -1))
+        burst.reset()
+        assertFalse(burst.record(800L, 1))
+    }
 }

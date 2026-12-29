@@ -297,7 +297,9 @@ class MainActivity : ComponentActivity() {
                     }
                     DapAction.RADIAL_MENU -> {
                         dapKeys.value = true
-                        DapRadialQuickMenuBus.toggle()
+                        if (surface.target?.invoke(action) != true) {
+                            DapRadialQuickMenuBus.toggle()
+                        }
                     }
                     DapAction.APPS -> {
                         dapKeys.value = true

@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
@@ -87,10 +88,12 @@ fun TrackActionsSheet(
     HigSheet(
         onDismissRequest = onDismiss,
     ) {
+        val actionScroll = rememberScrollState()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .dapScroll(actionScroll)
+                .verticalScroll(actionScroll)
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),

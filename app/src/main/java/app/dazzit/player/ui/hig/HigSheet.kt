@@ -35,6 +35,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.dazzit.player.dap.dapControlsEnabled
+import app.dazzit.player.dap.dapFocusBoundary
+import app.dazzit.player.dap.usingDapKeys
 import kotlinx.coroutines.launch
 
 /**
@@ -80,8 +83,8 @@ fun HigSheet(
             app.dazzit.player.dap.BindDapWindow(onDismissRequest)
             // Material's Back only half-closes a tall sheet, which the wheel would open again.
             // Back handlers inside [content] still come first.
-            BackHandler(enabled = app.dazzit.player.dap.usingDapKeys(), onBack = onDismissRequest)
-            if (app.dazzit.player.dap.usingDapKeys()) {
+            BackHandler(enabled = usingDapKeys() || dapControlsEnabled(), onBack = onDismissRequest)
+            if (usingDapKeys()) {
                 LaunchedEffect(sheetState, sheetState.currentValue) {
                     if (sheetState.currentValue == SheetValue.PartiallyExpanded) sheetState.expand()
                 }
@@ -90,11 +93,11 @@ fun HigSheet(
                 val motionModifier = if (motionState != null) {
                     Modifier.observeLiquidGlassMotion(motionState, applyTranslation = false)
                 } else Modifier
-                PopupGlass(Modifier.fillMaxWidth().then(motionModifier), shape) {
+                PopupGlass(Modifier.fillMaxWidth().then(motionModifier).dapFocusBoundary(), shape) {
                     Column(Modifier.fillMaxWidth()) {
                         val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
                         // Reverse closes the sheet, so the wheel can start on its content.
-                        val wheel = app.dazzit.player.dap.usingDapKeys()
+                        val wheel = usingDapKeys()
                         HigGrabber(
                             Modifier.align(Alignment.CenterHorizontally).focusProperties {
                                 if (wheel) canFocus = false
@@ -113,7 +116,9 @@ fun HigSheet(
                     }
                 }
             } else {
-                CompositionLocalProvider(LocalPopupHost provides LocalView.current) { content() }
+                CompositionLocalProvider(LocalPopupHost provides LocalView.current) {
+                    Column(Modifier.fillMaxWidth().dapFocusBoundary(), content = content)
+                }
             }
         },
     )
@@ -168,11 +173,16 @@ fun HigOverlayDialog(
         properties = properties,
     ) {
         app.dazzit.player.dap.BindDapWindow(onDismissRequest)
+        BackHandler(
+            enabled = properties.dismissOnBackPress && (usingDapKeys() || dapControlsEnabled()),
+            onBack = onDismissRequest,
+        )
         // PopupGlass already clips to [shape]; skip duplicate squircle clipping on the animated outer layer.
         PopupGlass(
             shape = shape,
             modifier = modifier
                 .fillMaxWidth()
+                .dapFocusBoundary()
                 .graphicsLayer {
                     scaleX = scale.value
                     scaleY = scale.value

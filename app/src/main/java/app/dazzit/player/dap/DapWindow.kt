@@ -13,6 +13,7 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import androidx.activity.compose.LocalActivity
 import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollBy
@@ -321,6 +322,22 @@ internal fun DapPlace(page: Any?, restore: Boolean) {
 internal fun usingDapKeys(): Boolean =
     (LocalActivity.current as? MainActivity)?.dapKeys?.value == true
 
+@Composable
+internal fun dapControlsEnabled(): Boolean =
+    (LocalActivity.current as? MainActivity)?.dapControls?.enabled() == true
+
+/** Keeps wheel focus inside a dialog, sheet, popover, or in-window context menu instead of wrapping weirdly. */
+internal fun Modifier.dapFocusBoundary(): Modifier = composed {
+    if (!usingDapKeys() && !dapControlsEnabled()) return@composed this
+    focusProperties {
+        onExit = {
+            if (requestedFocusDirection == FocusDirection.Next || requestedFocusDirection == FocusDirection.Previous) {
+                cancelFocusChange()
+            }
+        }
+    }.focusGroup()
+}
+
 /** Use before the control's focus target. Never attach two focus stops to one button. */
 internal fun Modifier.dapTarget(handle: (Action) -> Boolean): Modifier = composed {
     val activity = LocalActivity.current as? MainActivity ?: return@composed this
@@ -351,24 +368,33 @@ internal fun Modifier.dapCollection(
     index: Int,
     onMove: (Int) -> Unit,
     onOpen: (Int) -> Unit,
+    onMenu: ((Int) -> Unit)? = null,
+    onFastStep: ((Int, Int) -> Int?)? = null,
 ): Modifier = composed {
     if (!usingDapKeys() || count <= 0) return@composed this
     val focus = LocalFocusManager.current
     // Detents may arrive several times before Compose presents the next index.
     var cursor by remember(count, index) { mutableIntStateOf(index) }
     val focused = remember { booleanArrayOf(false) }
+    val burst = remember { WheelBurstTracker() }
     dapTarget { action ->
         when (action) {
             Action.SELECT -> { onOpen(cursor); true }
+            Action.RADIAL_MENU -> if (onMenu != null) { onMenu(cursor); true } else false
             // With nothing else to move to, Reverse leaves the page as usual.
             Action.BACK -> focus.moveFocus(FocusDirection.Next) && !focused[0]
             Action.EARLIER, Action.LATER -> {
-                val next = nextTarget(cursor, if (action == Action.LATER) 1 else -1, count)
-                if (next != null) {
+                val direction = if (action == Action.LATER) 1 else -1
+                val fast = onFastStep != null && burst.record(android.os.SystemClock.uptimeMillis(), direction)
+                val next = (if (fast) onFastStep?.invoke(cursor, direction) else null)
+                    ?: nextTarget(cursor, direction, count)
+                if (next != null && next in 0 until count) {
                     cursor = next
                     onMove(next)
+                    true
+                } else {
+                    false
                 }
-                next != null
             }
             else -> false
         }

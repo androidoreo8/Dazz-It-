@@ -43,6 +43,74 @@ internal fun holdAction(key: Button, mapping: Action, enabled: Boolean, nav: Boo
     }
 }
 
+internal const val AUTO_PLAY_REST_MS = 450L
+internal const val LETTER_JUMP_BURST_MIN_ITEMS = 40
+
+internal fun shouldTriggerAutoPlay(
+    settledTrackId: String?,
+    activeTrackId: String?,
+    autoPlayEnabled: Boolean,
+    isSingleTrackCategory: Boolean,
+): Boolean = autoPlayEnabled && isSingleTrackCategory && !settledTrackId.isNullOrBlank() && settledTrackId != activeTrackId
+
+internal fun distinctLetters(itemLetters: List<Char>): List<Char> =
+    itemLetters.distinct()
+
+internal fun jumpToLetterIndex(itemLetters: List<Char>, letter: Char): Int? =
+    itemLetters.indexOfFirst { it == letter }.takeIf { it >= 0 }
+
+internal fun nextLetterJumpIndex(itemLetters: List<Char>, currentIndex: Int, direction: Int): Int? {
+    if (itemLetters.isEmpty() || direction == 0) return null
+    val idx = currentIndex.coerceIn(0, itemLetters.lastIndex)
+    val currentLetter = itemLetters[idx]
+    val step = if (direction > 0) 1 else -1
+    if (step > 0) {
+        for (i in (idx + 1) until itemLetters.size) {
+            if (itemLetters[i] != currentLetter) return i
+        }
+        return null
+    }
+    var prevLetter: Char? = null
+    for (i in (idx - 1) downTo 0) {
+        if (itemLetters[i] != currentLetter) {
+            prevLetter = itemLetters[i]
+            break
+        }
+    }
+    return prevLetter?.let { jumpToLetterIndex(itemLetters, it) }
+}
+
+internal fun shouldUseLetterJumpBurst(itemCount: Int): Boolean =
+    itemCount >= LETTER_JUMP_BURST_MIN_ITEMS
+
+internal class WheelBurstTracker(
+    private val minTurns: Int = 5,
+    private val maxGapMs: Long = 140L,
+) {
+    private var lastTimeMs = Long.MIN_VALUE
+    private var lastDirection = 0
+    private var streak = 0
+
+    fun record(timeMs: Long, direction: Int): Boolean {
+        if (direction == 0) {
+            reset()
+            return false
+        }
+        val sign = if (direction > 0) 1 else -1
+        val consecutive = lastTimeMs != Long.MIN_VALUE && sign == lastDirection && timeMs >= lastTimeMs && timeMs - lastTimeMs <= maxGapMs
+        streak = if (consecutive) streak + 1 else 1
+        lastDirection = sign
+        lastTimeMs = timeMs
+        return streak >= minTurns
+    }
+
+    fun reset() {
+        lastTimeMs = Long.MIN_VALUE
+        lastDirection = 0
+        streak = 0
+    }
+}
+
 internal fun nextTarget(current: Int, delta: Int, count: Int): Int? =
     (current + delta).takeIf { it in 0 until count }
 
