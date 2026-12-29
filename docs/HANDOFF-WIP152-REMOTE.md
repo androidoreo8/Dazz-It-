@@ -23,13 +23,18 @@ Written while the owner's desktop tunnel was offline so returning agents can see
    - `app/src/test/java/app/dazzit/player/NavSelectionTest.kt`: added `navPillSlotMappingHandlesInsertedSearchButton`.
    - `app/src/main/java/app/dazzit/player/ui/components/lyrics/{CinemaFocusLyricsView,DefaultAppleLyricsView,KaraokeStageLyricsView,MiniLyricsRenderer,YoutubeCleanLyricsView}.kt`: honored `LocalDazzitMotion.current` and `LocalDeepPerformanceMode.current` (`snap()` / `scrollToItem` when disabled, skipping blur in Deep Performance Mode).
    - `STATUS.md`: updated build 152 CI pass and polish status.
+4. **Motion pass 2 (after `v1.0.17-nightly.2` tag, on `wip/152`)**
+   - `app/src/main/java/app/dazzit/player/ui/hig/HigArmAndConfirmButton.kt`: honored `LocalDeepPerformanceMode.current` on color transitions, infinite shake animation, and press bounce (`snap()` when disabled).
+   - `app/src/main/java/app/dazzit/player/ui/components/LaunchWave.kt`: honored `LocalDeepPerformanceMode.current` in `LaunchWave` splash overlay (matching `QuestLoadingIndicator`).
+   - `app/src/main/java/app/dazzit/player/ui/components/ObbyShellChrome.kt`: converted miniplayer drag thresholds from raw px to `dp.toPx()` and added `slopPx` hysteresis on the vertical dismiss check.
+   - `app/src/main/java/app/dazzit/player/ui/screens/PlayerTransportBar.kt`: honored `LocalDeepPerformanceMode.current` on Mode button offset springs and added `VelocityTracker` plus dp-scaled thresholds and `10.dp` hysteresis to Mode and Play flick buttons.
+   - Verified `BigWordsStage.kt`, `SpotlightStage.kt`, `DazzWazzItScreen.kt`, `LyricLanguages.kt`, `AbCompareResultsCard.kt`, and `HigNavigation.kt` already honor reduced motion / physics. Left `QueueFlickButton` and all protected deck/audio files untouched.
 
 ## Release note
-- Uploading assets directly to `uploads.github.com` from this remote VM returned HTTP 401 (`api.github.com` and `git push` work normally). The earlier 151 APKs were removed from `v1.0.17-nightly.1` before the upload failed.
-- Pushing tag `v1.0.17-nightly.2` triggers CI's own `Attach release APKs` job (using `GITHUB_TOKEN`) to validate and attach both APKs cleanly, matching `versionName = "1.0.17-nightly.2"` (`versionCode = 152`).
+- **`v1.0.17-nightly.2 Alpha`** (from `c943eb9`, CI run `52457362389`) is published as a pre-release with both verified APKs attached by CI.
+- Direct uploads to `uploads.github.com` from this remote VM returned HTTP 401 (`api.github.com` and `git push` work normally). The earlier 151 APKs were removed from `v1.0.17-nightly.1` before the upload failed; `v1.0.17-nightly.1` was reverted to draft.
 
 ## When desktop agents return
-- Compare your latest local `wip/152` against the `v1.0.17-nightly.2` tag (and this file).
+- Compare your latest local `wip/152` against `wip/152` HEAD (motion pass 2 sits right on top of `v1.0.17-nightly.2` / `c943eb9`).
 - Hardware checks remain open (Surfans F20 Pro+ wheel focus, widgets on launcher, audio transitions, battery, frame rates, ONNX startup).
-- Second motion pass for any remaining non-protected screens outside `ui/components/lyrics/` remains open.
 - **Note:** This session did not have DeepSeek Free Max or a separate Gemini Helium subagent selector, so changes were made directly on High reasoning without spawning `inherit` subagents.

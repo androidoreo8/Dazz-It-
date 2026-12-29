@@ -7,6 +7,7 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +37,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlinx.coroutines.delay
 
@@ -60,6 +62,7 @@ fun HigArmAndConfirmButton(
 ) {
     val haptic = LocalHapticFeedback.current
     val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
     var armed by remember { mutableStateOf(false) }
 
     LaunchedEffect(armed) {
@@ -71,17 +74,17 @@ fun HigArmAndConfirmButton(
 
     val containerColor by animateColorAsState(
         targetValue = if (armed) AppleDestructiveRed else idleContainerColor,
-        animationSpec = higSmoothSpring(),
+        animationSpec = if (animate) higSmoothSpring() else snap(),
         label = "armConfirmBg",
     )
     val contentColor by animateColorAsState(
         targetValue = if (armed) Color.White else idleContentColor,
-        animationSpec = higSmoothSpring(),
+        animationSpec = if (animate) higSmoothSpring() else snap(),
         label = "armConfirmFg",
     )
 
     val shakeTransition = rememberInfiniteTransition(label = "armConfirmShake")
-    val shakeOffsetPx by if (armed && motion.enabled) {
+    val shakeOffsetPx by if (armed && animate) {
         shakeTransition.animateFloat(
             initialValue = -5f,
             targetValue = 5f,
@@ -97,10 +100,12 @@ fun HigArmAndConfirmButton(
 
     val pressScale = remember { Animatable(1f) }
     val snappySpring = higSnappySpring<Float>()
-    LaunchedEffect(armed) {
-        if (armed && motion.enabled) {
+    LaunchedEffect(armed, animate) {
+        if (armed && animate) {
             pressScale.snapTo(0.95f)
             pressScale.animateTo(1f, snappySpring)
+        } else {
+            pressScale.snapTo(1f)
         }
     }
 

@@ -326,7 +326,8 @@ internal fun LaunchWave(
     var finished by remember { mutableStateOf(false) }
     if (finished) return
     val motion = LocalDazzitMotion.current
-    val logoClock = remember { Animatable(if (!enabled || !motion.enabled) 1f else 0f) }
+    val animateSplash = enabled && motion.enabled && !LocalDeepPerformanceMode.current
+    val logoClock = remember { Animatable(if (!animateSplash) 1f else 0f) }
     val loadingHoldClock = remember { Animatable(0f) }
     val overlayAlpha = remember { Animatable(1f) }
     var inLoadingHold by remember { mutableStateOf(false) }
@@ -341,9 +342,9 @@ internal fun LaunchWave(
         }
     }
 
-    LaunchedEffect(enabled, motion.enabled) {
+    LaunchedEffect(animateSplash) {
         waveState.splashBoostActive = true
-        if (enabled && motion.enabled) {
+        if (animateSplash) {
             val logoDurationMs = motion.duration(1180).coerceAtLeast(380)
             logoClock.animateTo(1f, tween(logoDurationMs, easing = LinearEasing)) {
                 waveState.splashPulse = evaluateSplashWavePulse(value)
@@ -358,7 +359,7 @@ internal fun LaunchWave(
             withTimeoutOrNull(4500L) {
                 while (!latestAppReady) {
                     loadingHoldClock.snapTo(0f)
-                    if (enabled && motion.enabled) {
+                    if (animateSplash) {
                         loadingHoldClock.animateTo(
                             targetValue = 1f,
                             animationSpec = tween(motion.duration(1400).coerceAtLeast(500), easing = LinearEasing),
@@ -377,7 +378,7 @@ internal fun LaunchWave(
         waveState.splashBoostActive = false
         waveState.splashPulse = 0f
         latestOnReveal()
-        if (enabled && motion.enabled) {
+        if (animateSplash) {
             overlayAlpha.animateTo(0f, tween(motion.duration(380).coerceAtLeast(160), easing = FastOutSlowInEasing))
         }
         finished = true

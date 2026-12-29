@@ -551,6 +551,10 @@ fun ObbyFloatingMiniplayer(
                     var dx = 0f
                     var dy = 0f
                     val slopPx = 10.dp.toPx()
+                    val dismissDistPx = 28.dp.toPx()
+                    val swipeDistPx = 24.dp.toPx()
+                    val dismissVelPx = 500.dp.toPx()
+                    val swipeVelPx = 400.dp.toPx()
                     detectDragGestures(
                         onDragStart = {
                             tracker.resetTracking()
@@ -570,15 +574,15 @@ fun ObbyFloatingMiniplayer(
                         onDragEnd = {
                             val vel = tracker.calculateVelocity()
                             when {
-                                abs(dy) > abs(dx) && (dy < -36f || vel.y < -700f) -> {
+                                abs(dy) > slopPx && abs(dy) > abs(dx) && (dy < -dismissDistPx || vel.y < -dismissVelPx) -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestDismiss()
                                 }
-                                abs(dx) > slopPx && (dx < -32f || vel.x < -550f) -> {
+                                abs(dx) > slopPx && (dx < -swipeDistPx || vel.x < -swipeVelPx) -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestNext()
                                 }
-                                abs(dx) > slopPx && (dx > 32f || vel.x > 550f) -> {
+                                abs(dx) > slopPx && (dx > swipeDistPx || vel.x > swipeVelPx) -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     latestPrev()
                                 }

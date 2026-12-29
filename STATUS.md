@@ -34,13 +34,13 @@ DAC It!, Discord sign-in, UPnP, WebDAV and Widdit now check who they talk to, li
 
 ### Motion
 
-Sheets, menus, reordering, library stages, the dock and Dazzle lyrics can be caught and redirected mid-move. The five `ui/components/lyrics/` views now also honor reduced motion and Deep Performance Mode (`DefaultAppleLyricsView` skips blur in Deep Performance Mode too), and `ObbyFloatingIconNavBar` maps `LocalNavPill` across inserted action buttons. A second pass for the remaining screens is still open.
+Sheets, menus, reordering, library stages, the dock and Dazzle lyrics can be caught and redirected mid-move. The five `ui/components/lyrics/` views honor reduced motion and Deep Performance Mode (`DefaultAppleLyricsView` skips blur in Deep Performance Mode too), and `ObbyFloatingIconNavBar` maps `LocalNavPill` across inserted action buttons. The second pass on non-protected screens also honors Deep Performance Mode in `HigArmAndConfirmButton`, `LaunchWave` and `PlayerTransportBar`, converts `ObbyFloatingMiniplayer` drag thresholds to dp with vertical slop hysteresis, and adds `VelocityTracker` plus dp-scaled thresholds to the Mode and Play flick buttons.
 
 ### Small screens
 
 On 480×640 the Add and Scan choices stack, the lyrics tools fold into one row, long sheets scroll above the keyboard, and dialog buttons wrap. A song without a cover shows a note once the cover is known to be missing.
 
-Built by: Claude Opus 5.6 (coordination, playback, memory and storage work, F20 navigation, tab bar, widgets, merges, review), GPT-6.3 Astra (lyric timing), Gemini Helium (F20 gaps, lyric timing fixes, Wi-Fi safety, motion, small screens), DeepSeek V4.1 Flash Free (device sync plan), remote bandage session (widget CI fixes, storage cache breakdown, Obby nav pill slot mapping, lyrics reduced-motion polish, `v1.0.17-nightly.2` release).
+Built by: Claude Opus 5.6 (coordination, playback, memory and storage work, F20 navigation, tab bar, widgets, merges, review), GPT-6.3 Astra (lyric timing), Gemini Helium (F20 gaps, lyric timing fixes, Wi-Fi safety, motion, small screens), DeepSeek V4.1 Flash Free (device sync plan), remote bandage session (widget CI fixes, storage cache breakdown, Obby nav pill slot mapping, lyrics and non-protected motion pass 2, `v1.0.17-nightly.2` release).
 
 ## v1.0.17-nightly.1 (151) — release candidate
 
