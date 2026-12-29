@@ -230,7 +230,7 @@ class PeqProcessor(
     sampleRate: Int,
     channels: Int,
 ) {
-    private val filters: List<Biquad> = preset.bands
+    private val filters: Array<Biquad> = preset.bands
         .filter { it.enabled }
         .mapNotNull { b ->
             Biquad.design(
@@ -241,6 +241,7 @@ class PeqProcessor(
                 q = b.q.toDouble(),
             )
         }
+        .toTypedArray()
     private val channelCount: Int = channels.coerceAtLeast(1)
     private val states: Array<Array<BiquadState>> =
         Array(channelCount) { Array(filters.size) { BiquadState() } }
@@ -248,18 +249,16 @@ class PeqProcessor(
 
     fun processInterleaved(samples: FloatArray, sampleCount: Int = samples.size) {
         val usable = sampleCount - (sampleCount % channelCount)
-        var i = 0
-        while (i < usable) {
-            for (ch in 0 until channelCount) {
-                var x = samples[i + ch] * preamp
-                val chStates = states[ch]
-                for (fIdx in filters.indices) {
-                    x = chStates[fIdx].process(filters[fIdx], x)
-                }
-                samples[i + ch] = softLimitSample(x)
+        // Each filter only depends on the one before it, so running them one after another over the whole
+        // block gives the same samples as running them all for each sample, for much less work.
+        for (i in 0 until usable) samples[i] *= preamp
+        for (ch in 0 until channelCount) {
+            val chStates = states[ch]
+            for (fIdx in filters.indices) {
+                chStates[fIdx].processRun(filters[fIdx], samples, ch, usable, channelCount)
             }
-            i += channelCount
         }
+        for (i in 0 until usable) samples[i] = softLimitSample(samples[i])
     }
 
     companion object {

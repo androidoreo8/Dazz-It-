@@ -1,5 +1,8 @@
 package app.dazzit.player.hardware
 
+import app.dazzit.player.core.AudioFormat as TrackFormat
+import app.dazzit.player.core.AutoMixRateMismatchPolicy
+import app.dazzit.player.core.decideMixRatePolicy
 import app.dazzit.player.data.DixxitMixConfig
 import app.dazzit.player.data.DixxitPreset
 import java.nio.ByteBuffer
@@ -9,6 +12,7 @@ import java.util.concurrent.locks.LockSupport
 import uniffi.dazzit_core.AudioFormat
 import uniffi.dazzit_core.AutoMixPhase
 import uniffi.dazzit_core.MixEnvelope
+import uniffi.dazzit_core.MixRateDecision
 import uniffi.dazzit_core.MixTransition
 
 /** Lets go of a deck's filter over the last tenth of a blend, so the untouched song doesn't jump in. */
@@ -18,6 +22,37 @@ internal fun releaseDeckFilter(filtered: FloatArray, dry: FloatArray, channels: 
         val progress = from + (to - from) * (i / channels) / (frames - 1).coerceAtLeast(1)
         val wet = ((1f - progress) * 10f).coerceIn(0f, 1f)
         filtered[i] = dry[i] + (filtered[i] - dry[i]) * wet
+    }
+}
+
+/** The question comes up for every buffer once the next song is open. Only a changed one needs asking again. */
+internal class MixRateMemo(
+    private val ask: (AutoMixRateMismatchPolicy, TrackFormat, TrackFormat, Boolean) -> MixRateDecision =
+        ::decideMixRatePolicy,
+) {
+    private var policy: AutoMixRateMismatchPolicy? = null
+    private var deckA: TrackFormat? = null
+    private var deckB: TrackFormat? = null
+    private var exclusive = false
+    private var answer: MixRateDecision? = null
+
+    fun decide(
+        policy: AutoMixRateMismatchPolicy,
+        deckA: TrackFormat,
+        deckB: TrackFormat,
+        exclusiveHardwareSink: Boolean,
+    ): MixRateDecision {
+        answer?.let {
+            if (policy == this.policy && deckA == this.deckA && deckB == this.deckB &&
+                exclusiveHardwareSink == exclusive) return it
+        }
+        return ask(policy, deckA, deckB, exclusiveHardwareSink).also {
+            this.policy = policy
+            this.deckA = deckA
+            this.deckB = deckB
+            exclusive = exclusiveHardwareSink
+            answer = it
+        }
     }
 }
 
@@ -52,7 +87,9 @@ internal class MixDeck(
                     held = samples.bytes(offset, samples.size - offset)
                     return
                 }
-                LockSupport.parkNanos(50_000_000L)
+                // incoming() and stopping both wake this thread. Each retry copies the whole block again, so
+                // the timeout is only a safety net while a deck waits, sometimes for most of a song.
+                LockSupport.parkNanos(500_000_000L)
             }
             offset += count
         }

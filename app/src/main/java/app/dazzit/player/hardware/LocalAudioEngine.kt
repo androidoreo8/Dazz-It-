@@ -30,11 +30,14 @@ import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PcmEffects
+import app.dazzit.player.core.dsp.PcmFloatReader
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.ReplayGainProcessor
 import app.dazzit.player.core.dsp.TpdfDitherState
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
+import app.dazzit.player.core.dsp.glideGain
+import app.dazzit.player.core.dsp.rustReadFrames
 import app.dazzit.player.core.usb.UsbDirectStreamSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -569,7 +572,11 @@ class LocalAudioEngine(
         val onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         val onCompleted: () -> Unit,
         val onError: (String) -> Unit,
-    )
+    ) {
+        // Used by the playback thread only. Each play call has its own, since an old thread can outlive stop().
+        val pcmReader = PcmFloatReader()
+        val mixRates = MixRateMemo()
+    }
 
     fun playUri(
         uri: Uri,
@@ -791,10 +798,7 @@ class LocalAudioEngine(
                     dspActive = dspOrGainActive,
                 ) ?: return AndroidFormat.ENCODING_PCM_FLOAT
                 val chMask = if (ch == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO
-                if (targetBits == 24 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val min24 = AudioTrack.getMinBufferSize(sr, chMask, AndroidFormat.ENCODING_PCM_24BIT_PACKED)
-                    if (min24 > 0) return AndroidFormat.ENCODING_PCM_24BIT_PACKED
-                }
+                if (targetBits == 24 && takesPacked24(sr, chMask)) return AndroidFormat.ENCODING_PCM_24BIT_PACKED
                 return if (targetBits == 16) {
                     AndroidFormat.ENCODING_PCM_16BIT
                 } else {
@@ -1070,6 +1074,7 @@ class LocalAudioEngine(
                 val skipLeadingSilence = app.dazzit.player.data.DixxitMixStore.isAutoSkipSilence(context)
                 mixProducerThread = Thread({
                     val info = MediaCodec.BufferInfo()
+                    val reader = PcmFloatReader()
                     val absoluteCueUs = (ready.candidate.cueStartMs + ready.introMs) * 1000L
                     var passedLeadingSilence = !skipLeadingSilence || ready.introMs > 0L || ready.candidate.cueStartMs > 0L
                     var skippedLeadingSamples = 0L
@@ -1112,7 +1117,7 @@ class LocalAudioEngine(
                                     ob.order(ByteOrder.LITTLE_ENDIAN)
                                     val curCh = ready.channels
                                     val curEnc = ready.pcmEncoding
-                                    val decoded2 = toFloatSamples(ob, info.size, curEnc)
+                                    val decoded2 = reader.read(ob, info.size, curEnc)
                                     val trimFrames = ((absoluteCueUs - info.presentationTimeUs).coerceAtLeast(0L) *
                                         ready.sampleRate / 1_000_000L).coerceAtMost((decoded2.size / curCh).toLong())
                                     var off = trimFrames.toInt() * curCh
@@ -1196,10 +1201,7 @@ class LocalAudioEngine(
                 val targetGain = managedGain() * fadeInEnv
                 val gainActive = currentSmoothedGain < 0.999f || targetGain < 0.999f
                 if (gainActive) {
-                    for (i in floatSamples.indices) {
-                        currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
-                        floatSamples[i] *= currentSmoothedGain
-                    }
+                    currentSmoothedGain = glideGain(floatSamples, currentSmoothedGain, targetGain)
                 }
 
                 LiveAudioTelemetryBus.pushInterleavedFloat(
@@ -1637,7 +1639,7 @@ class LocalAudioEngine(
                                 trackFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
                                 outTrack.write(outBuf, bufferInfo.size, AudioTrack.WRITE_BLOCKING)
                             } else {
-                                val floatSamples = toFloatSamples(outBuf, bufferInfo.size, pcmEncoding)
+                                val floatSamples = pcmReader.read(outBuf, bufferInfo.size, pcmEncoding)
                                 val currentTuning = tuning432Ref.get()
                                 val effectsActive = effects.update(sampleRate, channels, eqPresetRef.get(),
                                     tubeAmpRef.get(), r2rDacRef.get(), currentTuning)
@@ -1691,7 +1693,7 @@ class LocalAudioEngine(
                                     // Honor STRICT_NATIVE_RELOCK if an exclusive hardware sink has mismatched format.
                                     val isExclusiveSinkNow = usbRoute.active ||
                                         tierABitPerfectEncoding != null
-                                    val rateDecision = app.dazzit.player.core.decideMixRatePolicy(
+                                    val rateDecision = mixRates.decide(
                                         policy = if (activeAutomix.strictNativeRelock()) {
                                             app.dazzit.player.core.AutoMixRateMismatchPolicy.STRICT_NATIVE_RELOCK
                                         } else {
@@ -2113,6 +2115,7 @@ class LocalAudioEngine(
             outTrack.play()
 
             val effects = PcmEffects()
+            val pcmReader = PcmFloatReader()
             var lastRate = sampleRate
             var playedFrames = 0L
             var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else managedGain()
@@ -2144,11 +2147,13 @@ class LocalAudioEngine(
                     continue
                 }
 
-                val chunk = runCatching { decoder.readF32Bytes(1024u) }.getOrNull() ?: return false
+                val wanted = rustReadFrames(sampleRate, fadingIn = fadeInMs > 0L && playedFrames < fadeInFrames)
+                val chunk = runCatching { decoder.readF32Bytes(wanted.toUInt()) }.getOrNull() ?: return false
                 if (chunk.isEmpty()) break
 
-                val floatSamples = FloatArray(chunk.size / 4)
-                ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(floatSamples)
+                val floatSamples = pcmReader.read(
+                    ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN), chunk.size, AndroidFormat.ENCODING_PCM_FLOAT,
+                )
                 val tuning = tuning432Ref.get()
                 val desiredRate = tuning.playbackRateHz(sampleRate)
                 if (desiredRate != lastRate) {
@@ -2172,10 +2177,7 @@ class LocalAudioEngine(
                 }
                 val targetGain = managedGain() * fadeInEnv
                 if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
-                    for (i in floatSamples.indices) {
-                        currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
-                        floatSamples[i] *= currentSmoothedGain
-                    }
+                    currentSmoothedGain = glideGain(floatSamples, currentSmoothedGain, targetGain)
                 }
 
                 LiveAudioTelemetryBus.pushInterleavedFloat(
@@ -2189,7 +2191,7 @@ class LocalAudioEngine(
                 playedFrames += (floatSamples.size / channels)
 
                 val now = SystemClock.elapsedRealtime()
-                if (now - lastPosEmitMs >= 80L) {
+                if (now - lastPosEmitMs >= 160L) {
                     lastPosEmitMs = now
                     onPosition(decoder.positionMs().toLong(), durationMs)
                 }
@@ -2473,10 +2475,7 @@ class LocalAudioEngine(
                     } else 1f
                     val targetGain = managedGain() * fadeInEnv
                     if (currentSmoothedGain < 0.999f || targetGain < 0.999f) {
-                        for (i in floatSamples.indices) {
-                            currentSmoothedGain += (targetGain - currentSmoothedGain) * 0.0025f
-                            floatSamples[i] *= currentSmoothedGain
-                        }
+                        currentSmoothedGain = glideGain(floatSamples, currentSmoothedGain, targetGain)
                     }
                     playedDecimFrames += (floatSamples.size / channels)
 
@@ -2488,12 +2487,10 @@ class LocalAudioEngine(
                     )
                     val outEnc = when {
                         targetBits == 16 -> AndroidFormat.ENCODING_PCM_16BIT
-                        targetBits == 24 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
-                            AudioTrack.getMinBufferSize(
-                                outRate,
-                                if (channels == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO,
-                                AndroidFormat.ENCODING_PCM_24BIT_PACKED,
-                            ) > 0 -> AndroidFormat.ENCODING_PCM_24BIT_PACKED
+                        targetBits == 24 && takesPacked24(
+                            outRate,
+                            if (channels == 1) AndroidFormat.CHANNEL_OUT_MONO else AndroidFormat.CHANNEL_OUT_STEREO,
+                        ) -> AndroidFormat.ENCODING_PCM_24BIT_PACKED
                         else -> AndroidFormat.ENCODING_PCM_FLOAT
                     }
                     if (activeModeIsDop != false) {
@@ -2602,39 +2599,16 @@ class LocalAudioEngine(
         }
     }
 
-    private fun toFloatSamples(buf: java.nio.ByteBuffer, byteCount: Int, encoding: Int): FloatArray {
-        return when (encoding) {
-            AndroidFormat.ENCODING_PCM_FLOAT -> {
-                val count = byteCount / 4
-                FloatArray(count).also { buf.asFloatBuffer().get(it) }
-            }
-            AndroidFormat.ENCODING_PCM_32BIT -> {
-                val count = byteCount / 4
-                val ints = IntArray(count)
-                buf.asIntBuffer().get(ints)
-                FloatArray(count) { ints[it] / Int.MAX_VALUE.toFloat() }
-            }
-            AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
-                val count = byteCount / 3
-                val out = FloatArray(count)
-                val startPos = buf.position()
-                for (i in 0 until count) {
-                    val idx = startPos + i * 3
-                    val b0 = buf.get(idx).toInt() and 0xFF
-                    val b1 = buf.get(idx + 1).toInt() and 0xFF
-                    val b2 = buf.get(idx + 2).toInt()
-                    val sample24 = (b2 shl 16) or (b1 shl 8) or b0
-                    out[i] = sample24 / 8388608.0f
-                }
-                out
-            }
-            else -> {
-                val count = byteCount / 2
-                val shorts = ShortArray(count)
-                buf.asShortBuffer().get(shorts)
-                FloatArray(count) { shorts[it] / 32768.0f }
-            }
-        }
+    // Asking Android how much a 24-bit output needs is a round trip to the audio service. The dithered output is
+    // chosen again for every block, so the last format that worked is remembered.
+    @Volatile private var packed24Key = 0
+    private fun takesPacked24(sampleRate: Int, channelMask: Int): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return false
+        val key = sampleRate * 16 + channelMask
+        if (key == packed24Key) return true
+        val works = AudioTrack.getMinBufferSize(sampleRate, channelMask, AndroidFormat.ENCODING_PCM_24BIT_PACKED) > 0
+        if (works) packed24Key = key
+        return works
     }
 
     private fun queryFileName(uri: Uri): String? {
