@@ -1,10 +1,22 @@
 # Status
 
-## v1.0.17-nightly.4 (154) — awaiting Android CI
+## v1.0.17-nightly.4 (154) — [published prerelease](https://github.com/androidoreo8/Dazz-It-/releases/tag/v1.0.17-nightly.4) · 2026-12-29
 
 - **Back up before installing.** The new ID `app.dazzit.player` requires a separate installation. See [migration steps](CHANGELOG.md).
 - **PreDazz** now passes the claimed USB connection and descriptors to Rust. Rust negotiates PCM, checks the actual Android cue port and drains USB at track end. Main must be identifiable from a live Android route or Direct USB PCM connection. Unknown routes are blocked. The permission receiver checks the requested DAC directly.
-- **Verification** — CI 52528701576 passed on 5015ec2. After the Neon quota handoff, Codex Astra Medium integrated the reviewed changes and fixes. Local checks passed (384 Rust tests, Clippy, formatting, 15 isolated Kotlin route/status tests, host UniFFI signature). Provider usage unknown. The local SDK and NDK are unavailable. Android CI, physical DAC isolation, firmware support, unplug during stalled transfers and Google sign-in with the new ID remain unverified. USB position reflects queued frames and can lead audible playback.
+- **Verified** — All four [tag CI jobs](https://github.com/androidoreo8/Dazz-It-/actions/runs/52538134376) passed on `67f896a`. Both public downloads matched the checked draft APKs byte for byte. Verified ARMv7 and ARMv8 libraries, the established signer, package ID, version 154, Android 8 minimum, release manifest and exact changelog. Local checks passed (formatting, Clippy, 384 Rust tests, 15 isolated Kotlin route/status tests and 20 release checks).
+- **Device checks pending** — Physical output isolation, firmware support, unplug during stalled transfers, old-to-new backup import and Google sign-in. USB position reflects queued frames and can lead audible playback.
+
+### P8 handoff after build 154
+
+Reviewed `2c6665c..67f896a` and the surrounding playback paths. No playback changes in this follow-up. Prioritize these findings before the next nightly.
+
+1. **High — USB stop can wait indefinitely.** A simulated transfer held in `usb/stream.rs:403` stayed blocked 300 ms after stop and exited only when the transfer completed. `usb/usbfs.rs:311` blocks before cancellation in Drop, while `output/usb_sink.rs:256` waits for the worker. Add bounded, cancellable completion waits and a data progress deadline even if feedback continues. Keep buffers and the connection alive until outstanding transfers are retired. Test stop, disconnect and normal drain separately.
+2. **High — Removing Cue can pause Main.** `UsbProbe.kt:113` forwards any audio detach without its ID. `DazzitViewModel.kt:318` clears Main's DAC state and lines 501–524 toggle playback on removal by device type under default rules. Track the active IDs, stop only the removed Cue and explicitly pause on actual Main loss. Test both unplug orders, including two identical DACs. Android callback delivery on real devices remains unverified.
+3. **High risk — Stale routes.** `PreDazzSheet.kt:789` compares Main against a cached list every 300 ms. `RustAudioEngineBridge.kt:140` reports the native port once, and `output/aaudio.rs:417` reads the port at open. A changed route without a disconnect could escape detection. Refresh both paths on device events, invalidate uncertain routes and check all active ports where supported ([AAudio reference](https://developer.android.com/ndk/reference/group/audio#aaaudiostream_getdeviceids), API 36+, retain API 26 support). No audible leak was demonstrated.
+4. **Medium — Android Cue can stay Playing at track end.** With a connected mock sink, a 100 ms WAV still showed Playing 350 ms after the queue emptied. `engine/cue_preview.rs:404` waits at EOF and `output/aaudio.rs:251` keeps the callback running. Finish after the audible tail drains, release the source and test replay and seek near EOF. Preserve the USB drain path.
+
+**Next work** — Add the mock regressions to Rust CI and independently review the USB changes. Automate API 26 and 36 lifecycle, route loss, old-package backup import and updater channel/ABI checks. Measure screen-off playback and background work before changing battery policy. Compare glass finishes in Daxx and Obby with reduced motion and performance mode. Keep physical dual-DAC testing separate.
 
 ## Previous development checkpoints
 
