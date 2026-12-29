@@ -1227,6 +1227,7 @@ fun DoorFlipLibraryStage(
 
     LaunchedEffect(activeIndex, items.size) {
         if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
+            settlingTarget = null
             val curWrapped = wrapIndex(doorPos.value.roundToInt(), items.size)
             if (curWrapped != activeIndex) {
                 val target = shortestWrapTarget(doorPos.value, activeIndex, items.size)

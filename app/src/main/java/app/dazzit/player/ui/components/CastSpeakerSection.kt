@@ -50,8 +50,8 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
 
     val footer = when {
         localOnly -> null
-        cast.googleUnavailable -> "Google Cast unavailable. You can still use UPnP and DLNA. Local streaming isn't encrypted. Use it on Wi-Fi you trust."
-        else -> "Google Cast, UPnP and DLNA on this network. Local streaming isn't encrypted. Use it on Wi-Fi you trust."
+        cast.googleUnavailable -> "Google Cast unavailable. You can still use UPnP and DLNA. Not encrypted, so use Wi-Fi you trust."
+        else -> "Google Cast, UPnP and DLNA on this network. Not encrypted, so use Wi-Fi you trust."
     }
     HigListSection(header = "Speakers", footer = footer) {
         if (target != null) {

@@ -233,6 +233,7 @@ private fun VerticalArcLibraryStage(
 
     LaunchedEffect(activeIndex, items.size) {
         if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
+            settlingTarget = null
             val currentWrapped = wrapIndex(scrollAnim.value.roundToInt(), items.size)
             if (currentWrapped != activeIndex) {
                 val fromPos = scrollAnim.value
@@ -533,6 +534,7 @@ private fun HorizontalArcLibraryStage(
 
     LaunchedEffect(activeIndex, items.size) {
         if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
+            settlingTarget = null
             val currentWrapped = wrapIndex(scrollAnim.value.roundToInt(), items.size)
             if (currentWrapped != activeIndex) {
                 val fromPos = scrollAnim.value
@@ -873,6 +875,7 @@ private fun PovCylinderLibraryStage(
 
     LaunchedEffect(activeIndex, items.size) {
         if (!isDragging && items.isNotEmpty() && settlingTarget != activeIndex) {
+            settlingTarget = null
             val currentWrapped = wrapIndex(slotAnim.value.roundToInt(), items.size)
             if (currentWrapped != activeIndex) {
                 val fromPos = slotAnim.value

@@ -286,7 +286,7 @@ internal fun DacItPanel(
                 }
                 if (pairedMode) {
                     Text(
-                        "Local streaming isn't encrypted. Use it on Wi-Fi you trust.",
+                        "Not encrypted, so only use it on Wi-Fi you trust.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -295,7 +295,7 @@ internal fun DacItPanel(
                     if (!sending && quick) Text("Use Receive on the device that plays the sound.",
                         style = MaterialTheme.typography.bodySmall)
                     Text(
-                        "Local streaming isn't encrypted. Use it on Wi-Fi you trust.",
+                        "Not encrypted, so only use it on Wi-Fi you trust.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

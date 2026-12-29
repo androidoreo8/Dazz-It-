@@ -320,6 +320,7 @@ fun XmbSwipingDock(
     val wheel = usingDapKeys()
     LaunchedEffect(clampedSelected, motion.enabled, deepPerf, wheel) {
         if (!isDragging && settlingTarget != clampedSelected && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
+            settlingTarget = null
             if (motion.enabled && !deepPerf && !wheel) {
                 animIndex.animateTo(
                     targetValue = clampedSelected.toFloat(),

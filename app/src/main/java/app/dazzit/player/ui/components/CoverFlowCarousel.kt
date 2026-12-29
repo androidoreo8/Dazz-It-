@@ -120,6 +120,7 @@ fun CoverFlowCarousel(
 
     LaunchedEffect(safeActive, motion.enabled, deepPerf, items.size) {
         if (!isDragging && settlingTarget != safeActive && abs(animIdx.value - safeActive.toFloat()) > 0.004f) {
+            settlingTarget = null
             if (motion.enabled && !deepPerf) {
                 val fromPos = animIdx.value
                 animIdx.animateTo(

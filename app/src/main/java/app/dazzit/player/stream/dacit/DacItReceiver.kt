@@ -299,6 +299,7 @@ internal class DacItReceiver(
                     thread(isDaemon = true, name = "DACItControlClient") {
                         try {
                             socket.tcpNoDelay = true
+                            socket.keepAlive = true // Ends links whose device has gone away.
                             socket.soTimeout = CONTROL_READ_TIMEOUT_MS
                             val out = socket.getOutputStream()
                             activeControlSocket = socket
@@ -311,8 +312,7 @@ internal class DacItReceiver(
                                 val count = try {
                                     input.read(buffer)
                                 } catch (_: SocketTimeoutException) {
-                                    // Keep quiet PC/OBS or paused sessions alive; drop idle stalled clients.
-                                    if (!active) break
+                                    // A sender may stay quiet for long before it plays.
                                     continue
                                 }
                                 if (count < 0) break
