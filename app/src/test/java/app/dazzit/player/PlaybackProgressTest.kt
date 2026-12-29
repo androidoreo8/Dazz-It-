@@ -36,6 +36,26 @@ class PlaybackProgressTest {
         assertTrue(gate.changed(state, cover))
     }
 
+    @Test fun systemOnlyHearsAboutThePositionWhenItDrifts() {
+        val gate = SessionPublication()
+        assertTrue(gate.stateChanged(3, "a", 0L, true, 1_000L))
+        repeat(60) { assertFalse(gate.stateChanged(3, "a", it * 1_000L, true, 1_100L + it * 1_000L)) }
+        assertTrue(gate.stateChanged(3, "a", 90_000L, true, 62_000L))
+        assertTrue(gate.stateChanged(2, "a", 90_000L, false, 62_100L))
+        assertFalse(gate.stateChanged(2, "a", 90_000L, false, 99_000L))
+        assertTrue(gate.stateChanged(3, "b", 0L, true, 99_100L))
+        gate.reset()
+        assertTrue(gate.stateChanged(3, "b", 0L, true, 99_100L))
+    }
+
+    @Test fun longPlaybackSavesTwiceAMinute() {
+        val recorded = mutableListOf<Long>()
+        val progress = PlaybackProgress { _, ms -> recorded.add(ms) }
+        progress.begin(track)
+        for (ms in 1_000L..60_000L step 1_000L) progress.advance("a", ms)
+        assertEquals(listOf(30_000L, 30_000L), recorded)
+    }
+
     @Test fun progressIgnoresDiscontinuitiesAndFlushesOnlyOnce() {
         val recorded = mutableListOf<Pair<String, Long>>()
         val progress = PlaybackProgress { item, ms -> recorded.add(item.id to ms) }

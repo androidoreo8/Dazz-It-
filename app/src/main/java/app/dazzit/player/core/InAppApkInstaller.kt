@@ -2,6 +2,8 @@ package app.dazzit.player.core
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -65,6 +67,7 @@ object InAppApkInstaller {
         context: Context,
         apkUrl: String,
         versionTag: String,
+        sha256: String = "",
         onProgress: (percent: Int) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
@@ -98,9 +101,65 @@ object InAppApkInstaller {
             if (!parallelOk) {
                 downloadSingleStream(resolvedUrl, dest, onProgress)
             }
-            require(dest.length() > 100_000L) { "Downloaded APK is too small (${dest.length()} bytes)" }
+            try {
+                require(contentLength <= 0L || dest.length() == contentLength) { "The download is incomplete. Try again." }
+                require(sha256.isBlank() || fileSha256(dest).equals(sha256, ignoreCase = true)) {
+                    "The download is damaged. Try again."
+                }
+                checkApk(context, dest)
+            } catch (e: Exception) {
+                dest.delete()
+                throw e
+            }
             dest
         }
+    }
+
+    internal fun fileSha256(file: File): String {
+        val hash = java.security.MessageDigest.getInstance("SHA-256")
+        val buf = ByteArray(BUFFER_BYTES)
+        file.inputStream().use { input ->
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                hash.update(buf, 0, n)
+            }
+        }
+        return hash.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Only a newer Dazz It! signed with the same key may reach Android's installer. */
+    @Suppress("DEPRECATION")
+    private fun checkApk(context: Context, apk: File) {
+        val pm = context.packageManager
+        val flags = signingFlags(Build.VERSION.SDK_INT)
+        val offered = pm.getPackageArchiveInfo(apk.path, flags)
+            ?: error("The download is not a usable app. Try again.")
+        val installed = pm.getPackageInfo(context.packageName, flags)
+        require(offered.packageName == installed.packageName) { "This update belongs to a different app." }
+        requireValidUpdate(version(offered), version(installed), signers(offered), signers(installed))
+    }
+
+    // Older archive parsers collect certificates only when GET_SIGNATURES is also set.
+    // On 28+ read the actual APK signers from SigningInfo, never the legacy rotation history.
+    @Suppress("DEPRECATION")
+    internal fun signingFlags(sdk: Int) = if (sdk >= 28) {
+        PackageManager.GET_SIGNATURES or PackageManager.GET_SIGNING_CERTIFICATES
+    } else PackageManager.GET_SIGNATURES
+
+    internal fun requireValidUpdate(offered: Long, installed: Long, theirs: Set<String>, ours: Set<String>) {
+        require(offered > installed) { "This update isn't newer than the installed app." }
+        require(theirs.isNotEmpty() && theirs == ours) { "Couldn't verify the Dazz It! signature." }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun version(info: PackageInfo): Long =
+        if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+
+    @Suppress("DEPRECATION")
+    private fun signers(info: PackageInfo): Set<String> {
+        val all = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
+        return all.orEmpty().map { it?.toCharsString()?.ifEmpty { null } ?: return emptySet() }.toSet()
     }
 
     private suspend fun downloadParallelRanges(
@@ -127,15 +186,19 @@ object InAppApkInstaller {
                     .header("Range", "bytes=$start-$end")
                     .build()
                 httpClient.newCall(rangeReq).execute().use { resp ->
-                    if (resp.code != 206 && resp.code != 200) error("Range HTTP ${resp.code}")
+                    if (resp.code != 206 || resp.header("Content-Range")?.startsWith("bytes $start-$end/") != true)
+                        error("Range HTTP ${resp.code}")
                     val body = resp.body ?: error("Empty range body")
                     RandomAccessFile(dest, "rw").use { raf ->
                         raf.seek(start)
+                        var left = end - start + 1
                         val buf = ByteArray(BUFFER_BYTES)
                         body.byteStream().use { input ->
                             while (true) {
                                 val n = input.read(buf)
                                 if (n <= 0) break
+                                left -= n
+                                check(left >= 0) { "Range too long" }
                                 raf.write(buf, 0, n)
                                 val cur = downloaded.addAndGet(n.toLong())
                                 val pct = ((cur * 100L) / totalBytes).toInt().coerceIn(0, 100)
@@ -149,6 +212,7 @@ object InAppApkInstaller {
                                 }
                             }
                         }
+                        check(left == 0L) { "Range too short" }
                     }
                 }
             }
@@ -194,6 +258,7 @@ object InAppApkInstaller {
                         }
                     }
                     output.flush()
+                    if (total > 0L && readTotal != total) error("The download is incomplete. Try again.")
                 }
             }
         }

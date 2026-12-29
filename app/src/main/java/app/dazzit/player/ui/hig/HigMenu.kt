@@ -94,6 +94,7 @@ fun HigPopoverMenu(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (expanded && blockedByLock(onDismissRequest)) return
     val transitionState = remember { MutableTransitionState(false) }
     transitionState.targetState = expanded
 

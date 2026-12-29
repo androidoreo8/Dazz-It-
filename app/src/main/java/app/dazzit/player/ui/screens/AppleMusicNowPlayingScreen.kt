@@ -1,16 +1,12 @@
 package app.dazzit.player.ui.screens
 
-import app.dazzit.player.ui.hig.HigSlider
+import kotlin.math.roundToInt
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.derivedStateOf
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -36,13 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.automirrored.outlined.VolumeDown
-import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.Lyrics
@@ -94,17 +84,57 @@ import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.LocalLyricTranslation
+import app.dazzit.player.ui.components.lyricLines
+import app.dazzit.player.ui.components.miniLyricChange
 import app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs
 import app.dazzit.player.ui.components.LyricMeaning
 import app.dazzit.player.ui.components.FreeformEditableModule
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.SlimSeekbar
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.isSlim
+import app.dazzit.player.ui.components.seekGesture
 import app.dazzit.player.ui.components.formatDurationMs
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.rememberArtworkPalette
 import app.dazzit.player.ui.theme.resolvePlayerElementColors
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.outlined.Album
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Radio
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.SpeakerGroup
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import app.dazzit.player.data.DazzleArtworkStyle
+import app.dazzit.player.data.PlayerElementColorStyle
+import app.dazzit.player.data.SeekbarStyle
+import app.dazzit.player.ui.components.ArtworkVideoLayer
+import app.dazzit.player.ui.components.LocalVideoLight
+import app.dazzit.player.ui.components.SongVersionSheet
+import app.dazzit.player.ui.components.SwellLevelBar
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigMenuItem
+import app.dazzit.player.ui.hig.HigPopoverMenu
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.higPressable
 import coil.compose.AsyncImage
 
 /**
@@ -241,11 +271,8 @@ fun AppleMusicNowPlayingScreen(
             (convertedRomanized?.takeIf { it.first == line }?.second ?: cachedRomanized)
                 ?.takeIf { it.isNotBlank() && it != line }
         }
-        if (uiState.settings.swapRomanizationAsMain && romanized != null) {
-            DazzleLyricSnapshot(original = line, primary = romanized, secondary = line, nextLine = next)
-        } else {
-            DazzleLyricSnapshot(original = line, primary = line, secondary = romanized, nextLine = next)
-        }
+        val (lead, support) = lyricLines(line, romanized, uiState.settings.swapRomanizationAsMain)
+        DazzleLyricSnapshot(original = line, primary = lead, secondary = support, nextLine = next)
     }
 
     val isPerformance = PlayerControls.performance(context).value || LocalDeepPerformanceMode.current
@@ -345,20 +372,65 @@ fun AppleMusicNowPlayingScreen(
         val featherFraction = config.blurDissolveHeightFraction.coerceIn(0.24f, 0.48f)
         val washAlpha = config.ambientWashIntensity.coerceIn(0.25f, 1.0f)
 
-        DazzleArtworkBleed(
-            artworkUri = track?.uri,
-            coverUrl = track?.coverUrl,
-            contentDescription = track?.title ?: "Artwork",
-            artHeight = artHeight,
-            featherFraction = featherFraction,
-            washAlpha = washAlpha,
-            isPerformance = isPerformance,
-        )
+        val square = config.artworkStyle == DazzleArtworkStyle.SQUARE
+        val split = square && isLandscapeApple
+        val tight = maxHeight < 620.dp
+        val small = maxHeight < 440.dp && maxWidth < 560.dp
+        val roomForVolume = maxHeight >= if (isLandscapeApple) 400.dp else 560.dp
+        val roomForMiniLyrics = !split || maxHeight >= 440.dp
+        var controlsHeight by remember { mutableStateOf(0) }
+        val artworkFloor = remember { androidx.compose.animation.core.Animatable(0f) }
+        LaunchedEffect(controlsHeight) {
+            if (artworkFloor.value == 0f) artworkFloor.snapTo(controlsHeight.toFloat())
+            else artworkFloor.animateTo(controlsHeight.toFloat(), motion.smoothSpringSpec())
+        }
+        val floorKnown by remember { derivedStateOf { artworkFloor.value > 0f } }
+        if (!square) {
+            FreeformEditableModule(id = FreeformModuleId.STAGE) {
+                DazzleArtworkBleed(
+                    artworkUri = track?.uri,
+                    coverUrl = track?.coverUrl,
+                    contentDescription = track?.title ?: "Artwork",
+                    artHeight = artHeight,
+                    featherFraction = featherFraction,
+                    washAlpha = washAlpha,
+                    isPerformance = isPerformance,
+                )
+            }
+        } else if (split || floorKnown) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .fillMaxWidth(if (split) 0.5f else 1f)
+                    .fillMaxHeight()
+                    .statusBarsPadding()
+                    .padding(top = if (tight) 12.dp else 40.dp)
+                    .layout { measurable, constraints ->
+                        val floor = if (split) 24.dp.roundToPx() else artworkFloor.value.coerceAtLeast(0f).roundToInt()
+                        val content = measurable.measure(constraints.offset(vertical = -floor))
+                        layout(content.width, constraints.constrainHeight(content.height + floor)) { content.place(0, 0) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                val side = minOf(maxWidth - 48.dp, maxHeight - 12.dp)
+                if (side >= 56.dp) {
+                    FreeformEditableModule(id = FreeformModuleId.STAGE) {
+                        DazzleArtworkCard(
+                            artworkUri = track?.uri,
+                            coverUrl = track?.coverUrl,
+                            contentDescription = track?.title ?: "Artwork",
+                            side = side,
+                            raised = uiState.isPlaying,
+                        )
+                    }
+                }
+            }
+        }
 
         // Black top veil removed so artwork and album palette flow cleanly without dark scrims.
 
-        // Top dismiss grabber pill respecting status-bar inset (minimize button moved to customizable bottom-left)
-        Box(
+        // Short screens give this room to the cover and title. A swipe down still closes the player.
+        if (!tight) Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
@@ -385,15 +457,21 @@ fun AppleMusicNowPlayingScreen(
         // Bottom controls column flowing smoothly out of the blurred artwork edge
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
+                .align(if (split) Alignment.CenterEnd else Alignment.BottomCenter)
+                .fillMaxWidth(if (split) 0.5f else 1f)
+                .onSizeChanged { controlsHeight = it.height }
                 .navigationBarsPadding()
                 .widthIn(max = adaptive.stageMaxWidth)
-                .padding(horizontal = 24.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = if (small) 16.dp else 24.dp, vertical = if (small) 2.dp else if (tight) 8.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (small) 2.dp else if (tight) 6.dp else 12.dp),
         ) {
             // Enlarged Apple-style spring-animated lyrics preview supporting all 5 MiniLyricsStyle looks
-            if (uiState.settings.showBottomLyricsCaption && lyricSnapshot != null) {
+            val miniLyrics = uiState.settings.showBottomLyricsCaption && roomForMiniLyrics
+            if (miniLyrics && lyricSnapshot == null && lyrics?.lines?.isNotEmpty() == true) {
+                // Keeps the cover still while the song waits for its first line.
+                Spacer(Modifier.height(56.dp))
+            }
+            if (miniLyrics && lyricSnapshot != null) {
                 val miniStyle = uiState.settings.miniLyricsStyle
                 val pillModifier = when (miniStyle) {
                     MiniLyricsStyle.SEAMLESS_BORDERLESS -> Modifier
@@ -413,7 +491,8 @@ fun AppleMusicNowPlayingScreen(
                         )
                         .border(0.75.dp, palette.vibrant.copy(alpha = 0.38f), RoundedCornerShape(20.dp))
                 }
-                val systemFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(0.85f, 1.6f)
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val systemFontScale = density.fontScale.coerceIn(0.85f, 1.6f)
                 val pillScale = (minOf(this@BoxWithConstraints.maxWidth.value / 390f, this@BoxWithConstraints.maxHeight.value / 800f)).coerceIn(0.76f, 1.25f)
                 val primaryFontSp = (21.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(13.5f, 25f)
                 val secondaryFontSp = (12.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(9.5f, 15f)
@@ -438,16 +517,7 @@ fun AppleMusicNowPlayingScreen(
                     AnimatedContent(
                         targetState = lyricSnapshot,
                         transitionSpec = {
-                            if (!motion.enabled) {
-                                fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                            } else {
-                                (slideInVertically(
-                                    spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMediumLow),
-                                ) { (it * 0.55f).toInt() } + fadeIn(motion.microSpringSpec())) togetherWith
-                                    (slideOutVertically(
-                                        spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMedium),
-                                    ) { (-it * 0.45f).toInt() } + fadeOut(motion.microSpringSpec()))
-                            }
+                            miniLyricChange(motion, with(density) { (primaryFontSp.sp * 0.4f).roundToPx() })
                         },
                         label = "dazzleAppleLyrics",
                         // A romanisation arriving late must not replay the line change.
@@ -526,8 +596,10 @@ fun AppleMusicNowPlayingScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = track?.title ?: "Not Playing",
-                        style = MaterialTheme.typography.headlineSmall.copy(
-                            fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 21.sp,
+                            lineHeight = 26.sp,
+                            fontWeight = FontWeight.SemiBold,
                             letterSpacing = (-0.3).sp,
                         ),
                         color = Color.White,
@@ -536,24 +608,25 @@ fun AppleMusicNowPlayingScreen(
                     )
                     Text(
                         text = track?.artist ?: "Select a track",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color.White.copy(alpha = 0.74f),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontSize = 19.sp,
+                            lineHeight = 25.sp,
+                            fontWeight = FontWeight.Normal,
+                            letterSpacing = (-0.2).sp,
+                        ),
+                        color = Color.White.copy(alpha = 0.62f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                IconButton(
+                DazzleGlassButton(
+                    icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                    label = if (isLiked) "Unlike" else "Like",
+                    tint = if (isLiked) elementColors.primaryAccent else Color.White,
+                    tag = "apple_music_like_btn",
                     onClick = onToggleLike,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("apple_music_like_btn"),
-                ) {
-                    Icon(
-                        imageVector = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = if (isLiked) "Unlike" else "Like",
-                        tint = if (isLiked) elementColors.primaryAccent else Color.White.copy(alpha = 0.84f),
-                    )
-                }
+                )
+                DazzleMoreButton(track = track, library = uiState.queue)
             }
             }
 
@@ -606,22 +679,20 @@ fun AppleMusicNowPlayingScreen(
                             }
                         },
                 ) {
-                    HigSlider(
-                        value = progress,
-                        onValueChange = { frac ->
-                            scrub.held = true
-                            scrub.target = frac
-                        },
-                        onValueChangeFinished = {
-                            scrub.held = false
-                            scrub.target?.let { onSeekTo((it * durationMs).toLong()) }
-                        },
-                        tint = elementColors.primaryAccent,
-                        trackColor = Color.White.copy(alpha = 0.24f),
-                        modifier = Modifier.mixCueGlow(
-                            uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 10,
-                            glowHeight = 14.dp, color = elementColors.primaryAccent,
-                        ).testTag("apple_music_seekbar"),
+                    val barStyle = uiState.settings.seekbarStyle
+                    SlimSeekbar(
+                        style = if (barStyle.isSlim) barStyle else SeekbarStyle.DAZZLE,
+                        progress = progress,
+                        held = scrub.held,
+                        ink = Color.White,
+                        accent = elementColors.primaryAccent,
+                        gesture = Modifier
+                            .testTag("apple_music_seekbar")
+                            .mixCueGlow(
+                                uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 6,
+                                glowHeight = 14.dp, color = elementColors.primaryAccent,
+                            )
+                            .seekGesture(scrub, progress, durationMs, onSeekTo, inset = 6.dp),
                     )
                 }
                 Row(
@@ -632,6 +703,8 @@ fun AppleMusicNowPlayingScreen(
                     Text(
                         text = formatDurationMs((progress * durationMs).toLong()),
                         style = MonoSmStyle,
+                        maxLines = 1,
+                        softWrap = false,
                         color = Color.White.copy(alpha = 0.70f),
                     )
                     if (config.showLosslessBadge && track != null && track.codec.isLossless()) {
@@ -639,15 +712,21 @@ fun AppleMusicNowPlayingScreen(
                             text = "LOSSLESS · ${track.codec.name}",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
                             color = Color.White.copy(alpha = 0.82f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
+                                .weight(1f, fill = false)
+                                .padding(horizontal = 4.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(Color.White.copy(alpha = 0.14f))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
                     Text(
-                        text = formatDurationMs(durationMs),
+                        text = "-" + formatDurationMs((durationMs - (progress * durationMs).toLong()).coerceAtLeast(0L)),
                         style = MonoSmStyle,
+                        maxLines = 1,
+                        softWrap = false,
                         color = Color.White.copy(alpha = 0.70f),
                     )
                 }
@@ -660,120 +739,91 @@ fun AppleMusicNowPlayingScreen(
             }
             }
 
-            // Large bold transport controls
+            // Transport
             FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
+            val ink = if (uiState.settings.playerElementColorStyle == PlayerElementColorStyle.DEFAULT) {
+                Color.White
+            } else {
+                elementColors.primaryAccent
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(
-                    onClick = onPrevious,
-                    modifier = Modifier.size(60.dp).testTag("apple_music_prev_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipPrevious,
-                        contentDescription = "Previous",
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp),
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .size(74.dp)
-                        .clip(CircleShape)
-                        .background(elementColors.buttonBrush)
-                        .clickable(onClick = onTogglePlay)
-                        .testTag("apple_music_play_pause_btn"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (uiState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (uiState.isPlaying) "Pause" else "Play",
-                        tint = elementColors.onPrimary,
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-                IconButton(
-                    onClick = onNext,
-                    modifier = Modifier.size(60.dp).testTag("apple_music_next_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
-                        contentDescription = "Next",
-                        tint = Color.White,
-                        modifier = Modifier.size(38.dp),
-                    )
-                }
+                DazzleTransportButton(Icons.Rounded.FastRewind, "Previous", 46.dp, ink, "apple_music_prev_btn", Modifier.weight(1f, fill = false), onPrevious)
+                DazzleTransportButton(
+                    icon = if (uiState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    label = if (uiState.isPlaying) "Pause" else "Play",
+                    glyph = 62.dp,
+                    ink = ink,
+                    tag = "apple_music_play_pause_btn",
+                    modifier = Modifier.weight(1f, fill = false),
+                    onClick = onTogglePlay,
+                )
+                DazzleTransportButton(Icons.Rounded.FastForward, "Next", 46.dp, ink, "apple_music_next_btn", Modifier.weight(1f, fill = false), onNext)
             }
             }
 
-            if (config.showQuickVolumeSlider) {
+            FreeformEditableModule(id = FreeformModuleId.DOCK) {
+            Column(verticalArrangement = Arrangement.spacedBy(if (tight) 0.dp else 6.dp)) {
+                if (config.showQuickVolumeSlider && roomForVolume) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeMute,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        SwellLevelBar(
+                            value = uiState.volume,
+                            onValueChange = onVolumeChange,
+                            ink = Color.White,
+                            label = "Volume",
+                            modifier = Modifier.weight(1f).testTag("dazzle_volume"),
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.65f),
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                val openOutput = LocalPlayerExtraActions.current.onOpenOutputHub
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    // On a narrow player the minimize button sits in the corner of this row.
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (small && !split) 44.dp else 0.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.VolumeDown,
-                        contentDescription = "Volume down",
-                        tint = Color.White.copy(alpha = 0.65f),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    HigSlider(
-                        value = uiState.volume.coerceIn(0f, 1f),
-                        onValueChange = onVolumeChange,
-                        tint = Color.White.copy(alpha = 0.85f),
-                        trackColor = Color.White.copy(alpha = 0.20f),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.VolumeUp,
-                        contentDescription = "Volume up",
-                        tint = Color.White.copy(alpha = 0.65f),
-                        modifier = Modifier.size(18.dp),
-                    )
+                    IconButton(
+                        onClick = {
+                            openedFromButton = true
+                            onOpenLyrics()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .onGloballyPositioned { lyricsButtonBounds = it.boundsInRoot() }
+                            .testTag("apple_music_lyrics_btn"),
+                    ) {
+                        Icon(Icons.Outlined.Lyrics, "Open Lyrics", tint = Color.White.copy(alpha = 0.72f))
+                    }
+                    IconButton(onClick = openOutput, modifier = Modifier.size(48.dp).testTag("dazzle_output_btn")) {
+                        Icon(Icons.Outlined.SpeakerGroup, "Sound output", tint = Color.White.copy(alpha = 0.72f))
+                    }
+                    IconButton(
+                        onClick = { if (hasInlineQueueCallbacks) showQueueSheet = true else onOpenQueue() },
+                        modifier = Modifier.size(48.dp).testTag("apple_music_queue_btn"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Open Queue", tint = Color.White.copy(alpha = 0.72f))
+                    }
                 }
             }
-
-            // Bottom quick actions: Lyrics & Queue
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = {
-                        openedFromButton = true
-                        onOpenLyrics()
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .onGloballyPositioned { lyricsButtonBounds = it.boundsInRoot() }
-                        .testTag("apple_music_lyrics_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lyrics,
-                        contentDescription = "Open Lyrics",
-                        tint = Color.White.copy(alpha = 0.86f),
-                    )
-                }
-                IconButton(
-                    onClick = {
-                        if (hasInlineQueueCallbacks) {
-                            showQueueSheet = true
-                        } else {
-                            onOpenQueue()
-                        }
-                    },
-                    modifier = Modifier.size(48.dp).testTag("apple_music_queue_btn"),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.QueueMusic,
-                        contentDescription = "Open Queue",
-                        tint = Color.White.copy(alpha = 0.86f),
-                    )
-                }
             }
         }
 
@@ -781,7 +831,6 @@ fun AppleMusicNowPlayingScreen(
             onMinimize = onBack,
             isLandscape = adaptive.useSplitLandscapeLayout,
             avoidBottomConflictDp = 76.dp,
-            containerColor = Color.White.copy(alpha = 0.16f),
             tint = Color.White,
             modifier = Modifier
                 .navigationBarsPadding()
@@ -797,6 +846,22 @@ fun AppleMusicNowPlayingScreen(
                 trigger.translate(-screenBounds.left, -screenBounds.top)
             },
             onClose = onOpenLyrics,
+            backdrop = {
+                // The player's own backdrop, or the style's colour, from edge to edge.
+                val own = app.dazzit.player.ui.components.lyricsStageColor(uiState.settings.lyricsWindowStyle)
+                if (own != null) {
+                    Box(Modifier.fillMaxSize().background(own))
+                } else if (!isPerformance) {
+                    AmbientAlbumMeshBackdrop(
+                        trackUri = track?.uri,
+                        isPlaying = uiState.isPlaying,
+                        backdropStyle = uiState.settings.playerBackdropStyle,
+                        coverUrl = track?.coverUrl,
+                        fallbackKey = track?.id,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            },
         ) {
             val settings = uiState.settings
             CanvasLyricsStage(
@@ -825,6 +890,7 @@ fun AppleMusicNowPlayingScreen(
                 onAdjustLyricsOffsetMs = onAdjustLyricsOffsetMs,
                 modifier = Modifier.fillMaxSize(),
                 animateEntrance = false,
+                fillsScreen = app.dazzit.player.ui.components.lyricsStageColor(settings.lyricsWindowStyle) != null,
             )
         }
     }
@@ -867,6 +933,7 @@ internal fun DazzleArtworkBleed(
 ) {
     val safeFeather = featherFraction.coerceIn(0.24f, 0.48f)
     val safeWash = washAlpha.coerceIn(0.25f, 1.0f)
+    val videoLight = LocalVideoLight.current
     Box(modifier = modifier.fillMaxWidth()) {
         if (!isPerformance && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Box(
@@ -876,7 +943,8 @@ internal fun DazzleArtworkBleed(
                     .align(Alignment.TopCenter)
                     .graphicsLayer {
                         compositingStrategy = CompositingStrategy.Offscreen
-                        alpha = 0.88f * safeWash
+                        // A playing clip lights the background itself, so the still cover steps aside.
+                        alpha = 0.88f * safeWash * (1f - (videoLight?.strength ?: 0f))
                     }
                     .drawWithCache {
                         val bleedMask = Brush.verticalGradient(
@@ -943,6 +1011,129 @@ internal fun DazzleArtworkBleed(
                     modifier = Modifier.fillMaxSize(),
                 )
             }
+            app.dazzit.player.ui.components.ArtworkVideoLayer()
         }
+    }
+}
+
+/** The cover on its own card. It rests a little smaller while the music is paused. */
+@Composable
+private fun DazzleArtworkCard(
+    artworkUri: android.net.Uri?,
+    coverUrl: String?,
+    contentDescription: String,
+    side: androidx.compose.ui.unit.Dp,
+    raised: Boolean,
+) {
+    val motion = LocalDazzitMotion.current
+    val lift by animateFloatAsState(if (raised) 1f else 0f, motion.smoothSpringSpec(), label = "dazzleArtworkLift")
+    val shape = remember { ContinuousRoundedShape(HigRadius.group) }
+    Box(
+        modifier = Modifier
+            .size(side)
+            .graphicsLayer {
+                val scale = 0.86f + 0.14f * lift
+                scaleX = scale
+                scaleY = scale
+                shadowElevation = (8f + 20f * lift.coerceIn(0f, 1f)).dp.toPx()
+                this.shape = shape
+                clip = true
+            }
+            .background(Color.White.copy(alpha = 0.08f))
+            .testTag("dazzle_artwork_card"),
+    ) {
+        if (!coverUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = upgradeYouTubeArtworkUrl(coverUrl),
+                contentDescription = contentDescription,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            StitchTrackArtwork(uri = artworkUri, contentDescription = contentDescription, modifier = Modifier.fillMaxSize())
+        }
+        ArtworkVideoLayer()
+    }
+}
+
+/** A small glass circle that takes its light from the cover's clip. */
+@Composable
+private fun DazzleGlassButton(
+    icon: ImageVector,
+    label: String,
+    tint: Color,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(HigSpacing.minTouch)
+            .higPressable(onClick = onClick, role = Role.Button)
+            .semantics { contentDescription = label }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .playerButtonPlate(Color.White),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
+        }
+    }
+}
+
+@Composable
+private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>) {
+    val actions = LocalPlayerExtraActions.current
+    var open by remember { mutableStateOf(false) }
+    var showVersion by remember(track?.id) { mutableStateOf(false) }
+    // A blind comparison must not give the song's details away.
+    val hidden = app.dazzit.player.core.AbCompareSessionBus.maskSpoilers
+    Box {
+        DazzleGlassButton(Icons.Rounded.MoreHoriz, "More", Color.White, "dazzle_more_btn") { open = track != null }
+        HigPopoverMenu(expanded = open && track != null, onDismissRequest = { open = false }) {
+            if (track == null) return@HigPopoverMenu
+            @Composable
+            fun item(title: String, icon: ImageVector, last: Boolean = false, action: () -> Unit) = HigMenuItem(
+                title = title,
+                icon = icon,
+                showDivider = !last,
+                onClick = {
+                    open = false
+                    action()
+                },
+            )
+            if (track.artist.isNotBlank()) item("Go to artist", Icons.Outlined.Person) { actions.onOpenArtist(track.artist) }
+            if (track.album.isNotBlank()) item("Go to album", Icons.Outlined.Album) { actions.onOpenAlbum(track.album, track.artist) }
+            item("Start radio", Icons.Outlined.Radio) { actions.onStartTrackRadio(track) }
+            if (!hidden) item("Which version is this?", Icons.Outlined.Info) { showVersion = true }
+            item("Share", Icons.Outlined.Share, last = true) { actions.onShareTrack(track) }
+        }
+    }
+    if (showVersion && track != null) SongVersionSheet(track, library) { showVersion = false }
+}
+
+@Composable
+private fun DazzleTransportButton(
+    icon: ImageVector,
+    label: String,
+    glyph: androidx.compose.ui.unit.Dp,
+    ink: Color,
+    tag: String,
+    modifier: Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .size(72.dp)
+            .higPressable(onClick = onClick, role = Role.Button, pressedScale = 0.86f)
+            .semantics { contentDescription = label }
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(icon, contentDescription = null, tint = ink, modifier = Modifier.size(glyph))
     }
 }

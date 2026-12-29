@@ -5,7 +5,6 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.AudioQualityTier
 import app.dazzit.player.core.BackupBundleCodec
 import app.dazzit.player.core.BackupSection
-import app.dazzit.player.core.BackupSettingsSnapshot
 import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.QualityUpgradeCoordinator
 import app.dazzit.player.core.SmartLyricLanguage
@@ -32,6 +31,7 @@ class SmartLyricQualityAndSettingsTest {
 
     @Test
     fun smartLyricCatalogDeduplicatesAndManagesSileroVad() {
+        assertFalse(SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE)
         assertTrue(SmartLyricSyncCatalog.resolveRequiredModelIds(emptySet()).isEmpty())
         val required = SmartLyricSyncCatalog.resolveRequiredModelIds(
             setOf(
@@ -42,6 +42,24 @@ class SmartLyricQualityAndSettingsTest {
         )
         assertEquals(3, required.size)
         assertTrue(SmartLyricSyncCatalog.SILERO_VAD_MODEL_ID in required)
+    }
+
+    @Test
+    fun smartLyricHonestStatusAndNoteOnlyDetection() {
+        assertEquals("Downloaded" to false, SmartLyricSyncCatalog.downloadStatusText(null, "abc123"))
+        assertEquals("Downloaded" to false, SmartLyricSyncCatalog.downloadStatusText("  ", "abc123"))
+        assertEquals("Downloaded" to false, SmartLyricSyncCatalog.downloadStatusText("deadbeef", "abc123"))
+        assertEquals(
+            "Ready (SHA-256 verified)" to true,
+            SmartLyricSyncCatalog.downloadStatusText("ABC123", "abc123"),
+        )
+        assertTrue(
+            SmartLyricSyncCatalog.isNoteOnlyLrc(
+                "[by:DazzIt-AutoLyrics-v1]\n[re:DazzIt Auto-Lyrics (ggml-tiny-q5_1)]\n[00:01.00]♪\n[00:05.00]♪",
+            ),
+        )
+        assertFalse(SmartLyricSyncCatalog.isNoteOnlyLrc("[00:01.00]Midnight echo ♪"))
+        assertFalse(SmartLyricSyncCatalog.isNoteOnlyLrc(null))
     }
 
     @Test
@@ -166,19 +184,10 @@ class SmartLyricQualityAndSettingsTest {
 
     @Test
     fun backupBundleCodecAndSettingsEnumsMatchRequirements() {
-        val raw = BackupBundleCodec.encode(
-            selectedSections = setOf(BackupSection.SETTINGS, BackupSection.THEMES),
-            appVersion = "1.0.0",
-            settings = BackupSettingsSnapshot(deepPerformanceMode = true),
-            themes = null,
-        )
+        val raw = """{"schemaVersion":1,"settings":{"deepPerformanceMode":true},"themes":null}"""
         val decoded = BackupBundleCodec.decode(raw).getOrThrow()
-        val summary = BackupBundleCodec.summarizeRestore(
-            bundle = decoded,
-            requested = setOf(BackupSection.SETTINGS, BackupSection.PLAYLISTS),
-        )
-        assertEquals(listOf(BackupSection.SETTINGS), summary.restoredSections)
-        assertEquals(listOf(BackupSection.PLAYLISTS), summary.skippedSections)
+        assertTrue(decoded.settings?.deepPerformanceMode == true)
+        assertEquals(setOf(BackupSection.SETTINGS), BackupBundleCodec.availableSections(decoded))
 
         // Verify swapped Settings tab order & 30 Hz FPS toggle & non-default Pidazz It! swipebar option
         assertEquals(SettingsCategory.LIBRARY_UI, SettingsCategory.entries[1])

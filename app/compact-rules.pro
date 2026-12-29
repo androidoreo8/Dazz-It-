@@ -35,3 +35,6 @@
 # The platform invokes these methods through framework media callbacks.
 -keep class * extends android.media.session.MediaSession$Callback { *; }
 -keep class * implements app.dazzit.player.hardware.PlaybackSessionTransport { *; }
+
+# ONNX Runtime: native code looks up these classes and constructors by name.
+-keep class ai.onnxruntime.** { *; }

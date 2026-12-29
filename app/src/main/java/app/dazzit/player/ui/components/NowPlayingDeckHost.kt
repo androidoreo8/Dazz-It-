@@ -43,12 +43,16 @@ fun NowPlayingDeckHost(
         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
     }
 
+    // Emptying the queue waits for the unlock.
+    val clearUpNext: () -> Unit = app.dazzit.player.ui.hig.LocalUnlockFirst.current ?: vm::clearUpNext
     val style = uiState.settings.playerUiStyle
-    val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD
+    val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD &&
+        app.dazzit.player.ui.hig.LocalUnlockFirst.current == null
     androidx.compose.runtime.CompositionLocalProvider(
         app.dazzit.player.ui.screens.LocalToggleStopAfterTrack provides vm::toggleStopAfterTrack,
         app.dazzit.player.ui.screens.LocalSortQueueByHarmony provides vm::sortUpNextByAutomixHarmony,
         app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs provides uiState.activeTrackLyricsOffsetMs,
+        LocalArtworkVideo provides PlayingArtworkVideo(uiState.artworkVideoUrl, uiState.isPlaying && !uiState.showLyrics),
     ) {
     FreeformDeckEditHost(
         styleKey = style.name,
@@ -96,7 +100,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
@@ -140,7 +144,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
@@ -186,7 +190,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
@@ -210,7 +214,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onMoveUpNext = vm::moveUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleQueueAutoContinue = vm::setQueueAutoContinueEnabled,
             onSheetDragDelta = onSheetDragDelta,
             onSheetDragEnd = onSheetDragEnd,
@@ -256,7 +260,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
@@ -300,7 +304,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
@@ -342,7 +346,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
@@ -389,7 +393,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,
@@ -434,7 +438,7 @@ fun NowPlayingDeckHost(
             onPlayFromUpNext = vm::playFromUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
             onMoveUpNext = vm::moveUpNext,
-            onClearUpNext = vm::clearUpNext,
+            onClearUpNext = clearUpNext,
             onToggleLikeTrack = vm::toggleLikeTrack,
             onAddTrackToPlaylist = vm::addTrackToPlaylist,
             onCreatePlaylist = vm::createPlaylist,

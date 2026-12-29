@@ -14,6 +14,7 @@ import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.Uac2VolumeRange
 import app.dazzit.player.core.UsbDacInfo
+import app.dazzit.player.core.dsp.CrossfeedLevel
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.smart.SmartPlaylist
@@ -105,6 +106,8 @@ data class DazzitUiState(
     val transientStatus: String? = null,
     val eqEnabled: Boolean = false,
     val eqPreset: PeqPreset = PeqEngine.flatDefault(),
+    /** Heard instead of the saved EQ and effects while a listening test runs. Never saved. */
+    val eqAudition: PeqPreset? = null,
     val eqError: String? = null,
     val earmagination: EarmaginationState = EarmaginationState(),
     val settings: UserSettings = UserSettings(),
@@ -183,6 +186,8 @@ data class DazzitUiState(
     val mechanicalGateKind: MechanicalGateKind = MechanicalGateKind.NONE,
     val isMechanicalGatePending: Boolean = false,
     val activeSpotifyCanvasUrl: String? = null,
+    /** A silent clip shown in place of the cover, or null to show the cover. */
+    val artworkVideoUrl: String? = null,
     val spotifyPlaylists: List<SpotifySyncedPlaylist> = emptyList(),
     val sleepTimerRemainingMinutes: Int? = null,
     val moduleSecurity: ModuleSecuritySnapshot = ModuleSecuritySnapshot(),
@@ -218,21 +223,31 @@ data class DazzitUiState(
                 .orEmpty()
         }
 
-    fun dspExtras(): DspToneAndGraphicState = dspExtras(settings)
+    fun dspExtras(): DspToneAndGraphicState =
+        dspExtras(if (eqAudition != null) settings.withoutEffects() else settings)
 
-    internal fun dspExtras(settings: UserSettings): DspToneAndGraphicState = DspToneAndGraphicState(
-        graphicEqEnabled = settings.graphicEqEnabled,
-        graphicEqBandsDb = settings.graphicEqBandsDb,
-        toneEnabled = settings.toneEnabled,
-        bassDb = settings.bassDb,
-        trebleDb = settings.trebleDb,
-        ditherMode = settings.ditherMode,
-        ditherSettings = settings.ditherSettings,
-        tuning432 = settings.tuning432,
-        tubeAmp = settings.tubeAmp,
-        r2rDac = settings.r2rDac,
-        replayGain = settings.replayGainProfile(),
-    )
+    internal fun dspExtras(saved: UserSettings): DspToneAndGraphicState {
+        val settings = saved.audible()
+        return DspToneAndGraphicState(
+            graphicEqEnabled = settings.graphicEqEnabled,
+            graphicEqBandsDb = settings.graphicEqBandsDb,
+            toneEnabled = settings.toneEnabled,
+            bassDb = settings.bassDb,
+            trebleDb = settings.trebleDb,
+            ditherMode = settings.ditherMode,
+            ditherSettings = settings.ditherSettings,
+            tuning432 = settings.tuning432,
+            tubeAmp = settings.tubeAmp,
+            r2rDac = settings.r2rDac,
+            replayGain = settings.replayGainProfile(),
+            crossfeed = crossfeedFor(settings),
+            impulseActive = settings.impulseEnabled && settings.impulseName.isNotEmpty(),
+        )
+    }
+
+    /** Speakers already mix left and right in the room, so crossfeed waits for headphones. */
+    private fun crossfeedFor(settings: UserSettings): CrossfeedLevel =
+        if (activeOutputDeviceType == OutputDeviceType.SPEAKER) CrossfeedLevel.OFF else settings.crossfeed
 }
 
 enum class MechanicalGateKind {

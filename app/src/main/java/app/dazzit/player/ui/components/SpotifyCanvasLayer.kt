@@ -25,18 +25,42 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import app.dazzit.player.hardware.ArtworkVideo
 import app.dazzit.player.stream.spotify.SpotifyClient
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import kotlinx.coroutines.awaitCancellation
 
 private fun isAllowedCanvasVideoSource(url: String): Boolean {
     val trimmed = url.trim()
     if (trimmed.isEmpty()) return false
     val isLocal = trimmed.startsWith("content://", ignoreCase = true) ||
         trimmed.startsWith("file://", ignoreCase = true)
-    val isYoutubeFallback = trimmed.startsWith("https://", ignoreCase = true) &&
-        (trimmed.contains(".googlevideo.com/", ignoreCase = true) ||
-            trimmed.contains("youtube.com/", ignoreCase = true))
-    return isLocal || isYoutubeFallback || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
+    val isYoutubeFallback = runCatching {
+        val parsed = java.net.URL(trimmed)
+        parsed.protocol == "https" && parsed.host.endsWith(".googlevideo.com")
+    }.getOrDefault(false)
+    return isLocal || isYoutubeFallback || ArtworkVideo.isAppleClip(trimmed) || SpotifyClient.isAllowedSpotifyCanvasUrl(trimmed)
+}
+
+/** The clip for the song that is playing. Players draw it over their own cover. */
+data class PlayingArtworkVideo(val url: String? = null, val isPlaying: Boolean = false)
+
+val LocalArtworkVideo = androidx.compose.runtime.compositionLocalOf { PlayingArtworkVideo() }
+
+/** Covers the artwork underneath with its clip. Draws nothing until the first frame is ready. */
+@Composable
+fun ArtworkVideoLayer(modifier: Modifier = Modifier) {
+    val video = LocalArtworkVideo.current
+    SpotifyCanvasBackdrop(
+        canvasUrl = video.url,
+        isPlaying = video.isPlaying,
+        opacity = 1f,
+        enabled = video.url != null,
+        modifier = modifier.testTag("artwork_video"),
+    )
 }
 
 /**
@@ -77,6 +101,8 @@ private fun CanvasVideo(validUrl: String, isPlaying: Boolean, opacity: Float, fa
     var phase by remember { mutableStateOf(CanvasPhase.PREPARING) }
     val isPrepared = phase != CanvasPhase.PREPARING
     var activeSurface by remember { mutableStateOf<Surface?>(null) }
+    var texture by remember { mutableStateOf<TextureView?>(null) }
+    CastVideoLight(texture, visible = phase == CanvasPhase.VISIBLE, isPlaying = isPlaying)
 
     val animatedAlpha by animateFloatAsState(
         targetValue = phase.targetAlpha(opacity),
@@ -84,14 +110,17 @@ private fun CanvasVideo(validUrl: String, isPlaying: Boolean, opacity: Float, fa
         label = "spotifyCanvasFade",
     )
 
-    LaunchedEffect(mediaPlayer, isPrepared, isPlaying) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(mediaPlayer, isPrepared, isPlaying, lifecycle) {
         val mp = mediaPlayer ?: return@LaunchedEffect
-        if (!isPrepared) return@LaunchedEffect
-        runCatching {
-            if (isPlaying) {
-                if (!mp.isPlaying) mp.start()
-            } else {
-                if (mp.isPlaying) mp.pause()
+        if (!isPrepared || !isPlaying) return@LaunchedEffect
+        // The song plays on with the screen off. The clip must not.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                runCatching { mp.start() }
+                awaitCancellation()
+            } finally {
+                runCatching { mp.pause() }
             }
         }
     }
@@ -140,6 +169,7 @@ private fun CanvasVideo(validUrl: String, isPlaying: Boolean, opacity: Float, fa
                         override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
                             val surface = Surface(st)
                             activeSurface = surface
+                            texture = tv
                             runCatching {
                                 val mp = MediaPlayer()
                                 mediaPlayer = mp

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material.icons.outlined.DeleteSweep
@@ -240,11 +241,11 @@ internal fun StorageAndDownloadsSettingsCard(
             // Individual Download Bundle Toggles (all default ON)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "Stream Download Bundle (Max Quality)",
+                    text = if (settings.preferCdQuality) "Downloads (CD Quality)" else "Downloads (Max Quality)",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 )
                 Text(
-                    text = "Negotiates highest quality from enabled Web Modules & YouTube Music",
+                    text = "Uses your web modules and YouTube Music",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -271,6 +272,26 @@ internal fun StorageAndDownloadsSettingsCard(
                     checked = settings.downloadIncludeLyrics,
                     tag = "settings_dl_include_lyrics_toggle",
                     onCheckedChange = vm::setDownloadIncludeLyrics,
+                )
+                DownloadBundleToggleRow(
+                    icon = Icons.Outlined.FolderOpen,
+                    title = "Album & Playlist Folders",
+                    subtitle = if (settings.storageVisibilityMode == app.dazzit.player.data.StorageVisibilityMode.PUBLIC_STORAGE) {
+                        "Adds a playlist file other players can open"
+                    } else {
+                        "Works when downloads are shown in storage"
+                    },
+                    checked = settings.downloadFolders,
+                    tag = "settings_dl_folders_toggle",
+                    onCheckedChange = vm::setDownloadFolders,
+                )
+                DownloadBundleToggleRow(
+                    icon = Icons.Outlined.Album,
+                    title = "Prefer CD Quality",
+                    subtitle = "Picks CD over Hi-Res to save data and space",
+                    checked = settings.preferCdQuality,
+                    tag = "settings_dl_prefer_cd_toggle",
+                    onCheckedChange = vm::setPreferCdQuality,
                 )
             }
 
@@ -483,7 +504,7 @@ internal fun YoutubeMusicPlaylistSyncCard(
                         text = if (isSignedIn) {
                             "Signed in as ${vm.musicLogin.accountName ?: "YouTube Music"}"
                         } else {
-                            "Sign into YouTube Music on Home to import & export playlists"
+                            "Sign in on Home to sync playlists"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -574,7 +595,7 @@ internal fun YoutubeMusicPlaylistSyncCard(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        text = "Automatically import & export YouTube Music playlists on launch (default off)",
+                        text = "Sync YouTube Music playlists on launch",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -719,7 +740,7 @@ internal fun SpotifyPlaylistSyncCard(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        text = "Automatically import Spotify playlists on launch (default off)",
+                        text = "Import Spotify playlists on launch",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

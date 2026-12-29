@@ -2,7 +2,6 @@ package app.dazzit.player.core
 
 import android.content.Context
 import android.provider.OpenableColumns
-import app.dazzit.player.data.UserSettings
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import java.util.Locale
@@ -577,7 +576,7 @@ object AudioAnalysisEngine {
                 details = listOf("Start playback to inspect bit-depth dynamic floor, Nyquist ceiling, and headroom."),
             )
         }
-        val settings: UserSettings = uiState.settings
+        val eqOn = uiState.eqEnabled && !uiState.settings.pureMode
         val bits = if (track.codec.isDsd()) 24 else track.format.bitDepth.coerceIn(8, 32)
         val dynamicFloor = -(6.02f * bits + 1.76f)
         val nyquistKhz = if (track.codec.isDsd()) {
@@ -587,7 +586,7 @@ object AudioAnalysisEngine {
         }
 
         val dspExtras = uiState.dspExtras()
-        val peqBoost = if (uiState.eqEnabled) {
+        val peqBoost = if (eqOn) {
             (uiState.eqPreset.bands.filter { it.enabled && it.gainDb > 0f }.maxOfOrNull { it.gainDb } ?: 0f) + uiState.eqPreset.preampDb
         } else 0f
         val graphicBoost = if (dspExtras.graphicEqEnabled) {
@@ -597,7 +596,7 @@ object AudioAnalysisEngine {
             max(dspExtras.bassDb.coerceAtLeast(0f), dspExtras.trebleDb.coerceAtLeast(0f))
         } else 0f
         val combinedPositiveGain = max(0f, peqBoost) + graphicBoost + toneBoost
-        val preGainAllowance = if (uiState.eqEnabled && uiState.eqPreset.preampDb < 0f) abs(uiState.eqPreset.preampDb) else 0f
+        val preGainAllowance = if (eqOn && uiState.eqPreset.preampDb < 0f) abs(uiState.eqPreset.preampDb) else 0f
         val headroom = preGainAllowance - combinedPositiveGain
 
         val clippingRisk = when {
@@ -629,7 +628,7 @@ object AudioAnalysisEngine {
         val details = listOf(
             "Quantization Floor: ${String.format(Locale.US, "%.1f", dynamicFloor)} dBFS (${bits}-bit)",
             "Nyquist Ceiling: ${String.format(Locale.US, "%.2f", nyquistKhz)} kHz · $bandwidthProfile",
-            "DSP Headroom: $clippingRisk (Dither: ${settings.ditherMode.name})",
+            "DSP Headroom: $clippingRisk (Dither: ${dspExtras.ditherMode.name})",
             "Stream Stability: ${uiState.streamBufferMs} ms buffer · ${uiState.streamUnderruns} underruns",
         )
 

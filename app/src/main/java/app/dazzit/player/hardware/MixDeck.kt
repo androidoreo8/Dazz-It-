@@ -11,6 +11,16 @@ import uniffi.dazzit_core.AutoMixPhase
 import uniffi.dazzit_core.MixEnvelope
 import uniffi.dazzit_core.MixTransition
 
+/** Lets go of a deck's filter over the last tenth of a blend, so the untouched song doesn't jump in. */
+internal fun releaseDeckFilter(filtered: FloatArray, dry: FloatArray, channels: Int, from: Float, to: Float) {
+    val frames = filtered.size / channels.coerceAtLeast(1)
+    for (i in filtered.indices) {
+        val progress = from + (to - from) * (i / channels) / (frames - 1).coerceAtLeast(1)
+        val wet = ((1f - progress) * 10f).coerceIn(0f, 1f)
+        filtered[i] = dry[i] + (filtered[i] - dry[i]) * wet
+    }
+}
+
 /** The producer publishes this only after MediaCodec confirms its actual format. */
 internal class MixDeck(
     val sourceRate: Int,

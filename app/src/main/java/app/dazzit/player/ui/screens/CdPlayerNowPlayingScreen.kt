@@ -956,13 +956,14 @@ fun CdPlayerNowPlayingScreen(
                                             ?: break
 
                                         if (!change.pressed) {
+                                            val taken = change.isConsumed
                                             change.consume()
                                             isDiscHeld = false
                                             isDiscDragging = false
-                                            if (!moved) {
+                                            if (!moved && !taken) {
                                                 // Match HTML spec: tapping exposed CD while lid is open seats disc & closes lid (paused)
                                                 closeLid(resumeAfter = false)
-                                            } else if (abs(dxTotal) > swipeSwapThresholdPx) {
+                                            } else if (!taken && abs(dxTotal) > swipeSwapThresholdPx) {
                                                 discTargetTxPx = 0f
                                                 swapCdDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
                                             } else {
@@ -1120,13 +1121,12 @@ fun CdPlayerNowPlayingScreen(
                                                         ?: break
 
                                                     if (!change.pressed) {
+                                                        val taken = change.isConsumed
                                                         change.consume()
                                                         val wasDragging = isLidDragging
                                                         isLidDragging = false
-                                                        if (!moved) {
-                                                            if (latestIsPlaying) {
-                                                                togglePlaybackWithDiscman()
-                                                            } else {
+                                                        if (!moved && !taken) {
+                                                            if (!latestIsPlaying) {
                                                                 emitPlayerSfx(PlayerUiSfx.CD_KEY_OPEN)
                                                                 openLid()
                                                             }
@@ -1728,6 +1728,7 @@ internal fun CdHoldKey(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (!latestEnabled) return@awaitEachGesture
                     down.consume()
+                    var taken = true
                     var holdActivated = false
                     val holdJob = keyScope.launch {
                         delay(220L)
@@ -1741,6 +1742,7 @@ internal fun CdHoldKey(
                                 ?: event.changes.firstOrNull()
                                 ?: break
                             if (!change.pressed) {
+                                taken = change.isConsumed
                                 change.consume()
                                 break
                             }
@@ -1749,7 +1751,7 @@ internal fun CdHoldKey(
                         holdJob.cancel()
                         if (holdActivated) {
                             latestEnd()
-                        } else {
+                        } else if (!taken) {
                             latestShortTap?.invoke()
                         }
                     }

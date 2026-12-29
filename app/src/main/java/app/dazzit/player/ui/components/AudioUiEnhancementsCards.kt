@@ -60,14 +60,14 @@ fun AudioPathStatusAndControlsCard(
     val isAndroid14BitPerfect = !isDirectUsbActive && tierABitPerfectEnabled && Build.VERSION.SDK_INT >= 34
     val isDapDirectActive = !isDirectUsbActive && !isAndroid14BitPerfect && dapDirectEnabled
     val pathTitle = when {
-        isDirectUsbActive -> "Direct USB Exclusive (UAC)"
-        isAndroid14BitPerfect -> "Android 14+ Bit-Perfect Mixer"
+        isDirectUsbActive -> "Direct USB"
+        isAndroid14BitPerfect -> "Android 14+ unmixed output"
         isDapDirectActive -> "DAP Internal Direct Output"
         else -> "Shared Android Mixer"
     }
     val pathDetail = when {
-        isDirectUsbActive -> "Bypasses Android mixer directly to connected USB DAC."
-        isAndroid14BitPerfect -> "Requests OS bit-perfect mixer attributes (API 34+)."
+        isDirectUsbActive -> "Sends audio straight to the USB DAC, past Android's mixer."
+        isAndroid14BitPerfect -> "Asks Android not to mix. The player shows what was confirmed."
         isDapDirectActive -> "Routes to internal wired output for vendor SRC-free DAP paths."
         else -> "Standard Android audio path (resampling/mixing may occur)."
     }
@@ -82,7 +82,7 @@ fun AudioPathStatusAndControlsCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "ACTIVE PATH · $pathTitle",
+            text = "SELECTED PATH · $pathTitle",
             style = MonoSmStyle,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -93,7 +93,7 @@ fun AudioPathStatusAndControlsCard(
         )
         if (playAlongsideOtherApps && (isDirectUsbActive || isAndroid14BitPerfect)) {
             Text(
-                text = "Play Alongside Other Apps does not apply while Bit-Perfect / Direct USB is active.",
+                text = "Play Alongside Other Apps does not apply to this path.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,
             )

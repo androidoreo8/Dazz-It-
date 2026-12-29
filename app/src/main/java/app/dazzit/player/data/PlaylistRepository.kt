@@ -81,8 +81,9 @@ class PlaylistRepository(private val context: Context) {
                     }
                     tmp.delete()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 runCatching { tmp.delete() }
+                throw e
             }
         }
     }

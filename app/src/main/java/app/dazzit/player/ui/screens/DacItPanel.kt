@@ -25,6 +25,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.stream.Bpa1UsbHost
 import app.dazzit.player.stream.dacit.*
 import app.dazzit.player.ui.DazzitUiState
@@ -67,24 +70,29 @@ internal fun DacItPanel(
     }
     val status = state.dacItStatus
     val busy = status != null || state.sendingTrack != null
-    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy, lifecycle) {
         if (busy || !sending || pairedMode || !options.network) return@LaunchedEffect
-        while (isActive) {
-            peers = withContext(Dispatchers.IO) {
-                runCatching {
-                    if (quick) QuickLan.search().entries.associate { it.key.hostAddress.orEmpty() to it.value.first }
-                    else DacItPlatform.discover()
-                }.getOrDefault(emptyMap())
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                peers = withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (quick) QuickLan.search().entries.associate { it.key.hostAddress.orEmpty() to it.value.first }
+                        else DacItPlatform.discover()
+                    }.getOrDefault(emptyMap())
+                }
+                delay(2200)
             }
-            delay(2200)
         }
     }
     fun paired() {
         peers = runCatching { DacItPlatform.paired(context) }.getOrDefault(emptyMap())
         hint = if (peers.isEmpty()) "Pair a device in Android settings." else ""
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        if (it && link == DacLink.BLUETOOTH) paired()
+    var bluetoothDenied by remember(link) { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        bluetoothDenied = !granted && link == DacLink.BLUETOOTH
+        if (granted && link == DacLink.BLUETOOTH) paired()
     }
     fun startSend(config: DacItOptions) {
         val track = state.activeTrack
@@ -223,9 +231,33 @@ internal fun DacItPanel(
                 if (!pairedMode && link == DacLink.BLUETOOTH) {
                     TextButton(onClick = {
                         val name = "android.permission.BLUETOOTH_CONNECT"
-                        if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(name) != PackageManager.PERMISSION_GRANTED)
-                            permission.launch(name) else paired()
+                        if (Build.VERSION.SDK_INT >= 31 && context.checkSelfPermission(name) != PackageManager.PERMISSION_GRANTED) {
+                            permission.launch(name)
+                        } else {
+                            bluetoothDenied = false
+                            paired()
+                        }
                     }) { Text("Paired devices") }
+                    if (bluetoothDenied) {
+                        Text(
+                            "Allow Nearby devices in Settings to see paired Bluetooth devices.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = "Open Settings",
+                            onClick = {
+                                context.startActivity(
+                                    Intent(
+                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        android.net.Uri.parse("package:${context.packageName}"),
+                                    ),
+                                )
+                            },
+                            style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                            size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                        )
+                    }
                     peers.forEach { (ip, name) ->
                         FilterChip(selected = address == ip, onClick = { address = ip }, label = { Text(name) })
                     }

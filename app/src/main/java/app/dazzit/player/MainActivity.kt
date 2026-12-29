@@ -583,6 +583,22 @@ class MainActivity : ComponentActivity() {
                 navigateTopLevel(PrimaryNavTab.LIBRARY)
             }
 
+            // The start page the person chose. Skipped when a widget asked for something else.
+            var startPlaceOpened by rememberSaveable { mutableStateOf(savedInstanceState != null) }
+            LaunchedEffect(uiState.isStartupReady) {
+                if (!uiState.isStartupReady || startPlaceOpened) return@LaunchedEffect
+                startPlaceOpened = true
+                val place = uiState.settings.startPlace
+                if (uiState.settings.startupPageMode == app.dazzit.player.data.StartupPageMode.LIBRARY_PLACE &&
+                    place != null && widgetDestination.value == null
+                ) {
+                    LibraryCategory.entries.firstOrNull { it.name == place.category }?.let {
+                        app.dazzit.player.ui.screens.LibraryOpenRequest.place.value =
+                            app.dazzit.player.ui.screens.LibraryPlace(it, place.itemId)
+                    }
+                }
+            }
+
             // A widget button that names a place in the app.
             LaunchedEffect(widgetDestination.value) {
                 val destination = widgetDestination.value ?: return@LaunchedEffect
@@ -661,28 +677,7 @@ class MainActivity : ComponentActivity() {
                 onUiSoundTick = vm::playUiNavigationTick,
                 onPlayerUiSfx = vm::playPlayerUiSfx,
             ) {
-                CompositionLocalProvider(
-                    app.dazzit.player.ui.components.LocalLyricTranslation provides
-                        app.dazzit.player.ui.components.rememberLyricTranslation(
-                            uiState.activeLyrics,
-                            uiState.settings.translateLyrics && (uiState.showLyrics || uiState.settings.showBottomLyricsCaption),
-                            uiState.settings.lyricLanguage,
-                        ),
-                    app.dazzit.player.ui.screens.LocalAudioTools provides vm,
-                    app.dazzit.player.sound.LocalInterfaceSound provides remember(vm) { vm::playInterfaceSound },
-                    app.dazzit.player.ui.components.LocalDeepPerformanceMode provides uiState.settings.deepPerformanceMode,
-                    app.dazzit.player.ui.hig.LocalSurfaceFinish provides uiState.settings.surfaceFinish,
-                    app.dazzit.player.ui.hig.LocalWoodFinish provides app.dazzit.player.data.WoodFinishConfig(
-                        species = uiState.settings.woodSpecies,
-                        grain = uiState.settings.woodGrain,
-                        tint = uiState.settings.woodTint,
-                    ),
-                    app.dazzit.player.ui.hig.LocalLiquidGlassEnabled provides uiState.settings.liquidGlassEnabled,
-                    app.dazzit.player.ui.hig.LocalGlassTransparency provides uiState.settings.glassTransparency,
-                    app.dazzit.player.ui.hig.LocalCardTransparency provides uiState.settings.cardTransparency,
-                    app.dazzit.player.ui.components.LocalQualityUpgradeStatus provides uiState.qualityUpgradeStatus,
-                    app.dazzit.player.ui.components.LocalPidazzItTrigger provides vm::triggerPidazzIt,
-                ) {
+                app.dazzit.player.ui.components.ProvidePlayerSurroundings(uiState, vm) {
                 app.dazzit.player.ui.screens.TrackRecoverySheets(vm)
                 if (showDapApps.value) DapApps { showDapApps.value = false }
                 if (uiState.nativePrompt) {
@@ -728,7 +723,8 @@ class MainActivity : ComponentActivity() {
                 var launchPendingUpdate by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
                 var launchCheckRanForSlug by remember { mutableStateOf<String?>(null) }
                 // Runs on app startup exactly like tapping "Check for Updates" in Settings.
-                LaunchedEffect(uiState.settings.githubUpdaterRepoSlug) {
+                LaunchedEffect(uiState.settings.githubUpdaterRepoSlug, uiState.isStartupReady, uiState.localOnly) {
+                    if (!uiState.isStartupReady || uiState.localOnly) return@LaunchedEffect
                     val slug = uiState.settings.githubUpdaterRepoSlug.ifBlank { "androidoreo8/Dazz-It-" }
                     if (launchCheckRanForSlug == slug) return@LaunchedEffect
                     launchCheckRanForSlug = slug
@@ -745,7 +741,7 @@ class MainActivity : ComponentActivity() {
                             "DazzItUpdater",
                             "Startup check: cur=${BuildConfig.VERSION_NAME} latest=${checked.latestVersion} avail=${checked.updateAvailable} ch=${channel.id}",
                         )
-                        if (checked.updateAvailable) {
+                        if (checked.updateAvailable && !checked.suppressedByPreference) {
                             launchPendingUpdate = checked
                         }
                     }.onFailure { err ->
@@ -774,6 +770,7 @@ class MainActivity : ComponentActivity() {
                                             context = shellContext,
                                             apkUrl = url,
                                             versionTag = rel.latestVersion,
+                                            sha256 = rel.apkSha256,
                                             onProgress = { pct ->
                                                 dlProgress = pct
                                                 dlStatus = "$pct% downloaded"
@@ -1435,7 +1432,6 @@ class MainActivity : ComponentActivity() {
                                 onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
                                 onResetCoverFlowConfig = vm::resetCoverFlowConfig,
                                 onSetLibraryUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
-                                onSetInterfaceSoundsEnabled = vm::setInterfaceSoundsEnabled,
                                 onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
                                 onSetUiSoundPreset = vm::setUiSoundPreset,
                                 onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
@@ -2276,6 +2272,7 @@ private fun renderSettingsScreen(
         onSetShowBottomLyricsCaption = vm::setShowBottomLyricsCaption,
         onSetLyricsCanvasBackdrop = vm::setLyricsCanvasBackdrop,
         onSetTrackArtworkVideoEnabled = vm::setTrackArtworkVideoEnabled,
+        onSetArtworkVideoNetworks = vm::setArtworkVideoNetworks,
         onSetPlayAlongsideOtherApps = vm::setPlayAlongsideOtherApps,
         onSetStreamQualityWifi = vm::setStreamQualityWifi,
         onSetStreamQualityCellular = vm::setStreamQualityCellular,
@@ -2371,8 +2368,7 @@ private fun renderSettingsScreen(
         onSetGithubUpdaterRepoSlug = vm::setGithubUpdaterRepoSlug,
         onNeverRemindUpdate = vm::neverRemindUpdateVersion,
         onSnoozeUpdateLater = { vm.snoozeUpdateLater(24L) },
-        onBuildBackupJson = vm::buildBackupJson,
-        onApplyBackupJson = vm::applyBackupJson,
+        backups = vm.backups,
         onImportThemePackJson = { raw ->
             val pack = app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(raw).getOrNull()
             if (pack != null) {

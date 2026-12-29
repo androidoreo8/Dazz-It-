@@ -9,6 +9,7 @@ import app.dazzit.player.data.CustomLyricProvider
 import app.dazzit.player.data.LyricsProvidersConfig
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -108,6 +109,8 @@ private data class CachedLyricsEntry(
     val sourceLabel: String,
     val tier: Int,
     val matchExplanation: LyricsMatchExplanation? = null,
+    /** When word timing was last looked for, so a song without it is not searched on every play. */
+    val wordCheckedAtMs: Long = 0L,
 )
 
 object LyricsResolver {
@@ -120,13 +123,18 @@ object LyricsResolver {
     private val TTML_P_REGEX = Regex("<p\\b([^>]*)>(.*?)</p>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
     private val XML_TAG_REGEX = Regex("<[^>]+>")
     private val YRC_LINE_REGEX = Regex("^\\[(\\d+),(\\d+)](.+)$")
-    private val YRC_WORD_REGEX = Regex("\\((\\d+),(\\d+),\\d+\\)([^\\(]*)")
+    private val YRC_WORD_REGEX = Regex("\\((\\d+),(\\d+),\\d+\\)((?:(?!\\(\\d+,\\d+,\\d+\\)).)*)")
+    private val TTML_PIECE_REGEX = Regex("<!--.*?-->|<(/?)([\\w:.-]+)([^>]*)>|([^<]+)", RegexOption.DOT_MATCHES_ALL)
+    private val TTML_ROLE_REGEX = Regex("role=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
 
     private val RelaxedJson = Json { ignoreUnknownKeys = true }
 
     private const val TIER_WORD_SYNCED = 3
     private const val TIER_LINE_SYNCED = 2
     private const val TIER_PLAIN = 1
+
+    private const val WORD_RECHECK_MS = 7L * 24 * 60 * 60 * 1000
+    private const val MAX_WORD_OFFSET_MS = 1_200L
 
     fun parseLyricsText(rawText: String, sourceLabel: String): TrackLyrics? {
         val cleaned = rawText.replace("\r\n", "\n").replace('\r', '\n').trim('\uFEFF', '\u0000', ' ', '\n')
@@ -350,14 +358,13 @@ object LyricsResolver {
             val endStr = endAttrRegex.find(attrs)?.groupValues?.getOrNull(1)
             val startMs = beginStr?.let { parseTtmlTimestamp(it) }
             val endMs = endStr?.let { parseTtmlTimestamp(it) }
-            val text = XML_TAG_REGEX.replace(m.groupValues[2], " ")
-                .replace("&amp;", "&")
-                .replace("&quot;", "\"")
-                .replace("&#39;", "'")
-                .replace(Regex("\\s+"), " ")
-                .trim()
+            val timed = ttmlWords(m.groupValues[2]) { attributes, name ->
+                (if (name == "begin") beginAttrRegex else endAttrRegex).find(attributes)?.groupValues?.getOrNull(1)?.let(::parseTtmlTimestamp)
+            }
+            val text = timed.text
+            val words = timed.words
             if (text.isNotBlank()) {
-                parsed.add(LyricLine(timeMs = startMs, endMs = endMs, text = text))
+                parsed.add(LyricLine(timeMs = startMs ?: words.firstOrNull()?.timeMs, endMs = endMs, text = text, words = words))
             }
         }
         if (parsed.isEmpty()) return null
@@ -366,8 +373,74 @@ object LyricsResolver {
             lines = if (isSynced) parsed.sortedBy { it.timeMs ?: 0L } else parsed,
             isSynced = isSynced,
             sourceLabel = sourceLabel,
+            isWordSynced = isSynced && parsed.any { it.words.size > 1 },
         )
     }
+
+    private class TtmlLine(val text: String, val words: List<LyricWord>)
+
+    private class TtmlSpan(val startMs: Long?, val endMs: Long?, val hidden: Boolean)
+
+    /**
+     * One lyric line in reading order. Translations and romanized copies inside it are left out.
+     * Words the file gives no time for turn the word timing off, so no text goes missing.
+     */
+    private fun ttmlWords(inner: String, time: (String, String) -> Long?): TtmlLine {
+        val open = ArrayDeque<TtmlSpan>()
+        val all = StringBuilder()
+        val words = mutableListOf<LyricWord>()
+        var lead = ""
+        var complete = true
+        for (piece in TTML_PIECE_REGEX.findAll(inner)) {
+            val (closing, tag, attributes, raw) = piece.destructured
+            if (tag.isNotEmpty() && closing.isNotEmpty()) {
+                open.removeLastOrNull()
+                continue
+            }
+            if (tag.isNotEmpty() && !attributes.endsWith("/")) {
+                val outer = open.lastOrNull()
+                val role = TTML_ROLE_REGEX.find(attributes)?.groupValues?.get(1)?.lowercase(Locale.ROOT).orEmpty()
+                val start = time(attributes, "begin")
+                open.addLast(
+                    TtmlSpan(
+                        startMs = start ?: outer?.startMs,
+                        endMs = if (start != null) time(attributes, "end") else outer?.endMs,
+                        hidden = outer?.hidden == true || "translation" in role || "roman" in role,
+                    ),
+                )
+                continue
+            }
+            // A line break is a space. A comment is nothing.
+            if (tag.isEmpty() && raw.isEmpty()) continue
+            val span = open.lastOrNull()
+            if (span?.hidden == true) continue
+            val spaced = if (tag.isNotEmpty()) " " else unescapeXml(raw).replace(Regex("\\s+"), " ")
+            val text = if (all.isEmpty() || all.endsWith(' ')) spaced.trimStart() else spaced
+            if (text.isEmpty()) continue
+            all.append(text)
+            val start = span?.startMs
+            val last = words.lastOrNull()
+            when {
+                start != null && text.isNotBlank() -> {
+                    // Backing vocals can overlap the word before them. The highlight only moves forward.
+                    words += LyricWord(maxOf(start, last?.timeMs ?: start), span.endMs, lead + text)
+                    lead = ""
+                }
+                text.any { it.isLetterOrDigit() } -> complete = false
+                last != null -> words[words.lastIndex] = last.copy(text = last.text + text)
+                else -> lead += text
+            }
+        }
+        return TtmlLine(all.toString().trim(), if (complete) words else emptyList())
+    }
+
+    private fun unescapeXml(raw: String): String = raw
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
 
     private fun parseTtmlTimestamp(raw: String): Long? {
         val s = raw.trim()
@@ -379,6 +452,7 @@ object LyricsResolver {
         }
         val parts = s.split(':')
         return when (parts.size) {
+            1 -> parts[0].toDoubleOrNull()?.let { (it * 1000.0).toLong() }
             2 -> {
                 val m = parts[0].toLongOrNull() ?: return null
                 val sec = parts[1].toDoubleOrNull() ?: return null
@@ -439,12 +513,18 @@ object LyricsResolver {
             if (uri != null) {
                 findSiblingLrcText(context, uri)?.let { (ext, raw) ->
                     val isAuto = app.dazzit.player.core.SmartLyricSyncCatalog.isAutoGeneratedLrc(raw)
-                    parseLyricsText(raw, if (isAuto) "Auto-Lyrics" else ext.uppercase(Locale.US))?.let { parsed ->
-                        if (isAuto) {
-                            autoGeneratedFallback = parsed
-                        } else {
-                            if (parsed.isSynced) return@withContext parsed
-                            bestLocalPlain = parsed
+                    if (!isAuto || (
+                            app.dazzit.player.core.SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE &&
+                                !app.dazzit.player.core.SmartLyricSyncCatalog.isNoteOnlyLrc(raw)
+                            )
+                    ) {
+                        parseLyricsText(raw, if (isAuto) "Auto-Lyrics" else ext.uppercase(Locale.US))?.let { parsed ->
+                            if (isAuto) {
+                                autoGeneratedFallback = parsed
+                            } else {
+                                if (parsed.isSynced) return@withContext parsed
+                                bestLocalPlain = parsed
+                            }
                         }
                     }
                 }
@@ -489,6 +569,83 @@ object LyricsResolver {
         }
 
         bestOnlinePlain ?: autoGeneratedFallback
+    }
+
+    /**
+     * Looks for word timing after line-timed online lyrics are already on screen.
+     * The result is used only when its lines land where the current ones do.
+     */
+    suspend fun findWordTimed(
+        context: Context,
+        track: LibraryTrack,
+        current: TrackLyrics,
+        providers: LyricsProvidersConfig,
+        force: Boolean = false,
+    ): TrackLyrics? = withContext(Dispatchers.IO) {
+        if (current.isWordSynced || !current.isSynced || current.matchExplanation == null) return@withContext null
+        if (track.isReferenceTone || track.needsTagFix) return@withContext null
+        val cacheFile = cacheFileFor(context, track)
+        val entry = runCatching {
+            RelaxedJson.decodeFromString<CachedLyricsEntry>(cacheFile.readText())
+        }.getOrNull()
+        val now = System.currentTimeMillis()
+        if (!force && entry != null && now - entry.wordCheckedAtMs in 0L until WORD_RECHECK_MS) return@withContext null
+
+        val title = cleanTrackMetadata(track.title)
+        val artist = cleanTrackMetadata(track.artist)
+        val album = cleanTrackMetadata(track.album)
+        if (title.isBlank() || isUnknownOrBlankArtist(artist)) return@withContext null
+        val durationSec = (track.durationMs / 1000L).toInt().takeIf { it in 1..3600 }
+        val normalized = providers.normalized()
+        val customById = normalized.customProviders.associateBy { it.id }
+        for (providerId in resolveProviderExecutionOrder(normalized)) {
+            ensureActive()
+            val candidate = when (providerId) {
+                BuiltInLyricProviders.NETEASE -> queryNetEase(title, artist, album, durationSec)
+                BuiltInLyricProviders.KARALYR ->
+                    queryLrcLibLike("https://www.karalyr.com", "Karalyr", title, artist, album, durationSec)
+                else -> customById[providerId]?.let { queryCustomProvider(it, title, artist, album, durationSec) }
+            } ?: continue
+            if (candidate.tier < TIER_WORD_SYNCED || !linesAgree(current, candidate.parsed)) continue
+            writeCachedOnline(
+                context, track, candidate.rawText, candidate.parsed.sourceLabel, candidate.tier,
+                candidate.parsed.matchExplanation,
+            )
+            return@withContext candidate.parsed
+        }
+        if (entry != null) runCatching {
+            cacheFile.writeText(RelaxedJson.encodeToString(entry.copy(wordCheckedAtMs = now)))
+        }
+        null
+    }
+
+    /** True when enough of the same lines start at the same moments, so both describe one recording. */
+    internal fun linesAgree(reference: TrackLyrics, candidate: TrackLyrics): Boolean {
+        fun key(text: String) = text.lowercase(Locale.ROOT).filter { it.isLetterOrDigit() }
+        val theirs = candidate.lines.mapNotNull { line ->
+            val at = line.timeMs ?: return@mapNotNull null
+            key(line.text).takeIf { it.isNotEmpty() }?.let { it to at }
+        }
+        val ours = reference.lines.mapNotNull { line ->
+            val at = line.timeMs ?: return@mapNotNull null
+            key(line.text).takeIf { it.length >= 3 }?.let { it to at }
+        }
+        if (ours.isEmpty() || theirs.isEmpty()) return false
+        fun same(a: String, b: String): Boolean {
+            val short = minOf(a.length, b.length)
+            return a == b || (short >= 6 && short * 5 >= maxOf(a.length, b.length) * 3 && (a.startsWith(b) || b.startsWith(a)))
+        }
+        // In order, each of their lines counted once, so a repeated chorus can't stand in for the verses.
+        var next = 0
+        var matched = 0
+        for ((text, at) in ours) {
+            val found = (next until theirs.size).firstOrNull { i ->
+                abs(theirs[i].second - at) <= MAX_WORD_OFFSET_MS && same(theirs[i].first, text)
+            } ?: continue
+            matched++
+            next = found + 1
+        }
+        return matched >= maxOf(minOf(3, ours.size), (ours.size * 2 + 4) / 5)
     }
 
     suspend fun searchOnlineWithMetadata(
@@ -1055,7 +1212,7 @@ object LyricsResolver {
                 )
                 BuiltInLyricProviders.NETEASE -> queryNetEase(cleanTitle, cleanArtist, cleanAlbum, durationSec)
                 BuiltInLyricProviders.KARALYR -> queryLrcLibLike(
-                    "https://karalyr.com",
+                    "https://www.karalyr.com",
                     "Karalyr",
                     cleanTitle,
                     cleanArtist,

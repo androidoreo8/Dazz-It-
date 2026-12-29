@@ -992,13 +992,14 @@ fun CdTrayNowPlayingScreen(
                                                 ?: break
 
                                             if (!change.pressed) {
+                                                val taken = change.isConsumed
                                                 change.consume()
                                                 isDiscHeld = false
                                                 isDiscDragging = false
-                                                if (!moved) {
+                                                if (!moved && !taken) {
                                                     // Match HTML spec: tapping CD on extended tray retracts tray (paused)
                                                     closeTray(resumeAfter = false)
-                                                } else if (abs(dxTotal) > swipeSwapThresholdPx) {
+                                                } else if (!taken && abs(dxTotal) > swipeSwapThresholdPx) {
                                                     discTargetTxPx = 0f
                                                     swapTrayDisc(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
                                                 } else {
@@ -1136,7 +1137,7 @@ fun CdTrayNowPlayingScreen(
                 }
 
                 // Fixed Smoked-Glass Top Viewing Window (pure hardware: ONLY top-right status LED + bottom center dash!)
-                // When closed: tap toggles play/pause; horizontal swipe triggers locked-resist feedback
+                // When closed: a horizontal swipe triggers locked-resist feedback
                 Box(
                     modifier = Modifier
                         .zIndex(3f)
@@ -1162,9 +1163,6 @@ fun CdTrayNowPlayingScreen(
                                                 ?: break
                                             if (!change.pressed) {
                                                 change.consume()
-                                                if (!moved) {
-                                                    togglePlaybackWithTrayDeck()
-                                                }
                                                 break
                                             }
                                             val dx = change.position.x - down.position.x

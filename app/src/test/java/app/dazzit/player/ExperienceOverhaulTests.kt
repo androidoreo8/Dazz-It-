@@ -1310,6 +1310,19 @@ class ExperienceOverhaulTests {
             out.add(cur)
             queue.addAll(cur.children)
         }
+        // Setting groups open on a sheet, which has a window of its own.
+        org.robolectric.shadows.ShadowDialog.getShownDialogs().filter { it.isShowing }.forEach { dialog ->
+            fun visit(view: android.view.View) {
+                if (view is ViewRootForTest) queue.add(view.semanticsOwner.unmergedRootSemanticsNode)
+                if (view is android.view.ViewGroup) for (i in 0 until view.childCount) visit(view.getChildAt(i))
+            }
+            dialog.window?.decorView?.let(::visit)
+        }
+        while (queue.isNotEmpty()) {
+            val cur = queue.removeFirst()
+            out.add(cur)
+            queue.addAll(cur.children)
+        }
         return out
     }
 
@@ -1503,21 +1516,20 @@ class ExperienceOverhaulTests {
         // 1. Library UI category: expand Library UI Sounds & verify toggle + channel chips
         runSettingsPass(SettingsCategory.LIBRARY_UI) { composeView, getSettings ->
             assertTrue(clickByTag(composeView, "settings_group_ui_sounds"))
-            assertTrue(clickByTag(composeView, "settings_group_ui_sounds"))
             assertNotNull(findByTag(composeView, "settings_ui_sounds_toggle"))
-            assertFalse(getSettings().interfaceSoundsEnabled)
-            assertTrue(clickByTag(composeView, "settings_interface_sounds_toggle"))
-            assertTrue(getSettings().interfaceSoundsEnabled)
             assertTrue(clickByTag(composeView, "settings_library_ui_sound_channel_media"))
             assertEquals(UiSoundOutputChannel.MEDIA, getSettings().libraryUiSoundChannel)
             assertTrue(clickByTag(composeView, "settings_ui_sounds_toggle"))
             assertFalse(getSettings().libraryUiSoundsEnabled)
-            assertTrue(getSettings().interfaceSoundsEnabled)
+            assertTrue(getSettings().playerUiSoundsEnabled)
+            assertFalse(getSettings().interfaceSoundsEnabled)
         }
 
         // 2. Player UI category: expand Player UI Sounds & verify toggle + channel chips
         runSettingsPass(SettingsCategory.PLAYER_UI) { composeView, getSettings ->
-            assertTrue(clickByTag(composeView, "settings_group_player_ui_sounds"))
+            assertFalse(getSettings().interfaceSoundsEnabled)
+            assertTrue(clickByTag(composeView, "settings_interface_sounds_toggle"))
+            assertTrue(getSettings().interfaceSoundsEnabled)
             assertTrue(clickByTag(composeView, "settings_group_player_ui_sounds"))
             assertNotNull(findByTag(composeView, "settings_player_ui_sounds_toggle"))
             assertTrue(clickByTag(composeView, "settings_player_ui_sound_channel_notification_system"))

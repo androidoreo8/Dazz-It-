@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.PI
@@ -22,12 +24,14 @@ import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+@Serializable
 data class SpeakerPeqBand(
     val freqHz: Float,
     val gainDb: Float,
     val q: Float,
 )
 
+@Serializable
 data class SpeakerEqProfileState(
     val speakerProfileEnabled: Boolean = false,
     val speakerGeqBands: List<Float> = List(10) { 0f },
@@ -35,9 +39,9 @@ data class SpeakerEqProfileState(
     val lastMeasuredDb: List<Float> = emptyList(),
     val lastDisplayMeasuredDb: List<Float> = emptyList(),
     val lastMeasuredAtLabel: String = "",
-    val isMeasuring: Boolean = false,
-    val measureProgress: Float = 0f,
-    val statusMessage: String = "Uncalibrated mic estimate — best for taming 60–500 Hz room modes.",
+    @Transient val isMeasuring: Boolean = false,
+    @Transient val measureProgress: Float = 0f,
+    @Transient val statusMessage: String = "Uncalibrated mic estimate — best for taming 60–500 Hz room modes.",
 )
 
 val SPEAKER_OCTAVE_BANDS_HZ = listOf(31.5f, 63f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
@@ -98,7 +102,19 @@ object SpeakerAutoEqEngine {
         }
     }
 
-    private fun persist(context: Context, s: SpeakerEqProfileState) {
+    internal fun restore(context: Context, next: SpeakerEqProfileState) {
+        check(!_state.value.isMeasuring)
+        require(next.speakerGeqBands.size == 10 && next.speakerGeqBands.all { it in -12f..12f })
+        require(next.speakerPeqBands.size == defaultSpeakerPeqBands().size && next.speakerPeqBands.all {
+            it.freqHz in 25f..16000f && it.gainDb in -12f..12f && it.q in 0.3f..8f
+        })
+        require(next.lastMeasuredDb.size in setOf(0, 10) && next.lastDisplayMeasuredDb.size in setOf(0, 12))
+        persist(context, next, sync = true)
+        _state.value = next
+        loaded = true
+    }
+
+    private fun persist(context: Context, s: SpeakerEqProfileState, sync: Boolean = false) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val peqArr = JSONArray().apply {
             s.speakerPeqBands.forEach { b ->
@@ -111,14 +127,14 @@ object SpeakerAutoEqEngine {
                 )
             }
         }
-        prefs.edit()
+        val edit = prefs.edit()
             .putBoolean(KEY_ENABLED, s.speakerProfileEnabled)
             .putString(KEY_GEQ, JSONArray(s.speakerGeqBands.map { it.toDouble() }).toString())
             .putString(KEY_PEQ, peqArr.toString())
             .putString(KEY_MEASURED, JSONArray(s.lastMeasuredDb.map { it.toDouble() }).toString())
             .putString(KEY_DISPLAY_MEASURED, JSONArray(s.lastDisplayMeasuredDb.map { it.toDouble() }).toString())
             .putString(KEY_LABEL, s.lastMeasuredAtLabel)
-            .apply()
+        if (sync) check(edit.commit()) else edit.apply()
     }
 
     fun setEnabled(context: Context, enabled: Boolean) {

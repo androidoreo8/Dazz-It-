@@ -274,7 +274,11 @@ internal fun parsePrimaryArtist(query: String, data: JSONObject): YoutubeArtistR
     }
 }
 
-internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = null): YoutubeSearchResult {
+internal fun searchCatalogueRanked(
+    query: String,
+    session: InnerTubeSession? = null,
+    failures: MatchFailures? = null,
+): YoutubeSearchResult {
     val clean = query.trim()
     if (clean.isBlank()) {
         return YoutubeSearchResult(tracks = catalogue("", session))
@@ -292,7 +296,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
         )
     }
 
-    var result = runCatching { attemptUnfiltered() }.getOrElse { YoutubeSearchResult() }
+    var result = runCatching { attemptUnfiltered() }.onFailure { failures?.record(it) }.getOrElse { YoutubeSearchResult() }
     if (result.tracks.isEmpty()) {
         // Cold-launch retry: fall back to songs-filtered search once (and unauthenticated if needed)
         val filtered = runCatching {
@@ -302,7 +306,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
                 session = session,
             )
             parseTrackNodes(data)
-        }.getOrDefault(emptyList())
+        }.onFailure { failures?.record(it) }.getOrDefault(emptyList())
         if (filtered.isNotEmpty()) {
             result = result.copy(tracks = filtered)
         } else if (session != null) {
@@ -316,7 +320,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
                     primaryArtist = parsePrimaryArtist(clean, data),
                     tracks = parseTrackNodes(data),
                 )
-            }.getOrNull()
+            }.onFailure { failures?.record(it) }.getOrNull()
             if (anonTracks != null && (anonTracks.tracks.isNotEmpty() || anonTracks.primaryArtist != null)) {
                 result = anonTracks
             }
@@ -348,7 +352,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
                         coverUrl = upgradeYouTubeArtworkUrl(thumb),
                     )
                 }
-        }.getOrDefault(emptyList())
+        }.onFailure { failures?.record(it) }.getOrDefault(emptyList())
         if (ytVideos.isNotEmpty()) {
             result = result.copy(tracks = ytVideos)
         }
@@ -473,6 +477,15 @@ private object Pipe : Downloader() {
         }
     }
 
+    /** Not synchronized: a slow picture must never hold up the sound. */
+    fun pictureUrl(id: String): String? {
+        val ex = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
+        ex.fetchPage()
+        // H.264 only: 480p, then 360p, then 240p. Every supported phone decodes these in hardware.
+        val byItag = ex.videoOnlyStreams.filter { it.isUrl }.associateBy { it.itag }
+        return listOf(135, 134, 133).firstNotNullOfOrNull { byItag[it] }?.content
+    }
+
     @Synchronized
     fun formats(id: String): List<Stream> {
         val ex = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$id")
@@ -486,6 +499,29 @@ private object Pipe : Downloader() {
             }
             Stream(it.content, codec, it.averageBitrate, if (codec == LocalCodec.OPUS) 48000 else 44100)
         }
+    }
+}
+
+/** A small, silent picture stream of the artist's own upload, or null. */
+internal fun youtubeMusicVideoUrl(title: String, artist: String): String? {
+    if (title.isBlank() || artist.isBlank()) return null
+    val found = request(
+        endpoint = "search",
+        args = JSONObject().put("query", "$artist $title").put("params", "EgWKAQIQAWoKEAkQChAFEAMQBA%3D%3D"),
+    )
+    val id = parseTrackNodes(found, limit = 12).firstOrNull { video ->
+        app.dazzit.player.hardware.sameVersion(title, video.title) &&
+            app.dazzit.player.hardware.LyricsResolver.evaluateMetadataMatch(
+                expectedTitle = app.dazzit.player.hardware.plainVideoTitle(title),
+                expectedArtist = artist,
+                expectedDurationSec = null,
+                candidateTitle = app.dazzit.player.hardware.plainVideoTitle(video.title),
+                candidateArtist = video.artist,
+                candidateDurationSec = null,
+            ).matched
+    }?.videoId ?: return null
+    return Pipe.pictureUrl(id)?.takeIf { url ->
+        url.startsWith("https://") && URL(url).host.endsWith(".googlevideo.com")
     }
 }
 

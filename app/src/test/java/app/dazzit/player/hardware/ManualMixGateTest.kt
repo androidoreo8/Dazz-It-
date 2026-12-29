@@ -23,6 +23,23 @@ class ManualMixGateTest {
         assertEquals(1_000L, localPreloadAtMs(12_000L, true, true))
     }
 
+    @Test
+    fun aNextSongThatKeepsFailingIsNotReopenedOnEveryBuffer() {
+        val retry = DeckRetry()
+        var opened = 0
+        for (now in 10_000L..200_000L step 25L) if (retry.due(now)) {
+            opened++
+            retry.dropped(now, failed = true)
+        }
+        assertTrue("opened $opened times", opened in 5..12)
+        retry.dropped(200_000L, failed = false)
+        assertFalse(retry.due(200_500L))
+        assertTrue(retry.due(201_000L))
+        retry.dropped(300_000L, failed = true)
+        retry.reset()
+        assertTrue(retry.due(0L))
+    }
+
     @Test fun onlyTheBufferedPairCanStartOneShortBlend() {
         gate.update(pair, 152000, false)
         assertFalse(gate.request("a", "b"))

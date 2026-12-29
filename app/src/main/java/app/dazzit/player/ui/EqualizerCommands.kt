@@ -199,6 +199,28 @@ internal class EqualizerCommands(
         viewModelScope.launch { settingsRepo.setR2rDac(clamped) }
     }
 
+    fun setPureMode(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(pureMode = enabled)) }
+        syncDspChain()
+        syncMediaSession(true)
+        viewModelScope.launch { settingsRepo.setPureMode(enabled) }
+    }
+
+    fun setCrossfeed(level: app.dazzit.player.core.dsp.CrossfeedLevel) {
+        _uiState.update { it.copy(settings = it.settings.copy(crossfeed = level)) }
+        syncDspChain()
+        syncMediaSession(true)
+        viewModelScope.launch { settingsRepo.setCrossfeed(level) }
+    }
+
+    fun setImpulse(enabled: Boolean, name: String) {
+        val on = enabled && name.isNotEmpty()
+        _uiState.update { it.copy(settings = it.settings.copy(impulseEnabled = on, impulseName = name)) }
+        syncDspChain()
+        syncMediaSession(true)
+        viewModelScope.launch { settingsRepo.setImpulse(on, name) }
+    }
+
     fun setChannelBalance(balance: Float) {
         val clamped = balance.coerceIn(-1.0f, 1.0f)
         _uiState.update { it.copy(settings = it.settings.copy(channelBalance = clamped)) }

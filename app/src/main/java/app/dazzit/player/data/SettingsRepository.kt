@@ -2,18 +2,16 @@ package app.dazzit.player.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import app.dazzit.player.core.BackupPreference
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
@@ -22,12 +20,17 @@ import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.integrations.DiscordPresenceConfig
 import app.dazzit.player.integrations.ScrobbleConfig
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okio.buffer
+import okio.source
 import java.util.concurrent.ConcurrentHashMap
 
 enum class StreamQuality(val label: String, val maxBitrateKbps: Int) {
@@ -188,11 +191,12 @@ private val dazzitSettingsDataStores = ConcurrentHashMap<String, DataStore<Prefe
 private val Context.dazzitDataStore: DataStore<Preferences>
     get() {
         val appCtx = applicationContext ?: this
-        val file = appCtx.preferencesDataStoreFile("dazzit_settings")
+        val file = appCtx.preferencesDataStoreFile("dazzit_settings_v2")
         val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
         return dazzitSettingsDataStores.getOrPut(key) {
             PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                migrations = listOf(SettingsRepository.LegacySettings(appCtx)),
                 produceFile = { file },
             )
         }
@@ -337,6 +341,18 @@ enum class SeekbarStyle(
     ARC_RIBBON(
         title = "Curve Arc",
         subtitle = "Gentle curved arc",
+    ),
+    DAZZLE(
+        title = "Dazzle",
+        subtitle = "Thick bar that swells under your finger",
+    ),
+    GROOVE(
+        title = "Groove",
+        subtitle = "Slim bar that takes your theme colour",
+    ),
+    PULSE(
+        title = "Pulse",
+        subtitle = "Hairline with a round handle",
     ),
 }
 
@@ -537,12 +553,22 @@ enum class StartupPageMode(val title: String) {
     HOME("Home"),
     LIBRARY("Library"),
     SETTINGS("Settings"),
+    LIBRARY_PLACE("Choose a place"),
     ;
 
     companion object {
         fun fromStoredName(raw: String?): StartupPageMode {
             return entries.firstOrNull { it.name == raw } ?: LAST_OPENED
         }
+    }
+}
+
+/** A list in the Library, or one playlist, folder, album or artist in it. */
+@Serializable
+data class StartPlace(val category: String, val itemId: String? = null, val title: String = "") {
+    companion object {
+        fun decode(raw: String?): StartPlace? =
+            raw?.let { runCatching { Json { ignoreUnknownKeys = true }.decodeFromString<StartPlace>(it) }.getOrNull() }
     }
 }
 
@@ -685,6 +711,7 @@ data class UserSettings(
     val showArtworkWaveOverlay: Boolean = true,
     val playerNavButtonTarget: PlayerNavButtonTarget = PlayerNavButtonTarget.HOME,
     val startupPageMode: StartupPageMode = StartupPageMode.LAST_OPENED,
+    val startPlace: StartPlace? = null,
     val lastNavTab: String = "HOME",
     val lastSettingsCategory: SettingsCategory = SettingsCategory.PLAYER_UI,
     val animationsEnabled: Boolean = true,
@@ -732,6 +759,9 @@ data class UserSettings(
     val onlineLyricsEnabled: Boolean = true,
     val translateLyrics: Boolean = false,
     val lyricLanguage: String = "en",
+    val translationOnTop: Boolean = false,
+    val downloadFolders: Boolean = false,
+    val preferCdQuality: Boolean = false,
     val autoRomanizeLyrics: Boolean = true,
     val lyricsAnimationStyle: LyricsAnimationStyle = LyricsAnimationStyle.SPOTLIGHT,
     val lyricsWindowStyle: LyricsWindowStyle = LyricsWindowStyle.APPLE_MUSIC,
@@ -752,6 +782,10 @@ data class UserSettings(
     val bassDb: Float = 0.0f,
     val trebleDb: Float = 0.0f,
     val channelBalance: Float = 0.0f,
+    val pureMode: Boolean = false,
+    val crossfeed: app.dazzit.player.core.dsp.CrossfeedLevel = app.dazzit.player.core.dsp.CrossfeedLevel.OFF,
+    val impulseEnabled: Boolean = false,
+    val impulseName: String = "",
     val ditherMode: DitherMode = DitherMode.OFF,
     val ditherSettings: DitherSettings = DitherSettings(),
     val tuning432: Tuning432Settings = Tuning432Settings(),
@@ -781,6 +815,8 @@ data class UserSettings(
     val canvasOnNowPlayingPoster: Boolean = false,
     val canvasOnHomeHero: Boolean = false,
     val trackArtworkVideoEnabled: Boolean = false,
+    val artworkVideoOnMobileData: Boolean = false,
+    val artworkVideoOnMeteredWifi: Boolean = false,
     val playAlongsideOtherApps: Boolean = false,
     val seekbarFollowPlayhead: Boolean = true,
     val streamQualityWifi: StreamQuality = StreamQuality.HIGH,
@@ -858,7 +894,7 @@ private inline fun <reified T> decodeOrDefault(raw: String?, fallback: () -> T):
 
 class SettingsRepository(private val context: Context) {
 
-    private object Keys {
+    private object Keys : BackupPreferenceSchema() {
         val LIBRARY_THEME = stringPreferencesKey("library_theme")
         val DEFAULT_LIBRARY_STYLE = stringPreferencesKey("default_library_style")
         val SEEKBAR_STYLE = stringPreferencesKey("seekbar_style")
@@ -884,6 +920,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_ARTWORK_WAVE_OVERLAY = booleanPreferencesKey("show_artwork_wave_overlay")
         val PLAYER_NAV_BUTTON_TARGET = stringPreferencesKey("player_nav_button_target")
         val STARTUP_PAGE_MODE = stringPreferencesKey("startup_page_mode")
+        val START_PLACE = stringPreferencesKey("start_place")
         val LAST_NAV_TAB = stringPreferencesKey("last_nav_tab")
         val LAST_SETTINGS_CATEGORY = stringPreferencesKey("last_settings_category")
         val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
@@ -950,6 +987,13 @@ class SettingsRepository(private val context: Context) {
         val BASS_DB = floatPreferencesKey("bass_db")
         val TREBLE_DB = floatPreferencesKey("treble_db")
         val CHANNEL_BALANCE = floatPreferencesKey("channel_balance")
+        val PURE_MODE = booleanPreferencesKey("pure_mode")
+        val CROSSFEED = stringPreferencesKey("crossfeed")
+        val IMPULSE_ENABLED = booleanPreferencesKey("impulse_enabled")
+        val IMPULSE_NAME = stringPreferencesKey("impulse_name")
+        val TRANSLATION_ON_TOP = booleanPreferencesKey("translation_on_top")
+        val DOWNLOAD_FOLDERS = booleanPreferencesKey("download_folders")
+        val PREFER_CD_QUALITY = booleanPreferencesKey("prefer_cd_quality")
         val DITHER_MODE = stringPreferencesKey("dither_mode")
         val VERIFICATION_CHECKLIST_JSON = stringPreferencesKey("verification_checklist_json")
         val HOME_FEED_MODE = stringPreferencesKey("home_feed_mode")
@@ -995,6 +1039,8 @@ class SettingsRepository(private val context: Context) {
         val CANVAS_ON_NOW_PLAYING_POSTER = booleanPreferencesKey("canvas_on_now_playing_poster")
         val CANVAS_ON_HOME_HERO = booleanPreferencesKey("canvas_on_home_hero")
         val TRACK_ARTWORK_VIDEO_ENABLED = booleanPreferencesKey("track_artwork_video_enabled")
+        val ARTWORK_VIDEO_ON_MOBILE_DATA = booleanPreferencesKey("artwork_video_on_mobile_data")
+        val ARTWORK_VIDEO_ON_METERED_WIFI = booleanPreferencesKey("artwork_video_on_metered_wifi")
         val PLAY_ALONGSIDE_OTHER_APPS = booleanPreferencesKey("play_alongside_other_apps")
         val SEEKBAR_FOLLOW_PLAYHEAD = booleanPreferencesKey("seekbar_follow_playhead")
         val STREAM_QUALITY_WIFI = stringPreferencesKey("stream_quality_wifi")
@@ -1040,6 +1086,67 @@ class SettingsRepository(private val context: Context) {
         val GITHUB_UPDATER_REPO_SLUG = stringPreferencesKey("github_updater_repo_slug")
         val UPDATER_NEVER_REMIND_VERSION = stringPreferencesKey("updater_never_remind_version")
         val UPDATER_SNOOZED_UNTIL_MS = longPreferencesKey("updater_snoozed_until_ms")
+    }
+
+    internal suspend fun backupPreferences(eq: Boolean) =
+        Keys.snapshot(context.dazzitDataStore.data.first(), eq)
+
+    internal suspend fun restorePreferences(values: Map<String, BackupPreference>, eq: Boolean): Boolean {
+        var restored = false
+        val saved = context.dazzitDataStore.edit { prefs ->
+            restored = Keys.restore(prefs, values, eq)
+        }
+        if (!eq && Keys.STARTUP_PAGE_MODE.name in values) {
+            check(bootPrefs.edit().putString(Keys.STARTUP_PAGE_MODE.name, saved[Keys.STARTUP_PAGE_MODE]).commit())
+        }
+        return restored
+    }
+
+    private val serverSecrets = ServerSecrets(context)
+
+    /** Only the old file is excluded from Android backup. Never copy plain sign-ins into its successor. */
+    internal class LegacySettings(
+        context: Context,
+        private val secrets: ServerSecrets = ServerSecrets(context),
+    ) : DataMigration<Preferences> {
+        private val legacy = context.preferencesDataStoreFile("dazzit_settings")
+        private var retry = false
+
+        override suspend fun shouldMigrate(currentData: Preferences) = legacy.isFile
+
+        override suspend fun migrate(currentData: Preferences): Preferences {
+            val old = try {
+                legacy.source().buffer().use { PreferencesSerializer.readFrom(it) }
+            } catch (_: androidx.datastore.core.CorruptionException) {
+                return currentData
+            }
+            val prefs = (if (currentData.asMap().isEmpty()) old else currentData).toMutablePreferences()
+            retry = false
+            for (key in listOf(Keys.SUBSONIC_SERVERS_JSON, Keys.JELLYFIN_SERVERS_JSON, Keys.NETWORK_SHARES_JSON)) {
+                if (key in currentData) continue
+                val saved = old[key] ?: continue
+                if (!ServerSecrets.mustMove(saved)) {
+                    prefs[key] = saved
+                    continue
+                }
+                try {
+                    prefs[key] = secrets.put(key.name, saved)
+                } catch (_: Exception) {
+                    // Keep other settings usable and retry this key on the next launch.
+                    prefs.remove(key)
+                    retry = true
+                }
+            }
+            return prefs.toPreferences()
+        }
+
+        override suspend fun cleanUp() {
+            if (!retry) legacy.delete()
+        }
+    }
+
+    private suspend fun saveServers(key: Preferences.Key<String>, json: String) {
+        context.dazzitDataStore.edit { prefs -> prefs[key] = serverSecrets.put(key.name, json) }
     }
 
     val settingsFlow: Flow<UserSettings> = context.dazzitDataStore.data
@@ -1100,6 +1207,7 @@ class SettingsRepository(private val context: Context) {
             showArtworkWaveOverlay = prefs[Keys.SHOW_ARTWORK_WAVE_OVERLAY] ?: true,
             playerNavButtonTarget = PlayerNavButtonTarget.fromStoredName(prefs[Keys.PLAYER_NAV_BUTTON_TARGET]),
             startupPageMode = StartupPageMode.fromStoredName(prefs[Keys.STARTUP_PAGE_MODE]),
+            startPlace = StartPlace.decode(prefs[Keys.START_PLACE]),
             lastNavTab = prefs[Keys.LAST_NAV_TAB] ?: "HOME",
             lastSettingsCategory = SettingsCategory.fromStoredName(prefs[Keys.LAST_SETTINGS_CATEGORY]),
             animationsEnabled = prefs[Keys.ANIMATIONS_ENABLED] ?: true,
@@ -1191,6 +1299,13 @@ class SettingsRepository(private val context: Context) {
             bassDb = (prefs[Keys.BASS_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             channelBalance = (prefs[Keys.CHANNEL_BALANCE] ?: 0.0f).coerceIn(-1.0f, 1.0f),
+            pureMode = prefs[Keys.PURE_MODE] ?: false,
+            crossfeed = app.dazzit.player.core.dsp.CrossfeedLevel.fromStoredName(prefs[Keys.CROSSFEED]),
+            impulseEnabled = prefs[Keys.IMPULSE_ENABLED] ?: false,
+            impulseName = prefs[Keys.IMPULSE_NAME].orEmpty(),
+            translationOnTop = prefs[Keys.TRANSLATION_ON_TOP] ?: false,
+            downloadFolders = prefs[Keys.DOWNLOAD_FOLDERS] ?: false,
+            preferCdQuality = prefs[Keys.PREFER_CD_QUALITY] ?: false,
             ditherSettings = run {
                 val rawJson = prefs[Keys.DITHER_SETTINGS_JSON]
                 if (!rawJson.isNullOrBlank()) {
@@ -1241,6 +1356,8 @@ class SettingsRepository(private val context: Context) {
             canvasOnNowPlayingPoster = prefs[Keys.CANVAS_ON_NOW_PLAYING_POSTER] ?: false,
             canvasOnHomeHero = prefs[Keys.CANVAS_ON_HOME_HERO] ?: false,
             trackArtworkVideoEnabled = prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] ?: false,
+            artworkVideoOnMobileData = prefs[Keys.ARTWORK_VIDEO_ON_MOBILE_DATA] ?: false,
+            artworkVideoOnMeteredWifi = prefs[Keys.ARTWORK_VIDEO_ON_METERED_WIFI] ?: false,
             playAlongsideOtherApps = prefs[Keys.PLAY_ALONGSIDE_OTHER_APPS] ?: false,
             seekbarFollowPlayhead = prefs[Keys.SEEKBAR_FOLLOW_PLAYHEAD] ?: true,
             streamQualityWifi = prefs[Keys.STREAM_QUALITY_WIFI]?.let { StreamQuality.fromStoredName(it) } ?: StreamQuality.HIGH,
@@ -1267,9 +1384,9 @@ class SettingsRepository(private val context: Context) {
             replayGainPreventClipping = prefs[Keys.REPLAY_GAIN_PREVENT_CLIPPING] ?: true,
             spotifyUnofficialEnabled = prefs[Keys.SPOTIFY_UNOFFICIAL_ENABLED] ?: false,
             webModulesEnabled = prefs[Keys.WEB_MODULES_ENABLED] ?: false,
-            subsonicServersJson = prefs[Keys.SUBSONIC_SERVERS_JSON] ?: "[]",
-            jellyfinServersJson = prefs[Keys.JELLYFIN_SERVERS_JSON] ?: "[]",
-            networkSharesJson = prefs[Keys.NETWORK_SHARES_JSON] ?: "[]",
+            subsonicServersJson = serverSecrets.read(Keys.SUBSONIC_SERVERS_JSON.name, prefs[Keys.SUBSONIC_SERVERS_JSON]),
+            jellyfinServersJson = serverSecrets.read(Keys.JELLYFIN_SERVERS_JSON.name, prefs[Keys.JELLYFIN_SERVERS_JSON]),
+            networkSharesJson = serverSecrets.read(Keys.NETWORK_SHARES_JSON.name, prefs[Keys.NETWORK_SHARES_JSON]),
             appleMusicPlayerConfig = decodeOrDefault(prefs[Keys.APPLE_MUSIC_PLAYER_CONFIG_JSON]) { AppleMusicPlayerConfig() }.clamped(),
             playerElementColorStyle = PlayerElementColorStyle.fromStoredName(prefs[Keys.PLAYER_ELEMENT_COLOR_STYLE]),
             playerBackgroundStyle = PlayerBackgroundStyle.fromStoredName(prefs[Keys.PLAYER_BACKGROUND_STYLE]),
@@ -1301,7 +1418,7 @@ class SettingsRepository(private val context: Context) {
             updaterNeverRemindVersion = prefs[Keys.UPDATER_NEVER_REMIND_VERSION].orEmpty().trim(),
             updaterSnoozedUntilMs = prefs[Keys.UPDATER_SNOOZED_UNTIL_MS] ?: 0L,
         )
-    }
+    }.flowOn(Dispatchers.Default)
 
     suspend fun setLibraryTheme(theme: LibraryTheme) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.LIBRARY_THEME] = theme.name }
@@ -1409,7 +1526,7 @@ class SettingsRepository(private val context: Context) {
         return when (mode) {
             StartupPageMode.LAST_OPENED -> bootPrefs.getString("last_nav_tab", "HOME") ?: "HOME"
             StartupPageMode.HOME -> "HOME"
-            StartupPageMode.LIBRARY -> "LIBRARY"
+            StartupPageMode.LIBRARY, StartupPageMode.LIBRARY_PLACE -> "LIBRARY"
             StartupPageMode.SETTINGS -> "SETTINGS"
         }
     }
@@ -1446,6 +1563,14 @@ class SettingsRepository(private val context: Context) {
     suspend fun setStartupPageMode(mode: StartupPageMode) {
         recordStartupPageModeSync(mode)
         context.dazzitDataStore.edit { prefs -> prefs[Keys.STARTUP_PAGE_MODE] = mode.name }
+    }
+
+    suspend fun setStartPlace(place: StartPlace) {
+        recordStartupPageModeSync(StartupPageMode.LIBRARY_PLACE)
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.STARTUP_PAGE_MODE] = StartupPageMode.LIBRARY_PLACE.name
+            prefs[Keys.START_PLACE] = Json.encodeToString(place)
+        }
     }
 
     suspend fun setLastNavTab(tabName: String) {
@@ -1765,6 +1890,33 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.CHANNEL_BALANCE] = balance.coerceIn(-1.0f, 1.0f) }
     }
 
+    suspend fun setPureMode(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PURE_MODE] = enabled }
+    }
+
+    suspend fun setCrossfeed(level: app.dazzit.player.core.dsp.CrossfeedLevel) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.CROSSFEED] = level.name }
+    }
+
+    suspend fun setImpulse(enabled: Boolean, name: String) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.IMPULSE_ENABLED] = enabled
+            prefs[Keys.IMPULSE_NAME] = name
+        }
+    }
+
+    suspend fun setTranslationOnTop(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.TRANSLATION_ON_TOP] = enabled }
+    }
+
+    suspend fun setDownloadFolders(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.DOWNLOAD_FOLDERS] = enabled }
+    }
+
+    suspend fun setPreferCdQuality(enabled: Boolean) {
+        context.dazzitDataStore.edit { prefs -> prefs[Keys.PREFER_CD_QUALITY] = enabled }
+    }
+
     suspend fun setDitherMode(mode: DitherMode) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.DITHER_MODE] = mode.name }
     }
@@ -2037,6 +2189,13 @@ class SettingsRepository(private val context: Context) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.TRACK_ARTWORK_VIDEO_ENABLED] = enabled }
     }
 
+    suspend fun setArtworkVideoNetworks(mobileData: Boolean, meteredWifi: Boolean) {
+        context.dazzitDataStore.edit { prefs ->
+            prefs[Keys.ARTWORK_VIDEO_ON_MOBILE_DATA] = mobileData
+            prefs[Keys.ARTWORK_VIDEO_ON_METERED_WIFI] = meteredWifi
+        }
+    }
+
     suspend fun setPlayAlongsideOtherApps(enabled: Boolean) {
         context.dazzitDataStore.edit { prefs -> prefs[Keys.PLAY_ALONGSIDE_OTHER_APPS] = enabled }
     }
@@ -2096,15 +2255,15 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setSubsonicServersJson(json: String) {
-        context.dazzitDataStore.edit { prefs -> prefs[Keys.SUBSONIC_SERVERS_JSON] = json }
+        saveServers(Keys.SUBSONIC_SERVERS_JSON, json)
     }
 
     suspend fun setJellyfinServersJson(json: String) {
-        context.dazzitDataStore.edit { prefs -> prefs[Keys.JELLYFIN_SERVERS_JSON] = json }
+        saveServers(Keys.JELLYFIN_SERVERS_JSON, json)
     }
 
     suspend fun setNetworkSharesJson(json: String) {
-        context.dazzitDataStore.edit { prefs -> prefs[Keys.NETWORK_SHARES_JSON] = json }
+        saveServers(Keys.NETWORK_SHARES_JSON, json)
     }
 
     suspend fun setAppleMusicPlayerConfig(config: AppleMusicPlayerConfig) {

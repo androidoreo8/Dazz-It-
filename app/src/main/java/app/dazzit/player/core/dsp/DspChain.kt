@@ -23,6 +23,8 @@ data class DspToneAndGraphicState(
     val tubeAmp: TubeAmpSettings = TubeAmpSettings(),
     val r2rDac: R2rDacSettings = R2rDacSettings(),
     val replayGain: ReplayGainSettings = ReplayGainSettings(),
+    val crossfeed: CrossfeedLevel = CrossfeedLevel.OFF,
+    val impulseActive: Boolean = false,
 ) {
     fun normalized(): DspToneAndGraphicState {
         val fixedBands = sanitize(graphicEqBandsDb)
@@ -200,6 +202,7 @@ object DspChainComposer {
         if (extras.tuning432.enabled) return true
         if (extras.tubeAmp.isAudiblyChanging()) return true
         if (extras.r2rDac.isAudiblyChanging()) return true
+        if (extras.crossfeed != CrossfeedLevel.OFF || extras.impulseActive) return true
         return extras.replayGain.isActive()
     }
 }

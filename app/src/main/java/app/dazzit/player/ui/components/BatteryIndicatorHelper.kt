@@ -17,6 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 data class BatteryAndPinState(
@@ -127,10 +130,13 @@ fun rememberBatteryAndPinState(): BatteryAndPinState {
         }
     }
 
-    LaunchedEffect(context) {
-        while (true) {
-            isScreenPinned = queryIsScreenPinned(context)
-            delay(3_000L)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(context, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                isScreenPinned = queryIsScreenPinned(context)
+                delay(3_000L)
+            }
         }
     }
 

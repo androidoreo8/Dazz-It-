@@ -7,6 +7,8 @@ import app.dazzit.player.ui.components.rememberSliderDetent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -30,12 +32,14 @@ import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Waves
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,6 +53,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.withFrameNanos
 import app.dazzit.player.hardware.LyricLine
+import app.dazzit.player.hardware.TrackLyrics
+import app.dazzit.player.ui.components.BigWordsStage
+import app.dazzit.player.ui.components.SpotlightStage
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.LyricWordText
 import app.dazzit.player.ui.hig.HigSpacing
@@ -207,10 +214,6 @@ internal fun LyricsCustomizationSection(
     onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit,
     onSetShowBottomLyricsCaption: (Boolean) -> Unit,
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit,
-    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit,
-    onSetPlayAlongsideOtherApps: (Boolean) -> Unit,
-    onSetStreamQualityWifi: (StreamQuality) -> Unit,
-    onSetStreamQualityCellular: (StreamQuality) -> Unit,
     onSetOnlineLyricsEnabled: (Boolean) -> Unit,
     onMoveLyricProvider: (String, Int) -> Unit,
     onToggleLyricProvider: (String, Boolean) -> Unit,
@@ -230,27 +233,32 @@ internal fun LyricsCustomizationSection(
     var customUrlError by remember { mutableStateOf<String?>(null) }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Translate,
-            title = "Romanized lyrics",
-            checked = settings.autoRomanizeLyrics,
-            tag = "${tagPrefix}lyrics_auto_romanize",
-            onToggle = onSetAutoRomanizeLyrics,
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Translate,
-            title = "Romanization first",
-            checked = settings.swapRomanizationAsMain,
-            tag = "${tagPrefix}lyrics_swap_romanization",
-            onToggle = onSetSwapRomanizationAsMain,
-        )
-        app.dazzit.player.ui.components.LyricLanguageSettings()
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Subtitles,
-            title = "Bottom Captions",
-            checked = settings.showBottomLyricsCaption,
-            tag = "${tagPrefix}lyrics_bottom_caption",
-            onToggle = onSetShowBottomLyricsCaption,
+        app.dazzit.player.ui.components.LyricLanguageSettings(
+            before = {
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.Translate,
+                    title = "Romanized lyrics",
+                    checked = settings.autoRomanizeLyrics,
+                    tag = "${tagPrefix}lyrics_auto_romanize",
+                    onToggle = onSetAutoRomanizeLyrics,
+                )
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.Translate,
+                    title = "Romanization first",
+                    checked = settings.swapRomanizationAsMain,
+                    tag = "${tagPrefix}lyrics_swap_romanization",
+                    onToggle = onSetSwapRomanizationAsMain,
+                )
+            },
+            after = {
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.Subtitles,
+                    title = "Bottom Captions",
+                    checked = settings.showBottomLyricsCaption,
+                    tag = "${tagPrefix}lyrics_bottom_caption",
+                    onToggle = onSetShowBottomLyricsCaption,
+                )
+            },
         )
         SectionHeader("Mini-Lyrics Window Look", modifier = Modifier.padding(top = 4.dp))
         FlowRow(
@@ -286,7 +294,7 @@ internal fun LyricsCustomizationSection(
                 )
             }
         }
-        if (settings.lyricsAnimationStyle.isWordEffect || settings.lyricsAnimationStyle == LyricsAnimationStyle.SPOTLIGHT) {
+        if (settings.lyricsAnimationStyle.isWordEffect || settings.lyricsAnimationStyle in stagePreviews) {
             LyricEffectPreview(settings.lyricsAnimationStyle, replay)
         }
         SettingsSwitchRow(
@@ -295,41 +303,6 @@ internal fun LyricsCustomizationSection(
             checked = settings.lyricsCanvasBackdrop,
             tag = "${tagPrefix}lyrics_canvas_backdrop",
             onToggle = onSetLyricsCanvasBackdrop,
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.GraphicEq,
-            title = "Track Artwork Video",
-            checked = settings.trackArtworkVideoEnabled,
-            tag = "${tagPrefix}track_artwork_video",
-            onToggle = onSetTrackArtworkVideoEnabled,
-        )
-        SectionHeader("Streaming Quality", modifier = Modifier.padding(top = 6.dp))
-        Text(
-            text = "Wi-Fi",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        HigSegmentedControl(
-            options = StreamQuality.entries.map { it.label },
-            selectedIndex = settings.streamQualityWifi.ordinal,
-            onSelect = { idx -> onSetStreamQualityWifi(StreamQuality.entries[idx]) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("${tagPrefix}stream_quality_wifi"),
-        )
-        Text(
-            text = "Cellular",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp),
-        )
-        HigSegmentedControl(
-            options = StreamQuality.entries.map { it.label },
-            selectedIndex = settings.streamQualityCellular.ordinal,
-            onSelect = { idx -> onSetStreamQualityCellular(StreamQuality.entries[idx]) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("${tagPrefix}stream_quality_cellular"),
         )
         SettingsSwitchRow(
             icon = Icons.Outlined.CloudDownload,
@@ -381,7 +354,7 @@ internal fun LyricsCustomizationSection(
             onToggle = { onSetLyricsBehavior(behavior.copy(blurInactiveLines = it)) },
         )
 
-        SectionHeader("Lyrics Timing Offset (Delay / Advance)", modifier = Modifier.padding(top = 6.dp))
+        SectionHeader("Lyrics Offset", modifier = Modifier.padding(top = 6.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -503,7 +476,7 @@ internal fun LyricsCustomizationSection(
                 )
             }
             Text(
-                text = "Fine-tunes both Karaoke and Melody Karaoke timing at your display refresh rate.",
+                text = "Adjusts Karaoke and Melody Karaoke timing.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -640,7 +613,7 @@ internal fun LyricsCustomizationSection(
             onScaleChange = onSetLyricsFontScale,
         )
 
-        SectionHeader("Provider Priority (Local Always First)", modifier = Modifier.padding(top = 6.dp))
+        SectionHeader("Provider Order", modifier = Modifier.padding(top = 6.dp))
         val customById = remember(normProviders.customProviders) {
             normProviders.customProviders.associateBy { it.id }
         }
@@ -739,7 +712,7 @@ internal fun LyricsCustomizationSection(
                     customUrl = it
                     customUrlError = null
                 },
-                label = { Text("https://example.com/api/search?q={title}+{artist}") },
+                label = { Text("Provider URL") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -795,6 +768,8 @@ internal fun LyricsCustomizationSection(
     }
 }
 
+private val stagePreviews = setOf(LyricsAnimationStyle.SPOTLIGHT, LyricsAnimationStyle.BIG_WORDS)
+
 @Composable
 private fun LyricEffectPreview(effect: LyricsAnimationStyle, replay: Int) {
     val sample = remember { LyricLine(timeMs = 0L, text = "Catch the light", endMs = 2_400L) }
@@ -810,9 +785,88 @@ private fun LyricEffectPreview(effect: LyricsAnimationStyle, replay: Int) {
             }
         }
     }
+    if (effect in stagePreviews) {
+        val lyrics = remember(sample) { TrackLyrics(listOf(sample), isSynced = true, sourceLabel = "") }
+        val ink = MaterialTheme.colorScheme.onSurface
+        Box(Modifier.fillMaxWidth().height(152.dp)) {
+            if (effect == LyricsAnimationStyle.BIG_WORDS) {
+                BigWordsStage(lyrics, 0, position, 1f, ink, emptyMap(), romanize = false, swap = false, animate = animate) {}
+            } else {
+                SpotlightStage(lyrics, 0, position, 1f, ink, emptyMap(), romanize = false, swap = false, animate = animate) {}
+            }
+        }
+        return
+    }
     LyricWordText(
         line = sample, text = sample.text, nextTimeMs = null,
         position = position, effect = effect, ink = MaterialTheme.colorScheme.onSurface,
         style = HigType.title2, modifier = Modifier.padding(vertical = HigSpacing.x1),
+    )
+}
+
+/** Moving artwork, and which networks may carry it. */
+@Composable
+internal fun ArtworkVideoSettings(
+    settings: UserSettings,
+    onSetTrackArtworkVideoEnabled: (Boolean) -> Unit,
+    onSetArtworkVideoNetworks: (Boolean, Boolean) -> Unit,
+) {
+    SettingsSwitchRow(
+        icon = Icons.Outlined.GraphicEq,
+        title = "Track Artwork Video",
+        checked = settings.trackArtworkVideoEnabled,
+        tag = "settings_track_artwork_video",
+        onToggle = onSetTrackArtworkVideoEnabled,
+    )
+    if (settings.trackArtworkVideoEnabled) {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.SignalCellularAlt,
+            title = "Video on mobile data",
+            checked = settings.artworkVideoOnMobileData,
+            tag = "settings_artwork_video_mobile_data",
+            onToggle = { onSetArtworkVideoNetworks(it, settings.artworkVideoOnMeteredWifi) },
+        )
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Wifi,
+            title = "Video on metered Wi-Fi",
+            checked = settings.artworkVideoOnMeteredWifi,
+            tag = "settings_artwork_video_metered_wifi",
+            onToggle = { onSetArtworkVideoNetworks(settings.artworkVideoOnMobileData, it) },
+        )
+    }
+}
+
+@Composable
+internal fun StreamQualitySettings(
+    settings: UserSettings,
+    onSetStreamQualityWifi: (StreamQuality) -> Unit,
+    onSetStreamQualityCellular: (StreamQuality) -> Unit,
+) {
+    Text(
+        text = "Wi-Fi",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    HigSegmentedControl(
+        options = StreamQuality.entries.map { it.label },
+        selectedIndex = settings.streamQualityWifi.ordinal,
+        onSelect = { idx -> onSetStreamQualityWifi(StreamQuality.entries[idx]) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_stream_quality_wifi"),
+    )
+    Text(
+        text = "Cellular",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    HigSegmentedControl(
+        options = StreamQuality.entries.map { it.label },
+        selectedIndex = settings.streamQualityCellular.ordinal,
+        onSelect = { idx -> onSetStreamQualityCellular(StreamQuality.entries[idx]) },
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_stream_quality_cellular"),
     )
 }

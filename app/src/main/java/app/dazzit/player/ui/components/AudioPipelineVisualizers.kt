@@ -54,6 +54,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.core.LiveAudioTelemetrySnapshot
 import app.dazzit.player.core.TrackSpectrogramAnalyzer
@@ -136,65 +139,73 @@ fun AudioPipelineLiveVisualizers(
         }
     }
 
-    LaunchedEffect(isPlaying, lowMotion, track?.id) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(isPlaying, lowMotion, track?.id, lifecycle) {
         val frameDelayMs = if (lowMotion) 120L else 33L
-        // Let the last audio samples expire, then publish a final reading and stop polling.
-        if (!isPlaying) delay(500L)
         var rollingCounter = 0
-        while (true) {
-            val next = withContext(Dispatchers.Default) {
-                LiveAudioTelemetryBus.computeSnapshot(binCount = LIVE_SPECTRUM_BINS)
-            }
-            snapshot = next
+        var finalPublished = false
+        // Let the last audio samples expire, then publish a final reading and stop polling.
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (!isPlaying) {
-                spectrumPeakHold.fill(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
-                spectrumFastTrace.fill(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
-                leftHoldDb = next.leftPeakDb
-                rightHoldDb = next.rightPeakDb
-                envelopeRevision++
-                break
+                if (finalPublished) return@repeatOnLifecycle
+                delay(500L)
             }
+            while (true) {
+                val next = withContext(Dispatchers.Default) {
+                    LiveAudioTelemetryBus.computeSnapshot(binCount = LIVE_SPECTRUM_BINS)
+                }
+                snapshot = next
+                if (!isPlaying) {
+                    spectrumPeakHold.fill(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                    spectrumFastTrace.fill(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                    leftHoldDb = next.leftPeakDb
+                    rightHoldDb = next.rightPeakDb
+                    envelopeRevision++
+                    finalPublished = true
+                    break
+                }
 
-            // Peak-hold decay for L/R stereo meters
-            leftHoldDb = if (next.leftPeakDb >= leftHoldDb) {
-                next.leftPeakDb
-            } else {
-                (leftHoldDb - 0.65f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_DB)
-            }
-            rightHoldDb = if (next.rightPeakDb >= rightHoldDb) {
-                next.rightPeakDb
-            } else {
-                (rightHoldDb - 0.65f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_DB)
-            }
-
-            // Mountain-range ice-blue peak hold + fast inner transient trace for 160-bin thermal spectrum
-            val bins = next.spectrumBinsDb
-            for (i in 0 until LIVE_SPECTRUM_BINS) {
-                val cur = bins.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
-                spectrumFastTrace[i] = spectrumFastTrace[i] * 0.46f + cur * 0.54f
-                spectrumPeakHold[i] = if (cur >= spectrumPeakHold[i]) {
-                    cur
+                // Peak-hold decay for L/R stereo meters
+                leftHoldDb = if (next.leftPeakDb >= leftHoldDb) {
+                    next.leftPeakDb
                 } else {
-                    (spectrumPeakHold[i] - 0.34f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                    (leftHoldDb - 0.65f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_DB)
                 }
-            }
+                rightHoldDb = if (next.rightPeakDb >= rightHoldDb) {
+                    next.rightPeakDb
+                } else {
+                    (rightHoldDb - 0.65f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_DB)
+                }
 
-            // When decoding isn't available (stream/reference tone), accumulate rolling columns for static spectrogram view
-            if (staticSpectrogram == null && next.isActive && (rollingCounter % 2 == 0)) {
-                val colSlice = FloatArray(STATIC_SPECTROGRAM_BINS) { b ->
-                    val srcIdx = ((b.toFloat() / STATIC_SPECTROGRAM_BINS.toFloat()) * LIVE_SPECTRUM_BINS)
-                        .toInt().coerceIn(0, LIVE_SPECTRUM_BINS - 1)
-                    bins.getOrElse(srcIdx) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+                // Mountain-range ice-blue peak hold + fast inner transient trace for 160-bin thermal spectrum
+                val bins = next.spectrumBinsDb
+                for (i in 0 until LIVE_SPECTRUM_BINS) {
+                    val cur = bins.getOrElse(i) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+                    spectrumFastTrace[i] = spectrumFastTrace[i] * 0.46f + cur * 0.54f
+                    spectrumPeakHold[i] = if (cur >= spectrumPeakHold[i]) {
+                        cur
+                    } else {
+                        (spectrumPeakHold[i] - 0.34f).coerceAtLeast(LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB)
+                    }
                 }
-                if (rollingColumns.size >= STATIC_ROLLING_COLUMNS) {
-                    rollingColumns.removeAt(0)
+
+                // When decoding isn't available (stream/reference tone), accumulate rolling columns for static spectrogram view
+                if (staticSpectrogram == null && next.isActive && (rollingCounter % 2 == 0)) {
+                    val colSlice = FloatArray(STATIC_SPECTROGRAM_BINS) { b ->
+                        val srcIdx = ((b.toFloat() / STATIC_SPECTROGRAM_BINS.toFloat()) * LIVE_SPECTRUM_BINS)
+                            .toInt().coerceIn(0, LIVE_SPECTRUM_BINS - 1)
+                        bins.getOrElse(srcIdx) { LiveAudioTelemetrySnapshot.MIN_SPECTRUM_DB }
+                    }
+                    if (rollingColumns.size >= STATIC_ROLLING_COLUMNS) {
+                        rollingColumns.removeAt(0)
+                    }
+                    rollingColumns.add(colSlice)
+                    rollingRevision++
                 }
-                rollingColumns.add(colSlice)
-                rollingRevision++
+                rollingCounter++
+                envelopeRevision++
+                delay(frameDelayMs)
             }
-            rollingCounter++
-            envelopeRevision++
-            delay(frameDelayMs)
         }
     }
 

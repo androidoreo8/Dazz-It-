@@ -9,6 +9,7 @@ enum class SettingsSearchAction {
     OPEN_PLAYER_UI_STUDIO,
     OPEN_USB_PROBE,
     OPEN_ADD_AND_SCAN,
+    OPEN_LICENCES,
 }
 
 data class IndexedSetting(
@@ -36,11 +37,14 @@ object SettingsSearchEngine {
     val index: List<IndexedSetting> = listOf(
         // PLAYER UI
         IndexedSetting("player_ui_studio", "Player UI Studio", "Switch player decks, edit layout & preview styles", SettingsCategory.PLAYER_UI, listOf("studio", "deck", "style", "theme", "player", "preview", "customize", "edit layout", "freeform", "stack"), SettingsSearchAction.OPEN_PLAYER_UI_STUDIO),
+        IndexedSetting("startup_page", "Startup Page", "Open to Home, Library or a playlist, folder, album or artist", SettingsCategory.PLAYER_UI, listOf("start page", "startup", "default page", "open app", "launch", "home page", "opening page")),
         IndexedSetting("open_transition", "Open Transition Style", "Paint droplet or behind miniplayer transition", SettingsCategory.PLAYER_UI, listOf("miniplayer", "transition", "droplet", "paint", "morph", "open")),
         IndexedSetting("mixxit", "MixxIt!", "Live automix, BPM & Camelot key transitions, loudness match, silence skip", SettingsCategory.AUDIO_DAC, listOf("automix", "dixxit", "mix", "crossfade", "fade", "bpm", "key", "camelot", "harmonic", "loudness", "silence", "bass swap", "echo drop", "filter ride"), SettingsSearchAction.OPEN_MIXXIT),
         IndexedSetting("custom_volume_hud", "Custom Volume HUD (Replace System Popup)", "Show the in-app volume bar when pressing the volume keys", SettingsCategory.PLAYER_UI, listOf("volume", "volume bar", "volume pill", "volume popup", "volume hud", "system popup", "hijack", "hardware volume", "replace")),
         IndexedSetting("drag_only_volume", "Drag-Only Volume Sliders", "Require horizontal drag on volume sliders to ignore stray taps", SettingsCategory.PLAYER_UI, listOf("volume", "slider", "drag", "tap", "accidental")),
+        IndexedSetting("seekbar_style", "Seekbar", "Choose how the progress bar looks", SettingsCategory.PLAYER_UI, listOf("seekbar", "progress bar", "scrubber", "timeline", "dazzle", "groove", "pulse")),
         IndexedSetting("seekbar_volume_dist", "Seekbar Volume Drag Distance", "Sensitivity for dragging volume on the player seekbar", SettingsCategory.PLAYER_UI, listOf("volume", "seekbar", "drag", "distance", "sensitivity")),
+        IndexedSetting("artwork_video", "Track Artwork Video", "Play moving artwork, with mobile data and metered Wi-Fi switches", SettingsCategory.PLAYER_UI, listOf("video", "canvas", "moving artwork", "animated cover", "mobile data", "metered", "wifi")),
         IndexedSetting("fit_artwork", "Fit Artwork (No Crop)", "Show full album cover without cropping edges", SettingsCategory.PLAYER_UI, listOf("artwork", "cover", "crop", "fit", "aspect ratio", "full artwork")),
         IndexedSetting("controls_fade", "Controls Auto-Fade", "Fade playback controls after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "timer", "controls", "hide")),
         IndexedSetting("text_fade", "Track Text Auto-Fade", "Fade title and artist text after inactivity", SettingsCategory.PLAYER_UI, listOf("fade", "auto-fade", "text", "title", "artist", "timer")),
@@ -61,7 +65,7 @@ object SettingsSearchEngine {
         IndexedSetting("auto_pause_resume", "Auto Pause / Resume", "Respond to wired, Bluetooth & DAC disconnect", SettingsCategory.PLAYER_UI, listOf("auto pause", "auto resume", "bluetooth", "wired", "disconnect", "headphone")),
 
         // AUDIO & DAC
-        IndexedSetting("cast_speakers", "Cast to speaker", "Play on a UPnP or DLNA speaker or receiver", SettingsCategory.AUDIO_DAC, listOf("cast", "upnp", "dlna", "speaker", "receiver", "renderer", "wireless")),
+        IndexedSetting("cast_speakers", "Cast to speaker", "Play on a Google Cast, UPnP or DLNA speaker", SettingsCategory.AUDIO_DAC, listOf("cast", "google cast", "chromecast", "nest", "google home", "upnp", "dlna", "speaker", "receiver", "renderer", "wireless")),
         IndexedSetting("dac_app_volume", "Use App Volume", "Volume for a USB DAC without its own knob", SettingsCategory.AUDIO_DAC, listOf("dac", "usb", "volume", "direct", "software volume")),
         IndexedSetting("usb_dac_probe", "USB DAC Probe", "Inspect connected USB DAC sample rates & formats", SettingsCategory.AUDIO_DAC, listOf("usb", "dac", "probe", "bit-perfect", "exclusive", "direct", "sample rate"), SettingsSearchAction.OPEN_USB_PROBE),
         IndexedSetting("gapless", "Gapless Playback", "Stream consecutive same-format tracks with zero gap", SettingsCategory.AUDIO_DAC, listOf("gapless", "seamless", "continuous", "zero gap")),
@@ -72,6 +76,10 @@ object SettingsSearchEngine {
         // DSP & PEQ
         IndexedSetting("peq", "Parametric EQ (PEQ)", "Import PEQ and manage saved profiles", SettingsCategory.DSP_PEQ, listOf("import", "peace", "json", "autoeq", "profiles", "eq", "peq", "parametric", "equalizer", "filter", "band")),
         IndexedSetting("geq", "10-Band Graphic EQ", "Classic slider equalizer", SettingsCategory.DSP_PEQ, listOf("eq", "geq", "graphic", "10-band", "slider", "equalizer")),
+        IndexedSetting("pure_mode", "Pure Mode", "Turn every sound effect off at once", SettingsCategory.DSP_PEQ, listOf("pure", "pure mode", "bypass", "direct", "effects off", "original sound", "clean")),
+        IndexedSetting("crossfeed", "Crossfeed", "Make headphones sound more like speakers", SettingsCategory.DSP_PEQ, listOf("crossfeed", "headphones", "speakers", "bs2b", "soundstage", "stereo width", "spatial")),
+        IndexedSetting("correction_file", "Correction file", "Use a headphone or room correction WAV", SettingsCategory.DSP_PEQ, listOf("impulse response", "impulse", "ir", "convolution", "convolver", "room correction", "headphone correction", "wav")),
+        IndexedSetting("dazzu", "DazzU", "Correct your IEM and find your sound by ear", SettingsCategory.DSP_PEQ, listOf("dazzu", "udazz", "sound profile", "hearing", "blind test", "ab test", "a/b", "iem", "target", "personal")),
         IndexedSetting("easyeq", "EasyEQ & Compressor", "Mood presets, gentle night compressor & headroom limiter", SettingsCategory.DSP_PEQ, listOf("easyeq", "compressor", "night", "limiter", "mood", "agc", "speaker", "calm")),
         IndexedSetting("tone", "Tone Controls", "Quick bass and treble shelves", SettingsCategory.DSP_PEQ, listOf("tone", "bass", "treble", "shelf")),
         IndexedSetting("dither", "TPDF Dither & Noise Shaping", "Clean bit-depth reduction when DSP is active", SettingsCategory.DSP_PEQ, listOf("dither", "tpdf", "noise", "shaping", "16-bit", "24-bit")),
@@ -82,14 +90,25 @@ object SettingsSearchEngine {
         // LIBRARY UI
         IndexedSetting("add_scan", "Add & Scan Music", "Scan local folders and SD cards for audio files", SettingsCategory.LIBRARY_UI, listOf("scan", "add", "folder", "sd card", "storage", "library", "index", "local"), SettingsSearchAction.OPEN_ADD_AND_SCAN),
         IndexedSetting("ui_sounds", "UI Sound Effects", "Tactile click & snap feedback", SettingsCategory.LIBRARY_UI, listOf("sound", "sfx", "click", "haptic", "feedback", "ui sound")),
+        IndexedSetting("other_ui_sounds", "Other UI Sounds", "Sounds for switches, buttons and menus", SettingsCategory.PLAYER_UI, listOf("sound", "sfx", "interface sounds", "control sounds", "button", "menu", "ui sound")),
         IndexedSetting("library_view", "Library View & Sorting", "Layout, categories, and folder hierarchy", SettingsCategory.LIBRARY_UI, listOf("library", "folder", "album", "artist", "playlist", "view", "cover flow", "sort")),
         IndexedSetting("flow_style", "Flow style", "Covers or vinyl discs", SettingsCategory.LIBRARY_UI, listOf("flow", "cover flow", "disc", "discs", "vinyl", "records", "library")),
+        IndexedSetting("library_health", "Library health", "Find extra copies, missing covers and bad tags", SettingsCategory.LIBRARY_UI, listOf("health", "duplicate", "duplicates", "copies", "missing cover", "missing covers", "bad tags", "tags", "repair", "fix", "clean up", "undo")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
-        IndexedSetting("lyrics", "Lyrics & Romanization", "Translation, language, captions and reading styles", SettingsCategory.PLAYER_UI, listOf("lyrics", "translation", "translate", "romanized", "karaoke", "paper", "nocturne")),
-        IndexedSetting("smart_lyric_sync", "Smart Lyric Sync & Auto-Lyrics", "Download Whisper/SenseVoice models & last-resort Auto-Lyrics fallback", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "auto lyrics", "autolyrics", "sync", "whisper", "sensevoice", "transcribe", "lrc", "model", "download")),
+        IndexedSetting("lyrics", "Lyrics & Romanization", "Translation, language, captions and reading styles", SettingsCategory.PLAYER_UI, listOf("lyrics", "translation", "translation on top", "translate", "romanized", "karaoke", "paper", "nocturne")),
+        if (app.dazzit.player.core.SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE) {
+            IndexedSetting("smart_lyric_sync", "Smart Lyric Sync & Auto-Lyrics", "Download Whisper/SenseVoice models & last-resort Auto-Lyrics fallback", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "auto lyrics", "autolyrics", "sync", "whisper", "sensevoice", "transcribe", "lrc", "model", "download"))
+        } else {
+            IndexedSetting("smart_lyric_sync", "Smart Sync", "Estimate line timing for lyrics that have none", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "sync", "smart sync", "timing", "plain", "lrc"))
+        },
 
         // STREAMING
         IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),
+        IndexedSetting("stream_quality", "Streaming quality", "Sound quality on Wi-Fi and mobile data", SettingsCategory.STREAMING, listOf("quality", "bitrate", "stream", "wifi", "mobile data", "cellular")),
+        IndexedSetting("music_servers", "Music servers", "Connect Navidrome, Subsonic or Jellyfin", SettingsCategory.STREAMING, listOf("server", "servers", "navidrome", "subsonic", "jellyfin", "self-hosted", "home server", "nas", "smb", "network share")),
+        IndexedSetting("source_status", "Source status", "See which music sources are working", SettingsCategory.STREAMING, listOf("source", "sources", "status", "test", "working", "offline", "connection", "server status", "modules")),
+        IndexedSetting("download_folders", "Album & Playlist Folders", "Save downloads in folders with a playlist file", SettingsCategory.STREAMING, listOf("download", "downloads", "folder", "folders", "m3u", "m3u8", "playlist file", "album folder", "storage")),
+        IndexedSetting("cd_quality", "Prefer CD Quality", "Download smaller 16-bit lossless files", SettingsCategory.STREAMING, listOf("cd", "cd quality", "download", "quality", "16-bit", "44.1", "small files", "save space", "lossless")),
         IndexedSetting("quality_upgrade", "Seamless Quality Upgrade (Pidazz It!)", "Find lossless or higher-quality addon matches", SettingsCategory.STREAMING, listOf("upgrade", "quality", "pidazz", "lossless", "addon", "flac", "serein", "qobuz", "tidal")),
         IndexedSetting("merge_stats", "Merge Listening Stats", "Combine local and streaming play counts", SettingsCategory.STREAMING, listOf("stats", "merge", "scrobble", "last.fm", "discord", "history")),
         IndexedSetting("secure_dns", "Secure DNS", "Encrypt DNS lookups", SettingsCategory.STREAMING, listOf("dns", "doh", "https", "privacy", "cloudflare", "quad9", "adguard")),
@@ -106,6 +125,7 @@ object SettingsSearchEngine {
         IndexedSetting("card_transparency", "Card transparency", "How much shows through cards, popups and glass", SettingsCategory.ADVANCED, listOf("transparency", "opacity", "glass", "translucent", "readable", "blur", "popup")),
         IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
         IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),
+        IndexedSetting("open_source_licences", "Open-source licences", "Third-party components and licence texts", SettingsCategory.ADVANCED, listOf("licenses", "licences", "open source", "third party", "notices", "copyright", "about", "legal", "gpl", "apache", "mit", "ofl"), SettingsSearchAction.OPEN_LICENCES),
     )
 
     fun search(rawQuery: String): List<RankedSettingResult> {

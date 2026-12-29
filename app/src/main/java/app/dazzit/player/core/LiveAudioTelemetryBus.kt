@@ -61,6 +61,7 @@ object LiveAudioTelemetryBus {
     private const val RING_MASK = FFT_SIZE - 1
     private const val CLIP_THRESHOLD = 0.998f
     private const val STALE_TIMEOUT_MS = 450L
+    private const val READER_TIMEOUT_NANOS = 3_000_000_000L
 
     private val leftRing = FloatArray(FFT_SIZE)
     private val rightRing = FloatArray(FFT_SIZE)
@@ -73,6 +74,11 @@ object LiveAudioTelemetryBus {
     private val sampleRateHzRef = AtomicInteger(48_000)
     private val lastPushEpochMs = AtomicLong(0L)
     private val activeFlag = AtomicBoolean(false)
+
+    /** When a meter or visualizer last asked. With nobody looking, playback skips all measuring. */
+    @Volatile private var lastReadNanos = System.nanoTime()
+
+    private fun watched() = System.nanoTime() - lastReadNanos < READER_TIMEOUT_NANOS
 
     private val leftPeakBits = AtomicInteger(0f.toRawBits())
     private val rightPeakBits = AtomicInteger(0f.toRawBits())
@@ -102,6 +108,7 @@ object LiveAudioTelemetryBus {
         sampleRateHz: Int,
         channels: Int,
     ) {
+        if (!watched()) return
         val ch = channels.coerceAtLeast(1)
         val total = min(sampleCount, samples.size)
         val frames = total / ch
@@ -154,6 +161,7 @@ object LiveAudioTelemetryBus {
         sampleRateHz: Int,
         channels: Int,
     ) {
+        if (!watched()) return
         val ch = channels.coerceAtLeast(1)
         val bytesPerSample = when (pcmEncoding) {
             AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
@@ -215,6 +223,7 @@ object LiveAudioTelemetryBus {
         sampleRateHz: Int,
         channels: Int,
     ) {
+        if (!watched()) return
         val ch = channels.coerceAtLeast(1)
         val total = min(sampleCount, samples.size)
         val frames = total / ch
@@ -279,6 +288,7 @@ object LiveAudioTelemetryBus {
      * Full reset for deterministic unit testing.
      */
     fun resetAll() {
+        lastReadNanos = System.nanoTime()
         markIdle()
         resetClips()
         leftRing.fill(0f)
@@ -294,6 +304,7 @@ object LiveAudioTelemetryBus {
      * that do not require a full FFT pass.
      */
     fun currentRmsLevel(nowEpochMs: Long = System.currentTimeMillis()): Float {
+        lastReadNanos = System.nanoTime()
         if (!activeFlag.get()) return 0f
         if (nowEpochMs - lastPushEpochMs.get() > STALE_TIMEOUT_MS) return 0f
         val l = Float.fromBits(leftRmsBits.get())
@@ -309,6 +320,7 @@ object LiveAudioTelemetryBus {
         binCount: Int = LiveAudioTelemetrySnapshot.SPECTRUM_BIN_COUNT,
         nowEpochMs: Long = System.currentTimeMillis(),
     ): LiveAudioTelemetrySnapshot {
+        lastReadNanos = System.nanoTime()
         val sr = sampleRateHzRef.get().coerceAtLeast(8_000)
         val nyquist = (sr / 2f).coerceAtLeast(4_000f)
         val isFresh = activeFlag.get() && (nowEpochMs - lastPushEpochMs.get()) <= STALE_TIMEOUT_MS
