@@ -40,6 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,8 +70,8 @@ internal fun Modifier.playerButtonPlate(ink: Color): Modifier = this
     .border(0.75.dp, ink.copy(alpha = 0.18f), CircleShape)
     .litByVideo(CircleShape)
 
-/** Lets a screen reader press a button that only listens to touch gestures. */
-internal fun Modifier.actsAsButton(onPress: () -> Unit): Modifier = semantics(mergeDescendants = true) {
+/** Let screen readers and DAP keys operate the same tap as the touch gesture. */
+internal fun Modifier.actsAsButton(onPress: () -> Unit): Modifier = dapButton(onPress).semantics(mergeDescendants = true) {
     role = Role.Button
     onClick { onPress(); true }
 }

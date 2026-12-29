@@ -1,34 +1,19 @@
 package app.dazzit.player.dap
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.ui.hig.HigOverlayDialog
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
@@ -51,113 +36,69 @@ object DapRadialQuickMenuBus {
 }
 
 /**
- * Lightweight, zero-blur in-app Radial Quick Menu for DAP Center (hold).
- * Safe for weak DAP chipsets like the Surfans F20 Pro+ (MT6762 / PowerVR GE8320).
+ * In-app quick menu for the DAP center button.
  */
 @Composable
 fun DapRadialQuickMenuOverlay(
-    isNavMode: Boolean,
+    navigationMode: () -> Boolean,
     isPlaying: Boolean,
     onPlayPause: () -> Unit,
     onToggleLyrics: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onOrder: () -> Unit,
     onOpenQueue: () -> Unit,
     onToggleLike: () -> Unit,
     onSwitchMode: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val visible by DapRadialQuickMenuBus.visible.collectAsState()
-    AnimatedVisibility(
-        visible = visible,
-        enter = fadeIn() + scaleIn(initialScale = 0.90f),
-        exit = fadeOut() + scaleOut(targetScale = 0.92f),
-        modifier = modifier.fillMaxSize(),
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.56f))
-                .clickable { DapRadialQuickMenuBus.dismiss() },
-            contentAlignment = Alignment.Center,
-        ) {
-            val shape = RoundedCornerShape(22.dp)
-            Surface(
-                shape = shape,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                shadowElevation = 0.dp,
-                modifier = Modifier
-                    .widthIn(max = 280.dp)
-                    .padding(horizontal = 20.dp)
-                    .clip(shape)
-                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f), shape)
-                    .testTag("dap_radial_quick_menu"),
+    if (!visible) return
+    val isNavMode = navigationMode()
+    val context = LocalContext.current
+    val close = DapRadialQuickMenuBus::dismiss
+    // A real dialog keeps focus out of the player, even when opened over another sheet.
+    CompositionLocalProvider(LocalDapMenu provides true) {
+        HigOverlayDialog(onDismissRequest = close, modifier = modifier.testTag("dap_radial_quick_menu")) {
+            val scroll = rememberScrollState()
+            Column(
+                Modifier.padding(16.dp).dapScroll(scroll).verticalScroll(scroll),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = if (isNavMode) "DAP QUICK MENU · NAV" else "DAP QUICK MENU · MEDIA",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        HigButton(
-                            text = if (isPlaying) "Pause" else "Play",
-                            style = HigButtonStyle.Filled,
-                            size = HigButtonSize.Small,
-                            onClick = { onPlayPause(); DapRadialQuickMenuBus.dismiss() },
-                            modifier = Modifier.weight(1f),
-                        )
-                        HigButton(
-                            text = "Like",
-                            style = HigButtonStyle.Gray,
-                            size = HigButtonSize.Small,
-                            onClick = { onToggleLike(); DapRadialQuickMenuBus.dismiss() },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        HigButton(
-                            text = "Lyrics",
-                            style = HigButtonStyle.Gray,
-                            size = HigButtonSize.Small,
-                            onClick = { onToggleLyrics(); DapRadialQuickMenuBus.dismiss() },
-                            modifier = Modifier.weight(1f),
-                        )
-                        HigButton(
-                            text = "Queue",
-                            style = HigButtonStyle.Gray,
-                            size = HigButtonSize.Small,
-                            onClick = { onOpenQueue(); DapRadialQuickMenuBus.dismiss() },
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
+                Text(if (isNavMode) "Navigation" else "Media", style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary)
+                @Composable
+                fun RowScope.key(label: String, action: () -> Unit) {
                     HigButton(
-                        text = if (isNavMode) "Switch to Media Mode" else "Switch to Nav Mode",
-                        style = HigButtonStyle.Tinted,
+                        text = label,
+                        onClick = { close(); action() },
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        style = HigButtonStyle.Gray,
                         size = HigButtonSize.Small,
-                        onClick = { onSwitchMode(); DapRadialQuickMenuBus.dismiss() },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    val escapeCtx = androidx.compose.ui.platform.LocalContext.current
-                    HigButton(
-                        text = "Exit to Android Settings",
-                        style = HigButtonStyle.Plain,
-                        size = HigButtonSize.Small,
-                        onClick = {
-                            DapRadialQuickMenuBus.dismiss()
-                            DapLauncherManager.openAndroidSettings(escapeCtx)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    key(if (isPlaying) "Pause" else "Play", onPlayPause)
+                    key("Like", onToggleLike)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    key("Previous", onPrevious)
+                    key("Next", onNext)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    key("Lyrics", onToggleLyrics)
+                    key("Queue", onOpenQueue)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    key("Order", onOrder)
+                    key("Settings") { DapLauncherManager.openAndroidSettings(context) }
+                }
+                HigButton(
+                    text = if (isNavMode) "Switch to Media" else "Switch to Navigation",
+                    onClick = { close(); onSwitchMode() },
+                    style = HigButtonStyle.Tinted,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
     }

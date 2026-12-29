@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapButton
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -295,6 +296,7 @@ fun FirstLaunchShellPickerDialog(
         onDismissRequest = { onConfirm(selected.value) },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
     ) {
+        app.dazzit.player.dap.BindDapWindow({ /* The first-run choice is required. */ })
         PopupGlass(
             shape = shape,
             modifier = Modifier
@@ -484,6 +486,7 @@ fun ObbyFloatingMiniplayer(
                         CustomAccessibilityAction("Dismiss mini player") { latestDismiss(); true },
                     )
                 }
+                .dapButton { latestOpen() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestOpen() })
                 }

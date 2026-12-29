@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -143,9 +144,11 @@ fun HigPopoverMenu(
         onDismissRequest = onDismissRequest,
         properties = PopupProperties(focusable = true),
     ) {
+        val menuScroll = rememberScrollState()
+        val keys = app.dazzit.player.dap.BindDapWindow(onDismissRequest, popup = true)
         PopupGlass(
             shape = shape,
-            modifier = modifier
+            modifier = modifier.then(keys)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
@@ -158,7 +161,8 @@ fun HigPopoverMenu(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = menuMaxHeight)
-                    .verticalScroll(rememberScrollState()),
+                    .dapScroll(menuScroll)
+                    .verticalScroll(menuScroll),
                 content = content,
             )
         }

@@ -16,6 +16,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import app.dazzit.player.dap.dapCollection
+import app.dazzit.player.dap.usingDapKeys
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -105,6 +107,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -220,7 +223,7 @@ internal fun rememberPlayerVisibility(
     canFade: Boolean,
     seconds: Int,
 ): Boolean {
-    val running = canFade && seconds > 0 && !interaction.touching
+    val running = !usingDapKeys() && canFade && seconds > 0 && !interaction.touching
     val visible = remember(trackId, lyrics, running, seconds, interaction.revision) { mutableStateOf(true) }
     if (running) LaunchedEffect(visible) {
         delay(seconds * 1000L)
@@ -312,9 +315,10 @@ fun XmbSwipingDock(
     val latestOnIndexChange by rememberUpdatedState(onIndexChange)
     val latestOnActivateItem by rememberUpdatedState(onActivateItem)
 
-    LaunchedEffect(clampedSelected, motion.enabled) {
+    val wheel = usingDapKeys()
+    LaunchedEffect(clampedSelected, motion.enabled, wheel) {
         if (!isDragging && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
-            if (motion.enabled) {
+            if (motion.enabled && !wheel) {
                 animIndex.animateTo(
                     targetValue = clampedSelected.toFloat(),
                     animationSpec = motion.springSpec(dampingRatio = 0.86f, baseStiffness = 380f),
@@ -329,6 +333,10 @@ fun XmbSwipingDock(
         modifier = Modifier
             .fillMaxWidth()
             .height(58.dp)
+            .dapCollection(items.size, clampedSelected, onIndexChange) { idx ->
+                latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
+                latestOnActivateItem(idx)
+            }
             .clipToBounds()
             .pointerInput(items.size) {
                 val velocityTracker = VelocityTracker()
@@ -2261,6 +2269,7 @@ fun QueueSheet(
             LazyColumn(
                 state = listState,
                 modifier = Modifier
+                    .dapScroll(listState)
                     .fillMaxWidth()
                     .weight(1f, fill = false)
                     .pointerInput(Unit) {

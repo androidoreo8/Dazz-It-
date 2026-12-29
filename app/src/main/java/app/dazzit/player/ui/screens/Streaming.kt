@@ -1339,6 +1339,7 @@ internal fun MusicHomeFeedList(
                 decorFitsSystemWindows = false,
             ),
         ) {
+            app.dazzit.player.dap.BindDapWindow({ showIzDazzItSplash = false; showIzDazzItGame = false })
             Box(modifier = Modifier.fillMaxSize()) {
                 if (showIzDazzItGame) {
                     IzDazzItGameScreen(

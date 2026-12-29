@@ -380,6 +380,7 @@ fun EasyEqTab(
             onDismissRequest = { showDazzu = false },
             properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
         ) {
+            app.dazzit.player.dap.BindDapWindow({ showDazzu = false })
             DazzUSoundProfileScreen(
                 onBack = { showDazzu = false },
                 onApplyProfile = { name, apoText ->

@@ -4,7 +4,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import app.dazzit.player.ui.hig.higPressable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +45,6 @@ import java.util.Locale
  */
 @Composable
 fun DapLauncherStatusStrip(
-    onOpenApps: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val ctx = LocalContext.current
@@ -81,7 +80,7 @@ fun DapLauncherStatusStrip(
         Text(text = clock, style = MonoSmStyle, color = Color.White)
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             if (batteryPct >= 0) {
                 Text(text = "$batteryPct%", style = MonoSmStyle, color = Color.White.copy(alpha = 0.85f))
@@ -90,22 +89,19 @@ fun DapLauncherStatusStrip(
                 imageVector = Icons.Outlined.Wifi,
                 contentDescription = "Wi-Fi Settings",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp).clickable { DapLauncherManager.openWifiSettings(ctx) },
+                modifier = Modifier.size(44.dp).higPressable(onClick = { DapLauncherManager.openWifiSettings(ctx) }).padding(12.dp),
             )
             Icon(
                 imageVector = Icons.Outlined.Bluetooth,
                 contentDescription = "Bluetooth Settings",
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(16.dp).clickable { DapLauncherManager.openBluetoothSettings(ctx) },
+                modifier = Modifier.size(44.dp).higPressable(onClick = { DapLauncherManager.openBluetoothSettings(ctx) }).padding(12.dp),
             )
             Icon(
                 imageVector = Icons.Outlined.Apps,
                 contentDescription = "Android Settings",
                 tint = Color.White.copy(alpha = 0.9f),
-                modifier = Modifier.size(16.dp).clickable {
-                    onOpenApps()
-                    DapLauncherManager.openAndroidSettings(ctx)
-                },
+                modifier = Modifier.size(44.dp).higPressable(onClick = { DapLauncherManager.openAndroidSettings(ctx) }).padding(12.dp),
             )
         }
     }

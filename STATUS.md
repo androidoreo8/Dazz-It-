@@ -2,6 +2,10 @@
 
 ## v1.0.17-nightly.1 (151) — in testing
 
+Surfans F20 Pro+ navigation is ready for CI and player checks. Enable F20 navigation in DAP controls or offer Dazz It! as Home. The exact old F20 preset upgrades automatically. Per-button choices override the mode. Hold Play to switch between Navigation and Media, or hold Center for the quick menu. Navigation uses the wheel and Center to browse and select. Reverse goes back and Forward opens Apps. On a slider, press Center to adjust and Center or Reverse to finish. In a cover collection or the action dock, Reverse skips the remaining items. Media uses the wheel for volume and Reverse and Forward for tracks. Apps and the quick menu use navigation in either mode.
+
+Source review only. Added tests for keys, wheel bursts, focus boundaries and slider adjustment. Builds, tests, F20 key delivery, focus return, scrolling under load and both shells still need verification. Text entry, touch-only gestures, game controls and Android windows outside Dazz It! may need touch.
+
 New sound tools: Pure Mode, Crossfeed, correction files (WAV) and a rebuilt DazzU blind test with equal loudness and repeat checks. Results from the old DazzU should not be trusted.
 
 New library tools: Library health, "Which version is this?", album and playlist download folders with an `.m3u8` file, Prefer CD Quality, Source status and a start page for any library place.

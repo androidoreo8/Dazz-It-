@@ -19,6 +19,10 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.onFocusChanged
+import app.dazzit.player.dap.Action
+import app.dazzit.player.dap.SliderAdjustment
+import app.dazzit.player.dap.dapTarget
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -84,8 +88,20 @@ fun HigSlider(
     val range by rememberUpdatedState(valueRange)
     val stops by rememberUpdatedState(steps)
 
+    val dial = remember { SliderAdjustment() }
+    var dialValue by remember { mutableStateOf(value) }
+    var adjusting by remember { mutableStateOf(false) }
+    fun finishDial() {
+        adjusting = false
+        onFinished?.invoke()
+    }
+    if (adjusting && !app.dazzit.player.dap.usingDapKeys()) {
+        androidx.compose.runtime.LaunchedEffect(dial) {
+            if (dial.active) dial.handle(Action.BACK, {}, ::finishDial)
+        }
+    }
     var held by remember { mutableStateOf(false) }
-    val press by animateFloatAsState(if (held) 1f else 0f, higSnappySpring(), label = "higSliderPress")
+    val press by animateFloatAsState(if (held || adjusting) 1f else 0f, higSnappySpring(), label = "higSliderPress")
     val span = valueRange.endInclusive - valueRange.start
     val fraction = if (span > 0f) ((value - valueRange.start) / span).coerceIn(0f, 1f) else 0f
 
@@ -128,6 +144,20 @@ fun HigSlider(
                 }
                 true
             }
+            .dapTarget { action ->
+                if (!dial.active) dialValue = currentValue
+                val handled = enabled && dial.handle(action, { direction ->
+                    val step = (range.endInclusive - range.start) / if (stops > 0) stops + 1 else 100
+                    val next = higSliderValue(dialValue + direction * step, range, stops)
+                    if (next != dialValue) {
+                        dialValue = next
+                        onChange(next)
+                    }
+                }, ::finishDial)
+                adjusting = dial.active
+                handled
+            }
+            .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, ::finishDial) }
             .focusable(enabled)
             .pointerInput(enabled, rtl) {
                 if (!enabled) return@pointerInput
@@ -173,6 +203,7 @@ fun HigSlider(
                 }
             },
     ) {
+        if (adjusting) drawRoundRect(tint.copy(alpha = 0.22f), cornerRadius = CornerRadius(10.dp.toPx()))
         drawSlider(if (rtl) 1f - fraction else fraction, rtl, if (animate) press else 0f, tint, trackColor)
     }
 }

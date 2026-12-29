@@ -104,6 +104,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -156,6 +157,7 @@ import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.formatDurationMs
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import app.dazzit.player.dap.dapCollection
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.searchReveal
@@ -964,6 +966,7 @@ fun LibraryScreen(
                                 var liveScrollPos by remember(currentTheme, categoryState, catItems.size) {
                                     mutableFloatStateOf(safeIdx.toFloat())
                                 }
+                                val wheel = app.dazzit.player.dap.usingDapKeys()
                                 Row(
                                     modifier = Modifier.fillMaxSize(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -971,7 +974,16 @@ fun LibraryScreen(
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .fillMaxHeight(),
+                                            .fillMaxHeight()
+                                            .dapCollection(
+                                                count = catItems.size,
+                                                index = safeIdx,
+                                                onMove = { idx ->
+                                                    handleSelectionChanged(idx)
+                                                    if (currentTheme == LibraryTheme.WALL_3D) wallJumpNonce++
+                                                },
+                                                onOpen = { handleItemActivated(catItems[it]) },
+                                            ),
                                     ) {
                                         val prewarmDim = when (currentTheme) {
                                             LibraryTheme.DEFAULT -> uiState.settings.arcConfig.artResolution.maxDimPx
@@ -992,6 +1004,10 @@ fun LibraryScreen(
                                             }
                                         }
 
+                                        // Use the renderers' existing snap paths during key navigation.
+                                        androidx.compose.runtime.CompositionLocalProvider(
+                                            LocalDazzitMotion provides if (wheel) motion.copy(enabled = false) else motion,
+                                        ) {
                                         when (currentTheme) {
                                             LibraryTheme.DEFAULT -> DefaultLibraryView(
                                                 style = uiState.settings.defaultLibraryStyle,
@@ -1075,6 +1091,7 @@ fun LibraryScreen(
                                                 onLiveScrollPos = { liveScrollPos = it },
                                                 onLongPressItem = openSpotlightForItem,
                                             )
+                                        }
                                         }
                                     }
 
@@ -2278,6 +2295,7 @@ private fun LibraryCategoryTabs(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .dapScroll(scrollState, horizontal = true)
                     .horizontalScroll(scrollState),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

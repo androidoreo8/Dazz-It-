@@ -157,6 +157,14 @@ import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.dap.DapControls
+import app.dazzit.player.dap.DapWindow
+import app.dazzit.player.dap.DapRadialQuickMenuBus
+import app.dazzit.player.dap.dapPrefs
+import app.dazzit.player.dap.enableF20
+import app.dazzit.player.dap.F20
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.Action as DapAction
 import app.dazzit.player.dap.dapPlayback
 import app.dazzit.player.dap.DapApps
@@ -229,8 +237,16 @@ data class ModuleDetailsRoute(val moduleId: String)
 
 class MainActivity : ComponentActivity() {
 
-    private val dapControls by lazy { DapControls(this) }
+    internal val dapControls by lazy { DapControls(this) }
+    internal val dapKeys = mutableStateOf(false)
+    internal val dapWindows = mutableMapOf<android.view.View, DapWindow>()
+    internal var mainDapWindow: DapWindow? = null
     private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
+
+    internal fun openDapApps() {
+        DapRadialQuickMenuBus.dismiss()
+        showDapApps.value = true
+    }
 
     /** While a speaker is playing, the volume keys belong to it. */
     private fun speakerVolumeKey(event: android.view.KeyEvent): Boolean {
@@ -239,7 +255,7 @@ class MainActivity : ComponentActivity() {
             android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -4
             else -> return false
         }
-        if (dapControls.isNavMode() || !player.cast.active) return false
+        if (!player.cast.active) return false
         if (player.cast.state.value.volume == null) return false
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             player.cast.adjustVolume(step) { level ->
@@ -250,8 +266,43 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        val surface = mainDapWindow
+        if (surface != null && hasWindowFocus() && routeDap(surface, event)) return true
+        return super.dispatchKeyEvent(event)
+    }
+
+    internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
+        if (dapControls.dispatch(event, surface.menu, { key ->
+                dapKeys.value = true
+                surface.enter()
+                surface.forward(key)
+            }) { action ->
+                when (action) {
+                    DapAction.BACK, DapAction.SELECT, DapAction.EARLIER, DapAction.LATER -> {
+                        dapKeys.value = true
+                        surface.navigate(action) { onBackPressedDispatcher.onBackPressed() }
+                        surface.view.invalidate()
+                    }
+                    DapAction.RADIAL_MENU -> {
+                        dapKeys.value = true
+                        DapRadialQuickMenuBus.toggle()
+                    }
+                    DapAction.APPS -> {
+                        dapKeys.value = true
+                        openDapApps()
+                    }
+                    DapAction.SWITCH_MODE -> {
+                        dapKeys.value = dapControls.isNavMode()
+                        DapRadialQuickMenuBus.dismiss()
+                        if (dapKeys.value) surface.enter()
+                        surface.view.invalidate()
+                    }
+                    else -> player.dapPlayback(action)
+                }
+            }) return true
+        if (surface !== mainDapWindow && !dapControls.enabled()) return false
         if (speakerVolumeKey(event)) return true
-        if (!dapControls.isNavMode() &&
+        if (
             (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
             app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(this).customVolumeHudEnabled
@@ -270,15 +321,18 @@ class MainActivity : ComponentActivity() {
             }
             return true
         }
-        if (hasWindowFocus() && dapControls.dispatch(event, { super.dispatchKeyEvent(it) }) { action ->
-                when (action) {
-                    DapAction.BACK -> onBackPressedDispatcher.onBackPressed()
-                    DapAction.RADIAL_MENU -> app.dazzit.player.dap.DapRadialQuickMenuBus.toggle()
-                    DapAction.APPS -> showDapApps.value = true
-                    else -> player.dapPlayback(action)
-                }
-            }) return true
-        return super.dispatchKeyEvent(event)
+        return false
+    }
+
+    private fun handleHome(intent: Intent) {
+        if (!intent.hasCategory(Intent.CATEGORY_HOME)) return
+        // An enabled Home alias is an opt-in, including upgrades from a previous build.
+        val alias = android.content.ComponentName(this, "app.dazzit.player.DapHome")
+        if (!dapControls.enabled() && !dapPrefs().contains(F20) && (packageManager.getComponentEnabledSetting(alias) ==
+                android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED ||
+                app.dazzit.player.dap.DapLauncherManager.isEnabled(this))) enableF20()
+        dapKeys.value = dapControls.enabled()
+        openDapApps()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -341,7 +395,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (intent.hasCategory(Intent.CATEGORY_HOME) && hasWindowFocus()) showDapApps.value = true
+        handleHome(intent)
         setIntent(intent)
         widgetDestination.value = intent.getStringExtra(app.dazzit.player.widget.EXTRA_WIDGET_OPEN)
         player.muzoConnect.handle(intent.data)
@@ -350,7 +404,7 @@ class MainActivity : ComponentActivity() {
         player.setAppVisible(true)
     }
 
-    @OptIn(ExperimentalSharedTransitionApi::class)
+    @OptIn(ExperimentalSharedTransitionApi::class, androidx.compose.material3.ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         if (Build.VERSION.SDK_INT >= 31) {
             runCatching {
@@ -395,7 +449,9 @@ class MainActivity : ComponentActivity() {
             player.handleDiscordOAuthRedirect(data)
         }
         if (savedInstanceState == null) app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
+        if (savedInstanceState == null) intent?.let(::handleHome)
         setContent {
+            app.dazzit.player.dap.BindDapWindow()
             val vm = player
             val originalState by vm.uiState.collectAsStateWithLifecycle()
             val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
@@ -405,7 +461,8 @@ class MainActivity : ComponentActivity() {
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
-    var showOutputHubSheet by remember { mutableStateOf(false) }
+            var showDapQueue by remember { mutableStateOf(false) }
+            var showOutputHubSheet by remember { mutableStateOf(false) }
     LaunchedEffect(vm) {
         for (message in vm.receiverExits) {
             showOutputHubSheet = false
@@ -1071,9 +1128,20 @@ class MainActivity : ComponentActivity() {
                             },
                         ),
                     ) {
+                    val deckFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    val pageFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+                    val wheel = dapKeys.value
+                    LaunchedEffect(wheel, isPlayerExpanded) {
+                        if (wheel && !isPlayerExpanded) pageFocus.restoreFocusedChild()
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(if (wheel) Modifier.focusRequester(pageFocus).focusProperties {
+                                onEnter = {
+                                    if (isPlayerExpanded && (!playerSettled.value || !deckFocus.requestFocus())) cancelFocusChange()
+                                }
+                            }.focusGroup() else Modifier)
                             // Only the foreground player moves. Never scale the destination.
                             // A fully open player hides everything here, so the screen behind it costs nothing.
                             .graphicsLayer { alpha = if (playerCovers()) 0f else splashContentAlpha },
@@ -1618,6 +1686,12 @@ class MainActivity : ComponentActivity() {
                         exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        LaunchedEffect(wheel, isPlayerExpanded) {
+                            if (wheel && isPlayerExpanded) {
+                                pageFocus.saveFocusedChild()
+                                deckFocus.requestFocus()
+                            }
+                        }
                         // Keep the dragged position until the outgoing surface is disposed.
                         // Only an interrupted dismissal should pull the player back up.
                         val sheetDragOffsetY = remember { Animatable(0f) }
@@ -1658,6 +1732,7 @@ class MainActivity : ComponentActivity() {
                                 .graphicsLayer {
                                     translationY = sheetDragOffsetY.value
                                 }
+                                .then(if (wheel) Modifier.focusRequester(deckFocus).focusGroup() else Modifier)
                                 .then(sharedBoundsModifier)
                                 .clip(sheetShape)
                                 // Absorb any unconsumed taps/scrolls so users can never interact
@@ -1933,14 +2008,40 @@ class MainActivity : ComponentActivity() {
                             .padding(end = 14.dp),
                     )
                     app.dazzit.player.dap.DapRadialQuickMenuOverlay(
-                        isNavMode = dapControls.isNavMode(),
+                        navigationMode = dapControls::isNavMode,
                         isPlaying = uiState.isPlaying,
                         onPlayPause = { vm.togglePlayPause() },
-                        onToggleLyrics = { vm.toggleLyrics() },
-                        onOpenQueue = { showOutputHubSheet = true },
+                        onToggleLyrics = {
+                            isPlayerExpanded = true
+                            vm.toggleLyrics()
+                        },
+                        onPrevious = { vm.skipPrevious() },
+                        onNext = { vm.skipNext() },
+                        onOrder = { vm.cyclePlaybackMode() },
+                        onOpenQueue = { showDapQueue = true },
                         onToggleLike = { vm.toggleLikeTrack() },
-                        onSwitchMode = { dapControls.toggleNavMode() },
+                        onSwitchMode = {
+                            dapControls.toggleNavMode()
+                            dapKeys.value = dapControls.isNavMode()
+                        },
                     )
+                    if (showDapQueue) CompositionLocalProvider(app.dazzit.player.dap.LocalDapMenu provides true) {
+                        app.dazzit.player.ui.hig.HigSheet(onDismissRequest = { showDapQueue = false }) {
+                            CompositionLocalProvider(
+                                app.dazzit.player.ui.screens.LocalSortQueueByHarmony provides vm::sortUpNextByAutomixHarmony,
+                            ) {
+                                app.dazzit.player.ui.screens.QueueSheet(
+                                    uiState = uiState,
+                                    onPlayFromUpNext = { showDapQueue = false; vm.playFromUpNext(it) },
+                                    onMoveUpNext = vm::moveUpNext,
+                                    onRemoveFromUpNext = vm::removeFromUpNext,
+                                    onClearUpNext = vm::clearUpNext,
+                                    onToggleAutoContinue = vm::setQueueAutoContinueEnabled,
+                                    onToggleStopAfterTrack = vm::toggleStopAfterTrack,
+                                )
+                            }
+                        }
+                    }
                     clusterLaunch.flight?.let { source ->
                         if (isPlayerExpanded && playerArtworkMorphProgress < 0.999f) {
                             app.dazzit.player.ui.components.ClusterFlight(

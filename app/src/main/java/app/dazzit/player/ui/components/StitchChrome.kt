@@ -84,6 +84,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
@@ -1421,6 +1422,7 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .dapButton { latestShuffle() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestShuffle() })
                         }
@@ -1473,6 +1475,7 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .dapButton { latestToggle() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestToggle() })
                         }
@@ -1639,9 +1642,14 @@ class ScrollChromeCollapseState(
 internal val LocalDockCollapse = androidx.compose.runtime.staticCompositionLocalOf<ScrollChromeCollapseState?> { null }
 
 @Composable
-fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState =
-    LocalDockCollapse.current ?:
-    rememberSaveable(saver = ScrollChromeCollapseState.Saver) { ScrollChromeCollapseState() }
+fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState {
+    val state = LocalDockCollapse.current ?:
+        rememberSaveable(saver = ScrollChromeCollapseState.Saver) { ScrollChromeCollapseState() }
+    if (app.dazzit.player.dap.usingDapKeys()) {
+        androidx.compose.runtime.LaunchedEffect(state) { state.expand() }
+    }
+    return state
+}
 
 /**
  * Retained for call-site compatibility. Scroll collapsing now relies exclusively on
@@ -2240,6 +2248,7 @@ private fun StitchCompactNavMiniplayer(
                 .width(44.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .dapButton { latestShuffle() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestShuffle() })
                 }
@@ -2277,6 +2286,7 @@ private fun StitchCompactNavMiniplayer(
                 .width(48.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .dapButton { latestToggle() }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestToggle() })
                 }

@@ -150,6 +150,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
@@ -544,9 +545,12 @@ fun SettingsScreen(
                     val rankedResults = remember(normalizedQuery) {
                         SettingsSearchEngine.search(normalizedQuery)
                     }
+                    val searchList = rememberLazyListState()
                     LazyColumn(
+                        state = searchList,
                         modifier = Modifier
                             .weight(1f)
+                            .dapScroll(searchList, dockInset)
                             .fillMaxWidth()
                             .nestedScroll(collapseState.nestedScrollConnection)
                             .observeVerticalScrollForChrome(collapseState)
@@ -649,6 +653,7 @@ fun SettingsScreen(
                         LazyColumn(
                             state = categoryListState,
                             modifier = Modifier
+                                .dapScroll(categoryListState, dockInset)
                                 .fillMaxSize()
                                 .nestedScroll(collapseState.nestedScrollConnection)
                                 .testTag("settings_category_list_${category.name.lowercase()}"),
@@ -2999,6 +3004,7 @@ private fun XmbSettingsCategoryBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .dapScroll(scrollState, horizontal = true)
                     .horizontalScroll(scrollState),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -3496,10 +3502,12 @@ private fun SettingsSubmenuGroupCard(
             LocalGroupedRows provides false,
             app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
         ) {
+            val scroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .dapScroll(scroll)
+                    .verticalScroll(scroll)
                     .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding)
                     .padding(bottom = HigSpacing.x3),
                 verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),

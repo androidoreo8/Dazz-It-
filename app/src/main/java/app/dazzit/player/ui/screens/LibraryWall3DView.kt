@@ -357,8 +357,9 @@ fun Wall3DLibraryStage(
             }
         }
 
-        LaunchedEffect(jumpNonce) {
-            if (jumpNonce > 0 && visibleCount > 0 && cols > 0 && rows > 0) {
+        val wheel = app.dazzit.player.dap.usingDapKeys()
+        LaunchedEffect(jumpNonce, wheel) {
+            if ((wheel || jumpNonce > 0) && visibleCount > 0 && cols > 0 && rows > 0) {
                 val targetIdx = jumpIndex.coerceIn(0, visibleCount - 1)
                 val r = if (isHorizontal) targetIdx % rows else targetIdx / cols
                 val c = if (isHorizontal) targetIdx / rows else targetIdx % cols
@@ -366,7 +367,13 @@ fun Wall3DLibraryStage(
                 vy = 0f
                 oneStepTargetX = (-(c - centerCol) * cellPx).coerceIn(-maxPanX, maxPanX)
                 oneStepTargetY = (-(r - centerRow) * cellPx).coerceIn(-maxPanY, maxPanY)
-                selectedIdx = null
+                if (wheel) {
+                    panX = oneStepTargetX ?: panX
+                    panY = oneStepTargetY ?: panY
+                    oneStepTargetX = null
+                    oneStepTargetY = null
+                }
+                selectedIdx = if (wheel) targetIdx else null
             }
         }
 

@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -71,7 +72,7 @@ internal fun BrowseList(
     Box(modifier) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().then(if (haze != null) Modifier.hazeSource(haze) else Modifier),
+            modifier = Modifier.fillMaxSize().dapScroll(state).then(if (haze != null) Modifier.hazeSource(haze) else Modifier),
             contentPadding = contentPadding,
             verticalArrangement = verticalArrangement,
             content = content,

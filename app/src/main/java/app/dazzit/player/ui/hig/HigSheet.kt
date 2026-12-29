@@ -75,6 +75,12 @@ fun HigSheet(
         scrimColor = scrimColor,
         dragHandle = if (glass) null else ({ HigGrabber() }),
         content = {
+            app.dazzit.player.dap.BindDapWindow(onDismissRequest)
+            if (app.dazzit.player.dap.usingDapKeys()) {
+                LaunchedEffect(sheetState, sheetState.currentValue) {
+                    if (sheetState.currentValue == SheetValue.PartiallyExpanded) sheetState.expand()
+                }
+            }
             if (glass) {
                 val motionModifier = if (motionState != null) {
                     Modifier.observeLiquidGlassMotion(motionState, applyTranslation = false)
@@ -152,6 +158,7 @@ fun HigOverlayDialog(
         onDismissRequest = onDismissRequest,
         properties = properties,
     ) {
+        app.dazzit.player.dap.BindDapWindow(onDismissRequest)
         // PopupGlass already clips to [shape]; skip duplicate squircle clipping on the animated outer layer.
         PopupGlass(
             shape = shape,
