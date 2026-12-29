@@ -62,6 +62,7 @@ Everything else only contacts external services when you enable or use it:
 - **Scrobbling (optional):** Sends play history to **Last.fm**, **Libre.fm**, or **ListenBrainz** only if you connect them.
 - **Squig.link AutoEQ (user-triggered):** Downloads headphone frequency-response curves from `squig.link`.
 - **Smart Lyric Sync Models (user-triggered):** Downloads optional AI transcription models from `huggingface.co`.
+- **MixxIt! Vocal Clearing (optional, off by default):** Downloads a model from the HTTPS address you enter, and once the ONNX Runtime library that runs it from `repo1.maven.org` (Maven Central). If the model was saved by an older app version, the library downloads on unmetered Wi-Fi when a song next needs it. No information about you or your music is sent.
 - **Update Checker:** Reads the release list on `api.github.com` and, when you tap Update, downloads the APK from GitHub.
 - **Self-Hosted / LAN / Addons (user-configured):** Connects directly to Subsonic/Navidrome, SMB/NFS/WebDAV, UPnP/DLNA, or web modules you explicitly add.
 

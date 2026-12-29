@@ -102,6 +102,11 @@ android {
             excludes += "META-INF/DEPENDENCIES"
             excludes += "**/*.proto"
         }
+        jniLibs {
+            // 18 MB that only optional models use. OnnxRuntimePack downloads them when needed.
+            excludes += "**/libonnxruntime.so"
+            excludes += "**/libonnxruntime4j_jni.so"
+        }
     }
 
     testOptions {
@@ -131,6 +136,7 @@ dependencies {
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     implementation("androidx.mediarouter:mediarouter:1.8.1")
     implementation("net.java.dev.jna:jna:5.17.0@aar")
+    // Update the byte ranges and hashes in OnnxRuntimePack.kt together with this version.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.browser)

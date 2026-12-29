@@ -62,7 +62,7 @@ Discord Social SDK (app/libs/discord_partner_sdk.jar) ? Discord Social SDK Terms
 
 Java Native Access (JNA) 5.17.0 ? dual-licensed Apache License 2.0 OR LGPL-2.1-or-later; Dazz It! uses it under the Apache License 2.0 ? Copyright JNA contributors ? https://github.com/java-native-access/jna
 
-ONNX Runtime Android 1.20.0 ? MIT License ? Copyright (c) Microsoft Corporation ? https://github.com/microsoft/onnxruntime
+ONNX Runtime Android 1.20.0 (native libraries download on demand from Maven Central) ? MIT License ? Copyright (c) Microsoft Corporation ? https://github.com/microsoft/onnxruntime
 
 NewPipeExtractor v0.27.1 ? GNU General Public License v3.0 or later ? Copyright TeamNewPipe and contributors ? https://github.com/TeamNewPipe/NewPipeExtractor
 

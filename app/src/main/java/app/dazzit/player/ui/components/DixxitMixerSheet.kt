@@ -46,8 +46,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -239,7 +237,6 @@ fun DixxitMixerSheet(
                     },
                 )
                 // Optional on-demand ML Vocal Separation pack (0 MB added to APK)
-                val stemScope = rememberCoroutineScope()
                 remember(context) { app.dazzit.player.data.VocalStemPackStore.ensureLoaded(context) }
                 val stemState by app.dazzit.player.data.VocalStemPackStore.state.collectAsState()
                 var showStemUrlDialog by remember { mutableStateOf(false) }
@@ -253,18 +250,38 @@ fun DixxitMixerSheet(
                     },
                 )
                 if (stemState.enabled) {
+                    val stage = stemState.stage
+                    if (stage == app.dazzit.player.data.VocalPackStage.DOWNLOADING) {
+                        app.dazzit.player.ui.hig.HigProgressBar(
+                            progress = stemState.downloadProgress01,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        OutlinedButton(
-                            onClick = { showStemUrlDialog = true },
-                            enabled = !stemState.isDownloading,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Text(if (stemState.modelInstalled) "Update Model URL" else "Download Model")
+                        when (stage) {
+                            app.dazzit.player.data.VocalPackStage.DOWNLOADING -> OutlinedButton(
+                                onClick = { app.dazzit.player.data.VocalStemPackStore.cancelDownload() },
+                                modifier = Modifier.weight(1f).testTag("vocal_pack_cancel"),
+                            ) {
+                                Text("Cancel download")
+                            }
+                            app.dazzit.player.data.VocalPackStage.NEEDS_ENGINE -> OutlinedButton(
+                                onClick = { app.dazzit.player.data.VocalStemPackStore.downloadEngine(context) },
+                                modifier = Modifier.weight(1f).testTag("vocal_pack_get_engine"),
+                            ) {
+                                Text("Finish download")
+                            }
+                            else -> OutlinedButton(
+                                onClick = { showStemUrlDialog = true },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text(if (stemState.modelInstalled) "Update Model URL" else "Download Model")
+                            }
                         }
-                        if (stemState.modelInstalled) {
+                        if (stemState.modelInstalled && !stemState.isDownloading) {
                             OutlinedButton(
                                 onClick = { app.dazzit.player.data.VocalStemPackStore.removeModel(context) },
                                 modifier = Modifier.weight(1f),
@@ -284,13 +301,22 @@ fun DixxitMixerSheet(
                                 )
                             },
                             text = {
-                                androidx.compose.material3.OutlinedTextField(
-                                    value = stemUrlDraft,
-                                    onValueChange = { stemUrlDraft = it },
-                                    placeholder = { Text("https://.../vocal_sep.onnx") },
-                                    singleLine = true,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    androidx.compose.material3.OutlinedTextField(
+                                        value = stemUrlDraft,
+                                        onValueChange = { stemUrlDraft = it },
+                                        placeholder = { Text("https://.../vocal_sep.onnx") },
+                                        singleLine = true,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                    if (!stemState.engineInstalled) {
+                                        Text(
+                                            text = "Adds ${app.dazzit.player.data.VocalStemPackStore.engineSize()} from Maven Central, once.",
+                                            style = app.dazzit.player.ui.hig.HigType.footnote,
+                                            color = app.dazzit.player.ui.hig.rememberHigColors().secondaryLabel,
+                                        )
+                                    }
+                                }
                             },
                             confirmButton = {
                                 app.dazzit.player.ui.hig.HigButton(
@@ -298,9 +324,7 @@ fun DixxitMixerSheet(
                                     onClick = {
                                         val url = stemUrlDraft.trim()
                                         showStemUrlDialog = false
-                                        stemScope.launch {
-                                            app.dazzit.player.data.VocalStemPackStore.downloadModel(context, url)
-                                        }
+                                        app.dazzit.player.data.VocalStemPackStore.downloadModel(context, url)
                                     },
                                     style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                                     size = app.dazzit.player.ui.hig.HigButtonSize.Medium,

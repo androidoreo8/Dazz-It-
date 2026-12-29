@@ -141,6 +141,8 @@ jobs:
               assert apk.testzip() is None
               assert len([n for n in apk.namelist() if n.startswith("com/atilika/kuromoji/ipadic/") and n.endswith(".bin")]) == 8
               assert {p.split("/")[1] for p in libs} == {abi}
+              # Downloaded on demand by OnnxRuntimePack.kt, so they must stay out of the APK.
+              assert not [p for p in libs if "onnxruntime" in p]
               for library in ("libdazzit_core.so", "libjnidispatch.so"):
                   header = apk.read(f"lib/{abi}/{library}")[:20]
                   assert header[:4] == b"\x7fELF"
