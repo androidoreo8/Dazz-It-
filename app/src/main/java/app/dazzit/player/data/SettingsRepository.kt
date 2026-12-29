@@ -191,7 +191,7 @@ data class LyricsProvidersConfig(
 
 private val dazzitSettingsDataStores = ConcurrentHashMap<String, DataStore<Preferences>>()
 
-private val Context.dazzitDataStore: DataStore<Preferences>
+internal val Context.dazzitDataStore: DataStore<Preferences>
     get() {
         val appCtx = applicationContext ?: this
         val file = appCtx.preferencesDataStoreFile("dazzit_settings_v2")

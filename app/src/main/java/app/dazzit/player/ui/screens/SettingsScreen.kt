@@ -1802,7 +1802,51 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
+                                    item(key = "g_safety") {
+                                        val isoSettings by app.dazzit.player.data.Iso226LoudnessPrefs.state.collectAsStateWithLifecycle()
+                                        val limiterSettings by app.dazzit.player.data.LookaheadLimiterPrefs.state.collectAsStateWithLifecycle()
+                                        val vol01 = uiState.volume.coerceIn(0f, 1f)
+                                        val attenuationDb = when {
+                                            vol01 >= 0.995f -> 0f
+                                            vol01 <= 0.001f -> -48f
+                                            else -> (20.0 * kotlin.math.log10(vol01.toDouble())).toFloat().coerceAtLeast(-48f)
+                                        }
+                                        val safetyCtx = androidx.compose.ui.platform.LocalContext.current
+                                        SettingsGroup("Loudness & Safety") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "ISO 226 Loudness",
+                                                valueBadge = if (isoSettings.enabled) "${isoSettings.referenceDb.toInt()} dB" else "Off",
+                                                icon = Icons.Outlined.GraphicEq,
+                                                expanded = expandedSubmenuId == "dsp_iso226",
+                                                tag = "settings_group_dsp_iso226",
+                                                onClick = { handleSubmenuTap("dsp_iso226") },
+                                            ) {
+                                                Iso226LoudnessControls(
+                                                    settings = isoSettings,
+                                                    attenuationDb = attenuationDb,
+                                                    pureMode = settings.pureMode,
+                                                    onUpdate = { app.dazzit.player.data.Iso226LoudnessPrefs.update(safetyCtx, it) },
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Lookahead Limiter",
+                                                valueBadge = if (limiterSettings.enabled) "${limiterSettings.ceilingDb} dB" else "Off",
+                                                icon = Icons.Outlined.Tune,
+                                                expanded = expandedSubmenuId == "dsp_limiter",
+                                                tag = "settings_group_dsp_limiter",
+                                                onClick = { handleSubmenuTap("dsp_limiter") },
+                                            ) {
+                                                LookaheadLimiterControls(
+                                                    settings = limiterSettings,
+                                                    pureMode = settings.pureMode,
+                                                    onUpdate = { app.dazzit.player.data.LookaheadLimiterPrefs.update(safetyCtx, it) },
+                                                )
+                                            }
+                                        }
+                                    }
                                     item(key = "g_chain") {
+                                        val isoStatus by app.dazzit.player.data.Iso226LoudnessPrefs.state.collectAsStateWithLifecycle()
+                                        val limiterStatus by app.dazzit.player.data.LookaheadLimiterPrefs.state.collectAsStateWithLifecycle()
                                         SettingsGroup(null) {
                                             run {
                                                 val ditherSummary = if (settings.ditherSettings.enabled) {
@@ -1817,6 +1861,8 @@ fun SettingsScreen(
                                                         if (settings.tubeAmp.enabled) "Tube" else null,
                                                         if (settings.r2rDac.enabled) "R2R" else null,
                                                         if (settings.ditherSettings.enabled) "Dither" else null,
+                                                        if (isoStatus.enabled) "Loudness" else null,
+                                                        if (limiterStatus.enabled) "Limiter" else null,
                                                         if (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) "Crossfeed" else null,
                                                         if (settings.impulseEnabled) "Correction" else null,
                                                     ).ifEmpty { listOf("Off") }.let { if (settings.pureMode) listOf("Pure Mode") else it }.joinToString(" · "),
@@ -1833,6 +1879,8 @@ fun SettingsScreen(
                                                         settings.tuning432.summaryLabel,
                                                     )
                                                     FactLine("Tube Amp Sim", if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off")
+                                                    FactLine("ISO 226 Loudness", if (isoStatus.enabled) "${isoStatus.referenceDb.toInt()} dB" else "Off")
+                                                    FactLine("Lookahead Limiter", if (limiterStatus.enabled) "${limiterStatus.ceilingDb} dB" else "Off")
                                                     FactLine("Dither", ditherSummary)
                                                 }
                                             }

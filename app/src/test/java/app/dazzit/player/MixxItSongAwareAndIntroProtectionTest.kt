@@ -243,4 +243,166 @@ class MixxItSongAwareAndIntroProtectionTest {
         val manual = config.withPreset(DixxitPreset.CUSTOM)
         assertTrue(DixxitMixStore.decode(DixxitMixStore.encode(manual))!!.song2Mutes.lows)
     }
+
+    @Test fun immediateSong2StartsAudibleAtEntryFrameZeroWithoutFadingIntro() {
+        val cfg = planTransition(
+            "a", "b", 180_000, 180_000, groove, immediate,
+            DixxitPreset.SMOOTH_BLEND, null, light = false, auto = true, skipSilence = true,
+        )
+        assertFalse(cfg.gradualIntro)
+        assertEquals(0.90f, cfg.incomingGain(cfg.entryMs), 0.0001f)
+        assertEquals(1f, cfg.incomingGain(cfg.entryMs + 65L), 0.0001f)
+        val plan = MixPlan(cfg, "3B", "3B", 0.4f, light = false, verifiedEnd = true)
+        var capturedStart = -1
+        var capturedGainB = -1f
+        var capturedEndGainB = -1f
+        var capturedMatchGain = -1f
+        var capturedFirstOut = -1f
+        val deck = object : MixInput {
+            override val outputRate = 48_000
+            override val outputChannels = 2
+            override val queuedFrames = 48_000
+            override fun incoming(frames: Int, tempo: Float): FloatArray =
+                FloatArray(frames * 2) { 0.6f }
+            override fun blend(a: FloatArray, start: Int, b: FloatArray, envelope: MixEnvelope) {
+                capturedStart = start
+                capturedGainB = envelope.gainB
+                capturedEndGainB = envelope.endGainB
+                capturedMatchGain = envelope.matchGain
+                capturedFirstOut = b[0] * envelope.gainB * envelope.matchGain
+                assertFalse(envelope.equalPower)
+            }
+        }
+        val bridge = object : AutomixBridge {
+            override fun isEnabled() = true
+            override fun getMixPlan(song1Id: String, song2Id: String, song1DurationMs: Long, song2DurationMs: Long) =
+                error("unused")
+            override fun onStatus(status: AutomixStatus) {}
+        }
+        val mix = MixLiveProcessor(plan)
+        val pcm = FloatArray(960)
+        // Entry at exact frame 0 of this block.
+        mix.process(pcm, deck, cfg, cfg.entryMs, 0, bridge)
+        assertEquals(0, capturedStart)
+        assertEquals(0.90f, capturedGainB, 0.0001f)
+        assertTrue(capturedEndGainB > capturedGainB && capturedEndGainB <= 1f)
+        assertEquals(1f, capturedMatchGain, 0f)
+        assertEquals(0.54f, capturedFirstOut, 0.0001f)
+    }
+
+    @Test fun echoDropDelaysEntryToDropBeatAtFullPunchAcrossBlockBoundary() {
+        val cfg = planTransition(
+            "a", "b", 180_000, 180_000, groove, groove,
+            DixxitPreset.ECHO_DROP, null, light = false, auto = true, skipSilence = true,
+        )
+        assertTrue(cfg.entryMs > cfg.mixStartMs)
+        val plan = MixPlan(cfg, "3B", "3B", 0.35f, light = false, verifiedEnd = true)
+        val calls = mutableListOf<Triple<Int, Int, Float>>()
+        var consumedFrames = 0
+        val deck = object : MixInput {
+            override val outputRate = 48_000
+            override val outputChannels = 2
+            override val queuedFrames = 48_000
+            override fun incoming(frames: Int, tempo: Float): FloatArray {
+                consumedFrames += frames
+                return FloatArray(frames * 2) { 0.75f }
+            }
+            override fun blend(a: FloatArray, start: Int, b: FloatArray, envelope: MixEnvelope) {
+                calls.add(Triple(start, b.size / 2, envelope.gainB))
+                assertEquals(1f, envelope.endGainB, 0f)
+                assertEquals(1f, envelope.matchGain, 0f)
+                assertFalse(envelope.equalPower)
+            }
+        }
+        val bridge = object : AutomixBridge {
+            override fun isEnabled() = true
+            override fun getMixPlan(song1Id: String, song2Id: String, song1DurationMs: Long, song2DurationMs: Long) =
+                error("unused")
+            override fun onStatus(status: AutomixStatus) {}
+        }
+        val mix = MixLiveProcessor(plan)
+        val block = FloatArray(480 * 2) // 10 ms at 48 kHz
+        // Block ends right before entryMs -> zero Song 2 frames spent.
+        mix.process(block, deck, cfg, cfg.entryMs - 10L, 0, bridge)
+        assertEquals(0, consumedFrames)
+        assertTrue(calls.isEmpty())
+        // Block straddles entryMs by 4 ms (192 frames of Song 1, 288 frames of Song 2).
+        mix.process(block, deck, cfg, cfg.entryMs - 4L, 0, bridge)
+        assertEquals(288, consumedFrames)
+        assertEquals(listOf(Triple(192 * 2, 288, 1f)), calls)
+    }
+
+    @Test fun clubBassSwapTradesLowsAndRestoresSong2BassCleanlyAfterMidpoint() {
+        val cfg = planTransition(
+            "a", "b", 180_000, 180_000, groove, groove,
+            DixxitPreset.CLUB_BASS_SWAP, null, light = false, auto = true, skipSilence = true,
+        )
+        assertTrue(cfg.gradualIntro)
+        assertEquals(DixxitPreset.CLUB_BASS_SWAP, cfg.preset)
+        val plan = MixPlan(cfg, "3B", "3B", 1f, light = false, verifiedEnd = true)
+        val rate = 48_000
+        val framesPerBlock = 480 // 10 ms
+        var phase = 0.0
+        val freq = 60.0
+        val outputLeft = mutableListOf<Float>()
+        val earlyRms = mutableListOf<Double>()
+        val lateRms = mutableListOf<Double>()
+        var currentProgress = 0f
+        val deck = object : MixInput {
+            override val outputRate = rate
+            override val outputChannels = 2
+            override val queuedFrames = rate * 10
+            override fun incoming(frames: Int, tempo: Float): FloatArray {
+                val out = FloatArray(frames * 2)
+                for (f in 0 until frames) {
+                    val s = kotlin.math.sin(phase).toFloat() * 0.5f
+                    phase += 2.0 * kotlin.math.PI * freq / rate
+                    out[f * 2] = s
+                    out[f * 2 + 1] = s
+                }
+                return out
+            }
+            override fun blend(a: FloatArray, start: Int, b: FloatArray, envelope: MixEnvelope) {
+                var sumSq = 0.0
+                for (i in b.indices step 2) {
+                    val s = b[i]
+                    outputLeft.add(s)
+                    sumSq += (s * s).toDouble()
+                }
+                val rms = kotlin.math.sqrt(sumSq / (b.size / 2))
+                if (currentProgress in 0.08f..0.24f) earlyRms.add(rms)
+                if (currentProgress in 0.78f..0.98f) lateRms.add(rms)
+            }
+        }
+        val bridge = object : AutomixBridge {
+            override fun isEnabled() = true
+            override fun getMixPlan(song1Id: String, song2Id: String, song1DurationMs: Long, song2DurationMs: Long) =
+                error("unused")
+            override fun onStatus(status: AutomixStatus) {}
+        }
+        val mix = MixLiveProcessor(plan)
+        var now = cfg.entryMs
+        var finished = false
+        while (now <= cfg.mixEndMs + 10L && !finished) {
+            currentProgress = cfg.progressAt(now + 10L)
+            val aBlock = FloatArray(framesPerBlock * 2)
+            finished = mix.process(aBlock, deck, cfg, now, 0, bridge)
+            now += 10L
+        }
+        assertTrue(finished)
+        assertTrue(earlyRms.isNotEmpty() && lateRms.isNotEmpty())
+        val earlyAvg = earlyRms.average()
+        val lateAvg = lateRms.average()
+        val refRms = 0.5 / kotlin.math.sqrt(2.0) // ~0.3536
+        assertTrue("Expected attenuated Song 2 bass before midpoint, got $earlyAvg", earlyAvg < refRms * 0.45)
+        assertTrue("Expected restored Song 2 bass after midpoint, got $lateAvg", lateAvg > refRms * 0.90)
+        // Verify zero discontinuity across the entire incoming bass restoration trajectory.
+        var maxDelta = 0f
+        for (i in 1 until outputLeft.size) {
+            val d = abs(outputLeft[i] - outputLeft[i - 1])
+            if (d > maxDelta) maxDelta = d
+        }
+        // Theoretical max sample step for 0.5 * sin(2*pi*60/48000) is ~0.00393; allow generous margin for filter transition.
+        assertTrue("Expected continuous bass swap with no click/jump, maxDelta=$maxDelta", maxDelta < 0.04f)
+    }
 }

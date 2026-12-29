@@ -52,9 +52,13 @@ internal fun planTransition(
     val close = gradual && a != null && b != null && minOf(a.bpmConfidence, b.bpmConfidence) >= 0.25f &&
         abs(bpmA / matched - 1f) <= 0.09f
     val start = saved?.mixStartMs ?: if (close && end >= 5000L) {
-        uniffi.dazzit_core.automixSnapToPhraseMs(raw.toULong(), end.toULong(), bpmA,
-            checkNotNull(a).firstBeatOffsetMs.toULong(), if (bpmA >= 160f) 8u else 4u)
-            .toLong().coerceIn(0L, end - 1200L)
+        try {
+            uniffi.dazzit_core.automixSnapToPhraseMs(raw.toULong(), end.toULong(), bpmA,
+                checkNotNull(a).firstBeatOffsetMs.toULong(), if (bpmA >= 160f) 8u else 4u)
+                .toLong()
+        } catch (_: UnsatisfiedLinkError) {
+            raw
+        }.coerceIn(0L, end - 1200L)
     } else raw
     val mode = when {
         light || !gradual -> original

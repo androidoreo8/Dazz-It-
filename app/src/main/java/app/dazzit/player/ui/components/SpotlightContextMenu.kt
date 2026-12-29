@@ -74,8 +74,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.data.SpeedDialPin
+import app.dazzit.player.data.StarRatingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -472,6 +476,12 @@ fun SpotlightContextMenuHost(
         })
     }
     val showOverlay = activeTarget != null && (visibleState || progress > 0.01f)
+    val starRatings by StarRatingsStore.ratings.collectAsStateWithLifecycle()
+    LaunchedEffect(menuContext, showOverlay) {
+        if (showOverlay) {
+            withContext(Dispatchers.IO) { StarRatingsStore.ensureLoaded(menuContext) }
+        }
+    }
     val blurDp = (22f * progress.coerceIn(0f, 1f)).dp
     val keysActive = usingDapKeys()
     val firstActionFocus = remember { FocusRequester() }
@@ -604,62 +614,88 @@ fun SpotlightContextMenuHost(
                         )
                         .testTag("spotlight_preview_card"),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Box(
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
                             modifier = Modifier
-                                .size(60.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceContainer),
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
-                            if (activeTarget.track.coverUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = upgradeYouTubeArtworkUrl(activeTarget.track.coverUrl),
-                                    contentDescription = activeTarget.title,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                StitchTrackArtwork(
-                                    uri = activeTarget.track.uri,
-                                    contentDescription = activeTarget.title,
-                                    maxDimPx = 336,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                            Box(
+                                modifier = Modifier
+                                    .size(60.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceContainer),
+                            ) {
+                                if (activeTarget.track.coverUrl.isNotBlank()) {
+                                    AsyncImage(
+                                        model = upgradeYouTubeArtworkUrl(activeTarget.track.coverUrl),
+                                        contentDescription = activeTarget.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    StitchTrackArtwork(
+                                        uri = activeTarget.track.uri,
+                                        contentDescription = activeTarget.title,
+                                        maxDimPx = 336,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
                             }
-                        }
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp),
-                        ) {
-                            Text(
-                                text = activeTarget.title,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (activeTarget.subtitle.isNotBlank()) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp),
+                            ) {
                                 Text(
-                                    text = activeTarget.subtitle,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
+                                    text = activeTarget.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                if (activeTarget.subtitle.isNotBlank()) {
+                                    Text(
+                                        text = activeTarget.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (!activeTarget.badge.isNullOrBlank()) {
+                                    Text(
+                                        text = activeTarget.badge,
+                                        style = MonoSmStyle,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                }
                             }
-                            if (!activeTarget.badge.isNullOrBlank()) {
-                                Text(
-                                    text = activeTarget.badge,
-                                    style = MonoSmStyle,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    maxLines = 1,
+                        }
+                        if (!activeTarget.track.isReferenceTone) {
+                            val ratingKey = StarRatingsStore.trackKey(activeTarget.track)
+                            if (ratingKey.isNotEmpty()) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
+                                    thickness = 0.75.dp,
                                 )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    StarRatingRow(
+                                        rating = starRatings[ratingKey] ?: 0,
+                                        onRatingChange = { stars ->
+                                            StarRatingsStore.setRating(menuContext, ratingKey, stars)
+                                        },
+                                        modifier = Modifier.testTag("spotlight_star_rating_row"),
+                                    )
+                                }
                             }
                         }
                     }

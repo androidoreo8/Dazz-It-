@@ -69,7 +69,12 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Image
+import app.dazzit.player.data.LibraryFilterQuery
+import app.dazzit.player.data.StarRatingsStore
+import app.dazzit.player.data.filterTracks
+import app.dazzit.player.ui.components.LibraryFilterAndSavedViewsSheet
 import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.RestartAlt
@@ -234,6 +239,20 @@ fun LibraryScreen(
         mutableStateOf(uiState.settings.librarySortBy)
     }
     var showSortOptionsDialog by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var activeFilterQuery by remember { mutableStateOf(LibraryFilterQuery()) }
+    val isFilterActive = activeFilterQuery != LibraryFilterQuery()
+    val starRatings by StarRatingsStore.ratings.collectAsStateWithLifecycle()
+    val filterContext = LocalContext.current
+    LaunchedEffect(filterContext) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            StarRatingsStore.ensureLoaded(filterContext)
+        }
+    }
+    val filteredQueue = remember(uiState.queue, activeFilterQuery, starRatings, uiState.settings.likedTrackIds) {
+        if (!isFilterActive) uiState.queue
+        else filterTracks(uiState.queue, activeFilterQuery, starRatings, uiState.settings.likedTrackIds)
+    }
     var activeIndex by rememberSaveable { mutableIntStateOf(0) }
     var wallJumpNonce by remember { mutableIntStateOf(0) }
     var headerReadout by remember { mutableStateOf<String?>(null) }
@@ -306,7 +325,7 @@ fun LibraryScreen(
     }
 
     val (headerTitle, items) = remember(
-        uiState.queue,
+        filteredQueue,
         uiState.customPlaylists,
         uiState.spotifyPlaylists,
         uiState.youtubeMusicPlaylists,
@@ -324,7 +343,7 @@ fun LibraryScreen(
         searchQuery,
     ) {
         buildCategoryItems(
-            queue = uiState.queue,
+            queue = filteredQueue,
             category = selectedCategory,
             sortDescending = sortDescending,
             sortBy = localSortBy,
@@ -472,7 +491,7 @@ fun LibraryScreen(
     val hideBottomChromeForKeyboard = searchExpanded && imeVisible
     val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
     val isEmptyUnfilteredLibrary =
-        items.isEmpty() && activeDrillDownItem == null && !searchExpanded && searchQuery.isBlank()
+        items.isEmpty() && activeDrillDownItem == null && !searchExpanded && searchQuery.isBlank() && !isFilterActive
     val canMorphMiniplayer =
         uiState.isMiniplayerVisible &&
             !isEmptyUnfilteredLibrary &&
@@ -751,6 +770,52 @@ fun LibraryScreen(
                                 .weight(1f)
                                 .testTag("library_header_count"),
                         )
+                        IconButton(
+                            onClick = { showFilterSheet = true },
+                            modifier = Modifier
+                                .size(HigSpacing.minTouch)
+                                .testTag("library_filters_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.FilterList,
+                                contentDescription = "Filters & Saved Views",
+                                tint = if (isFilterActive) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (isFilterActive) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = hPad)
+                                .padding(bottom = HigSpacing.half),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
+                                    .clickable { showFilterSheet = true }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                                    .testTag("library_active_filter_chip"),
+                            ) {
+                                Text(
+                                    text = "Filtered · ${filteredQueue.size} tracks",
+                                    style = MonoSmStyle,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                )
+                            }
+                            TextButton(
+                                onClick = { activeFilterQuery = LibraryFilterQuery() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.testTag("library_clear_filter_button"),
+                            ) {
+                                Text("Clear", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
                     }
 
                     val readout = headerReadout
@@ -946,7 +1011,7 @@ fun LibraryScreen(
                             label = "libraryCategoryTransition",
                         ) { categoryState ->
                             val (catItems) = remember(
-                                uiState.queue,
+                                filteredQueue,
                                 uiState.customPlaylists,
                                 uiState.spotifyPlaylists,
                                 uiState.youtubeMusicPlaylists,
@@ -964,7 +1029,7 @@ fun LibraryScreen(
                                 searchQuery,
                             ) {
                                 buildCategoryItems(
-                                    queue = uiState.queue,
+                                    queue = filteredQueue,
                                     category = categoryState,
                                     sortDescending = sortDescending,
                                     sortBy = localSortBy,
@@ -984,7 +1049,7 @@ fun LibraryScreen(
                             }
                             if (categoryState == LibraryCategory.FOLDERS) {
                                 app.dazzit.player.ui.components.FolderFileManagerBrowser(
-                                    tracks = uiState.queue,
+                                    tracks = filteredQueue,
                                     activeTrackId = uiState.activeTrack?.id,
                                     searchQuery = searchQuery,
                                     youtubeSignedIn = uiState.youtubeMusicPlaylists.isNotEmpty() || uiState.settings.youtubeMusicAutoSyncPlaylists,
@@ -1007,8 +1072,11 @@ fun LibraryScreen(
                                 )
                             } else if (catItems.isEmpty() && !uiState.isScanningLibrary) {
                                 EmptyLibraryStage(
-                                    hasSearchFilter = searchQuery.isNotBlank(),
-                                    onClearFilter = { searchQuery = "" },
+                                    hasSearchFilter = searchQuery.isNotBlank() || isFilterActive,
+                                    onClearFilter = {
+                                        searchQuery = ""
+                                        activeFilterQuery = LibraryFilterQuery()
+                                    },
                                 )
                             } else if (catItems.isNotEmpty()) {
                                 val safeIdx = activeIndex.coerceIn(0, catItems.lastIndex)
@@ -1365,7 +1433,16 @@ fun LibraryScreen(
                                             onValueChange = { manualMinutes = it },
                                             valueRange = 10f..180f,
                                         )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        app.dazzit.player.ui.hig.HigButton(
+                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
+                    onClick = {
+                        showSortOptionsDialog = false
+                        showFilterSheet = true
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                             app.dazzit.player.ui.hig.HigButton(
                                                 text = "Cancel",
                                                 onClick = { showTripDialog = false },
@@ -1769,6 +1846,15 @@ fun LibraryScreen(
                         }
                     }
                 }
+                app.dazzit.player.ui.hig.HigButton(
+                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
+                    onClick = {
+                        showSortOptionsDialog = false
+                        showFilterSheet = true
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     app.dazzit.player.ui.hig.HigButton(
                         text = "Close",
@@ -1788,6 +1874,16 @@ fun LibraryScreen(
                 }
             }
         }
+    }
+
+    if (showFilterSheet) {
+        LibraryFilterAndSavedViewsSheet(
+            tracks = uiState.queue,
+            likedIds = uiState.settings.likedTrackIds,
+            initialQuery = activeFilterQuery,
+            onApply = { activeFilterQuery = it },
+            onDismissRequest = { showFilterSheet = false },
+        )
     }
 
     val pickTrack = playlistPickerTrack
@@ -1841,6 +1937,15 @@ fun LibraryScreen(
                         }
                     }
                 }
+                app.dazzit.player.ui.hig.HigButton(
+                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
+                    onClick = {
+                        showSortOptionsDialog = false
+                        showFilterSheet = true
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     app.dazzit.player.ui.hig.HigButton(
                         text = "Cancel",
@@ -1993,6 +2098,15 @@ fun LibraryScreen(
             ) {
                 Text("Delete Playlist", style = MaterialTheme.typography.titleMedium)
                 Text("Remove playlist only?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                app.dazzit.player.ui.hig.HigButton(
+                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
+                    onClick = {
+                        showSortOptionsDialog = false
+                        showFilterSheet = true
+                    },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     app.dazzit.player.ui.hig.HigButton(
                         text = "Cancel",

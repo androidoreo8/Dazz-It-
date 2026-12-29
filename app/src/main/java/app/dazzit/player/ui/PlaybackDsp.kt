@@ -12,6 +12,8 @@ import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
 import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.ImpulseLibrary
+import app.dazzit.player.core.dsp.Iso226LoudnessSettings
+import app.dazzit.player.core.dsp.LookaheadLimiterSettings
 import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.ReplayGainEngine
@@ -19,10 +21,13 @@ import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.core.dsp.ReplayGainSettings
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
+import app.dazzit.player.data.Iso226LoudnessPrefs
+import app.dazzit.player.data.LookaheadLimiterPrefs
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.hardware.LocalAudioEngine
 import app.dazzit.player.hardware.PcmReceiverOutput
 import kotlin.math.abs
+import kotlin.math.log10
 
 /** What should be heard now. Pure Mode silences every effect here and leaves the saved settings alone. */
 internal fun UserSettings.audible(): UserSettings = if (pureMode) withoutEffects() else this
@@ -84,7 +89,18 @@ internal class PlaybackDsp(
         }
         val easy = EasyEqPrefs.state.value.activeProfile.let { if (pure) it.copy(enabled = false) else it }
         val speaker = SpeakerAutoEqEngine.state.value.let { if (pure) it.copy(speakerProfileEnabled = false) else it }
-        val local = st.dspExtras(settings)
+        val vol01 = st.volume.coerceIn(0f, 1f)
+        val attenuationDb = when {
+            vol01 >= 0.995f -> 0f
+            vol01 <= 0.001f -> -48f
+            else -> (20.0 * log10(vol01.toDouble())).toFloat().coerceAtLeast(-48f)
+        }
+        val isoLoudness = if (pure) Iso226LoudnessSettings() else Iso226LoudnessPrefs.state.value.copy(attenuationDb = attenuationDb)
+        val limiter = if (pure) LookaheadLimiterSettings() else LookaheadLimiterPrefs.state.value
+        val local = st.dspExtras(settings).copy(
+            iso226Loudness = isoLoudness,
+            lookaheadLimiter = limiter,
+        )
         val extras = if (track?.id?.startsWith("peer:") == true)
             local.copy(replayGain = ReplayGainSettings()) else local
         val gain = extras.replayGain.trackGain(track, st.playbackMode)
@@ -93,6 +109,8 @@ internal class PlaybackDsp(
         PcmEffects.globalOutputLimiter = (easy.enabled && easy.outputLimiter) || speaker.speakerProfileEnabled
         PcmEffects.globalCrossfeed = extras.crossfeed
         PcmEffects.globalImpulse = if (extras.impulseActive) impulses.find(settings.impulseName) else null
+        PcmEffects.globalIso226Loudness = isoLoudness
+        PcmEffects.globalLookaheadLimiter = limiter
         // Start preparing the correction now, so it is ready when the song's sound arrives.
         track?.format?.sampleRate?.takeIf { it in 8_000..768_000 && track.format.bitDepth > 1 }
             ?.let { PcmEffects.globalImpulse?.kernel(it) }

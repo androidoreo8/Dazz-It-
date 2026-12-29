@@ -1221,6 +1221,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             app.dazzit.player.core.SpeakerAutoEqEngine.state.collect { syncDspChain() }
         }
         viewModelScope.launch {
+            app.dazzit.player.data.Iso226LoudnessPrefs.ensureLoaded(application)
+            app.dazzit.player.data.Iso226LoudnessPrefs.state.collect { syncDspChain() }
+        }
+        viewModelScope.launch {
+            app.dazzit.player.data.LookaheadLimiterPrefs.ensureLoaded(application)
+            app.dazzit.player.data.LookaheadLimiterPrefs.state.collect { syncDspChain() }
+        }
+        viewModelScope.launch {
             _uiState
                 .map { it.activeTrack?.let { t -> t.id to t.uri?.toString() } }
                 .distinctUntilChanged()
@@ -1525,41 +1533,64 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     else state
                 }
             }
-            val curProf = if (curUri != null) {
-                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, curUri, cur.durationMs)
-            } else null
-            val nextProf = if (nextUri != null && next != null) {
-                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, nextUri, next.durationMs)
-            } else null
-            mainHandler.post {
-                _uiState.update { st ->
-                    if (analysis?.isCancelled == true || st.activeTrack?.id != cur.id) return@update st
-                    val enabledNow = app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
-                    if (!enabledNow) return@update st.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = false))
-                    if (st.automixStatus.inMix || st.automixStatus.outroCueMs != null) {
-                        return@update st.copy(automixStatus = st.automixStatus.copy(nextAnalyzing = false))
-                    }
-                    val p = dixxitStore.getMix(cur.id, next?.id.orEmpty())?.preset ?:
-                        if (app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(ctx)) mixStyles.choose(curProf, nextProf)
-                        else app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
-                    st.copy(
-                        automixStatus = st.automixStatus.copy(
-                            enabled = true,
-                            // Only the playback engine knows whether the next deck is primed.
-                            nextAnalyzing = false,
-                            bpmFrom = curProf?.bpm ?: st.automixStatus.bpmFrom,
-                            bpmTo = nextProf?.bpm ?: st.automixStatus.bpmTo,
-                            keyFrom = curProf?.key?.label ?: st.automixStatus.keyFrom,
-                            keyTo = nextProf?.key?.label ?: st.automixStatus.keyTo,
-                            preset = p,
+            val cachedCur = curUri?.let {
+                app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(it)
+                    ?: app.dazzit.player.core.MixCueCache.load(ctx, it, cur.durationMs)
+            }
+            val cachedNext = nextUri?.let {
+                app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(it)
+                    ?: next?.let { n -> app.dazzit.player.core.MixCueCache.load(ctx, it, n.durationMs) }
+            }
+            fun publishProfiles(curProf: app.dazzit.player.core.TrackMixProfile?, nextProf: app.dazzit.player.core.TrackMixProfile?, stillAnalyzing: Boolean) {
+                mainHandler.post {
+                    _uiState.update { st ->
+                        if (analysis?.isCancelled == true || st.activeTrack?.id != cur.id) return@update st
+                        val enabledNow = app.dazzit.player.data.DixxitMixStore.isAutoEnabled(getApplication())
+                        if (!enabledNow) return@update st.copy(automixStatus = app.dazzit.player.core.AutomixStatus(enabled = false))
+                        if (st.automixStatus.inMix || st.automixStatus.outroCueMs != null) {
+                            return@update st.copy(automixStatus = st.automixStatus.copy(nextAnalyzing = stillAnalyzing))
+                        }
+                        val p = dixxitStore.getMix(cur.id, next?.id.orEmpty())?.preset ?:
+                            if (app.dazzit.player.data.DixxitMixStore.isAutoPickStyle(ctx)) mixStyles.choose(curProf, nextProf)
+                            else app.dazzit.player.data.DixxitMixStore.autoPreset(ctx)
+                        st.copy(
+                            automixStatus = st.automixStatus.copy(
+                                enabled = true,
+                                // Only the playback engine knows whether the next deck is primed.
+                                nextAnalyzing = stillAnalyzing,
+                                bpmFrom = curProf?.bpm ?: st.automixStatus.bpmFrom,
+                                bpmTo = nextProf?.bpm ?: st.automixStatus.bpmTo,
+                                keyFrom = curProf?.key?.label ?: st.automixStatus.keyFrom,
+                                keyTo = nextProf?.key?.label ?: st.automixStatus.keyTo,
+                                preset = p,
+                            )
                         )
-                    )
+                    }
                 }
+            }
+            if (cachedCur != null || cachedNext != null) {
+                publishProfiles(cachedCur, cachedNext, stillAnalyzing = needsNext && cachedNext == null)
+            }
+            val needsDecode = (curUri != null && cachedCur == null) || (nextUri != null && next != null && cachedNext == null)
+            val curProf = if (curUri != null && cachedCur == null) {
+                AppPowerPolicy.state.first { it.shouldRunBackgroundEnrichment() }
+                ensureActive()
+                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, curUri, cur.durationMs)
+            } else cachedCur
+            val nextProf = if (nextUri != null && next != null && cachedNext == null) {
+                AppPowerPolicy.state.first { it.shouldRunBackgroundEnrichment() }
+                ensureActive()
+                app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, nextUri, next.durationMs)
+            } else cachedNext
+            if (needsDecode || (cachedCur == null && cachedNext == null)) {
+                publishProfiles(curProf, nextProf, stillAnalyzing = false)
             }
             if (analysis?.isActive == true && curUri != null && cur.cueStartMs == 0L && (cur.cueEndMs ?: 0L) == 0L &&
                 !app.dazzit.player.core.LowEndChipsetProfile.detect(ctx).isWeakChipset &&
                 !_uiState.value.settings.deepPerformanceMode && app.dazzit.player.data.VocalStemPackStore.ensureLoaded(ctx).enabled
             ) {
+                AppPowerPolicy.state.first { it.shouldRunBackgroundEnrichment() }
+                ensureActive()
                 val unmetered = app.dazzit.player.hardware.ArtworkVideo.network(ctx) ==
                     app.dazzit.player.hardware.VideoNetwork.WIFI
                 app.dazzit.player.data.VocalStemPackStore.fetchMissingEngine(ctx, unmetered)?.let { message ->
@@ -4502,6 +4533,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (kotlin.math.abs(_uiState.value.volume - vol01) > 0.001f) {
             localEngine.setVolume(vol01)
             _uiState.update { it.copy(volume = vol01) }
+            if (app.dazzit.player.data.Iso226LoudnessPrefs.state.value.enabled) syncDspChain()
         }
         app.dazzit.player.widget.WidgetUpdater.volumeChanged(getApplication())
     }
@@ -4531,6 +4563,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         localEngine.setVolume(clamped)
         _uiState.update { it.copy(volume = clamped) }
+        if (kotlin.math.abs(prevVol - clamped) > 0.001f && app.dazzit.player.data.Iso226LoudnessPrefs.state.value.enabled) {
+            syncDspChain()
+        }
         app.dazzit.player.widget.WidgetUpdater.volumeChanged(getApplication(), clamped.takeIf { direct })
         val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
         if (autoRules.pauseOnVolumeZero && clamped <= 0.001f && state.isPlaying) {
