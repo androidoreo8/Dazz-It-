@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.dsp.PeqProfiles
 import app.dazzit.player.ui.DazzitViewModel
@@ -50,7 +51,7 @@ internal fun AudioToolRow(title: String, detail: String, icon: ImageVector? = nu
 @Composable
 internal fun PlayerAudioTools(openEditor: () -> Unit) {
     val vm = LocalAudioTools.current ?: return
-    val state by vm.uiState.collectAsState()
+    val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     PureModeRow()
     AudioToolRow("Equalizer", if (state.eqEnabled) state.eqPreset.name else "Off") {
         HigNavigationRow("Open equalizer", openEditor)
@@ -66,8 +67,8 @@ internal fun PlayerAudioTools(openEditor: () -> Unit) {
 @Composable
 internal fun SavedProfiles() {
     val vm = LocalAudioTools.current ?: return
-    val state by vm.uiState.collectAsState()
-    val profiles by vm.peqLibrary.profiles.collectAsState()
+    val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
+    val profiles by vm.peqLibrary.profiles.collectAsStateWithLifecycle()
     AudioToolRow("Saved profiles", "${profiles.size} saved", Icons.Outlined.LibraryMusic) {
         ProfilePicker(vm, state.eqPreset, state.eqEnabled, quick = false)
     }
@@ -76,10 +77,10 @@ internal fun SavedProfiles() {
 @Composable
 private fun ProfilePicker(vm: DazzitViewModel, current: PeqPreset, enabled: Boolean, quick: Boolean) {
     val library = vm.peqLibrary
-    val profiles by library.profiles.collectAsState()
-    val device by library.device.collectAsState()
-    val assigned by library.assigned.collectAsState()
-    val state by vm.uiState.collectAsState()
+    val profiles by library.profiles.collectAsStateWithLifecycle()
+    val device by library.device.collectAsStateWithLifecycle()
+    val assigned by library.assigned.collectAsStateWithLifecycle()
+    val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     var expanded by remember { mutableStateOf<String?>(null) }
     var draft by remember(current.name) { mutableStateOf(current.name) }
     var message by remember { mutableStateOf<String?>(null) }

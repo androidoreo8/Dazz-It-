@@ -104,6 +104,10 @@ internal object WidgetUpdater {
     private var live: WidgetPlayerState? = null
     private var pushed: WidgetPlayerState? = null
     private var pushedAtMs = 0L
+    private var playerQueued = false
+    private var pendingSong: WidgetPlayerState? = null
+    private var includeStats = false
+    private var volumeQueued = false
     // Discover placements once on the widget thread. Provider callbacks maintain the list.
     @Volatile private var placements: List<PlacedWidget>? = null
     private var observingScreen = false
@@ -163,24 +167,46 @@ internal object WidgetUpdater {
         val onlyTime = last != null && last.copy(positionMs = 0L) == state.copy(positionMs = 0L)
         pushed = state
         pushedAtMs = now
+        if (state.hasTrack) pendingSong = state
+        includeStats = includeStats || !onlyTime
+        if (playerQueued) return
+        playerQueued = true
         run(null) {
+            // Only one redraw can wait behind a slow cover. Preserve any pending stats refresh.
+            val (latest, stats) = synchronized(this) {
+                playerQueued = false
+                (pendingSong to includeStats).also {
+                    pendingSong = null
+                    includeStats = false
+                }
+            }
             if (!ready(app) || placed(app).isEmpty()) return@run
-            if (state.hasTrack) WidgetStateStore.save(app, state)
-            refresh(app) { kind, _ -> kind.showsSong || !onlyTime && kind == WidgetKind.STATS }
+            if (latest != null) WidgetStateStore.save(app, latest)
+            refresh(app) { kind, _ -> kind.showsSong || stats && kind == WidgetKind.STATS }
         }
     }
 
-    fun current(context: Context): WidgetPlayerState =
-        resolveWidgetState(live, WidgetStateStore.load(context), IzDazzItNotificationGuard.active)
+    fun current(context: Context): WidgetPlayerState {
+        val current = live
+        val masked = IzDazzItNotificationGuard.active
+        if (current != null && (current.hasTrack || masked)) return current
+        return resolveWidgetState(current, WidgetStateStore.load(context), masked)
+    }
 
     /** The volume may have changed while the app is alive. */
+    @Synchronized
     fun volumeChanged(context: Context, level: Float? = null) {
         val app = context.applicationContext
         playerLevel = level
-        if (!ready(app)) return
+        if (!ready(app) || volumeQueued) return
+        volumeQueued = true
         run(null) {
+            val latest = synchronized(this) {
+                volumeQueued = false
+                playerLevel
+            }
             if (!ready(app) || placed(app).isEmpty()) return@run
-            val volume = WidgetViews.volume(app, level)
+            val volume = WidgetViews.volume(app, latest)
             if (volume != shownVolume) {
                 shownVolume = volume
                 refresh(app, ::showsVolume)

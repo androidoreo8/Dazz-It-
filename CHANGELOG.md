@@ -1,3 +1,18 @@
+# Dazz It! v1.0.17-nightly.6 (draft)
+
+**Upgrading from nightly.3 or earlier?** Back up your data in the old app first (**Backup & Restore → Export**), then install nightly.6 directly from GitHub because the package ID changed to `app.dazzit.player` in nightly.4.
+
+### What's New
+- **Much smaller APK downloads:** Tightened Rust release optimization and stripping, enabled compressed native library packaging, filtered resources to English, removed unused packaging metadata and an unused legacy Google Auth dependency, narrowed R8 rules, and converted 24 sound effects from WAV to Ogg Vorbis (saving ~1 MB with identical playback behavior).
+- **Faster startup & lower battery use:** Moved account/preferences/dictionary/DSP store loading and Spotify/Widdit startup off the main thread, stopped unnecessary background library scan polling and hidden sleep-timer updates, released the CPU wake-lock earlier, combined duplicate artwork/lyrics requests and widget redraws, and made PreDazz idle route checks gentler while keeping instant unplug detection.
+- **Lower memory & smoother sheets:** Sampled remote and tag-editor cover previews off the main thread with bounded reads and cleanup, and switched audio settings rows to lifecycle-aware state updates so they stop reacting to playback position ticks.
+- **Major code cleanup (no visual changes):** Split the 6 largest Kotlin files (`DazzitViewModel`, `SettingsRepository`, `LocalAudioEngine`, `SettingsScreen`, `LibraryScreen`, and `StitchChrome`) from `22,851` down to `12,639` lines while keeping playback, decks, and fidelity rules intact.
+- **Reliability fixes:** Guarded Spotify startup sync against premature completion, ensured slider writes do not drop final values during teardown or transient errors, separated decoder `stop()`/`release()` guards, and added ARM64 16 KiB page alignment + APK size breakdown checks to CI.
+
+This nightly uses the PolyForm Noncommercial 1.0.0 license. Earlier releases through nightly.3 retain their MIT license.
+
+---
+
 # Dazz It! v1.0.17-nightly.5
 
 **Upgrading from nightly.3 or earlier?** Back up your data in the old app first (**Backup & Restore → Export**), then download nightly.5 directly from GitHub because the package ID changed to `app.dazzit.player` in nightly.4.

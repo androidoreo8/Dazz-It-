@@ -1,0 +1,311 @@
+package app.dazzit.player.ui
+
+import app.dazzit.player.stream.dacit.*
+import app.dazzit.player.stream.*
+import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.core.OutputFacts
+import app.dazzit.player.core.PlaybackState
+import app.dazzit.player.core.TrackSource
+import app.dazzit.player.hardware.PcmReceiverOutput
+import kotlinx.coroutines.flow.update
+
+internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listener = object : Bpa1ReceiverServer.Listener {
+    private var lastStutter = -10000L
+    override fun onTrackStart(
+        track: Bpa1IncomingTrack,
+        peerName: String,
+        transport: Bpa1TransportMode,
+    ) {
+        renegotiationJob?.cancel()
+        streamJob?.cancel()
+        listening.flush()
+        songReader?.close()
+        songReader = null
+        localEngine.stop()
+
+        val rx = dacItRx.get()
+        val peerTrack = LibraryTrack(
+            uri = rx?.coverUri,
+            id = "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
+            title = track.title,
+            artist = track.artist,
+            album = "${track.album} · ${transport.label}",
+            codec = LocalCodec.FLAC,
+            format = track.format,
+            durationMs = track.durationMs,
+            bitrateKbps = ((track.format.sampleRate * track.format.bitDepth * track.format.channels) / 1000),
+        )
+        val offset = rx?.offsetMs ?: 0L
+        val sourceId = when {
+            rx?.lossy == true || rx?.sourceKind == 2 -> "adpcm:$peerName"
+            rx?.sourceKind == 1 -> "unverified:$peerName"
+            rx != null && (!rx.enhanced || transport == Bpa1TransportMode.DACIT_BT) -> "unverified:$peerName"
+            else -> peerName
+        }
+        corePlayer.loadSource(TrackSource.PeerStream(sourceId), track.format)
+        corePlayer.setDsdDecimating(false)
+        corePlayer.updatePlaybackState(PlaybackState.Buffering)
+
+        val stSnapshot = _uiState.value
+        playbackDsp.apply(stSnapshot, stSnapshot.settings, peerTrack)
+
+        _uiState.update {
+            it.copy(
+                activeTrack = peerTrack,
+                durationMs = track.durationMs,
+                positionMs = offset,
+                isPlaying = false,
+                playbackState = PlaybackState.Buffering,
+                outputStatus = corePlayer.currentStatus(),
+                streamBufferMs = 0,
+                streamTargetBufferMs = 480,
+                outputUnderruns = 0,
+                longestPacketGapMs = 0L,
+                streamUnderruns = 0,
+                streamSequenceGaps = 0,
+                isMiniplayerVisible = true,
+                transientStatus = "Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}",
+            )
+        }
+
+        pcmReceiverOutput.startTrack(
+            track = track,
+            requireDirectUsb = rx?.exclusive == true,
+            preferences = rx?.options?.preferences ?: LinkPreferences(),
+            callbacks = object : PcmReceiverOutput.Callbacks {
+                override fun onOutputFactsObserved(
+                    facts: OutputFacts,
+                    usbLockedRateHz: Int?,
+                    usbAltSummary: String?,
+                ) {
+                    corePlayer.reportOutputFacts(facts)
+                    _uiState.update { cur ->
+                        cur.copy(
+                            outputFacts = facts,
+                            outputStatus = corePlayer.currentStatus(),
+                            usbLockedRateHz = usbLockedRateHz ?: cur.usbLockedRateHz,
+                            usbSelectedAltSummary = usbAltSummary ?: cur.usbSelectedAltSummary,
+                        )
+                    }
+                    mainHandler.post { syncMediaSession(force = true) }
+                }
+
+                override fun onStreamTelemetry(
+                    bufferedMs: Int,
+                    targetMs: Int,
+                    underruns: Int,
+                    sequenceGaps: Int,
+                    outputUnderruns: Int,
+                    longestPacketGapMs: Long,
+                ) {
+                    corePlayer.reportStreamStats(bufferedMs, underruns)
+                    val before = _uiState.value
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (before.offlineRoom != null && rx != null && dacItRx.get() === rx &&
+                        now - lastStutter >= 5000 && !before.dacItSending) {
+                        val reason = when {
+                            underruns > before.streamUnderruns && outputUnderruns > before.outputUnderruns ->
+                                "Widdit · Input and output buffers ran dry"
+                            underruns > before.streamUnderruns ->
+                                if (before.dacItStatus == "Widdit · Local") "Widdit · Local audio ran dry"
+                                else "Widdit · Audio arrived late"
+                            outputUnderruns > before.outputUnderruns -> "Widdit · Audio output underrun"
+                            sequenceGaps > before.streamSequenceGaps -> "Widdit · Missing audio packets"
+                            else -> null
+                        }
+                        if (reason != null) {
+                            lastStutter = now
+                            setTransientStatus(reason)
+                        }
+                    }
+                    _uiState.update { cur ->
+                        cur.copy(
+                            streamBufferMs = bufferedMs,
+                            streamTargetBufferMs = targetMs,
+                            streamUnderruns = underruns,
+                            streamSequenceGaps = sequenceGaps,
+                            outputUnderruns = outputUnderruns,
+                            longestPacketGapMs = longestPacketGapMs,
+                        )
+                    }
+                }
+
+                override fun onPlaybackPosition(positionMs: Long, durationMs: Long) {
+                    val absolute = positionMs + offset
+                    val duration = if (rx != null) _uiState.value.durationMs else durationMs
+                    val active = _uiState.value.activeTrack
+                    if (active != null && active.id.startsWith("peer:")) {
+                        scrobbleManager.onPositionProgress(active, absolute, duration)
+                    }
+                    if (skipHiddenPosition(_uiState.value, absolute, duration)) return
+                    val playingState = PlaybackState.Playing(absolute, duration)
+                    corePlayer.updatePlaybackState(playingState)
+                    _uiState.update { cur ->
+                        if (cur.activeTrack?.id?.startsWith("peer:") == true) {
+                            cur.copy(
+                                positionMs = absolute,
+                                durationMs = duration,
+                                isPlaying = true,
+                                playbackState = playingState,
+                            )
+                        } else {
+                            cur
+                        }
+                    }
+                    mainHandler.post { syncMediaSession(force = false) }
+                }
+
+                override fun onPrimedStateChanged(primed: Boolean) {
+                    val nextState = if (primed) {
+                        PlaybackState.Playing(_uiState.value.positionMs, track.durationMs)
+                    } else {
+                        PlaybackState.Buffering
+                    }
+                    corePlayer.updatePlaybackState(nextState)
+                    _uiState.update { cur ->
+                        if (cur.activeTrack?.id?.startsWith("peer:") == true) {
+                            cur.copy(
+                                isPlaying = primed,
+                                playbackState = nextState,
+                            )
+                        } else {
+                            cur
+                        }
+                    }
+                    mainHandler.post { syncMediaSession(force = true) }
+                    val activePeer = _uiState.value.activeTrack
+                    if (activePeer != null && activePeer.id.startsWith("peer:")) {
+                        if (primed) {
+                            scrobbleManager.onTrackSelected(activePeer, track.durationMs)
+                        }
+                        discordClient.onPlaybackChanged(
+                            track = activePeer,
+                            playing = primed,
+                            posMs = _uiState.value.positionMs,
+                            durMs = track.durationMs,
+                        )
+                    }
+                }
+
+                override fun onError(message: String) {
+                    if (rx != null) mainHandler.post {
+                        if (dacItRx.get() === rx) {
+                            if (rx.options?.room != null) stopDacIt() else receiverLost(rx, message)
+                        }
+                    }
+                    appendProbeLog("Receiver error: $message")
+                    _uiState.update { state ->
+                        if (state.activeTrack?.id != peerTrack.id) state
+                        else state.copy(isPlaying = false, playbackState = PlaybackState.Stopped, transientStatus = message)
+                    }
+                }
+            },
+        )
+    }
+
+    override fun onPacket(bytes: ByteArray, header: Bpa1Protocol.Bpa1Header) {
+        check(pcmReceiverOutput.pushFrame(bytes) == header.payloadBytes / header.slotBytes) { "Receiver rejected PCM" }
+    }
+
+    override fun awaitDrain(): Boolean = pcmReceiverOutput.awaitDrain()
+
+    override fun onTrackEnd() {
+        pcmReceiverOutput.markTrackEnd()
+    }
+
+    override fun onPause() {
+        pcmReceiverOutput.pause()
+        val paused = PlaybackState.Paused(_uiState.value.positionMs)
+        corePlayer.updatePlaybackState(paused)
+        _uiState.update { it.copy(isPlaying = false, playbackState = paused) }
+        mainHandler.post { syncMediaSession(force = true) }
+        discordClient.onPlaybackChanged(
+            track = _uiState.value.activeTrack,
+            playing = false,
+            posMs = _uiState.value.positionMs,
+            durMs = _uiState.value.durationMs,
+        )
+    }
+
+    override fun onResume() {
+        pcmReceiverOutput.resume()
+        val resumed = PlaybackState.Playing(_uiState.value.positionMs, _uiState.value.durationMs)
+        corePlayer.updatePlaybackState(resumed)
+        _uiState.update { it.copy(isPlaying = true, playbackState = resumed) }
+        mainHandler.post { syncMediaSession(force = true) }
+        discordClient.onPlaybackChanged(
+            track = _uiState.value.activeTrack,
+            playing = true,
+            posMs = _uiState.value.positionMs,
+            durMs = _uiState.value.durationMs,
+        )
+    }
+
+    override fun onFlush() {
+        pcmReceiverOutput.flush()
+        corePlayer.updatePlaybackState(PlaybackState.Buffering)
+        _uiState.update {
+            it.copy(
+                isPlaying = false,
+                playbackState = PlaybackState.Buffering,
+                streamBufferMs = 0,
+            )
+        }
+    }
+
+    override fun onStop() {
+        pcmReceiverOutput.stop()
+        corePlayer.clearSource()
+        _uiState.update { cur ->
+            if (cur.activeTrack?.id?.startsWith("peer:") == true) {
+                cur.copy(
+                    isPlaying = false,
+                    playbackState = PlaybackState.Stopped,
+                    outputStatus = corePlayer.currentStatus(),
+                    positionMs = 0L,
+                )
+            } else {
+                cur
+            }
+        }
+        if (dacItRx.get() != null) mainHandler.post { syncMediaSession(force = true) }
+        discordClient.onPlaybackChanged(
+            track = _uiState.value.activeTrack,
+            playing = false,
+            posMs = 0L,
+            durMs = _uiState.value.durationMs,
+        )
+    }
+
+    override fun onPeerDisconnected(reason: String?) {
+        if (dacItRx.get() == null && _uiState.value.activeTrack?.id?.startsWith("peer:") == true) receiverExits.trySend("Sender disconnected")
+        pcmReceiverOutput.stop()
+        val wasPeerTrack = _uiState.value.activeTrack?.id?.startsWith("peer:") == true
+        if (wasPeerTrack) {
+            corePlayer.clearSource()
+        }
+        _uiState.update { cur ->
+            if (wasPeerTrack) {
+                cur.copy(
+                    isPlaying = false,
+                    playbackState = PlaybackState.Stopped,
+                    outputStatus = corePlayer.currentStatus(),
+                    transientStatus = reason ?: cur.transientStatus,
+                )
+            } else {
+                cur.copy(transientStatus = reason ?: cur.transientStatus)
+            }
+        }
+        if (wasPeerTrack) {
+            discordClient.onPlaybackChanged(
+                track = _uiState.value.activeTrack,
+                playing = false,
+                posMs = _uiState.value.positionMs,
+                durMs = _uiState.value.durationMs,
+            )
+        }
+    }
+
+    override fun queryBufferReport(): Bpa1Protocol.ControlMessage.BufferReport? =
+        pcmReceiverOutput.queryBufferReport()
+}

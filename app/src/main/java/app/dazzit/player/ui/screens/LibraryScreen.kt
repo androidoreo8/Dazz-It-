@@ -4,11 +4,8 @@ import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.core.PlaylistSortOption
 import app.dazzit.player.core.PlaylistSorter
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-
 import app.dazzit.player.ui.components.navMorphElement
-
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -22,11 +19,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,22 +45,16 @@ import androidx.compose.foundation.verticalScroll
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigSpacing
-import app.dazzit.player.ui.hig.HigType
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Image
@@ -74,20 +62,15 @@ import app.dazzit.player.data.LibraryFilterQuery
 import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.data.filterTracks
 import app.dazzit.player.ui.components.LibraryFilterAndSavedViewsSheet
-import androidx.compose.material.icons.outlined.IosShare
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material.icons.outlined.Shuffle
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -105,19 +88,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -129,26 +105,16 @@ import app.dazzit.player.ui.components.speedDialActions
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.localOnly
-import app.dazzit.player.stream.needsMatch
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSheet
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.derivedStateOf
 import app.dazzit.player.ui.components.EmbeddedArtCache
-import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
-import app.dazzit.player.ui.components.SubpageSwipePillBar
 import app.dazzit.player.ui.components.subpageRailInset
-import dev.chrisbanes.haze.HazeState
-import androidx.compose.material.icons.automirrored.outlined.QueueMusic
-import androidx.compose.material.icons.outlined.Bookmark
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.Folder
-import androidx.compose.material.icons.outlined.MusicNote
-import androidx.compose.material.icons.outlined.Person
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
@@ -157,15 +123,12 @@ import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
 import app.dazzit.player.ui.components.StitchPrimaryNavBar
 import app.dazzit.player.ui.components.StitchPrimaryNavRail
-import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.TrackActionsSheet
 import app.dazzit.player.ui.components.buildCategoryItems
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
-import app.dazzit.player.ui.components.formatDurationMs
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.dapCollection
-import app.dazzit.player.dap.dapTarget
 import app.dazzit.player.dap.usingDapKeys
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
@@ -175,7 +138,6 @@ import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.rememberDockPageHeight
-import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchActionPillOffset
 import app.dazzit.player.ui.components.stitchDockTopPadding
@@ -183,7 +145,6 @@ import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
 import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.liquidSurfaceActive
 import app.dazzit.player.ui.hig.GlassTextShadow
-import app.dazzit.player.ui.hig.higReorderRow
 import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -1789,96 +1750,26 @@ fun LibraryScreen(
     }
 
     if (showSortOptionsDialog) {
-        app.dazzit.player.ui.hig.HigSheet(
-            onDismissRequest = { showSortOptionsDialog = false },
-        ) {
-            val sortScroll = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dapScroll(sortScroll)
-                    .verticalScroll(sortScroll)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Sort Library By", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    text = "${localSortBy.title} · ${if (sortDescending) "Descending" else "Ascending"}",
-                    style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                app.dazzit.player.data.LibrarySortBy.entries.forEach { option ->
-                    val isSelected = localSortBy == option
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 48.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                else Color.Transparent,
-                            )
-                            .clickable {
-                                localSortBy = option
-                                onSelectSortBy(option)
-                                showSortOptionsDialog = false
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("library_sort_option_${option.name.lowercase()}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = option.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer
-                                else MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = option.subtitle,
-                                style = MonoSmStyle,
-                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                                else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (isSelected) {
-                            Text(
-                                text = if (sortDescending) "DESC" else "ASC",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                }
-                app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
-                    onClick = {
-                        showSortOptionsDialog = false
-                        showFilterSheet = true
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Close",
-                        onClick = { showSortOptionsDialog = false },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                        modifier = Modifier.weight(1f),
-                    )
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = if (sortDescending) "Switch to Asc" else "Switch to Desc",
-                        onClick = {
-                            sortDescending = !sortDescending
-                            showSortOptionsDialog = false
-                        },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
-                        modifier = Modifier.weight(1f).testTag("library_sort_flip_order_button"),
-                    )
-                }
-            }
-        }
+        LibrarySortOptionsSheet(
+            sortBy = localSortBy,
+            sortDescending = sortDescending,
+            isFilterActive = isFilterActive,
+            filteredCount = filteredQueue.size,
+            onSelectSortBy = { option ->
+                localSortBy = option
+                onSelectSortBy(option)
+                showSortOptionsDialog = false
+            },
+            onToggleDescending = {
+                sortDescending = !sortDescending
+                showSortOptionsDialog = false
+            },
+            onOpenFilters = {
+                showSortOptionsDialog = false
+                showFilterSheet = true
+            },
+            onDismiss = { showSortOptionsDialog = false },
+        )
     }
 
     if (showFilterSheet) {
@@ -1893,83 +1784,25 @@ fun LibraryScreen(
 
     val pickTrack = playlistPickerTrack
     if (pickTrack != null) {
-        app.dazzit.player.ui.hig.HigSheet(
-            onDismissRequest = { playlistPickerTrack = null },
-        ) {
-            val pickerScroll = rememberScrollState()
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .dapScroll(pickerScroll)
-                    .verticalScroll(pickerScroll)
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text("Add to Playlist", style = MaterialTheme.typography.titleMedium)
-                if (uiState.customPlaylists.isEmpty()) {
-                    Text(
-                        text = "No playlists yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    uiState.customPlaylists.forEach { pl ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 48.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable {
-                                    onAddTrackToPlaylist(pl.id, pickTrack)
-                                    playlistPickerTrack = null
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = pl.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = "${pl.trackIds.size}",
-                                style = MonoSmStyle,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
-                    onClick = {
-                        showSortOptionsDialog = false
-                        showFilterSheet = true
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Cancel",
-                        onClick = { playlistPickerTrack = null },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                        modifier = Modifier.weight(1f),
-                    )
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "New Playlist",
-                        onClick = {
-                            onCreatePlaylist(pickTrack.title.take(24).ifBlank { "New Playlist" }, listOf(pickTrack))
-                            playlistPickerTrack = null
-                        },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
+        LibraryPlaylistPickerSheet(
+            track = pickTrack,
+            customPlaylists = uiState.customPlaylists,
+            isFilterActive = isFilterActive,
+            filteredCount = filteredQueue.size,
+            onAddTrackToPlaylist = { plId, t ->
+                onAddTrackToPlaylist(plId, t)
+                playlistPickerTrack = null
+            },
+            onCreatePlaylist = { name, tracks ->
+                onCreatePlaylist(name, tracks)
+                playlistPickerTrack = null
+            },
+            onOpenFilters = {
+                showSortOptionsDialog = false
+                showFilterSheet = true
+            },
+            onDismiss = { playlistPickerTrack = null },
+        )
     }
 
     if (showImportSheet) {
@@ -2094,705 +1927,19 @@ fun LibraryScreen(
 
     val deleteId = deletingPlaylistId
     if (deleteId != null) {
-        app.dazzit.player.ui.hig.HigSheet(
-            onDismissRequest = { deletingPlaylistId = null },
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("Delete Playlist", style = MaterialTheme.typography.titleMedium)
-                Text("Remove playlist only?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
-                    onClick = {
-                        showSortOptionsDialog = false
-                        showFilterSheet = true
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Cancel",
-                        onClick = { deletingPlaylistId = null },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                        modifier = Modifier.weight(1f),
-                    )
-                    app.dazzit.player.ui.hig.HigButton(
-                        text = "Delete",
-                        onClick = {
-                            deletingPlaylistId = null
-                            activeDrillDownId = null
-                            onDeletePlaylist(deleteId)
-                        },
-                        style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                        modifier = Modifier.weight(1f).testTag("confirm_delete_playlist"),
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun LibraryDrillDownOverlay(
-    sortOption: PlaylistSortOption,
-    onSortChange: (PlaylistSortOption) -> Unit,
-    groupItem: LibraryBrowserItem,
-    activeTrackId: String?,
-    showExportButton: Boolean,
-    collapseState: app.dazzit.player.ui.components.ScrollChromeCollapseState,
-    onPlayAll: () -> Unit,
-    onShuffleAll: () -> Unit,
-    onDownloadPlaylist: (() -> Unit)?,
-    onExportPlaylist: () -> Unit,
-    onPlayTrackAt: (Int) -> Unit,
-    onMoveTrack: (Int, Int) -> Unit,
-    onMoreTrack: (LibraryTrack) -> Unit,
-) {
-    val tracks = groupItem.tracks
-    val isCustomPlaylist = groupItem.customPlaylistId != null
-    val recovery = LocalAudioTools.current
-    val unavailable by app.dazzit.player.core.UnavailableTracksStore.ids.collectAsStateWithLifecycle()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 20.dp)
-            .testTag("library_drilldown_overlay"),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        val totalDurationLabel = formatDurationMs(tracks.sumOf { it.durationMs })
-        val countLabel = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}"
-        val dirOrSub = groupItem.subtitle.substringBefore(" · ").ifBlank { "" }
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = groupItem.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (dirOrSub.isNotBlank()) {
-                Text(
-                    text = dirOrSub,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Text(
-                text = "$countLabel · $totalDurationLabel",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (tracks.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .applePressScale()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(onClick = onPlayAll)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("drilldown_play_all"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = "Play All",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .applePressScale()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            RoundedCornerShape(12.dp),
-                        )
-                        .clickable(onClick = onShuffleAll)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("drilldown_shuffle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Shuffle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = "Shuffle",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                if (groupItem.tracks.size > 1) {
-                    var sortMenuOpen by remember { mutableStateOf(false) }
-                    Box {
-                        IconButton(
-                            onClick = { sortMenuOpen = true },
-                            modifier = Modifier.size(48.dp).testTag("drilldown_sort"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Sort,
-                                contentDescription = "Sort songs",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                        app.dazzit.player.ui.hig.HigPopoverMenu(
-                            expanded = sortMenuOpen,
-                            onDismissRequest = { sortMenuOpen = false },
-                        ) {
-                            PlaylistSortOption.entries.forEach { option ->
-                                app.dazzit.player.ui.hig.HigMenuItem(
-                                    title = option.label,
-                                    checked = option == sortOption,
-                                    onClick = {
-                                        onSortChange(option)
-                                        sortMenuOpen = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Songs already on this phone have nothing to download.
-                if (showExportButton && onDownloadPlaylist != null && tracks.any { it.uri == null || it.videoId != null }) {
-                    IconButton(
-                        onClick = onDownloadPlaylist,
-                        modifier = Modifier.size(48.dp).testTag("drilldown_download_playlist"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Download,
-                            contentDescription = "Download playlist",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                if (showExportButton) {
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .applePressScale()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                RoundedCornerShape(12.dp),
-                            )
-                            .clickable(onClick = onExportPlaylist)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("drilldown_export_playlist"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.IosShare,
-                            contentDescription = "Export playlist",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-        }
-
-        if (tracks.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                EmptyLibraryStage(title = "No tracks yet")
-            }
-        } else {
-            val drillListState = rememberLazyListState()
-            val drillScope = rememberCoroutineScope()
-            var drillReverseSort by remember { mutableStateOf(false) }
-            val displayedDrillTracks = remember(tracks, drillReverseSort) {
-                if (drillReverseSort) tracks.reversed() else tracks
-            }
-            val canReorder = isCustomPlaylist && tracks.size > 1 && !drillReverseSort && sortOption == PlaylistSortOption.MANUAL
-            val keyedDrillTracks = remember(displayedDrillTracks) {
-                val seen = HashMap<String, Int>()
-                displayedDrillTracks.map { t ->
-                    val copy = seen.merge(t.id, 1, Int::plus)
-                    ("${t.id}_$copy" as Any) to t
-                }
-            }
-            val drillReorder = app.dazzit.player.ui.hig.rememberHigLazyReorder(keyedDrillTracks, drillListState, onMoveTrack)
-            val drillBrowserItems = remember(displayedDrillTracks) {
-                displayedDrillTracks.map { t ->
-                    LibraryBrowserItem(
-                        id = "drill_${t.id}",
-                        title = t.title,
-                        subtitle = t.artist,
-                        codecLabel = t.codec.name,
-                        isHiRes = t.codec.isLossless(),
-                        durationLabel = formatDurationMs(t.durationMs),
-                        bitrateLabel = "${t.bitrateKbps}kbps",
-                        letter = t.title.firstOrNull()?.uppercaseChar()?.takeIf { it.isLetter() } ?: '#',
-                        primaryTrack = t,
-                        tracks = listOf(t),
-                    )
-                }
-            }
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                BrowseList(
-                    state = drillListState,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .dapScroll(drillListState)
-                        .nestedScroll(collapseState.nestedScrollConnection),
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    itemsIndexed(
-                        drillReorder.items,
-                        key = { _, row -> row.first },
-                        contentType = { _, _ -> "drill_track" },
-                    ) { idx, (rowKey, track) ->
-                        val isPlayingTrack = track.id == activeTrackId
-                        val actualIdx = if (drillReverseSort) (tracks.lastIndex - idx) else idx
-                        val isMissingStream = track.needsMatch(unavailable, recovery?.savedMatchId(track))
-                        val canRetry = recovery != null && !recovery.uiState.value.localOnly && isMissingStream
-                        Row(
-                            modifier = higReorderRow(drillReorder, rowKey)
-                                .fillMaxWidth()
-                                .defaultMinSize(minHeight = 56.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    if (isPlayingTrack) MaterialTheme.colorScheme.surfaceContainerHighest
-                                    else MaterialTheme.colorScheme.surfaceContainerLow,
-                                )
-                                .border(
-                                    width = if (isPlayingTrack) 1.dp else 0.dp,
-                                    color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-                                    shape = RoundedCornerShape(12.dp),
-                                )
-                                .dapTarget { action ->
-                                    if (action == app.dazzit.player.dap.Action.RADIAL_MENU) {
-                                        onMoreTrack(track)
-                                        true
-                                    } else false
-                                }
-                                .combinedClickable(
-                                    onClick = {
-                                        if (canRetry && recovery != null) recovery.matchTarget.value = track
-                                        else onPlayTrackAt(actualIdx)
-                                    },
-                                    onLongClick = { onMoreTrack(track) },
-                                )
-                                .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
-                                .testTag("drilldown_track_${track.id}"),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            StitchTrackArtwork(
-                                uri = track.uri,
-                                contentDescription = "${track.title} artwork",
-                                maxDimPx = 192,
-                                coverUrl = track.coverUrl,
-                                isUnavailable = isMissingStream,
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(6.dp)),
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = track.title,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = when {
-                                        isMissingStream -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        isPlayingTrack -> MaterialTheme.colorScheme.primary
-                                        else -> MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = if (isMissingStream) {
-                                        if (canRetry) "Unavailable · Tap to find a match" else "Unavailable"
-                                    } else {
-                                        "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
-                                    },
-                                    style = MonoSmStyle,
-                                    color = if (isMissingStream) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (canReorder) {
-                                app.dazzit.player.ui.hig.HigDragHandle(
-                                    app.dazzit.player.ui.hig.higReorderHandle(drillReorder, rowKey, idx, track.title)
-                                        .testTag("drilldown_drag_${track.id}"),
-                                )
-                            }
-                            IconButton(
-                                onClick = { onMoreTrack(track) },
-                                modifier = Modifier
-                                    .size(48.dp)
-                                    .testTag("drilldown_more_${track.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.MoreHoriz,
-                                    contentDescription = "More actions for ${track.title}",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                    }
-                }
-                if (drillBrowserItems.size > 1) {
-                    DrillScrollRail(
-                        items = drillBrowserItems,
-                        listState = drillListState,
-                        onSelectIndex = { idx ->
-                            drillScope.launch { drillListState.scrollToItem(idx) }
-                        },
-                        onToggleSort = { drillReverseSort = !drillReverseSort },
-                    )
-                }
-            }
-        }
-    }
-}
-
-/** Reads the scroll position on its own, so scrolling moves the rail without rebuilding the view beside it. */
-@Composable
-private fun LiveScrollRail(
-    items: List<LibraryBrowserItem>,
-    activeIndex: Int,
-    scrollPos: () -> Float,
-    onSelectIndex: (Int) -> Unit,
-    onToggleSort: () -> Unit,
-    onLongPressSort: () -> Unit,
-) {
-    val wheel = usingDapKeys()
-    var showLetterPicker by remember { mutableStateOf(false) }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (wheel && items.size > 1) {
-            KeyLetterJumpButton(onClick = { showLetterPicker = true })
-        }
-        Box(Modifier.weight(1f)) {
-            VerticalAzRail(
-                items = items,
-                activeIndex = activeIndex,
-                scrollPos = scrollPos(),
-                onSelectIndex = onSelectIndex,
-                onToggleSort = onToggleSort,
-                onLongPressSort = onLongPressSort,
-            )
-        }
-    }
-    if (showLetterPicker) {
-        KeyLetterPickerSheet(
-            items = items,
-            activeIndex = activeIndex,
-            onSelectIndex = { idx ->
-                showLetterPicker = false
-                onSelectIndex(idx)
+        LibraryDeletePlaylistSheet(
+            isFilterActive = isFilterActive,
+            filteredCount = filteredQueue.size,
+            onOpenFilters = {
+                showSortOptionsDialog = false
+                showFilterSheet = true
             },
-            onOpenSort = {
-                showLetterPicker = false
-                onLongPressSort()
+            onConfirmDelete = {
+                deletingPlaylistId = null
+                activeDrillDownId = null
+                onDeletePlaylist(deleteId)
             },
-            onDismiss = { showLetterPicker = false },
+            onDismiss = { deletingPlaylistId = null },
         )
-    }
-}
-
-/** The same for an opened album, artist or playlist. */
-@Composable
-private fun DrillScrollRail(
-    items: List<LibraryBrowserItem>,
-    listState: androidx.compose.foundation.lazy.LazyListState,
-    onSelectIndex: (Int) -> Unit,
-    onToggleSort: () -> Unit,
-) {
-    if (items.isEmpty()) return
-    val wheel = usingDapKeys()
-    val activeIndex by remember(listState, items.size) {
-        derivedStateOf { listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex) }
-    }
-    var showLetterPicker by remember { mutableStateOf(false) }
-    val scrollPos by remember(listState, items.size) {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val firstIdx = listState.firstVisibleItemIndex.toFloat()
-            val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
-            val itemFraction = (listState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
-            val visibleCount = info.visibleItemsInfo.size.coerceAtLeast(1)
-            val span = (items.size - visibleCount).coerceAtLeast(1)
-            ((firstIdx + itemFraction) / span.toFloat()).coerceIn(0f, 1f) * (items.size - 1)
-        }
-    }
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (wheel && items.size > 1) {
-            KeyLetterJumpButton(onClick = { showLetterPicker = true })
-        }
-        Box(Modifier.weight(1f)) {
-            VerticalAzRail(
-                items = items,
-                activeIndex = activeIndex,
-                scrollPos = scrollPos,
-                onSelectIndex = onSelectIndex,
-                onToggleSort = onToggleSort,
-            )
-        }
-    }
-    if (showLetterPicker) {
-        KeyLetterPickerSheet(
-            items = items,
-            activeIndex = activeIndex,
-            onSelectIndex = { idx ->
-                showLetterPicker = false
-                onSelectIndex(idx)
-            },
-            onOpenSort = null,
-            onDismiss = { showLetterPicker = false },
-        )
-    }
-}
-
-@Composable
-private fun KeyLetterJumpButton(onClick: () -> Unit) {
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-            .clickable(onClickLabel = "Jump to letter", onClick = onClick)
-            .testTag("az_jump_button"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = "A-Z",
-            style = MonoSmStyle,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 1,
-        )
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun KeyLetterPickerSheet(
-    items: List<LibraryBrowserItem>,
-    activeIndex: Int,
-    onSelectIndex: (Int) -> Unit,
-    onOpenSort: (() -> Unit)?,
-    onDismiss: () -> Unit,
-) {
-    val itemLetters = remember(items) { items.map { it.letter } }
-    val letters = remember(itemLetters) { app.dazzit.player.dap.distinctLetters(itemLetters) }
-    val currentLetter = itemLetters.getOrNull(activeIndex.coerceIn(0, (itemLetters.size - 1).coerceAtLeast(0)))
-    val scroll = rememberScrollState()
-    HigSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .dapScroll(scroll)
-                .verticalScroll(scroll)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Jump to letter", style = MaterialTheme.typography.titleMedium)
-            if (onOpenSort != null) {
-                app.dazzit.player.ui.hig.HigButton(
-                    text = "Sort options",
-                    onClick = onOpenSort,
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("az_picker_sort_button"),
-                )
-            }
-            letters.chunked(4).forEach { rowLetters ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowLetters.forEach { letter ->
-                        app.dazzit.player.ui.hig.HigButton(
-                            text = letter.toString(),
-                            onClick = {
-                                app.dazzit.player.dap.jumpToLetterIndex(itemLetters, letter)?.let(onSelectIndex)
-                                    ?: onDismiss()
-                            },
-                            style = if (letter == currentLetter) {
-                                app.dazzit.player.ui.hig.HigButtonStyle.Filled
-                            } else {
-                                app.dazzit.player.ui.hig.HigButtonStyle.Gray
-                            },
-                            size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
-                            modifier = Modifier.weight(1f).testTag("az_picker_letter_$letter"),
-                        )
-                    }
-                    repeat(4 - rowLetters.size) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-            app.dazzit.player.ui.hig.HigButton(
-                text = "Close",
-                onClick = onDismiss,
-                style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
-@Composable
-private fun LibraryCategoryTabs(
-    selected: LibraryCategory,
-    modifier: Modifier,
-    dockBackdrop: HazeState?,
-    onSelect: (LibraryCategory) -> Unit,
-) {
-    val vertical = LocalDazzitAdaptive.current.isLandscape
-    SubpageSwipePillBar(
-        count = LibraryCategory.entries.size,
-        selectedIndex = selected.ordinal,
-        label = { LibraryCategory.entries[it].label },
-        tag = { index ->
-            val category = LibraryCategory.entries[index]
-            "library_cat_${category.name.lowercase()}"
-        },
-        modifier = modifier,
-        dockBackdrop = dockBackdrop,
-        onSelect = { onSelect(LibraryCategory.entries[it]) },
-    ) { index, tint, _ ->
-        val category = LibraryCategory.entries[index]
-        if (vertical) {
-            val icon = when (category) {
-                LibraryCategory.SONGS -> Icons.Outlined.MusicNote
-                LibraryCategory.ALBUMS -> Icons.Outlined.Album
-                LibraryCategory.ARTISTS -> Icons.Outlined.Person
-                LibraryCategory.PLAYLISTS -> Icons.AutoMirrored.Outlined.QueueMusic
-                LibraryCategory.SAVED -> Icons.Outlined.Bookmark
-                LibraryCategory.LIKED -> Icons.Outlined.FavoriteBorder
-                LibraryCategory.FOLDERS -> Icons.Outlined.Folder
-            }
-            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp).glassIconShadow())
-        } else {
-            Text(
-                text = category.label,
-                style = MaterialTheme.typography.labelSmall,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = HigSpacing.half),
-            )
-        }
-    }
-}
-
-@Composable
-private fun XmbVerticalGuideArcs(modifier: Modifier = Modifier) {
-    if (LocalDeepPerformanceMode.current) return
-    val primary = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
-    val secondary = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
-    Spacer(modifier.drawWithCache {
-        val w = size.width
-        val h = size.height
-        val p1 = Path().apply {
-            moveTo(w * 0.28f, -h * 0.02f)
-            cubicTo(w * 0.63f, h * 0.27f, w * 0.63f, h * 0.72f, w * 0.28f, h * 1.02f)
-        }
-        val p2 = Path().apply {
-            moveTo(w * 0.22f, -h * 0.02f)
-            cubicTo(w * 0.56f, h * 0.27f, w * 0.56f, h * 0.72f, w * 0.22f, h * 1.02f)
-        }
-        val primaryStroke = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
-        val secondaryStroke = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round)
-        onDrawBehind {
-            drawPath(p1, primary, style = primaryStroke)
-            drawPath(p2, secondary, style = secondaryStroke)
-        }
-    })
-}
-
-@Composable
-private fun EmptyLibraryStage(
-    hasSearchFilter: Boolean = false,
-    title: String = if (hasSearchFilter) "No search results" else "No matching tracks",
-    onClearFilter: () -> Unit = {},
-) {
-    val shortWindow = LocalDazzitAdaptive.current.isShortWindow
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = HigSpacing.x2, vertical = if (shortWindow) HigSpacing.half else HigSpacing.x1),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = if (hasSearchFilter) Icons.Outlined.Search else Icons.Outlined.Album,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(if (shortWindow) 36.dp else HigSpacing.x6),
-        )
-        Spacer(modifier = Modifier.height(HigSpacing.x1))
-        Text(
-            text = title,
-            style = HigType.headline,
-            textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (hasSearchFilter) {
-            Spacer(modifier = Modifier.height(HigSpacing.x2))
-            HigButton(
-                text = "Clear Search",
-                onClick = onClearFilter,
-                style = HigButtonStyle.Tinted,
-                modifier = Modifier.testTag("empty_library_clear_search_button"),
-            )
-        }
     }
 }

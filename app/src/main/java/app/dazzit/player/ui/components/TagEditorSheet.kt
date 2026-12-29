@@ -32,12 +32,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -216,12 +221,31 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
 private fun CoverPreview(state: TagEditorState, online: Boolean) {
     val shape = remember { ContinuousRoundedShape(HigRadius.control) }
     val modifier = Modifier.size(84.dp).clip(shape).background(rememberHigColors().fill)
-    val picked = remember(state.cover) {
-        state.cover?.let { bytes -> runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull() }
+    var picked by remember(state.cover) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(state.cover) {
+        val bytes = state.cover
+        picked = if (bytes == null) {
+            null
+        } else {
+            withContext(Dispatchers.Default) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    val longest = maxOf(opts.outWidth, opts.outHeight)
+                    var sample = 1
+                    if (longest > 0) {
+                        while (longest / (sample * 2) >= 320) sample *= 2
+                    }
+                    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
+                }.getOrNull()
+            }
+        }
     }
+    val currentPicked = picked
     when {
-        picked != null -> Image(picked, "New cover", modifier, contentScale = ContentScale.Crop)
-        online && state.coverUrl != null -> RemoteArtworkPreview(state.coverUrl, "New cover", modifier)
+        currentPicked != null -> Image(currentPicked, "New cover", modifier, contentScale = ContentScale.Crop)
+        online && state.coverUrl != null -> RemoteArtworkPreview(state.coverUrl, "New cover", modifier, maxDimPx = 320)
         else -> StitchTrackArtwork(
             uri = state.tracks.first().uri, contentDescription = "Current cover", modifier = modifier, maxDimPx = 280,
         )
@@ -246,7 +270,7 @@ private fun Matches(state: TagEditorState, session: TagEditorSession) {
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1 + HigSpacing.half),
             ) {
-                RemoteArtworkPreview(match.artworkUrl, match.album, Modifier.size(44.dp).clip(ContinuousRoundedShape(6.dp)))
+                RemoteArtworkPreview(match.artworkUrl, match.album, Modifier.size(44.dp).clip(ContinuousRoundedShape(6.dp)), maxDimPx = 192)
                 Column(Modifier.weight(1f)) {
                     Text(
                         if (state.single) match.title else match.album, style = HigType.body, color = colors.label,

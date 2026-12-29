@@ -61,6 +61,9 @@ data class MediaSessionSnapshot(
     val playbackMode: String = "",
     val upNext: LibraryTrack? = null,
 ) {
+    internal val needsPlaybackWakeLock: Boolean
+        get() = track != null && isPlaying && !isPaused && route != "Casting"
+
     val needsForeground: Boolean get() = route != null || (track != null && (isPlaying || (buffering && !isPaused)))
 }
 
@@ -119,10 +122,10 @@ object PlaybackSessionBridge {
     }
 
     fun stopService(context: Context) {
-        latestSnapshot = latestSnapshot.copy(isPlaying = false, isPaused = false, buffering = false)
-        runCatching { app.dazzit.player.widget.WidgetUpdater.publish(context, latestSnapshot) }
+        latestSnapshot = latestSnapshot.copy(isPlaying = false, isPaused = false, buffering = false, route = null)
         activeService?.stopPlaybackForeground()
             ?: runCatching { context.stopService(Intent(context, PlaybackService::class.java)) }
+        runCatching { app.dazzit.player.widget.WidgetUpdater.publish(context, latestSnapshot) }
     }
 
     internal fun currentTransport(): PlaybackSessionTransport? = transport
@@ -166,9 +169,12 @@ class PlaybackService : Service() {
         override fun onSeekTo(pos: Long) = commandTarget().onSeekToFromSession(pos)
         override fun onStop() {
             resumeOnFocusGain = false
-            abandonAudioFocus()
-            commandTarget().onStopFromSession()
-            stopPlaybackForeground()
+            releasePlaybackWakeLock()
+            try {
+                commandTarget().onStopFromSession()
+            } finally {
+                stopPlaybackForeground()
+            }
         }
         override fun onCustomAction(action: String, extras: android.os.Bundle?) =
             PlaybackShortcutRouter.dispatch(this@PlaybackService, action)
@@ -359,6 +365,7 @@ class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        releasePlaybackWakeLock()
         PlaybackDiagnosticsLog.record("PlaybackService.onDestroy", "fg=$isForegroundStarted")
         PlayerControls.prefs(this).unregisterOnSharedPreferenceChangeListener(shortcutsChanged)
         app.dazzit.player.data.SpeedDial.prefs(this).unregisterOnSharedPreferenceChangeListener(quickAddChanged)
@@ -371,7 +378,6 @@ class PlaybackService : Service() {
             noisyRegistered = false
         }
         abandonAudioFocus()
-        releasePlaybackWakeLock()
         runCatching {
             mediaSession.isActive = false
             mediaSession.release()
@@ -385,8 +391,7 @@ class PlaybackService : Service() {
             return
         }
         // Casting runs entirely on the speaker. Sending and receiving still move audio here.
-        if (snapshot.track != null && snapshot.isPlaying && !snapshot.isPaused && snapshot.route != "Casting") acquirePlaybackWakeLock()
-        else releasePlaybackWakeLock()
+        if (snapshot.needsPlaybackWakeLock) acquirePlaybackWakeLock() else releasePlaybackWakeLock()
         followSpeakerVolume(snapshot.route)
         val track = snapshot.track
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
@@ -575,10 +580,10 @@ class PlaybackService : Service() {
     }
 
     fun stopPlaybackForeground() {
+        releasePlaybackWakeLock()
         clearArtwork()
         publication.reset()
         abandonAudioFocus()
-        releasePlaybackWakeLock()
         if (isForegroundStarted) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             isForegroundStarted = false

@@ -17,11 +17,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -42,7 +42,7 @@ private const val PURE_MODE_NOTE = "Turns off every sound effect and keeps your 
 @Composable
 internal fun PureModeRow() {
     val vm = LocalAudioTools.current ?: return
-    val state by vm.uiState.collectAsState()
+    val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     if (LocalGroupedRows.current) {
         SettingsSwitchRow(Icons.Outlined.Spa, "Pure Mode", state.settings.pureMode, "pure_mode_toggle", vm::setPureMode)
         return
@@ -59,7 +59,7 @@ internal fun PureModeRow() {
 @Composable
 internal fun CrossfeedRow() {
     val vm = LocalAudioTools.current ?: return
-    val state by vm.uiState.collectAsState()
+    val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     val settings = state.settings
     AudioToolRow("Crossfeed", settings.crossfeed.title, Icons.Outlined.Headphones) {
         HigSegmentedControl(
@@ -84,10 +84,10 @@ internal fun CrossfeedRow() {
 @Composable
 internal fun ImpulseRow() {
     val vm = LocalAudioTools.current ?: return
-    val state by vm.uiState.collectAsState()
+    val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     val settings = state.settings
     AudioToolRow("Correction file", if (settings.impulseEnabled) settings.impulseName else "Off", Icons.Outlined.Tune) {
-        val names by vm.impulseNames.collectAsState()
+        val names by vm.impulseNames.collectAsStateWithLifecycle()
         var message by remember { mutableStateOf<String?>(null) }
         var loading by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { vm.refreshImpulses() }

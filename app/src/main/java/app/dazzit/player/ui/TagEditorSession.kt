@@ -369,7 +369,19 @@ class TagEditorSession internal constructor(
     }
 
     private fun coverFrom(uri: Uri): ByteArray? =
-        app.contentResolver.openInputStream(uri)?.use { it.readBytes() }?.let(::normalCover)
+        app.contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buf = ByteArray(16 * 1024)
+            var total = 0
+            while (true) {
+                val read = input.read(buf)
+                if (read < 0) break
+                total += read
+                if (total > MAX_COVER_INPUT_BYTES) return null
+                out.write(buf, 0, read)
+            }
+            out.toByteArray()
+        }?.let(::normalCover)
 
     /** Other players expect a JPEG or PNG of a sensible size inside a song. */
     private fun normalCover(bytes: ByteArray): ByteArray? {
@@ -389,11 +401,17 @@ class TagEditorSession internal constructor(
         val fitted = if (scale >= 1f) decoded else Bitmap.createScaledBitmap(
             decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true,
         )
-        return ByteArrayOutputStream().also { fitted.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+        return try {
+            ByteArrayOutputStream().also { fitted.compress(Bitmap.CompressFormat.JPEG, 92, it) }.toByteArray()
+        } finally {
+            if (fitted !== decoded) decoded.recycle()
+            fitted.recycle()
+        }
     }
 
     private companion object {
         const val MAX_COVER_PX = 1_600
+        const val MAX_COVER_INPUT_BYTES = 16 * 1024 * 1024
     }
 }
 
