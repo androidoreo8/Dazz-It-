@@ -125,7 +125,7 @@ internal object JapaneseDictionary {
                     }
                 }
                 ensureActive()
-                unpack(jar, target)
+                unpack(jar, target) { ensureActive() }
                 failedAt = null
                 mutableState.value = State.Ready
             } catch (e: CancellationException) {
@@ -188,19 +188,21 @@ internal object JapaneseDictionary {
         files.all { (name, size) -> File(target, name).length() == size }
 
     /** Unpacks beside [target] and renames, so a half written dictionary is never used. */
-    internal fun unpack(jar: File, target: File, files: Map<String, Long> = FILES) {
+    internal fun unpack(jar: File, target: File, files: Map<String, Long> = FILES, checkActive: () -> Unit = {}) {
         val staging = File(target.path + ".part")
         staging.deleteRecursively()
         try {
             if (!staging.mkdirs()) throw IOException("Cannot create folder")
             ZipFile(jar).use { zip ->
                 for ((name, size) in files) {
+                    checkActive()
                     val entry = zip.getEntry(ENTRY_PREFIX + name) ?: throw IOException("Missing $name")
                     val file = File(staging, name)
                     zip.getInputStream(entry).use { input -> file.outputStream().use { input.copyTo(it) } }
                     if (file.length() != size) throw IOException("Wrong size for $name")
                 }
             }
+            checkActive()
             target.deleteRecursively()
             if (!staging.renameTo(target)) throw IOException("Cannot save dictionary")
         } finally {

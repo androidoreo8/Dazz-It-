@@ -158,6 +158,7 @@ object VocalStemPackStore {
     @Synchronized
     fun removeModel(context: Context) {
         val app = context.applicationContext
+        engineTried = true
         download?.cancel()
         val before = lastJob
         lastJob = scope.launch {
@@ -312,6 +313,7 @@ object VocalStemPackStore {
     private suspend fun fetchEngine(app: Context, automatic: Boolean = false) {
         if (OnnxRuntimePack.isInstalled(app)) return
         val model = modelFile(app).length()
+        if (model == 0L || (automatic && !_state.value.enabled)) throw CancellationException("No active model")
         // Called before connecting (including after a queued job) and throughout the range transfer.
         var nextNetworkCheck = 0L
         OnnxRuntimePack.download(app) { saved ->

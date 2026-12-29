@@ -149,6 +149,18 @@ class OnnxRuntimePackTest {
         assertFalse(dir.exists())
     }
 
+    @Test fun cancellingDuringUnpackKeepsTheDownloadForRetry() {
+        val (range, pack) = fixture()
+        val partial = temp.newFile("x.part").apply { writeBytes(range) }
+        val dir = File(temp.root, "engine")
+        assertThrows(java.util.concurrent.CancellationException::class.java) {
+            OnnxRuntimePack.install(partial, pack, dir) { throw java.util.concurrent.CancellationException() }
+        }
+        assertFalse(dir.exists())
+        assertFalse(File(temp.root, "engine.new").exists())
+        assertArrayEquals(range, partial.readBytes())
+    }
+
     @Test fun changedFileFailsTheHash() {
         val data = first.copyOf()
         val pinned = part("liba.so", 0, deflate(data), data)

@@ -137,7 +137,7 @@ internal object OnnxRuntimePack {
             throw OnnxPackException("Connection lost. Try again to continue.", e)
         }
         currentCoroutineContext().ensureActive()
-        install(partial, pack, dir)
+        install(partial, pack, dir) { ensureActive() }
     }
 
     /** Where to continue a partial file. One that is too long can't be ours, so it starts again. */
@@ -184,7 +184,7 @@ internal object OnnxRuntimePack {
     }
 
     /** Unpacks beside [dir] and renames, so [dir] only ever holds complete, checked files. */
-    internal fun install(partial: File, pack: OnnxPack, dir: File) {
+    internal fun install(partial: File, pack: OnnxPack, dir: File, checkActive: () -> Unit = {}) {
         val staging = File(dir.parentFile, "${dir.name}.new")
         staging.deleteRecursively()
         try {
@@ -197,6 +197,7 @@ internal object OnnxRuntimePack {
                 partial.delete()
                 throw OnnxPackException("The download was damaged. Try again.")
             }
+            checkActive()
             dir.deleteRecursively()
             if (!staging.renameTo(dir)) throw OnnxPackException("Could not save the vocal engine.")
             partial.delete()
