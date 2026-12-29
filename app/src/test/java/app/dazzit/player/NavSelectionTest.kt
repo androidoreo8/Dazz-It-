@@ -121,4 +121,18 @@ class NavSelectionTest {
         // Yellow on a white button cannot stay primary; black reads better than white.
         assertEquals(Color.Black, resolveTransportPlayTint(Color.Yellow, Color.White))
     }
+
+    @Test
+    fun navPillSlotMappingHandlesInsertedSearchButton() {
+        val withSearch = listOf(0, 1, 3)
+        assertEquals(0f, app.dazzit.player.ui.components.mapNavPillSlot(0f, withSearch), 0.001f)
+        assertEquals(1f, app.dazzit.player.ui.components.mapNavPillSlot(1f, withSearch), 0.001f)
+        assertEquals(2f, app.dazzit.player.ui.components.mapNavPillSlot(1.5f, withSearch), 0.001f)
+        assertEquals(3f, app.dazzit.player.ui.components.mapNavPillSlot(2f, withSearch), 0.001f)
+        assertEquals(3.1f, app.dazzit.player.ui.components.mapNavPillSlot(2.1f, withSearch), 0.001f)
+        assertEquals(-0.1f, app.dazzit.player.ui.components.mapNavPillSlot(-0.1f, withSearch), 0.001f)
+        val plain = listOf(0, 1, 2)
+        assertEquals(2f, app.dazzit.player.ui.components.mapNavPillSlot(2f, plain), 0.001f)
+        assertEquals(1.25f, app.dazzit.player.ui.components.mapNavPillSlot(1.25f, plain), 0.001f)
+    }
 }

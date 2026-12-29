@@ -176,4 +176,34 @@ class StorageCleanupTest {
         assertTrue(backup.readText().contains("song/one"))
         assertEquals(listOf("four"), repo.load().tracks.map { it.id })
     }
+
+    @Test
+    fun inspectStorageLocationsCountsExtraCaches() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val cache = context.cacheDir
+        val files = context.filesDir
+        listOf("songs", "artwork_cache", "artwork_auto_online", "lyrics_cache", "artwork_video").forEach {
+            File(cache, it).deleteRecursively()
+        }
+        File(files, "downloads").deleteRecursively()
+        file(cache, "songs/track1/audio", now, bytes = 12)
+        file(files, "downloads/song.flac", now, bytes = 34)
+        file(cache, "artwork_cache/a_144.jpg", now, bytes = 56)
+        file(cache, "artwork_auto_online/b.jpg", now, bytes = 78)
+        file(cache, "lyrics_cache/c.json", now, bytes = 90)
+        file(cache, "artwork_video/d.mp4", now, bytes = 111)
+
+        val summary = app.dazzit.player.hardware.StreamDownloadManager.inspectStorageLocations(
+            context = context,
+            settings = app.dazzit.player.data.UserSettings(),
+        )
+        assertEquals(1, summary.cacheItemCount)
+        assertEquals(12L, summary.cacheBytes)
+        assertEquals(1, summary.downloadItemCount)
+        assertEquals(34L, summary.downloadBytes)
+        assertEquals(56L, summary.coverCacheBytes)
+        assertEquals(78L, summary.onlineCoverCacheBytes)
+        assertEquals(90L, summary.lyricsCacheBytes)
+        assertEquals(111L, summary.artworkVideoCacheBytes)
+    }
 }

@@ -14,12 +14,22 @@ Written while the owner's desktop tunnel was offline so returning agents can see
 2. **`f7d10e4` — `app/src/test/java/app/dazzit/player/widget/WidgetLayoutRulesTest.kt:132`**
    - Changed `val emoji = "\uD83C\uDFB5\uD83C\uDFB5\uD83C\uDFB5"` (3 emoji, width `30f`) → 4 emoji (width `40f`)
    - Reason: width `30f` already fit in `maxWidth = 30f`, so `ellipsizeText` correctly returned all 3 emoji without truncating. With 4 emoji, it truncates to 2 emoji + `…` (`30f`), matching the assertion on line 134.
-   - Triggered CI run `52454696227` on `f7d10e4`.
+   - Triggered CI run `52454696227` on `f7d10e4` — **passed** (Rust checks, ARMv7 & ARMv8 APKs, native lib check, R8 playback method check, all 845 Kotlin unit tests).
+3. **Polish slice (this commit on `wip/152`)**
+   - `app/src/main/java/app/dazzit/player/hardware/StreamDownloadManager.kt`: added `coverCacheBytes`, `onlineCoverCacheBytes`, `lyricsCacheBytes`, `artworkVideoCacheBytes` (default `0L`) to `StorageLocationsSummary`, populated them in `inspectStorageLocations`, and guarded `dirSize` for missing dirs.
+   - `app/src/main/java/app/dazzit/player/ui/screens/StorageAndSyncSettingsCards.kt`: displayed Cover Cache, Online Covers, Lyrics Cache, and (when > 0 B) Moving Artwork rows in `StorageAndDownloadsSettingsCard`.
+   - `app/src/test/java/app/dazzit/player/StorageCleanupTest.kt`: added `inspectStorageLocationsCountsExtraCaches`.
+   - `app/src/main/java/app/dazzit/player/ui/components/NavSelection.kt` & `ObbyShellChrome.kt`: added `mapNavPillSlot` and optional `slotMap` parameter on `Modifier.navPill` so `ObbyFloatingIconNavBar` aligns `LocalNavPill` across an inserted Search button (while leaving standalone fallback unchanged).
+   - `app/src/test/java/app/dazzit/player/NavSelectionTest.kt`: added `navPillSlotMappingHandlesInsertedSearchButton`.
+   - `app/src/main/java/app/dazzit/player/ui/components/lyrics/{CinemaFocusLyricsView,DefaultAppleLyricsView,KaraokeStageLyricsView,MiniLyricsRenderer,YoutubeCleanLyricsView}.kt`: honored `LocalDazzitMotion.current` and `LocalDeepPerformanceMode.current` (`snap()` / `scrollToItem` when disabled, skipping blur in Deep Performance Mode).
+   - `STATUS.md`: updated build 152 CI pass and polish status.
 
 ## Release note
-- `v1.0.17-nightly.1` was published as a pre-release titled **`v1.0.17-nightly.1 Alpha`** (tag unchanged for SemVer updater sorting).
-- Plan: once CI run `52454696227` passes, replace the attached 151 APKs on `v1.0.17-nightly.1` with the 152 APKs from `52454696227`.
+- Uploading assets directly to `uploads.github.com` from this remote VM returned HTTP 401 (`api.github.com` and `git push` work normally). The earlier 151 APKs were removed from `v1.0.17-nightly.1` before the upload failed.
+- Pushing tag `v1.0.17-nightly.2` triggers CI's own `Attach release APKs` job (using `GITHUB_TOKEN`) to validate and attach both APKs cleanly, matching `versionName = "1.0.17-nightly.2"` (`versionCode = 152`).
 
 ## When desktop agents return
-- Compare your latest local `wip/152` against `f7d10e4` (plus this doc commit).
-- Only two lines of code/test changed (`WidgetRenderer.kt:204` and `WidgetLayoutRulesTest.kt:132`).
+- Compare your latest local `wip/152` against the `v1.0.17-nightly.2` tag (and this file).
+- Hardware checks remain open (Surfans F20 Pro+ wheel focus, widgets on launcher, audio transitions, battery, frame rates, ONNX startup).
+- Second motion pass for any remaining non-protected screens outside `ui/components/lyrics/` remains open.
+- **Note:** This session did not have DeepSeek Free Max or a separate Gemini Helium subagent selector, so changes were made directly on High reasoning without spawning `inherit` subagents.

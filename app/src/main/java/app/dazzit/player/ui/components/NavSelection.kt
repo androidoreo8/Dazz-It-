@@ -121,13 +121,35 @@ internal fun Modifier.navPill(
     corner: Dp? = null,
     rim: Boolean = true,
     vertical: Boolean = false,
+    slotMap: (Float) -> Float = { it },
     track: Density.(Size) -> NavTrack,
 ): Modifier = drawBehind {
-    val pill = navPillBounds(track(size), size, state.position.value, state.position.velocity, vertical, layoutDirection)
+    val pill = navPillBounds(track(size), size, slotMap(state.position.value), state.position.velocity, vertical, layoutDirection)
     if (pill.isEmpty) return@drawBehind
     val radius = (corner?.toPx() ?: (pill.minDimension / 2f)).coerceAtMost(pill.minDimension / 2f)
     if (rim) drawDroplet(pill, radius, (color.alpha / 0.14f).coerceIn(0f, 1f))
     else drawRoundRect(color, pill.topLeft, pill.size, CornerRadius(radius))
+}
+
+/**
+ * Maps a [PrimaryNavTab] ordinal position onto a bar's slot positions when extra non-tab items
+ * (such as a Search action button) sit between tabs. Interpolates linearly and preserves overshoot.
+ */
+internal fun mapNavPillSlot(position: Float, slotIndices: List<Int>): Float {
+    if (slotIndices.isEmpty()) return position
+    if (slotIndices.size == 1) return slotIndices[0].toFloat() + position
+    val last = slotIndices.lastIndex
+    return when {
+        position <= 0f -> slotIndices[0].toFloat() + position
+        position >= last.toFloat() -> slotIndices[last].toFloat() + (position - last.toFloat())
+        else -> {
+            val lo = position.toInt().coerceIn(0, last - 1)
+            val frac = position - lo.toFloat()
+            val start = slotIndices[lo].toFloat()
+            val end = slotIndices[lo + 1].toFloat()
+            start + (end - start) * frac
+        }
+    }
 }
 
 /**

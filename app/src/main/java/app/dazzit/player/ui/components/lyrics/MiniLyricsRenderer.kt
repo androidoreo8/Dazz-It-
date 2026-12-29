@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.components.lyrics
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -27,6 +28,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.data.LyricsWindowStyle
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**
  * 4 genuinely distinct Mini Lyrics windows anchored cleanly above the bottom player UI.
@@ -40,6 +43,7 @@ fun MiniLyricsRenderer(
 ) {
     val active = state.activeLine ?: return
     val next = state.nextLine
+    val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     when (style) {
         LyricsWindowStyle.KARAOKE_STAGE -> {
             // Pill with live horizontal progress bar underneath the active phrase
@@ -153,7 +157,10 @@ fun MiniLyricsRenderer(
             // Borderless floating 2-line caption (active + muted next line)
             AnimatedContent(
                 targetState = active to next,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    if (animate) fadeIn() togetherWith fadeOut()
+                    else fadeIn(snap()) togetherWith fadeOut(snap())
+                },
                 label = "mini_lyrics_default",
                 modifier = modifier
                     .fillMaxWidth()

@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.components.lyrics
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -25,6 +26,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**
  * 2. Karaoke Stage renderer:
@@ -40,6 +43,7 @@ fun KaraokeStageLyricsView(
     val active = state.activeLine
     val next = state.nextLine
     val progress = state.activeLineProgress
+    val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
 
     Column(
         modifier = modifier
@@ -50,7 +54,10 @@ fun KaraokeStageLyricsView(
     ) {
         AnimatedContent(
             targetState = active,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                if (animate) fadeIn() togetherWith fadeOut()
+                else fadeIn(snap()) togetherWith fadeOut(snap())
+            },
             label = "karaoke_active_line",
         ) { line ->
             Column(horizontalAlignment = Alignment.CenterHorizontally) {

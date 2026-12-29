@@ -204,9 +204,17 @@ fun ObbyFloatingIconNavBar(
                         .testTag("nav_battery_indicator"),
                 )
             }
+            val hasSharedPill = LocalNavPill.current != null
+            val tabSlotIndices = remember(items) {
+                listOf("Home", "Library", "Settings").mapNotNull { name ->
+                    items.indexOfFirst { it.first == name }.takeIf { it >= 0 }
+                }
+            }
             Row(
                 modifier = Modifier.padding(horizontal = innerHPad, vertical = innerVPad).navPill(
-                    pill, navSelectionColor(),
+                    pill,
+                    navSelectionColor(),
+                    slotMap = { pos -> if (hasSharedPill) mapNavPillSlot(pos, tabSlotIndices) else pos },
                 ) {
                     NavTrack(stepDp.toPx(), itemWidthDp.toPx(), (if (liquid) HigSpacing.minTouch else HigSpacing.x5).toPx())
                 },

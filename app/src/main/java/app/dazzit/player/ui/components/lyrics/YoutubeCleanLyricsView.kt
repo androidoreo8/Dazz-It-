@@ -26,6 +26,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 
 /**
  * 4. YouTube Music / DAP Clean renderer:
@@ -38,10 +40,12 @@ fun YoutubeCleanLyricsView(
     state: LyricsRenderState,
     modifier: Modifier = Modifier,
 ) {
+    val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val listState = rememberLazyListState()
-    LaunchedEffect(state.activeIndex) {
+    LaunchedEffect(state.activeIndex, animate) {
         if (state.activeIndex >= 0 && state.activeIndex < state.lines.size) {
-            listState.animateScrollToItem((state.activeIndex - 2).coerceAtLeast(0))
+            val target = (state.activeIndex - 2).coerceAtLeast(0)
+            if (animate) listState.animateScrollToItem(target) else listState.scrollToItem(target)
         }
     }
     LazyColumn(

@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.components.lyrics
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +24,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlin.math.abs
 
 /**
@@ -36,10 +39,14 @@ fun DefaultAppleLyricsView(
     state: LyricsRenderState,
     modifier: Modifier = Modifier,
 ) {
+    val motion = LocalDazzitMotion.current
+    val deepPerf = LocalDeepPerformanceMode.current
+    val animate = motion.enabled && !deepPerf
     val listState = rememberLazyListState()
-    LaunchedEffect(state.activeIndex) {
+    LaunchedEffect(state.activeIndex, animate) {
         if (state.activeIndex >= 0 && state.activeIndex < state.lines.size) {
-            listState.animateScrollToItem((state.activeIndex - 1).coerceAtLeast(0))
+            val target = (state.activeIndex - 1).coerceAtLeast(0)
+            if (animate) listState.animateScrollToItem(target) else listState.scrollToItem(target)
         }
     }
     LazyColumn(
@@ -58,9 +65,17 @@ fun DefaultAppleLyricsView(
                 else -> 0.18f
             }
             val targetScale = if (isActive) 1.03f else 0.98f
-            val alpha by animateFloatAsState(targetAlpha, spring(dampingRatio = 0.86f, stiffness = 320f), label = "apple_alpha")
-            val scale by animateFloatAsState(targetScale, spring(dampingRatio = 0.84f, stiffness = 340f), label = "apple_scale")
-            val blurDp = if (!state.skipHeavyBlur && distance > 0) (distance * 1.6f).coerceAtMost(6f).dp else 0.dp
+            val alpha by animateFloatAsState(
+                targetAlpha,
+                if (animate) spring(dampingRatio = 0.86f, stiffness = 320f) else snap(),
+                label = "apple_alpha",
+            )
+            val scale by animateFloatAsState(
+                targetScale,
+                if (animate) spring(dampingRatio = 0.84f, stiffness = 340f) else snap(),
+                label = "apple_scale",
+            )
+            val blurDp = if (!state.skipHeavyBlur && !deepPerf && distance > 0) (distance * 1.6f).coerceAtMost(6f).dp else 0.dp
 
             Column(
                 modifier = Modifier

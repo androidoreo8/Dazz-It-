@@ -12,7 +12,7 @@ Surfans F20 Pro+ navigation is ready for CI and player checks. Enable F20 naviga
 
 Source review only. Added tests for keys, wheel bursts, focus boundaries and slider adjustment. Builds, tests, F20 key delivery, focus return, scrolling under load and both shells still need verification. Typing, long-press menus, drag gestures, web sign-in, games, long text without buttons, permission prompts and other Android windows still need touch.
 
-Memory and storage, checked by reading only and not compiled or measured yet: small song tiles load small covers, analysis results are limited by size, caches are trimmed even when only playback is running, and saving the library no longer holds it as text or reads the old copy again. Thirty seconds after start the app removes half-written files from an earlier run, installed or day-old updates and old share pictures. Limits were added for full-size covers (200 MB), online covers (512 MB) and online lyrics (64 MB). Tag recovery copies are never removed automatically. The storage screen still counts only cached and downloaded songs.
+Memory and storage, checked by reading only and not compiled or measured yet: small song tiles load small covers, analysis results are limited by size, caches are trimmed even when only playback is running, and saving the library no longer holds it as text or reads the old copy again. Thirty seconds after start the app removes half-written files from an earlier run, installed or day-old updates and old share pictures. Limits were added for full-size covers (200 MB), online covers (512 MB) and online lyrics (64 MB). Tag recovery copies are never removed automatically. The Storage & Downloads card now also reports Cover Cache, Online Covers, Lyrics Cache and (when present) Moving Artwork sizes.
 
 Screen work (not yet compiled or measured): song position ticks no longer rebuild Home, Library or Settings, only the open player and the mini player bar. Spinning decks turn while drawing instead of rebuilding every frame. Moving backgrounds run at about 30 frames a second when paused or on weak chips, and rest behind the open player.
 
@@ -22,7 +22,7 @@ New home-screen widgets, drawn by one engine from the app's own decks, finishes 
 
 Redraws happen on a song, button, setting, size or day change. A progress bar moves every 30 seconds (60 on weak chips), and only while playing with the screen on. No new permissions.
 
-Written without a build: the Android compile, tests and every device check are still open. To check on the Surfans: reading a 2x2 and a 4x1, buttons after the app was closed, and Add widget with the launcher in use.
+CI run `52454696227` passed Rust checks, both APKs (ARMv7 and ARMv8), native library verification, R8 register checks and all 845 Kotlin unit tests after two 1-line fixes (`WidgetRenderer.kt:204`, `WidgetLayoutRulesTest.kt:132`). Device checks remain on the Surfans: reading a 2x2 and a 4x1, buttons after the app was closed, and Add widget with the launcher in use.
 
 ### Lyric timing
 
@@ -34,13 +34,13 @@ DAC It!, Discord sign-in, UPnP, WebDAV and Widdit now check who they talk to, li
 
 ### Motion
 
-Sheets, menus, reordering, library stages, the dock and Dazzle lyrics can be caught and redirected mid-move. A second pass for the decks, lyrics and remaining screens is under way.
+Sheets, menus, reordering, library stages, the dock and Dazzle lyrics can be caught and redirected mid-move. The five `ui/components/lyrics/` views now also honor reduced motion and Deep Performance Mode (`DefaultAppleLyricsView` skips blur in Deep Performance Mode too), and `ObbyFloatingIconNavBar` maps `LocalNavPill` across inserted action buttons. A second pass for the remaining screens is still open.
 
 ### Small screens
 
 On 480×640 the Add and Scan choices stack, the lyrics tools fold into one row, long sheets scroll above the keyboard, and dialog buttons wrap. A song without a cover shows a note once the cover is known to be missing.
 
-Built by: Claude Opus 5.6 (coordination, playback, memory and storage work, F20 navigation, tab bar, widgets, merges, review), GPT-6.3 Astra (lyric timing), Gemini Helium (F20 gaps, lyric timing fixes, Wi-Fi safety, motion, small screens), DeepSeek V4.1 Flash Free (device sync plan).
+Built by: Claude Opus 5.6 (coordination, playback, memory and storage work, F20 navigation, tab bar, widgets, merges, review), GPT-6.3 Astra (lyric timing), Gemini Helium (F20 gaps, lyric timing fixes, Wi-Fi safety, motion, small screens), DeepSeek V4.1 Flash Free (device sync plan), remote bandage session (widget CI fixes, storage cache breakdown, Obby nav pill slot mapping, lyrics reduced-motion polish, `v1.0.17-nightly.2` release).
 
 ## v1.0.17-nightly.1 (151) — release candidate
 

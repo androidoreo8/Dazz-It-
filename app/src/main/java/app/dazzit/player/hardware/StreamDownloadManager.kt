@@ -61,6 +61,10 @@ data class StorageLocationsSummary(
     val downloadDisplayPath: String,
     val downloadBytes: Long,
     val downloadItemCount: Int,
+    val coverCacheBytes: Long = 0L,
+    val onlineCoverCacheBytes: Long = 0L,
+    val lyricsCacheBytes: Long = 0L,
+    val artworkVideoCacheBytes: Long = 0L,
 )
 
 data class DownloadTrackResult(
@@ -184,6 +188,10 @@ object StreamDownloadManager {
             downloadDisplayPath = downloadDisplay,
             downloadBytes = hiddenBytes,
             downloadItemCount = hiddenFiles.size,
+            coverCacheBytes = dirSize(File(context.cacheDir, "artwork_cache")),
+            onlineCoverCacheBytes = dirSize(File(context.cacheDir, "artwork_auto_online")),
+            lyricsCacheBytes = dirSize(File(context.cacheDir, "lyrics_cache")),
+            artworkVideoCacheBytes = dirSize(File(context.cacheDir, "artwork_video")),
         )
     }
 
@@ -872,7 +880,7 @@ object StreamDownloadManager {
         ext.lowercase(Locale.US) in setOf("flac", "wav", "m4a", "mp3", "opus", "ogg", "aac", "dsf", "dff", "webm")
 
     private fun dirSize(dir: File): Long =
-        dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        if (!dir.exists()) 0L else dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
     private fun friendlyUriLabel(uriString: String): String {
         val decoded = runCatching { Uri.decode(uriString) }.getOrDefault(uriString)

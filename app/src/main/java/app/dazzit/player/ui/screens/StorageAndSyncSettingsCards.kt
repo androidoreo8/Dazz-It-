@@ -153,6 +153,33 @@ internal fun StorageAndDownloadsSettingsCard(
                     } ?: "—",
                     testTag = "settings_download_location_value",
                 )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                StoragePathRow(
+                    label = "Cover Cache",
+                    pathText = "App Data (Hidden) · internal/cache/artwork_cache",
+                    statText = summary?.let { StreamDownloadManager.formatByteSize(it.coverCacheBytes) } ?: "—",
+                    testTag = "settings_cover_cache_value",
+                )
+                StoragePathRow(
+                    label = "Online Covers",
+                    pathText = "App Data (Hidden) · internal/cache/artwork_auto_online",
+                    statText = summary?.let { StreamDownloadManager.formatByteSize(it.onlineCoverCacheBytes) } ?: "—",
+                    testTag = "settings_online_cover_cache_value",
+                )
+                StoragePathRow(
+                    label = "Lyrics Cache",
+                    pathText = "App Data (Hidden) · internal/cache/lyrics_cache",
+                    statText = summary?.let { StreamDownloadManager.formatByteSize(it.lyricsCacheBytes) } ?: "—",
+                    testTag = "settings_lyrics_cache_value",
+                )
+                if ((summary?.artworkVideoCacheBytes ?: 0L) > 0L) {
+                    StoragePathRow(
+                        label = "Moving Artwork",
+                        pathText = "App Data (Hidden) · internal/cache/artwork_video",
+                        statText = StreamDownloadManager.formatByteSize(summary?.artworkVideoCacheBytes ?: 0L),
+                        testTag = "settings_artwork_video_cache_value",
+                    )
+                }
             }
 
             // Visibility mode selector: Hidden (App Data) vs. Shown in Storage
