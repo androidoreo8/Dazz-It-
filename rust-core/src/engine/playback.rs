@@ -352,6 +352,14 @@ impl ActiveSink {
         }
     }
 
+    fn is_disconnected(&self) -> bool {
+        match self {
+            #[cfg(target_os = "android")]
+            Self::Native(s) => s.is_disconnected(),
+            Self::Mock(s) => s.is_disconnected(),
+        }
+    }
+
     fn underrun_count(&self) -> u32 {
         match self {
             #[cfg(target_os = "android")]
@@ -483,6 +491,8 @@ impl ProducerContext {
 
     fn run(mut self) {
         let wait_dur = Duration::from_millis(PRODUCER_WAIT_MS);
+        let route_interval = Duration::from_millis(100);
+        let mut next_route_check = Instant::now();
         loop {
             // 1. Poll mailbox for stop, pause/resume, track replacement, seek, and DSP updates.
             let (should_stop, paused, new_primary, seek_req, dsp_update) = {
@@ -515,26 +525,47 @@ impl ProducerContext {
             }
 
             if let Some(track) = new_primary {
-                self.replace_track(track, paused);
+                if self.replace_track(track, paused).is_err() {
+                    break;
+                }
             }
 
             if let Some(req) = seek_req {
                 self.handle_seek(req);
             }
 
-            if paused != self.paused_applied {
+            let pause_changed = paused != self.paused_applied;
+            if pause_changed {
                 self.paused_applied = paused;
                 if paused {
-                    let _ = self.sink.pause();
+                    if self.sink.pause().is_err() {
+                        break;
+                    }
                     self.last_mock_tick = None;
                     self.shared.is_playing.store(false, Ordering::Release);
                 } else {
-                    let _ = self.sink.resume();
+                    if self.sink.resume().is_err() {
+                        break;
+                    }
                     self.last_mock_tick = Some(Instant::now());
                     if !self.shared.is_eof.load(Ordering::Acquire) {
                         self.shared.is_playing.store(true, Ordering::Release);
                     }
                 }
+            }
+
+            // The port can change without reopening the stream. Query it on the
+            // producer only, outside the mailbox lock and never on the audio callback.
+            if pause_changed || Instant::now() >= next_route_check {
+                if self.sink.is_disconnected() {
+                    break;
+                }
+                let live = self.sink.granted_facts();
+                let mut mb = lock_unpoison(&self.shared.mailbox);
+                if mb.running && mb.granted_facts.is_some() {
+                    mb.granted_facts = Some(live);
+                }
+                next_route_check = Instant::now() + route_interval;
             }
 
             if paused {
@@ -545,7 +576,7 @@ impl ProducerContext {
                     && mb.pending_seek.is_none()
                     && self.shared.dsp_gen.load(Ordering::Acquire) == self.applied_dsp_gen
                 {
-                    let _ = self.shared.cv.wait_timeout(mb, wait_dur);
+                    let _ = self.shared.cv.wait_timeout(mb, route_interval);
                 }
                 continue;
             }
@@ -632,11 +663,17 @@ impl ProducerContext {
             self.update_telemetry_position();
         }
 
-        let _ = self.sink.stop();
-        self.shared.is_playing.store(false, Ordering::Release);
-        let mut mb = lock_unpoison(&self.shared.mailbox);
-        mb.granted_facts = None;
+        // Output loss is not EOF. Invalidate the route and wake seek waiters
+        // before closing the device, even if the hardware takes time to stop.
+        {
+            let mut mb = lock_unpoison(&self.shared.mailbox);
+            mb.running = false;
+            mb.granted_facts = None;
+            mb.pending_seek = None;
+            self.shared.is_playing.store(false, Ordering::Release);
+        }
         self.shared.cv.notify_all();
+        let _ = self.sink.stop();
     }
 
     fn wait_briefly(&self, dur: Duration) {
@@ -651,7 +688,7 @@ impl ProducerContext {
         }
     }
 
-    fn replace_track(&mut self, new_track: TrackSlot, paused: bool) {
+    fn replace_track(&mut self, new_track: TrackSlot, paused: bool) -> Result<(), PlayerError> {
         let format_changed = new_track.format.sample_rate != self.track.format.sample_rate
             || new_track.format.channels != self.track.format.channels;
 
@@ -660,26 +697,17 @@ impl ProducerContext {
         self.boundaries.clear();
 
         if format_changed {
+            lock_unpoison(&self.shared.mailbox).granted_facts = None;
             let _ = self.sink.stop();
-            match ActiveSink::open(new_track.format, self.sink_opts) {
-                Ok(mut new_sink) => {
-                    if !paused {
-                        let _ = new_sink.start();
-                    }
-                    let facts = new_sink.granted_facts();
-                    self.ring = new_sink.ring();
-                    self.sink = new_sink;
-                    let mut mb = lock_unpoison(&self.shared.mailbox);
-                    mb.granted_facts = Some(facts);
-                }
-                Err(_) => {
-                    self.decoder_eof = true;
-                    self.tail_drained = true;
-                    self.shared.is_eof.store(true, Ordering::Release);
-                    self.shared.is_playing.store(false, Ordering::Release);
-                    return;
-                }
+            let mut new_sink = ActiveSink::open(new_track.format, self.sink_opts)?;
+            if !paused {
+                new_sink.start()?;
             }
+            self.paused_applied = paused;
+            self.ring = new_sink.ring();
+            self.sink = new_sink;
+            let facts = self.sink.granted_facts();
+            lock_unpoison(&self.shared.mailbox).granted_facts = Some(facts);
             let cfg = lock_unpoison(&self.shared.mailbox).dsp_config.clone();
             self.dsp.configure_sample_rate(
                 new_track.format.sample_rate,
@@ -725,6 +753,7 @@ impl ProducerContext {
         if self.shared.telemetry_enabled.load(Ordering::Acquire) {
             lock_unpoison(&self.shared.telemetry).reset();
         }
+        Ok(())
     }
 
     fn handle_seek(&mut self, req: SeekRequest) {
@@ -1157,10 +1186,10 @@ impl PlaybackEngine {
             return;
         }
         mb.paused = false;
-        drop(mb);
         if !self.shared.is_eof.load(Ordering::Acquire) {
             self.shared.is_playing.store(true, Ordering::Release);
         }
+        drop(mb);
         self.shared.cv.notify_all();
     }
 
@@ -1446,6 +1475,68 @@ mod tests {
             engine.position_ms()
         );
         assert_eq!(engine.underrun_count(), 0);
+        engine.stop();
+        assert!(engine.granted_facts().is_none());
+    }
+
+    #[test]
+    fn disconnect_retires_main_without_completing_track_or_allowing_resume() {
+        for paused in [false, true] {
+            let wav = TempWav::new("disconnected", 48_000, 2, 48_000, 440.0);
+            let engine = PlaybackEngine::new_with_config(false, Some(7), true);
+            engine.open_path(&wav.path, 0, 0).unwrap();
+            let mut sink = MockAudioSink::new(AudioOutputConfig::new(48_000, 2));
+            sink.start().unwrap();
+            sink.set_disconnected(true);
+            let mut mb = lock_unpoison(&engine.shared.mailbox);
+            mb.running = true;
+            mb.paused = paused;
+            mb.granted_facts = Some(sink.granted_facts());
+            let track = mb.pending_primary.take().unwrap();
+            let cfg = mb.dsp_config.clone();
+            drop(mb);
+            engine.shared.is_playing.store(true, Ordering::Release);
+            let ctx = ProducerContext::new(
+                engine.shared.clone(),
+                SinkOptions {
+                    weak_device: false,
+                    device_id: Some(7),
+                    use_mock: true,
+                },
+                track,
+                ActiveSink::Mock(sink),
+                &cfg,
+                0,
+            );
+            *lock_unpoison(&engine.worker) = Some(thread::spawn(move || ctx.run()));
+            assert!(wait_until(800, || engine.granted_facts().is_none()));
+            engine.resume();
+            assert!(!engine.is_playing());
+            assert!(!engine.is_eof());
+            assert!(engine.seek_ms(20).is_err());
+            engine.stop();
+        }
+    }
+
+    #[test]
+    fn worker_refreshes_stale_route_during_playback_and_pause() {
+        let wav = TempWav::new("route", 48_000, 2, 96_000, 440.0);
+        let engine = PlaybackEngine::new_with_config(false, Some(7), true);
+        engine.open_path(&wav.path, 0, 0).unwrap();
+        engine.play().unwrap();
+        for paused in [false, true, false] {
+            if paused {
+                engine.pause();
+            } else {
+                engine.resume();
+            }
+            let mut mb = lock_unpoison(&engine.shared.mailbox);
+            mb.granted_facts.as_mut().unwrap().device_id = 99;
+            drop(mb);
+            assert!(wait_until(800, || engine
+                .granted_facts()
+                .is_some_and(|f| f.device_id == 7)));
+        }
         engine.stop();
         assert!(engine.granted_facts().is_none());
     }

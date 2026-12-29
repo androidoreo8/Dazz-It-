@@ -183,6 +183,10 @@ class LibraryToolsTest {
         assertTrue("artwork_video" in ids("mobile data"))
         assertTrue("stream_quality" in ids("streaming quality"))
         assertTrue("startup_page" in ids("start page"))
+        assertTrue("dazzer_points" in ids("dazzer points"))
+        assertTrue("dazzer_points" in ids("dazzer"))
+        assertTrue("volume_bar_finish" in ids("volume bar"))
+        assertTrue("volume_bar_finish" in ids("volume surface"))
         val all = SettingsSearchEngine.index.map { it.id }
         assertEquals(all.size, all.toSet().size)
     }

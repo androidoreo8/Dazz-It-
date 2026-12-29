@@ -38,6 +38,7 @@ data class CheckedUpdateResult(
     val publishedAt: String,
     val suppressedByPreference: Boolean,
     val apkSha256: String = "",
+    val manualDownloadUrl: String = "",
 )
 
 enum class UpdateChannel(val id: String, val label: String) {
@@ -130,7 +131,7 @@ object GitHubReleaseUpdater {
             (neverRemindVersion.isBlank() || compareSemver(latestVersion, neverRemindVersion) > 0) &&
             snoozedUntilMs <= nowMs
 
-    private val releaseTag = Regex("""v?\d+\.\d+\.\d+(?:-(nightly|beta)\.\d+)?""", RegexOption.IGNORE_CASE)
+    private val releaseTag = Regex("""v?\d+\.\d+\.\d+(?:-(nightly|beta)\.[1-9])?""", RegexOption.IGNORE_CASE)
 
     /** The newest release this channel may offer. Each channel also gets anything steadier that is newer. */
     fun newest(releases: List<GitHubReleasePayload>, channel: UpdateChannel): GitHubReleasePayload? =
@@ -142,6 +143,19 @@ object GitHubReleaseUpdater {
                 else -> channel == UpdateChannel.NIGHTLY
             }
         }.maxWithOrNull(compareBy<GitHubReleasePayload, String>(::compareSemver) { it.tag_name })
+
+    internal fun compatibleApk(release: GitHubReleasePayload, abis: List<String>): GitHubReleaseAsset? {
+        for (abi in abis) {
+            val variant = when (abi) {
+                "arm64-v8a" -> "armv8"
+                "armeabi-v7a" -> "armv7"
+                else -> continue
+            }
+            val name = "DazzIt.-${release.tag_name}-$variant-Android8+.apk"
+            release.assets.singleOrNull { it.name == name }?.let { return it }
+        }
+        return null
+    }
 
     suspend fun checkLatestRelease(
         repoSlug: String,
@@ -180,11 +194,7 @@ object GitHubReleaseUpdater {
             val version = payload.tag_name.ifBlank { payload.name }.trim()
             val isNewer = compareSemver(version, currentVersion) > 0
             val suppressed = isNewer && !shouldPromptUser(version, currentVersion, neverRemindVersion, snoozedUntilMs)
-            val isArm64 = Build.SUPPORTED_ABIS.any { it.contains("arm64", true) }
-            val apkAssets = payload.assets.filter { it.name.endsWith(".apk", true) }
-            val apk =
-                if (isArm64) apkAssets.firstOrNull { it.name.contains("armv8", true) || it.name.contains("arm64", true) }
-                else apkAssets.firstOrNull { it.name.contains("armv7", true) || it.name.contains("armeabi", true) }
+            val apk = compatibleApk(payload, Build.SUPPORTED_ABIS.toList())
             val apkUrl = apk?.browser_download_url.orEmpty()
             CheckedUpdateResult(
                 updateAvailable = isNewer,
@@ -192,6 +202,7 @@ object GitHubReleaseUpdater {
                 releaseTitle = payload.name.ifBlank { version },
                 changelogMarkdown = payload.body.ifBlank { "No changelog notes provided." },
                 releasePageUrl = apkUrl.ifBlank { payload.html_url },
+                manualDownloadUrl = "https://github.com/$slug/releases/tag/$version",
                 publishedAt = payload.published_at.take(10),
                 suppressedByPreference = suppressed,
                 apkSha256 = apk?.digest.orEmpty().takeIf { it.startsWith("sha256:", true) }?.substringAfter(':').orEmpty(),

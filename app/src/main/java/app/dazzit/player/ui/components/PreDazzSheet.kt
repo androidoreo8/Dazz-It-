@@ -10,6 +10,7 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
@@ -17,6 +18,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -379,9 +381,10 @@ internal fun canUsePreDazzCue(
     cue: PreDazzRouteOption,
     routes: List<PreDazzRouteOption>,
 ): Boolean {
+    if (routes.singleOrNull { it.id == main.id } != main || routes.singleOrNull { it.id == cue.id } != cue) return false
     when (cue.kind) {
         PreDazzRouteKind.AAUDIO -> if (cue.deviceId <= 0) return false
-        PreDazzRouteKind.DIRECT_USB -> if (cue.usbBus <= 0 || cue.usbAddr <= 0 || cue.needsPermission) return false
+        PreDazzRouteKind.DIRECT_USB -> if (cue.usbBus !in 1..255 || cue.usbAddr !in 1..255 || cue.needsPermission) return false
     }
     return !isSameOrAmbiguousPreDazzCue(main, cue, routes)
 }
@@ -571,10 +574,17 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
         pollError = null
     }
 
-    fun refreshRoutes(context: Context) {
-        val result = runCatching { enumeratePreDazzRoutes(context) }
+    fun refreshRoutes(context: Context, removedPorts: Set<Int> = emptySet(), detachedUsb: String? = null) {
+        // A removal callback wins over a lagging device list. A later scan can
+        // offer a reconnected port again but cannot restart the old preview.
+        val result = runCatching {
+            enumeratePreDazzRoutes(context).filterNot {
+                (it.kind == PreDazzRouteKind.AAUDIO && it.deviceId in removedPorts) ||
+                    (detachedUsb != null && it.usbDeviceName == detachedUsb)
+            }
+        }
         val next = result.getOrDefault(emptyList())
-        val nextMain = resolveMainRoute(next, readMain())
+        val nextMain = resolveMainRoute(next, runCatching { readMain() }.getOrDefault(PreDazzMain()))
         val compatible = next.filter { canUsePreDazzCue(nextMain, it, next) }
         val nextCue = if (main.id == "main:unknown" && nextMain.id != "main:unknown") {
             compatible.firstOrNull()
@@ -582,9 +592,9 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
             compatible.firstOrNull { it.id == cue?.id }
         }
         if (main != nextMain || cue != nextCue) {
-            if (!stop()) return
+            val stopped = stop()
             main = nextMain
-            cue = nextCue
+            cue = if (stopped) nextCue else null
         }
         routes = next
         result.exceptionOrNull()?.let { banner = it.detail("Could not check audio outputs") }
@@ -602,7 +612,7 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
         val active = engine ?: return
         runCatching {
             status = decodeCueStatus(active.statusJson()) ?: error("Cue engine status unavailable")
-            if (status.state == "Stopped" && activeUsbConnection != null) {
+            if (status.state == "Stopped" && (activeUsbConnection != null || pfd != null)) {
                 val ended = status
                 stopAndRelease()
                 status = ended
@@ -682,7 +692,11 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
                     cueUsbDescriptors = usbCue?.rawDescriptors ?: ByteArray(0),
                 )
                 setVolume(volume)
-                check(resolveMainRoute(routes, readMain()) == main) { "Main output changed" }
+                // Claiming USB can itself change Android's routing.
+                val live = enumeratePreDazzRoutes(context)
+                check(resolveMainRoute(live, readMain()) == main && canUsePreDazzCue(main, output, live)) {
+                    "Audio output changed"
+                }
                 play()
             } catch (failure: Throwable) {
                 // Preserve the original failure if the engine also fails to stop.
@@ -746,7 +760,16 @@ fun PreDazzSheet(
     DisposableEffect(context, permissionAction) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(recvContext: Context?, intent: Intent?) {
-                if (intent?.action != permissionAction) return
+                if (intent == null) return
+                if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED ||
+                    intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+                    val detached = if (intent.action == UsbManager.ACTION_USB_DEVICE_DETACHED) {
+                        IntentCompat.getParcelableExtra(intent, UsbManager.EXTRA_DEVICE, UsbDevice::class.java)?.deviceName
+                    } else null
+                    scope.launch(io) { controller.refreshRoutes(context, detachedUsb = detached) }
+                    return
+                }
+                if (intent.action != permissionAction) return
                 val path = intent.getStringExtra("requestedDevice") ?: return
                 val manager = context.getSystemService(UsbManager::class.java) ?: return
                 val device = manager.deviceList[path]
@@ -763,10 +786,26 @@ fun PreDazzSheet(
         ContextCompat.registerReceiver(
             context,
             receiver,
-            IntentFilter(permissionAction),
+            IntentFilter(permissionAction).apply {
+                addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+                addAction(UsbManager.ACTION_USB_DEVICE_DETACHED)
+            },
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        val manager = context.getSystemService(AudioManager::class.java)
+        val callback = object : AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                if (addedDevices.any { it.isSink }) scope.launch(io) { controller.refreshRoutes(context) }
+            }
+
+            override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                val removed = removedDevices.filter { it.isSink }.mapTo(mutableSetOf()) { it.id }
+                if (removed.isNotEmpty()) scope.launch(io) { controller.refreshRoutes(context, removedPorts = removed) }
+            }
+        }
+        runCatching { manager?.registerAudioDeviceCallback(callback, null) }
         onDispose {
+            runCatching { manager?.unregisterAudioDeviceCallback(callback) }
             runCatching { context.unregisterReceiver(receiver) }
         }
     }
@@ -792,9 +831,7 @@ fun PreDazzSheet(
                 controller.refreshRoutes(context)
                 while (true) {
                     delay(300L)
-                    if (resolveMainRoute(controller.routes, readMain()) != controller.main) {
-                        controller.refreshRoutes(context)
-                    }
+                    controller.refreshRoutes(context)
                 }
             }
         }

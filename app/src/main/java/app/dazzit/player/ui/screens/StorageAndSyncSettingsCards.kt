@@ -144,7 +144,7 @@ internal fun StorageAndDownloadsSettingsCard(
                     } ?: "—",
                     testTag = "settings_cache_location_value",
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 StoragePathRow(
                     label = "Downloaded Songs",
                     pathText = summary?.downloadDisplayPath ?: "App Data (Hidden) · internal/downloads",
@@ -153,7 +153,7 @@ internal fun StorageAndDownloadsSettingsCard(
                     } ?: "—",
                     testTag = "settings_download_location_value",
                 )
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+                HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 StoragePathRow(
                     label = "Cover Cache",
                     pathText = "App Data (Hidden) · internal/cache/artwork_cache",
@@ -263,7 +263,7 @@ internal fun StorageAndDownloadsSettingsCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             // Individual Download Bundle Toggles (all default ON)
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -322,7 +322,7 @@ internal fun StorageAndDownloadsSettingsCard(
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             // Cache limit (slider to ∞ + custom MB input) & clear cache
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -601,7 +601,7 @@ internal fun YoutubeMusicPlaylistSyncCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             Row(
                 modifier = Modifier
@@ -746,7 +746,7 @@ internal fun SpotifyPlaylistSyncCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             Row(
                 modifier = Modifier

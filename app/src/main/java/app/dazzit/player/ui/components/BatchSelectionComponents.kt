@@ -675,7 +675,7 @@ fun BatchActionPopupHost(
                         }
                     }
 
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                    HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
                     // 2x2 Audiophile Command Tile Grid (distinct from single-track list)
                     val streamableCount = selectedTracks.count { t ->
@@ -800,7 +800,7 @@ fun BatchActionPopupHost(
                     )
                 }
                 if (customPlaylists.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         customPlaylists.take(8).forEach { pl ->
                             Surface(

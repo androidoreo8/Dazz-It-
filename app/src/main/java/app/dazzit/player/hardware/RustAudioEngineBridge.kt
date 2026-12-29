@@ -18,7 +18,8 @@ import kotlin.math.abs
  * Thin Kotlin bridge to `uniffi.dazzit_core.RustPlaybackEngine` (native Rust AAudio output).
  *
  * Always reports Tier C (never Bit-Perfect) and returns `false` on any initialization,
- * codec, or AAudio error so [LocalAudioEngine] falls back seamlessly to `AudioTrack`.
+ * codec, or AAudio open error. Once playing, output loss must pause Main instead of
+ * starting a fallback from the beginning of the track.
  */
 internal object RustAudioEngineBridge {
 
@@ -81,7 +82,7 @@ internal object RustAudioEngineBridge {
         sourceCodec: LocalCodec,
         startPositionMs: Long,
         weakDevice: Boolean,
-        onRoute: (Int?) -> Unit,
+        onRoute: ((() -> Int?)?) -> Unit,
         deviceId: Int? = null,
         peqPreset: PeqPreset? = null,
         crossfeedLevel: Int = 0,
@@ -99,6 +100,7 @@ internal object RustAudioEngineBridge {
         onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit,
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
+        onOutputLost: () -> Unit,
     ): Boolean {
         val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
             ?: return false
@@ -111,6 +113,7 @@ internal object RustAudioEngineBridge {
             runCatching { pfd.close() }
             return false
         }
+        var started = false
         val fd = pfd.detachFd()
         try {
             val fmt = engine.openFd(
@@ -136,8 +139,13 @@ internal object RustAudioEngineBridge {
             )
             val initialGain = volumeProvider()
             runCatching { engine.setVolumeLinear(initialGain) }
+            if (isPausedFlag.get()) isPausedFlag.awaitResume { stopRequested.get() }
+            if (stopRequested.get()) return true
             engine.play()
-            onRoute(engine.grantedOutputFacts()?.deviceId)
+            started = true
+            // Rust refreshes the mailbox even while paused. Read on demand, including
+            // device callbacks, and treat a concurrent close as an unknown route.
+            onRoute { runCatching { engine.grantedOutputFacts()?.deviceId }.getOrNull() }
             // Tier C managed output: NEVER report bit-perfect.
             onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
             runPollLoop(
@@ -149,12 +157,15 @@ internal object RustAudioEngineBridge {
                 volumeProvider = volumeProvider,
                 onPosition = onPosition,
                 onCompleted = onCompleted,
+                onOutputLost = onOutputLost,
             )
             return true
         } catch (_: LinkageError) {
-            return false
+            if (started && !stopRequested.get()) onOutputLost()
+            return started
         } catch (_: Exception) {
-            return false
+            if (started && !stopRequested.get()) onOutputLost()
+            return started
         } finally {
             onRoute(null)
             runCatching { engine.stop() }
@@ -171,15 +182,22 @@ internal object RustAudioEngineBridge {
         volumeProvider: () -> Float,
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
+        onOutputLost: () -> Unit,
     ) {
         val durationMs = runCatching { engine.durationMs().toLong() }.getOrDefault(0L)
         var lastGain = initialGain
         var lastPosEmitMs = 0L
         while (!stopRequested.get()) {
+            // A missing mailbox entry means the producer retired its sink.
+            // An unknown port on a live sink still has a facts record.
+            if (engine.grantedOutputFacts() == null) {
+                if (!stopRequested.get()) onOutputLost()
+                return
+            }
             if (isPausedFlag.get()) {
-                runCatching { engine.pause() }
+                engine.pause()
                 isPausedFlag.awaitResume { stopRequested.get() }
-                if (!stopRequested.get()) runCatching { engine.resume() }
+                if (!stopRequested.get()) engine.resume()
                 continue
             }
             val pendingSeek = seekRequestMs.getAndSet(null)

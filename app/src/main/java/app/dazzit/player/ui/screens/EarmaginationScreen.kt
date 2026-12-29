@@ -899,7 +899,7 @@ private fun EarmaginationGraphCard(
                 Text(
                     text = "+20",
                     style = MonoSmStyle,
-                    color = colors.tertiaryLabel,
+                    color = colors.secondaryLabel,
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = HigSpacing.half, top = 2.dp),
@@ -907,7 +907,7 @@ private fun EarmaginationGraphCard(
                 Text(
                     text = "0",
                     style = MonoSmStyle,
-                    color = colors.tertiaryLabel,
+                    color = colors.secondaryLabel,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = HigSpacing.half),
@@ -915,7 +915,7 @@ private fun EarmaginationGraphCard(
                 Text(
                     text = "−20",
                     style = MonoSmStyle,
-                    color = colors.tertiaryLabel,
+                    color = colors.secondaryLabel,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .padding(start = HigSpacing.half, bottom = 2.dp),
@@ -931,7 +931,7 @@ private fun EarmaginationGraphCard(
                 Text(
                     text = label,
                     style = MonoSmStyle,
-                    color = colors.tertiaryLabel,
+                    color = colors.secondaryLabel,
                 )
             }
         }

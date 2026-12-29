@@ -89,6 +89,8 @@ data class BackupRestoreSummary(
     val skippedSections: List<BackupSection>,
     val failedSections: List<BackupSection>,
     val legacy: Boolean,
+    val unusedSections: List<BackupSection> = emptyList(),
+    val hasServerReferences: Boolean = false,
 ) {
     fun message(): String = buildList {
         if (restoredSections.isNotEmpty()) add("Restored: " + restoredSections.joinToString { section ->
@@ -99,6 +101,8 @@ data class BackupRestoreSummary(
             }
         })
         if (skippedSections.isNotEmpty()) add("Not in file: " + skippedSections.joinToString { it.label })
+        if (unusedSections.isNotEmpty()) add("Nothing to import: " + unusedSections.joinToString { it.label })
+        if (hasServerReferences) add("After changing apps, add server songs again to play them.")
         if (failedSections.isNotEmpty()) add("Failed: " + failedSections.joinToString { it.label })
     }.joinToString("\n")
 }
@@ -210,7 +214,16 @@ object BackupBundleCodec {
                 failed.add(section)
             }
         }
-        return BackupRestoreSummary(restored, requested.filter { it !in restored && it !in failed },
-            failed, bundle.schemaVersion == 1)
+        val serverPlaylists = BackupSection.PLAYLISTS in restored &&
+            bundle.playlists.orEmpty().any { it.trackIds.any(ServerLinks::isServerTrack) }
+        val serverPinsOrLikes = BackupSection.APP_DATA in restored && bundle.appData?.let { data ->
+            data.likedTrackIds.any(ServerLinks::isServerTrack) ||
+                data.speedDial.pins.any { ServerLinks.isServerTrack(it.id) }
+        } == true
+        return BackupRestoreSummary(
+            restored, requested.filterNot { it in present }, failed, bundle.schemaVersion == 1,
+            unusedSections = requested.filter { it in present && it !in restored && it !in failed },
+            hasServerReferences = serverPlaylists || serverPinsOrLikes,
+        )
     }
 }

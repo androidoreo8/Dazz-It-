@@ -71,7 +71,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.IntState
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -138,9 +140,11 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.GlassRim
 import app.dazzit.player.ui.hig.liquidSurfaceActive
@@ -735,6 +739,26 @@ fun MissingTrackArtwork(
     }
 }
 
+// Cache only the hardware limit across rows. Performance mode can change at runtime.
+@Volatile private var cachedArtworkLimit: Int? = null
+
+private fun deviceArtworkLimit(context: android.content.Context): Int =
+    cachedArtworkLimit ?: app.dazzit.player.core.LowEndChipsetProfile.detect(context).let { profile ->
+        val limit = if (profile.isWeakChipset) minOf(256, profile.recommendedArtworkMaxPx.takeIf { it > 0 } ?: 256) else 0
+        cachedArtworkLimit = limit
+        limit
+    }
+
+/** Number only repeated IDs. A re-sort or insertion elsewhere must not change a row's key. */
+internal inline fun <T> stableItemKeys(items: List<T>, section: String, idOf: (T) -> String): List<String> {
+    val counts = HashMap<String, Int>()
+    return items.map { item ->
+        val id = idOf(item)
+        val occurrence = counts.merge(id, 1, Int::plus)
+        if (occurrence == 1) "$section:$id" else "$section#$occurrence:$id"
+    }
+}
+
 private enum class RemoteArtworkState { Loading, Loaded, Missing }
 
 @Composable
@@ -753,14 +777,14 @@ fun StitchTrackArtwork(
     }
     val context = LocalContext.current
     val deepPerf = LocalDeepPerformanceMode.current
-    val perfProfile = remember(context) { app.dazzit.player.core.LowEndChipsetProfile.detect(context) }
-    val effectiveMaxDimPx = if ((perfProfile.isWeakChipset || deepPerf) && (maxDimPx == 0 || maxDimPx > perfProfile.recommendedArtworkMaxPx)) {
-        minOf(256, if (perfProfile.recommendedArtworkMaxPx > 0) perfProfile.recommendedArtworkMaxPx else 256)
+    val artworkLimit = if (deepPerf) 256 else deviceArtworkLimit(context)
+    val effectiveMaxDimPx = if (artworkLimit > 0 && (maxDimPx == 0 || maxDimPx > artworkLimit)) {
+        artworkLimit
     } else {
         maxDimPx
     }
     val uriKey = uri?.toString()
-    val artRevision by EmbeddedArtCache.revision.collectAsState()
+    val artRevision by EmbeddedArtCache.revision.collectAsStateWithLifecycle()
     val artState = remember(uriKey, effectiveMaxDimPx, artRevision) {
         mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, effectiveMaxDimPx) })
     }
@@ -778,7 +802,7 @@ fun StitchTrackArtwork(
     }
     val resolvedBitmap = artState.value
     remember(context) { app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(context) }
-    val enhancementState by app.dazzit.player.core.AudioUiEnhancementPrefs.state.collectAsState()
+    val enhancementState by app.dazzit.player.core.AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
     val useFit = enhancementState.fitArtworkNoCrop && blurRadiusDp == 0.dp
     val effectModifier = if (blurRadiusDp > 0.dp && android.os.Build.VERSION.SDK_INT >= 31) {
         modifier.then(Modifier.clipToBounds())
@@ -1653,14 +1677,14 @@ class ScrollChromeCollapseState(
             // Content actually scrolled forward -> collapse miniplayer smoothly into nav bar
             scrollDownAccumPx = 0f
             scrollUpAccumPx += -deltaY
-            if (scrollUpAccumPx >= 22f && !isCollapsed) {
+            if (scrollUpAccumPx >= 28f && !isCollapsed) {
                 isCollapsed = true
             }
         } else if (deltaY > 0.5f) {
             // Content actually scrolled back -> smoothly restore miniplayer
             scrollUpAccumPx = 0f
             scrollDownAccumPx += deltaY
-            if (scrollDownAccumPx >= 4f && isCollapsed) {
+            if (scrollDownAccumPx >= 20f && isCollapsed) {
                 isCollapsed = false
             }
         }
@@ -1735,8 +1759,40 @@ fun stitchDockDeckShape(): androidx.compose.ui.graphics.Shape =
         RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
     }
 
-/** Shared top padding for the bottom dock deck across Home, Library, and Settings. */
+/** Keep the page inset stable while the dock changes height on every spring frame. */
 @Composable
+internal fun rememberDockPageHeight(
+    measuredHeight: IntState,
+    fraction: State<Float>,
+): State<Int> = produceState(0, measuredHeight, fraction) {
+    snapshotFlow {
+        val progress = fraction.value
+        if (progress == 0f || progress == 1f) measuredHeight.intValue else null
+    }.collect { height -> if (height != null) value = height }
+}
+
+/** Called from Modifier.offset so only placement follows the moving miniplayer. */
+internal fun Density.stitchActionPillOffset(
+    lowerHeight: Int,
+    slotHeight: Int,
+    pillHeight: Int,
+    footerSpacing: Dp,
+    compact: Boolean,
+    short: Boolean,
+    fraction: Float,
+): IntOffset {
+    val progress = fraction.coerceIn(0f, 1f)
+    val collapsed = lowerHeight + (stitchDockTopPadding(compact, progress, short) + 10.dp).toPx()
+    val footer = footerSpacing.toPx()
+    val expanded = if (slotHeight > 0 && pillHeight > 0) {
+        lowerHeight + footer + (slotHeight - footer - pillHeight).coerceAtLeast(0f) / 2f
+    } else {
+        collapsed
+    }
+    return IntOffset(0, -androidx.compose.ui.util.lerp(expanded, collapsed, progress).roundToInt())
+}
+
+/** Shared top padding for the bottom dock deck across Home, Library, and Settings. */
 fun stitchDockTopPadding(
     isCompactVertical: Boolean,
     collapseFraction: Float,
@@ -1858,11 +1914,21 @@ fun StitchCollapsibleMiniplayerSlot(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val clamped = collapseFraction.coerceIn(0f, 1f)
+    StitchCollapsibleMiniplayerSlot(rememberUpdatedState(collapseFraction), bottomGap, modifier, content)
+}
+
+@Composable
+internal fun StitchCollapsibleMiniplayerSlot(
+    collapseFraction: State<Float>,
+    bottomGap: Dp = 0.dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .layout { measurable, constraints ->
+                val clamped = collapseFraction.value.coerceIn(0f, 1f)
                 val placeable = measurable.measure(constraints)
                 val collapsedH = (placeable.height * (1f - clamped)).roundToInt().coerceAtLeast(0)
                 layout(placeable.width, collapsedH) {
@@ -1922,6 +1988,7 @@ fun StitchPrimaryNavBar(
     onShufflePlay: () -> Unit = {},
     onTogglePlayPause: () -> Unit = {},
     modifier: Modifier = Modifier,
+    collapseProgress: State<Float>? = null,
 ) {
     if (LocalAppUiShell.current == AppUiShell.PIXEL) {
         PixelTaskbar(activeTab, onSelectTab, modifier, batteryBarEnabled, hideStatusBar)
@@ -1942,7 +2009,9 @@ fun StitchPrimaryNavBar(
     val adaptive = LocalDazzitAdaptive.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val (batteryState, showBatteryBar) = rememberNavBatteryState(batteryBarEnabled, hideStatusBar)
-    val effectiveCollapse = if (collapsedMiniplayerVisible) collapseFraction.coerceIn(0f, 1f) else 0f
+    val effectiveCollapse = if (collapsedMiniplayerVisible) {
+        (collapseProgress?.value ?: collapseFraction).coerceIn(0f, 1f)
+    } else 0f
     val disablePlayerTrigger = collapsedMiniplayerVisible && effectiveCollapse > 0.25f
     val collapsedLeftTab = remember(activeTab, previousTab) {
         resolveCollapsedLeftNavTab(activeTab, previousTab)

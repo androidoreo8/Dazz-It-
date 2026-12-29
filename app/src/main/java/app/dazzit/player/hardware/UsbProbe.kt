@@ -52,8 +52,8 @@ data class UsbRateLockResult(
 class UsbProbe(
     private val ctx: Context,
     private val onReport: (String) -> Unit,
-    private val onHotPlugChange: ((attached: Boolean, deviceName: String?, info: UsbDacInfo?) -> Unit)? = null,
-    private val onRatesDiscovered: ((List<Int>) -> Unit)? = null,
+    private val onHotPlugChange: ((attached: Boolean, deviceId: Int, deviceName: String?, info: UsbDacInfo?) -> Unit)? = null,
+    private val onRatesDiscovered: ((Int, List<Int>) -> Unit)? = null,
 ) {
     private sealed interface PendingUsbAction {
         data class PlaybackPermission(val complete: (Int?) -> Unit) : PendingUsbAction
@@ -107,7 +107,7 @@ class UsbProbe(
                         val name = dev.productName ?: dev.deviceName
                         val info = tryReadInfoIfPermitted(dev)
                         onReport("USB DAC attached: $name (VID 0x%04x PID 0x%04x)".format(Locale.US, dev.vendorId, dev.productId))
-                        onHotPlugChange?.invoke(true, name, info)
+                        onHotPlugChange?.invoke(true, dev.deviceId, name, info)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
@@ -115,7 +115,7 @@ class UsbProbe(
                     if (isAudio(dev)) {
                         val name = dev.productName ?: dev.deviceName
                         onReport("USB DAC detached: $name")
-                        onHotPlugChange?.invoke(false, name, null)
+                        onHotPlugChange?.invoke(false, dev.deviceId, name, null)
                     }
                 }
             }
@@ -155,7 +155,7 @@ class UsbProbe(
             val dev = mgr.deviceList.values.firstOrNull { isAudio(it) }
             if (dev != null) {
                 val info = tryReadInfoIfPermitted(dev)
-                onHotPlugChange?.invoke(true, dev.productName ?: dev.deviceName, info)
+                onHotPlugChange?.invoke(true, dev.deviceId, dev.productName ?: dev.deviceName, info)
             }
         }
     }
@@ -221,6 +221,9 @@ class UsbProbe(
             iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO && iface.interfaceSubclass == 2
         }
     }?.deviceId
+
+    fun isConnected(id: Int): Boolean =
+        usb?.deviceList?.values?.any { it.deviceId == id } == true
 
     fun hasPlaybackPermission(id: Int): Boolean {
         val mgr = usb ?: return false
@@ -317,7 +320,7 @@ class UsbProbe(
                 if (full.code >= totalLen) {
                     val ranges = Uac2Control.parseRateRanges(full.data)
                     supportedRates = Uac2Control.standardRatesIn(ranges)
-                    onRatesDiscovered?.invoke(supportedRates)
+                    onRatesDiscovered?.invoke(dev.deviceId, supportedRates)
                     sb.appendLine("  Supported rates: ${supportedRates.joinToString()}")
                 }
             }
@@ -583,7 +586,7 @@ class UsbProbe(
         try {
             val info = UsbDescriptors.parse(raw)
             val name = d.productName ?: d.deviceName
-            onHotPlugChange?.invoke(true, name, info)
+            onHotPlugChange?.invoke(true, d.deviceId, name, info)
             sb.appendLine("  USB Audio Class ${info.uacVersion}.0")
             sb.appendLine("  clock rate writable by the host: ${info.clockRateWritable}")
             sb.appendLine("  hardware volume: ${info.hasHardwareVolume} (channels ${info.volumeChannels.joinToString()}), hardware mute: ${info.hasHardwareMute}")
@@ -876,7 +879,7 @@ class UsbProbe(
                     val ranges = Uac2Control.parseRateRanges(full.data)
                     for (r in ranges) sb.appendLine("  range: ${r.minHz} to ${r.maxHz} Hz, step ${r.stepHz}")
                     val common = Uac2Control.standardRatesIn(ranges)
-                    onRatesDiscovered?.invoke(common)
+                    onRatesDiscovered?.invoke(d.deviceId, common)
                     sb.appendLine("  common rates allowed: ${common.joinToString()}")
                     sb.appendLine("  raw range answer: ${full.data.joinToString("") { "%02x".format(Locale.US, it) }}")
                 }

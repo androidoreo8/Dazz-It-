@@ -88,7 +88,7 @@ internal object LinkedTracks {
     }
 
     /** Newest wins; the oldest entries fall off past the limit. */
-    fun merge(existing: List<LinkedTrack>, incoming: List<LinkedTrack>): List<LinkedTrack> {
+    fun merge(existing: List<LinkedTrack>, incoming: List<LinkedTrack>, allowEviction: Boolean = true): List<LinkedTrack> {
         if (incoming.isEmpty()) return existing
         val byId = LinkedHashMap<String, LinkedTrack>()
         existing.forEach { byId[it.id] = it }
@@ -96,6 +96,7 @@ internal object LinkedTracks {
             byId.remove(it.id)
             byId[it.id] = it
         }
+        require(allowEviction || byId.size <= LIMIT) { "Backup exceeds the 5,000 online track limit." }
         return byId.values.toList().takeLast(LIMIT)
     }
 
@@ -108,25 +109,28 @@ internal object LinkedTracks {
 internal class LinkedTrackStore(private val file: File) {
     private val mutex = Mutex()
 
-    suspend fun load(): List<LinkedTrack> = withContext(Dispatchers.IO) { mutex.withLock { read() } }
+    suspend fun load(strict: Boolean = false): List<LinkedTrack> =
+        withContext(Dispatchers.IO) { mutex.withLock { read(strict) } }
 
     /** Read, merge and write under one lock so an early call can't drop what is already saved. */
-    suspend fun remember(incoming: List<LinkedTrack>): List<LinkedTrack> = withContext(Dispatchers.IO) {
+    suspend fun remember(incoming: List<LinkedTrack>, allowEviction: Boolean = true): List<LinkedTrack> = withContext(Dispatchers.IO) {
         mutex.withLock {
-            val merged = LinkedTracks.merge(read(), incoming)
+            val merged = LinkedTracks.merge(read(strict = !allowEviction), incoming, allowEviction)
             val tmp = File(file.path + ".tmp")
             FileOutputStream(tmp).use { out ->
                 out.write(LinkedTracks.encode(merged).toByteArray(Charsets.UTF_8))
                 out.fd.sync()
             }
-            if (!tmp.renameTo(file)) {
-                tmp.copyTo(file, overwrite = true)
-                tmp.delete()
-            }
+            // Both paths are siblings. Never truncate the original on a failed rename.
+            check(tmp.renameTo(file)) { "Could not save linked tracks." }
             merged
         }
     }
 
-    private fun read(): List<LinkedTrack> =
-        if (!file.exists()) emptyList() else LinkedTracks.decode(file.readText()).orEmpty()
+    private fun read(strict: Boolean): List<LinkedTrack> {
+        if (!file.exists() || file.length() == 0L) return emptyList()
+        val tracks = LinkedTracks.decode(file.readText())
+        require(!strict || tracks != null) { "Saved online tracks could not be read." }
+        return tracks.orEmpty()
+    }
 }

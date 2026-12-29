@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +51,7 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.rememberHigColors
 
 /**
  * Compact 4-row horizontal paging shelf matching the reference dark OLED home design:
@@ -88,7 +91,11 @@ fun HomeCompactFourRowShelf(
             contentPadding = PaddingValues(horizontal = horizontalPadding),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            items(columns) { colTracks ->
+            itemsIndexed(
+                items = columns,
+                key = { colIdx, colTracks -> "home_col_${colIdx}_${colTracks.firstOrNull()?.id ?: ""}" },
+                contentType = { _, _ -> "home_compact_column" },
+            ) { _, colTracks ->
                 Column(
                     modifier = Modifier.width(276.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -130,7 +137,7 @@ fun HomeCompactFourRowShelf(
                             }
                             IconButton(
                                 onClick = { onMoreTrack(track) },
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(HigSpacing.minTouch),
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.MoreVert,
@@ -157,8 +164,9 @@ fun HomeQuickNavRows(
     onRadioClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val separatorColor = rememberHigColors().separator
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
-        HorizontalDivider(thickness = higHairline(), color = Color.White.copy(alpha = 0.08f))
+        HorizontalDivider(thickness = higHairline(), color = separatorColor)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -171,7 +179,7 @@ fun HomeQuickNavRows(
             Text("Explore", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        HorizontalDivider(thickness = higHairline(), color = Color.White.copy(alpha = 0.08f))
+        HorizontalDivider(thickness = higHairline(), color = separatorColor)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -184,7 +192,7 @@ fun HomeQuickNavRows(
             Text("Radio", style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        HorizontalDivider(thickness = higHairline(), color = Color.White.copy(alpha = 0.08f))
+        HorizontalDivider(thickness = higHairline(), color = separatorColor)
     }
 }
 
@@ -245,22 +253,22 @@ fun HomeFindYourMoodShelf(
                             .background(mood.bg),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val moodPath = remember { Path() }
                         Canvas(modifier = Modifier.size(72.dp)) {
                             val st = Stroke(width = 3.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
                             val w = size.width
                             val h = size.height
                             when (mood) {
                                 HomeMoodCard.ENERGY -> {
-                                    val p = Path().apply {
-                                        moveTo(w * 0.56f, h * 0.08f)
-                                        lineTo(w * 0.22f, h * 0.54f)
-                                        lineTo(w * 0.48f, h * 0.54f)
-                                        lineTo(w * 0.40f, h * 0.92f)
-                                        lineTo(w * 0.78f, h * 0.44f)
-                                        lineTo(w * 0.52f, h * 0.44f)
-                                        close()
-                                    }
-                                    drawPath(p, mood.stroke, style = st)
+                                    moodPath.rewind()
+                                    moodPath.moveTo(w * 0.56f, h * 0.08f)
+                                    moodPath.lineTo(w * 0.22f, h * 0.54f)
+                                    moodPath.lineTo(w * 0.48f, h * 0.54f)
+                                    moodPath.lineTo(w * 0.40f, h * 0.92f)
+                                    moodPath.lineTo(w * 0.78f, h * 0.44f)
+                                    moodPath.lineTo(w * 0.52f, h * 0.44f)
+                                    moodPath.close()
+                                    drawPath(moodPath, mood.stroke, style = st)
                                 }
                                 HomeMoodCard.RELAX -> {
                                     drawOval(mood.stroke, Offset(w * 0.16f, h * 0.58f), Size(w * 0.68f, h * 0.28f), style = st)
@@ -274,15 +282,14 @@ fun HomeFindYourMoodShelf(
                                     drawOval(mood.stroke, Offset(w * 0.40f, h * 0.68f), Size(w * 0.20f, h * 0.10f), style = st)
                                 }
                                 HomeMoodCard.FEEL_GOOD -> {
-                                    val p = Path().apply {
-                                        moveTo(w * 0.5f, h * 0.08f)
-                                        quadraticTo(w * 0.56f, h * 0.44f, w * 0.92f, h * 0.5f)
-                                        quadraticTo(w * 0.56f, h * 0.56f, w * 0.5f, h * 0.92f)
-                                        quadraticTo(w * 0.44f, h * 0.56f, w * 0.08f, h * 0.5f)
-                                        quadraticTo(w * 0.44f, h * 0.44f, w * 0.5f, h * 0.08f)
-                                        close()
-                                    }
-                                    drawPath(p, mood.stroke, style = st)
+                                    moodPath.rewind()
+                                    moodPath.moveTo(w * 0.5f, h * 0.08f)
+                                    moodPath.quadraticTo(w * 0.56f, h * 0.44f, w * 0.92f, h * 0.5f)
+                                    moodPath.quadraticTo(w * 0.56f, h * 0.56f, w * 0.5f, h * 0.92f)
+                                    moodPath.quadraticTo(w * 0.44f, h * 0.56f, w * 0.08f, h * 0.5f)
+                                    moodPath.quadraticTo(w * 0.44f, h * 0.44f, w * 0.5f, h * 0.08f)
+                                    moodPath.close()
+                                    drawPath(moodPath, mood.stroke, style = st)
                                 }
                             }
                         }

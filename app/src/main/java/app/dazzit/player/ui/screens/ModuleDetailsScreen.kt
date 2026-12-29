@@ -202,7 +202,7 @@ fun ModuleDetailsScreen(
                             val lyricsEp = resources?.lyrics ?: entry?.lyricsEndpoint
                             val metaEp = resources?.metadata ?: entry?.metadataEndpoint
                             if (searchEp != null || streamEp != null || lyricsEp != null || metaEp != null) {
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                                 Text(
                                     text = "Declared Resources",
                                     style = MaterialTheme.typography.labelLarge,

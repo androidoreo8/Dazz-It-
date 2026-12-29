@@ -1,7 +1,6 @@
 package app.dazzit.player.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -211,7 +213,7 @@ fun XmbPspGoWallpaper(
 
     val weakChip = rememberWeakChip()
     val latestCovered by androidx.compose.runtime.rememberUpdatedState(covered)
-    val animatedPageOffset by androidx.compose.animation.core.animateFloatAsState(
+    val animatedPageOffsetState = androidx.compose.animation.core.animateFloatAsState(
         targetValue = pageIndex,
         animationSpec = if (animateWaves) {
             androidx.compose.animation.core.tween(
@@ -230,13 +232,20 @@ fun XmbPspGoWallpaper(
             waveState.splashPulse = 0f
             return@LaunchedEffect
         }
-        // The idle drift is slow enough for half the frames. Page changes and the launch wave get them all.
-        val relaxed = {
-            (weakChip || !isPlaying) && !waveState.splashBoostActive && waveState.splashSpeedFactor == 0f &&
-                kotlin.math.abs(waveState.directionalVelocity) < 0.1f
+        // Cap steady ambient drift at ~30 fps so the root wallpaper does not burn 60/120 Hz GPU cycles
+        // behind scrolling lists; allow ~60 fps bursts during launch splash or tab-swipe impulses.
+        val isBurst = {
+            waveState.splashBoostActive || waveState.splashSpeedFactor > 0f ||
+                kotlin.math.abs(waveState.directionalVelocity) >= 0.1f
         }
+        val relaxed = { weakChip || !isBurst() }
+        var waited = 0f
         runAmbientFrames(relaxed = relaxed, hidden = { latestCovered() }) { seconds ->
-            val dt = seconds.coerceAtMost(0.05f)
+            waited += seconds
+            val minStep = if (!weakChip && isBurst()) 0.016f else 0.032f
+            if (waited < minStep) return@runAmbientFrames
+            val dt = waited.coerceAtMost(0.05f)
+            waited = 0f
             val targetSplash = computeTargetSplashWaveFactor(
                 splashBoostActive = waveState.splashBoostActive,
                 splashPulse = waveState.splashPulse,
@@ -261,78 +270,66 @@ fun XmbPspGoWallpaper(
             darkTheme = darkTheme,
         )
     }
+    val opacityMul = silkOpacity(0.07f) * if (palette.isSoftWhiteMode) 0.95f else 1f
+    val scratch = remember { XmbSilkScratch() }
 
-    val topPath = remember { Path() }
-    val bottomPath = remember { Path() }
-    val ribbonPath = remember { Path() }
-
-    Box(modifier = modifier) {
-        Canvas(modifier = Modifier.matchParentSize()) {
+    Box(
+        modifier = modifier.drawWithCache {
             val w = size.width
             val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
-
-            when (xmbGradientVariant) {
-                app.dazzit.player.ui.theme.XmbGradientVariant.CLASSIC_VIGNETTE -> {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            0.0f to palette.midSweep,
-                            0.58f to palette.cornerBottomRight.copy(alpha = 0.88f),
-                            1.0f to palette.cornerTopLeft,
-                            center = androidx.compose.ui.geometry.Offset(w * 0.56f, h * 0.52f),
-                            radius = maxOf(w, h) * 0.92f,
-                        ),
-                    )
-                }
-                app.dazzit.player.ui.theme.XmbGradientVariant.PS3_PRE3_MIDNIGHT -> {
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to palette.cornerTopLeft,
-                            0.48f to palette.midSweep,
-                            1.0f to palette.cornerBottomRight,
-                        ),
-                    )
-                }
-                app.dazzit.player.ui.theme.XmbGradientVariant.PSP_DUAL_TONE -> {
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            0.0f to palette.cornerTopLeft,
-                            0.52f to palette.midSweep,
-                            1.0f to palette.cornerBottomRight,
-                            start = androidx.compose.ui.geometry.Offset(0f, h * 0.15f),
-                            end = androidx.compose.ui.geometry.Offset(w, h * 0.85f),
-                        ),
-                    )
-                }
+            if (w <= 0f || h <= 0f) {
+                return@drawWithCache onDrawBehind { }
+            }
+            val backdropBrush = when (xmbGradientVariant) {
+                app.dazzit.player.ui.theme.XmbGradientVariant.CLASSIC_VIGNETTE -> Brush.radialGradient(
+                    0.0f to palette.midSweep,
+                    0.58f to palette.cornerBottomRight.copy(alpha = 0.88f),
+                    1.0f to palette.cornerTopLeft,
+                    center = Offset(w * 0.56f, h * 0.52f),
+                    radius = maxOf(w, h) * 0.92f,
+                )
+                app.dazzit.player.ui.theme.XmbGradientVariant.PS3_PRE3_MIDNIGHT -> Brush.verticalGradient(
+                    0.0f to palette.cornerTopLeft,
+                    0.48f to palette.midSweep,
+                    1.0f to palette.cornerBottomRight,
+                )
+                app.dazzit.player.ui.theme.XmbGradientVariant.PSP_DUAL_TONE -> Brush.linearGradient(
+                    0.0f to palette.cornerTopLeft,
+                    0.52f to palette.midSweep,
+                    1.0f to palette.cornerBottomRight,
+                    start = Offset(0f, h * 0.15f),
+                    end = Offset(w, h * 0.85f),
+                )
                 app.dazzit.player.ui.theme.XmbGradientVariant.PS3_SILK_HORIZON,
                 app.dazzit.player.ui.theme.XmbGradientVariant.PS3_ORIGINAL_DYNAMIC,
-                -> {
-                    drawRect(
-                        brush = Brush.linearGradient(
-                            0.0f to palette.cornerTopLeft,
-                            0.42f to palette.midSweep,
-                            0.78f to palette.cornerBottomRight,
-                            1.0f to palette.cornerBottomRight,
-                            start = androidx.compose.ui.geometry.Offset(w * 0.08f, 0f),
-                            end = androidx.compose.ui.geometry.Offset(w * 0.96f, h),
-                        ),
-                    )
-                }
+                -> Brush.linearGradient(
+                    0.0f to palette.cornerTopLeft,
+                    0.42f to palette.midSweep,
+                    0.78f to palette.cornerBottomRight,
+                    1.0f to palette.cornerBottomRight,
+                    start = Offset(w * 0.08f, 0f),
+                    end = Offset(w * 0.96f, h),
+                )
             }
-
-            // The former header used the same silk geometry at 0.07 opacity.
-            // Draw it once at wallpaper size with the playback/splash clock and active palette.
-            val tSec = waveState.travelPhase.toDouble() + animatedPageOffset.toDouble() * 1.12
-            drawXmbTwistingSilkRibbonsAndMotes(
-                t = tSec,
-                opacityMul = silkOpacity(0.07f) * if (palette.isSoftWhiteMode) 0.95f else 1f,
-                topPath = topPath,
-                bottomPath = bottomPath,
-                ribbonPath = ribbonPath,
+            val silkSpec = buildXmbSilkDrawSpec(
+                height = h,
+                edgeStrokeWidthPx = 1.35.dp.toPx(),
+                opacityMul = opacityMul,
                 tint = palette.ribbonBody,
             )
-        }
-    }
+            onDrawBehind {
+                drawRect(brush = backdropBrush)
+                // The former header used the same silk geometry at 0.07 opacity.
+                // Draw it once at wallpaper size with the playback/splash clock and active palette.
+                val tSec = waveState.travelPhase.toDouble() + animatedPageOffsetState.value.toDouble() * 1.12
+                drawXmbTwistingSilkRibbonsAndMotes(
+                    t = tSec,
+                    spec = silkSpec,
+                    scratch = scratch,
+                )
+            }
+        },
+    )
 }
 
 /**
@@ -444,106 +441,163 @@ fun XmbSilkWaveBackdrop(
     alpha: Float = 0.28f,
     phaseOffset: Float = 0f,
     showRoyalBlueBackdrop: Boolean = false,
+    paused: Boolean = false,
 ) {
     val perfMode = LocalDeepPerformanceMode.current
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
-    val frozen = perfMode || !motion.enabled || systemMotionOff()
-    var clockSec by remember { androidx.compose.runtime.mutableDoubleStateOf(phaseOffset.toDouble()) }
+    val frozen = paused || perfMode || !motion.enabled || systemMotionOff()
+    val clockSec = remember { androidx.compose.runtime.mutableDoubleStateOf(1.35) }
 
-    val weakChip = rememberWeakChip()
     val covered = LocalPlayerCovers.current
-    LaunchedEffect(frozen, weakChip) {
+    LaunchedEffect(frozen) {
         if (frozen) return@LaunchedEffect
         var waited = 0f
-        runAmbientFrames(relaxed = { weakChip }, hidden = covered) { seconds ->
+        runAmbientFrames(relaxed = { true }, hidden = covered) { seconds ->
             waited += seconds
-            if (waited >= 0.0166f) { // at most ~60 fps, also on faster screens
-                clockSec += waited
+            if (waited >= 0.032f) { // cap ambient backdrop at ~30 fps
+                clockSec.doubleValue += waited
                 waited = 0f
             }
         }
     }
 
     val opacityMul = silkOpacity(alpha)
+    val scratch = remember { XmbSilkScratch() }
 
-    val topPath = remember { Path() }
-    val bottomPath = remember { Path() }
-    val ribbonPath = remember { Path() }
-
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        if (w <= 0f || h <= 0f) return@Canvas
-        val t = if (frozen) 1.35 + phaseOffset.toDouble() * 0.25 else clockSec + phaseOffset.toDouble() * 0.25
-
-        if (showRoyalBlueBackdrop) {
-            drawRect(
-                brush = Brush.radialGradient(
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) {
+                return@drawWithCache onDrawBehind { }
+            }
+            val royalBlueBrush = if (showRoyalBlueBackdrop) {
+                Brush.radialGradient(
                     colors = listOf(
                         XmbRibbonMath.DEEP_COBALT,
                         XmbRibbonMath.MIDNIGHT_SAPPHIRE,
                     ),
-                    center = androidx.compose.ui.geometry.Offset(w * 0.50f, h * 0.48f),
+                    center = Offset(w * 0.50f, h * 0.48f),
                     radius = kotlin.math.max(w, h) * 0.85f,
-                ),
+                )
+            } else {
+                null
+            }
+            val silkSpec = buildXmbSilkDrawSpec(
+                height = h,
+                edgeStrokeWidthPx = 1.35.dp.toPx(),
+                opacityMul = opacityMul,
+                tint = Color.White,
             )
-        }
+            val phaseAdd = phaseOffset.toDouble() * 0.25
+            onDrawBehind {
+                if (royalBlueBrush != null) {
+                    drawRect(brush = royalBlueBrush)
+                }
+                drawXmbTwistingSilkRibbonsAndMotes(
+                    t = clockSec.doubleValue + phaseAdd,
+                    spec = silkSpec,
+                    scratch = scratch,
+                )
+            }
+        },
+    )
+}
 
-        drawXmbTwistingSilkRibbonsAndMotes(
-            t = t,
-            opacityMul = opacityMul,
-            topPath = topPath,
-            bottomPath = bottomPath,
-            ribbonPath = ribbonPath,
-            tint = Color.White,
+private const val XMB_RIBBON_SAMPLES = 112
+
+private class XmbSilkScratch {
+    val topPath = Path()
+    val bottomPath = Path()
+    val ribbonPath = Path()
+    val bottomYs = FloatArray(XMB_RIBBON_SAMPLES + 1)
+}
+
+private class XmbSilkDrawSpec(
+    val tint: Color,
+    val opacityMul: Float,
+    val edgeStroke: Stroke,
+    val layerAmpPx: FloatArray,
+    val layerEdgeAlphas: FloatArray,
+    val layerBrushes: Array<Brush>,
+)
+
+private fun buildXmbSilkDrawSpec(
+    height: Float,
+    edgeStrokeWidthPx: Float,
+    opacityMul: Float,
+    tint: Color,
+): XmbSilkDrawSpec {
+    val layers = XmbRibbonMath.ribbonLayers
+    val count = layers.size
+    val centerY = height * 0.50f
+    val layerAmpPx = FloatArray(count)
+    val layerEdgeAlphas = FloatArray(count)
+    val layerBrushes = Array(count) { idx ->
+        val layer = layers[idx]
+        val ampPx = (height * layer.amplitudeFrac).coerceAtLeast(18f)
+        layerAmpPx[idx] = ampPx
+        val fillAlpha = (layer.fillAlpha * opacityMul).coerceIn(0.06f, 0.14f)
+        layerEdgeAlphas[idx] = (layer.edgeAlpha * opacityMul).coerceIn(0.08f, 0.34f)
+        val minY = centerY - ampPx
+        val maxY = (centerY + ampPx).coerceAtLeast(minY + 1f)
+        Brush.verticalGradient(
+            0.00f to tint.copy(alpha = fillAlpha * 1.15f),
+            0.50f to tint.copy(alpha = fillAlpha * 0.72f),
+            1.00f to tint.copy(alpha = fillAlpha * 1.10f),
+            startY = minY,
+            endY = maxY,
         )
     }
+    return XmbSilkDrawSpec(
+        tint = tint,
+        opacityMul = opacityMul,
+        edgeStroke = Stroke(width = edgeStrokeWidthPx, cap = StrokeCap.Round),
+        layerAmpPx = layerAmpPx,
+        layerEdgeAlphas = layerEdgeAlphas,
+        layerBrushes = layerBrushes,
+    )
 }
 
 private fun silkOpacity(alpha: Float) = (alpha / 0.28f).coerceIn(0.45f, 1.15f)
 
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilkRibbonsAndMotes(
     t: Double,
-    opacityMul: Float,
-    topPath: Path,
-    bottomPath: Path,
-    ribbonPath: Path,
-    tint: Color,
+    spec: XmbSilkDrawSpec,
+    scratch: XmbSilkScratch,
 ) {
     val w = size.width
     val h = size.height
     if (w <= 0f || h <= 0f) return
 
-    val samples = 112
+    val samples = XMB_RIBBON_SAMPLES
+    val invSamples = 1f / samples.toFloat()
     val startX = -w * 0.03f
-    val endX = w * 1.03f
-    val spanX = endX - startX
+    val spanX = w * 1.06f
     val centerY = h * 0.50f
-    val bottomYs = FloatArray(samples + 1)
+    val bottomYs = scratch.bottomYs
+    val topPath = scratch.topPath
+    val bottomPath = scratch.bottomPath
+    val ribbonPath = scratch.ribbonPath
+    val tint = spec.tint
+    val edgeStroke = spec.edgeStroke
+    val layers = XmbRibbonMath.ribbonLayers
 
-    for (layer in XmbRibbonMath.ribbonLayers) {
-        val ampPx = (h * layer.amplitudeFrac).coerceAtLeast(18f)
+    for (layerIdx in layers.indices) {
+        val layer = layers[layerIdx]
+        val ampPx = spec.layerAmpPx[layerIdx]
         val twist = XmbRibbonMath.twistPhaseOffset(t, layer.baseTwistRad)
-        val fillAlpha = (layer.fillAlpha * opacityMul).coerceIn(0.06f, 0.14f)
-        val edgeAlpha = (layer.edgeAlpha * opacityMul).coerceIn(0.08f, 0.34f)
+        val edgeAlpha = spec.layerEdgeAlphas[layerIdx]
 
-        topPath.reset()
-        bottomPath.reset()
-        ribbonPath.reset()
-
-        var minY = Float.MAX_VALUE
-        var maxY = Float.MIN_VALUE
+        topPath.rewind()
+        bottomPath.rewind()
+        ribbonPath.rewind()
 
         for (i in 0..samples) {
-            val u = i.toFloat() / samples.toFloat()
-            val x = startX + spanX * u
+            val x = startX + spanX * (i * invSamples)
             val yTop = XmbRibbonMath.sampleTopY(centerY, ampPx, x, t, layer.layerPhase, layer.speed)
             val yBot = XmbRibbonMath.sampleBottomY(centerY, ampPx, x, t, layer.layerPhase, layer.speed, twist)
             bottomYs[i] = yBot
-            if (yTop < minY) minY = yTop
-            if (yTop > maxY) maxY = yTop
-            if (yBot < minY) minY = yBot
-            if (yBot > maxY) maxY = yBot
             if (i == 0) {
                 topPath.moveTo(x, yTop)
                 bottomPath.moveTo(x, yBot)
@@ -556,59 +610,51 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
         }
 
         for (i in samples downTo 0) {
-            val u = i.toFloat() / samples.toFloat()
-            val x = startX + spanX * u
+            val x = startX + spanX * (i * invSamples)
             ribbonPath.lineTo(x, bottomYs[i])
         }
         ribbonPath.close()
 
         drawPath(
             path = ribbonPath,
-            brush = Brush.verticalGradient(
-                0.00f to tint.copy(alpha = fillAlpha * 1.15f),
-                0.50f to tint.copy(alpha = fillAlpha * 0.72f),
-                1.00f to tint.copy(alpha = fillAlpha * 1.10f),
-                startY = minY,
-                endY = maxY.coerceAtLeast(minY + 1f),
-            ),
-            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
-        )
-
-        val edgeStroke = Stroke(
-            width = 1.35.dp.toPx(),
-            cap = StrokeCap.Round,
+            brush = spec.layerBrushes[layerIdx],
+            blendMode = BlendMode.Screen,
         )
         drawPath(
             path = topPath,
             color = tint.copy(alpha = edgeAlpha),
             style = edgeStroke,
-            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+            blendMode = BlendMode.Screen,
         )
         drawPath(
             path = bottomPath,
             color = tint.copy(alpha = edgeAlpha * 0.85f),
             style = edgeStroke,
-            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+            blendMode = BlendMode.Screen,
         )
     }
 
-    for (mote in XmbRibbonMath.motes) {
+    val opacityMul = spec.opacityMul
+    val motes = XmbRibbonMath.motes
+    for (idx in motes.indices) {
+        val mote = motes[idx]
         val wrappedY = ((mote.yOffsetFrac - (t.toFloat() * mote.driftSpeed)) % 1f + 1f) % 1f
-        val swayX = kotlin.math.sin(t.toDouble() * mote.swayFreq + mote.seedPhase).toFloat() * mote.swayAmpFrac
+        val swayX = kotlin.math.sin(t * mote.swayFreq + mote.seedPhase).toFloat() * mote.swayAmpFrac
         val cx = ((mote.xFrac + swayX) % 1f + 1f) % 1f * w
         val cy = wrappedY * h
         val moteAlpha = (mote.alpha * opacityMul).coerceIn(0.03f, 0.28f)
+        val center = Offset(cx, cy)
         drawCircle(
             color = tint.copy(alpha = moteAlpha * 0.26f),
             radius = mote.radiusPx * 3.0f,
-            center = androidx.compose.ui.geometry.Offset(cx, cy),
-            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+            center = center,
+            blendMode = BlendMode.Screen,
         )
         drawCircle(
             color = tint.copy(alpha = moteAlpha),
             radius = mote.radiusPx,
-            center = androidx.compose.ui.geometry.Offset(cx, cy),
-            blendMode = androidx.compose.ui.graphics.BlendMode.Screen,
+            center = center,
+            blendMode = BlendMode.Screen,
         )
     }
 }

@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.components
 
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.hig.higHairline
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
@@ -237,7 +238,7 @@ fun OutputCastWidditSheet(
                     .clip(tabStripShape)
                     .background(tabStripBg)
                     .then(
-                        if (tabStripBorder != null) Modifier.border(0.75.dp, tabStripBorder, tabStripShape)
+                        if (tabStripBorder != null) Modifier.border(higHairline(), tabStripBorder, tabStripShape)
                         else Modifier,
                     )
                     .padding(4.dp),

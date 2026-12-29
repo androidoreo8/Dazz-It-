@@ -5,7 +5,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -123,15 +123,16 @@ fun HigCheckbox(
     Box(
         modifier = modifier
             .size(44.dp)
-            .clickable(
+            .toggleable(
+                value = checked,
                 enabled = enabled,
                 role = Role.Checkbox,
                 interactionSource = interaction,
                 indication = null,
             ) {
                 haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                onCheckedChange(!checked)
-                sound(toggleSound(!checked))
+                onCheckedChange(it)
+                sound(toggleSound(it))
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -145,7 +146,7 @@ fun HigCheckbox(
         ) {
             HigCheckmark(
                 visible = checked,
-                color = Color.White,
+                color = app.dazzit.player.ui.theme.contrastingInk(colors.accent),
                 size = size * 0.62f,
             )
         }

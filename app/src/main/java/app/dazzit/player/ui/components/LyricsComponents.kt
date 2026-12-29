@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.components
 
 import app.dazzit.player.ui.hig.cardVeil
+import app.dazzit.player.ui.hig.higHairline
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -279,10 +280,10 @@ fun BottomLyricsCaptionStrip(
         MiniLyricsStyle.SEAMLESS_BORDERLESS -> Modifier
         MiniLyricsStyle.BORDERED -> Modifier
             .background(colorScheme.surfaceContainerHigh.cardVeil(0.72f))
-            .border(1.dp, colorScheme.primary.copy(alpha = 0.34f), containerShape)
+            .border(higHairline(), colorScheme.primary.copy(alpha = 0.34f), containerShape)
         MiniLyricsStyle.FROSTED_CARD -> Modifier
             .background(colorScheme.surfaceContainerHigh.cardVeil(0.66f))
-            .border(0.75.dp, colorScheme.outlineVariant.copy(alpha = 0.32f), containerShape)
+            .border(higHairline(), colorScheme.outlineVariant.copy(alpha = 0.32f), containerShape)
         MiniLyricsStyle.ARTWORK_GRADIENT_PILL -> Modifier
             .background(
                 Brush.horizontalGradient(
@@ -293,7 +294,7 @@ fun BottomLyricsCaptionStrip(
                     ),
                 ),
             )
-            .border(0.75.dp, colorScheme.primary.copy(alpha = 0.24f), containerShape)
+            .border(higHairline(), colorScheme.primary.copy(alpha = 0.24f), containerShape)
     }
 
     val density = androidx.compose.ui.platform.LocalDensity.current

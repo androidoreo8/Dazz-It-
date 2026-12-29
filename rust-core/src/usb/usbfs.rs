@@ -3,21 +3,25 @@
 //! (Android's Java USB API cannot do isochronous transfers, so we do it here.)
 //!
 //! Safety rules for this file:
-//!  * Kotlin owns the fd. We NEVER close it.
+//!  * Kotlin owns the fd. Live workers own a duplicate, never the original.
 //!  * Kotlin claims the interfaces first (forcing Android's audio driver off).
 //!  * The kernel writes into our URB memory until a transfer is "reaped", so
 //!    the transport reaps (or leaks) everything before its memory is freed.
 
+use std::fs::File;
 use std::io;
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::raw::c_void;
-use std::sync::Arc;
+use std::os::unix::fs::MetadataExt;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread::{sleep, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::api::{PlayerError, UsbControlRequest, UsbDacInfo};
 use crate::usb::stream::{
-    run_stream, Completion, IsoTransport, SharedPcmRingBuffer, SharedPcmRingConsumer, StreamParams,
-    StreamStats, LATE_COMPLETION_US,
+    run_stream, Completion, IsoTransport, PcmFrameSource, SharedPcmRingBuffer,
+    SharedPcmRingConsumer, StreamParams, StreamStats, LATE_COMPLETION_US,
 };
 use crate::usb::tone::ToneGen;
 use crate::usb::{control, descriptors, format};
@@ -75,7 +79,6 @@ pub const USBDEVFS_CONTROL: u32 = ioc(READ | WRITE, 0, std::mem::size_of::<CtrlT
 pub const USBDEVFS_SETINTERFACE: u32 = ioc(READ, 4, std::mem::size_of::<SetInterface>());
 pub const USBDEVFS_SUBMITURB: u32 = ioc(READ, 10, std::mem::size_of::<Urb>());
 pub const USBDEVFS_DISCARDURB: u32 = ioc(0, 11, 0);
-pub const USBDEVFS_REAPURB: u32 = ioc(WRITE, 12, std::mem::size_of::<*mut c_void>());
 pub const USBDEVFS_REAPURBNDELAY: u32 = ioc(WRITE, 13, std::mem::size_of::<*mut c_void>());
 
 const URB_TYPE_ISO: u8 = 0;
@@ -87,16 +90,75 @@ fn io_err(what: &str, e: io::Error) -> PlayerError {
     }
 }
 
+fn duplicate_connection(fd: i32) -> Result<OwnedFd, PlayerError> {
+    // SAFETY: F_DUPFD_CLOEXEC takes an integer minimum fd and returns a new fd.
+    let copy = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+    if copy < 0 {
+        return Err(io_err(
+            "duplicate USB connection",
+            io::Error::last_os_error(),
+        ));
+    }
+    // SAFETY: this is the only owner of the successful duplicate.
+    Ok(unsafe { OwnedFd::from_raw_fd(copy) })
+}
+
+// A late SETINTERFACE on a duplicated descriptor still affects the same
+// device. Exclude another stream on that usbfs node until cleanup really
+// exits, even when its caller has timed out. Never hold a lock across I/O.
+static STREAMING_DEVICES: Mutex<Vec<(u64, u64)>> = Mutex::new(Vec::new());
+
+struct StreamConnection {
+    file: File,
+    node: (u64, u64),
+}
+
+impl StreamConnection {
+    fn acquire(fd: i32) -> Result<Self, PlayerError> {
+        let file = File::from(duplicate_connection(fd)?);
+        let metadata = file
+            .metadata()
+            .map_err(|e| io_err("identify USB connection", e))?;
+        let node = (metadata.dev(), metadata.ino());
+        let mut devices = STREAMING_DEVICES.lock().unwrap();
+        if devices.contains(&node) {
+            return Err(PlayerError::UsbHardware {
+                msg: "USB device still streaming or stopping".into(),
+            });
+        }
+        devices.push(node);
+        Ok(Self { file, node })
+    }
+
+    fn fd(&self) -> i32 {
+        self.file.as_raw_fd()
+    }
+}
+
+impl Drop for StreamConnection {
+    fn drop(&mut self) {
+        STREAMING_DEVICES
+            .lock()
+            .unwrap()
+            .retain(|node| *node != self.node);
+    }
+}
+
+fn ioctl_once<T>(fd: i32, request: u32, arg: *mut T) -> io::Result<i32> {
+    // SAFETY: caller guarantees `arg` points to the structure `request` expects.
+    let r = unsafe { libc::ioctl(fd, request as _, arg) };
+    if r < 0 {
+        Err(io::Error::last_os_error())
+    } else {
+        Ok(r)
+    }
+}
+
 fn ioctl<T>(fd: i32, request: u32, arg: *mut T) -> io::Result<i32> {
     loop {
-        // SAFETY: caller guarantees `arg` points to the structure `request` expects.
-        let r = unsafe { libc::ioctl(fd, request as _, arg) };
-        if r >= 0 {
-            return Ok(r);
-        }
-        let e = io::Error::last_os_error();
-        if e.kind() != io::ErrorKind::Interrupted {
-            return Err(e);
+        match ioctl_once(fd, request, arg) {
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            result => return result,
         }
     }
 }
@@ -136,6 +198,33 @@ pub fn set_interface(fd: i32, interface: u8, alt: u8) -> Result<(), PlayerError>
 /// How the DAC's feedback endpoint is polled: a few transfers of several 4-byte packets.
 const FB_URBS: usize = 4;
 const FB_PACKETS: usize = 8;
+const CANCEL_TIMEOUT: Duration = Duration::from_millis(100);
+
+// usbfs signals POLLOUT for completed requests, including feedback IN.
+fn completion_ready(fd: i32, timeout: Duration) -> io::Result<bool> {
+    if fd < 0 {
+        return Err(io::Error::from_raw_os_error(libc::EBADF));
+    }
+    let mut pfd = libc::pollfd {
+        fd,
+        events: libc::POLLOUT,
+        revents: 0,
+    };
+    let ms = timeout.as_millis().min(i32::MAX as u128) as i32;
+    // SAFETY: pfd is one writable pollfd, live for the duration of the call.
+    if unsafe { libc::poll(&mut pfd, 1, ms) } < 0 {
+        let e = io::Error::last_os_error();
+        return if e.kind() == io::ErrorKind::Interrupted {
+            Ok(false)
+        } else {
+            Err(e)
+        };
+    }
+    if pfd.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
+        return Err(io::Error::from_raw_os_error(libc::ENODEV));
+    }
+    Ok(pfd.revents & libc::POLLOUT != 0)
+}
 
 struct Slot {
     /// URB header followed by iso descriptors, as u64 words for alignment.
@@ -235,7 +324,6 @@ impl UsbFsTransport {
             (*urb).buffer = s.data.as_mut_ptr() as *mut c_void;
             (*urb).buffer_length = total as i32;
             (*urb).number_of_packets = lengths.len() as i32;
-            (*urb).usercontext = slot as *mut c_void;
             let d = Self::descs(urb);
             for (i, &l) in lengths.iter().enumerate() {
                 *d.add(i) = IsoPacketDesc {
@@ -285,6 +373,35 @@ impl UsbFsTransport {
         }
         last
     }
+
+    // Reap never waits, even if readiness was stale. Match by allocation
+    // address before reading anything: a late completion from an earlier
+    // stream on the same connection could have the same slot number.
+    fn try_reap(&mut self) -> io::Result<Option<usize>> {
+        let mut done: *mut Urb = std::ptr::null_mut();
+        match ioctl_once(self.fd, USBDEVFS_REAPURBNDELAY, &mut done) {
+            Ok(_) => self.retire(done).map(Some),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn retire(&mut self, done: *mut Urb) -> io::Result<usize> {
+        let slot = self
+            .slots
+            .iter()
+            .position(|s| s.in_flight && std::ptr::eq(s.urb_mem.as_ptr().cast::<Urb>(), done))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unknown USB transfer"))?;
+        self.slots[slot].in_flight = false;
+        Ok(slot)
+    }
 }
 
 impl IsoTransport for UsbFsTransport {
@@ -306,29 +423,16 @@ impl IsoTransport for UsbFsTransport {
         self.arm(slot, self.endpoint, lengths)
     }
 
-    fn reap(&mut self) -> Result<Completion, PlayerError> {
-        let mut done: *mut Urb = std::ptr::null_mut();
-        ioctl(self.fd, USBDEVFS_REAPURB, &mut done as *mut *mut Urb)
-            .map_err(|e| io_err("reap transfer", e))?;
-        if done.is_null() {
-            return Err(PlayerError::Output {
-                msg: "kernel returned no transfer".into(),
-            });
+    fn reap(&mut self, timeout: Duration) -> Result<Option<Completion>, PlayerError> {
+        if !completion_ready(self.fd, timeout).map_err(|e| io_err("poll USB transfer", e))? {
+            return Ok(None);
         }
-        // SAFETY: the kernel hands back a pointer to one of our submitted URBs.
-        let (slot, errors, status) = unsafe {
-            (
-                (*done).usercontext as usize,
-                (*done).error_count.max(0) as u32,
-                (*done).status,
-            )
+        let Some(slot) = self.try_reap().map_err(|e| io_err("reap transfer", e))? else {
+            return Ok(None);
         };
-        if slot >= self.slots.len() {
-            return Err(PlayerError::Output {
-                msg: "kernel returned an unknown transfer".into(),
-            });
-        }
-        self.slots[slot].in_flight = false;
+        let done = Self::urb_ptr(&mut self.slots[slot]);
+        // SAFETY: try_reap validated and retired this slot. It is ours again.
+        let (errors, status) = unsafe { ((*done).error_count.max(0) as u32, (*done).status) };
 
         if slot >= self.out_slots {
             // a feedback transfer: read it, then listen again
@@ -340,48 +444,88 @@ impl IsoTransport for UsbFsTransport {
             if let Some(fb) = self.feedback.as_ref().map(|f| (f.endpoint, f.max_packet)) {
                 self.arm(slot, fb.0, &[fb.1; FB_PACKETS])?;
             }
-            return Ok(Completion::Feedback { q16 });
+            return Ok(Some(Completion::Feedback { q16 }));
         }
         if status != 0 {
             return Err(PlayerError::UsbHardware {
                 msg: format!("transfer failed with status {status}"),
             });
         }
-        Ok(Completion::Data {
+        Ok(Some(Completion::Data {
             slot,
             packet_errors: errors,
+        }))
+    }
+}
+
+impl UsbFsTransport {
+    fn cancel(&mut self) {
+        for s in self.slots.iter_mut().filter(|s| s.in_flight) {
+            let _ = ioctl(self.fd, USBDEVFS_DISCARDURB, Self::urb_ptr(s));
+        }
+    }
+
+    // Always reap even after POLLHUP. usbfs returns ENODEV from the
+    // nonblocking reap only once the disconnected completion queue is empty.
+    fn collect(&mut self, budget: Duration) -> bool {
+        let deadline = Instant::now() + budget;
+        while self.slots.iter().any(|s| s.in_flight) {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            match self.try_reap() {
+                Ok(Some(_)) => {}
+                Ok(None) => sleep(Duration::from_millis(1)),
+                Err(e) if e.raw_os_error() == Some(libc::ENODEV) => {
+                    self.slots.clear();
+                    break;
+                }
+                Err(e) if e.kind() == io::ErrorKind::InvalidData => continue,
+                Err(_) => return false,
+            }
+        }
+        true
+    }
+
+    fn shutdown(mut self, connection: StreamConnection) -> Result<StreamConnection, PlayerError> {
+        self.cancel();
+        if self.collect(CANCEL_TIMEOUT) {
+            return Ok(connection);
+        }
+        // No interface reset or reuse while a late completion is possible.
+        // Move the reservation, duplicated fd and buffers together. Bound each
+        // retry and back off on a broken driver, without blocking the caller.
+        // If the OS cannot create even a cleanup thread, quarantine this
+        // device until process exit instead of releasing a live transfer.
+        let pending = std::mem::ManuallyDrop::new((self, connection));
+        std::thread::Builder::new()
+            .name("dazzit-usb-retire".into())
+            .spawn(move || {
+                let (mut transport, connection) = std::mem::ManuallyDrop::into_inner(pending);
+                while !transport.collect(CANCEL_TIMEOUT) {
+                    sleep(Duration::from_millis(500));
+                    transport.cancel();
+                }
+                drop(transport);
+                drop(connection);
+            })
+            .map_err(|e| io_err("start USB cleanup worker", e))?;
+        Err(PlayerError::UsbHardware {
+            msg: "USB transfer cancellation timed out".into(),
         })
     }
 }
 
 impl Drop for UsbFsTransport {
     fn drop(&mut self) {
-        // The kernel may still write into our memory: cancel and collect everything.
-        for s in self.slots.iter_mut().filter(|s| s.in_flight) {
-            let urb = Self::urb_ptr(s);
-            let _ = ioctl(self.fd, USBDEVFS_DISCARDURB, urb);
-        }
-        for _ in 0..200 {
-            if self.slots.iter().all(|s| !s.in_flight) {
-                return;
-            }
-            let mut done: *mut Urb = std::ptr::null_mut();
-            match ioctl(self.fd, USBDEVFS_REAPURBNDELAY, &mut done as *mut *mut Urb) {
-                Ok(_) if !done.is_null() => {
-                    // SAFETY: pointer comes from the kernel for one of our URBs.
-                    let slot = unsafe { (*done).usercontext as usize };
-                    if let Some(s) = self.slots.get_mut(slot) {
-                        s.in_flight = false;
-                    }
-                }
-                _ => sleep(Duration::from_millis(5)),
-            }
-        }
+        // Last resort on unwind or use outside a managed stream.
         if self.slots.iter().any(|s| s.in_flight) {
-            // Could not get them back. Leaking is safer than freeing memory the kernel may write to.
-            for s in self.slots.drain(..) {
-                std::mem::forget(s);
-            }
+            self.cancel();
+            self.collect(CANCEL_TIMEOUT);
+        }
+        // An outstanding URB must never point into freed memory, even after DISCARDURB.
+        for slot in self.slots.drain(..).filter(|s| s.in_flight) {
+            std::mem::forget(slot);
         }
     }
 }
@@ -407,6 +551,8 @@ pub fn play_test_tone(
         })?
         .clone();
     let seconds = seconds.clamp(1, 10);
+    let connection = StreamConnection::acquire(fd)?;
+    let fd = connection.fd();
     let mut report = String::new();
     report.push_str(&format!(
         "build: {}\nformat: {} Hz, {}-bit samples in {}-byte slots (alt {}), tone {} s at -30 dBFS\n",
@@ -472,10 +618,10 @@ pub fn play_test_tone(
     let result = transport
         .start_feedback()
         .and_then(|_| run_stream(&mut transport, &params, &mut gen));
-    drop(transport); // collects any outstanding transfers
+    let connection = transport.shutdown(connection)?;
 
     // 4. back to the silent (zero-bandwidth) setting, whatever happened
-    let back = set_interface(fd, alt.interface_number, 0);
+    let back = set_interface(connection.fd(), alt.interface_number, 0);
 
     let stats: StreamStats = result?;
     back?;
@@ -507,11 +653,15 @@ pub fn play_test_tone(
 pub struct UsbPcmStreamHandle {
     ring: Arc<SharedPcmRingBuffer>,
     worker: Option<JoinHandle<Result<StreamStats, PlayerError>>>,
+    abandoned: Arc<AtomicBool>,
 }
+
+const STOP_TIMEOUT: Duration = Duration::from_millis(200);
+const DRAIN_PROGRESS_TIMEOUT: Duration = Duration::from_secs(1);
 
 impl UsbPcmStreamHandle {
     pub(crate) fn finished(&self) -> bool {
-        self.worker.as_ref().is_none_or(|w| w.is_finished())
+        self.ring.stopped() || self.worker.as_ref().is_none_or(|w| w.is_finished())
     }
     pub fn push_pcm_i32(&self, interleaved_msb_i32: &[i32]) -> usize {
         self.ring.push_interleaved(interleaved_msb_i32)
@@ -535,13 +685,53 @@ impl UsbPcmStreamHandle {
 
     pub fn finish(mut self) -> Result<(StreamStats, u32), PlayerError> {
         self.ring.mark_eof();
-        let stats = match self.worker.take() {
-            Some(handle) => handle.join().map_err(|_| PlayerError::Output {
-                msg: "USB PCM stream thread panicked".into(),
-            })??,
-            None => StreamStats::default(),
-        };
+        let stats = self.wait_for_worker()?;
         Ok((stats, self.ring.underruns()))
+    }
+
+    fn wait_for_worker(&mut self) -> Result<StreamStats, PlayerError> {
+        let Some(worker) = self.worker.take() else {
+            return Ok(StreamStats::default());
+        };
+        // Allow long healthy drains. Once the scheduler stops, bound the
+        // entire cleanup, including synchronous DISCARDURB and SETINTERFACE.
+        let mut queued = self.ring.queued_frames();
+        let mut deadline = Instant::now() + DRAIN_PROGRESS_TIMEOUT;
+        while !worker.is_finished() {
+            let now = Instant::now();
+            if self.ring.stopped() {
+                deadline = deadline.min(now + STOP_TIMEOUT);
+            } else {
+                let remaining = self.ring.queued_frames();
+                if remaining < queued {
+                    queued = remaining;
+                    deadline = now + DRAIN_PROGRESS_TIMEOUT;
+                }
+            }
+            if now >= deadline {
+                // Detach only the worker. It owns the connection, device
+                // reservation and every submitted buffer until it retires them.
+                self.abandoned.store(true, Ordering::Release);
+                self.stop();
+                return Err(PlayerError::UsbHardware {
+                    msg: "USB worker shutdown timed out".into(),
+                });
+            }
+            sleep(Duration::from_millis(2));
+        }
+        worker.join().map_err(|_| PlayerError::Output {
+            msg: "USB PCM stream thread panicked".into(),
+        })?
+    }
+}
+
+impl Drop for UsbPcmStreamHandle {
+    fn drop(&mut self) {
+        // A caller can release a live handle without explicitly finishing it.
+        if self.worker.is_some() {
+            self.stop();
+            let _ = self.wait_for_worker();
+        }
     }
 }
 
@@ -573,6 +763,8 @@ pub(crate) fn start_alt(
     dsd: bool,
 ) -> Result<UsbPcmStreamHandle, PlayerError> {
     let channels = alt.channels;
+    let connection = StreamConnection::acquire(fd)?;
+    let fd = connection.fd();
     if info.clock_rate_writable {
         let (req, mut payload) = control::set_rate_request(info, rate)?;
         if control_transfer(fd, &req, &mut payload)? != 4 {
@@ -605,6 +797,8 @@ pub(crate) fn start_alt(
     };
     let ring = SharedPcmRingBuffer::new(channels, rate, ring_capacity_frames);
     let ring_for_thread = Arc::clone(&ring);
+    let abandoned = Arc::new(AtomicBool::new(false));
+    let worker_abandoned = abandoned.clone();
 
     let params = StreamParams {
         rate,
@@ -626,6 +820,8 @@ pub(crate) fn start_alt(
     let worker = std::thread::Builder::new()
         .name("dazzit-usbfs-pcm".into())
         .spawn(move || {
+            // Keep this open through cancellation, reaping and interface reset.
+            let fd = connection.fd();
             // Initial submission queues 48 ms before the first completion.
             let cushion_frames = if dsd {
                 params.rate as usize / 10
@@ -643,11 +839,20 @@ pub(crate) fn start_alt(
                 params.max_packet,
                 fb,
             );
-            let res = transport
-                .start_feedback()
-                .and_then(|_| run_stream(&mut transport, &params, &mut consumer));
-            drop(transport);
-            let back = set_interface(fd, iface_num, 0);
+            let res = if consumer.cancelled() {
+                Ok(StreamStats::default())
+            } else {
+                transport
+                    .start_feedback()
+                    .and_then(|_| run_stream(&mut transport, &params, &mut consumer))
+            };
+            // Wake producers before entering potentially blocking cleanup.
+            ring_for_thread.stop();
+            let connection = transport.shutdown(connection)?;
+            if worker_abandoned.load(Ordering::Acquire) {
+                return res;
+            }
+            let back = set_interface(connection.fd(), iface_num, 0);
             let stats = res?;
             back?;
             Ok(stats)
@@ -659,6 +864,7 @@ pub(crate) fn start_alt(
     Ok(UsbPcmStreamHandle {
         ring,
         worker: Some(worker),
+        abandoned,
     })
 }
 
@@ -689,6 +895,130 @@ pub fn set_hardware_mute(fd: i32, raw_descriptors: &[u8], muted: bool) -> Result
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::mpsc;
+
+    // A pipe reader never becomes writable. Hold a submitted transfer in
+    // the real usbfs poll until stop or a simulated device hangup.
+    struct HeldTransfer {
+        transport: UsbFsTransport,
+        waiting: Option<mpsc::Sender<()>>,
+    }
+
+    impl IsoTransport for HeldTransfer {
+        fn submit(&mut self, _: usize, _: &[u32], _: &[u8]) -> Result<(), PlayerError> {
+            Ok(())
+        }
+
+        fn reap(&mut self, timeout: Duration) -> Result<Option<Completion>, PlayerError> {
+            if let Some(waiting) = self.waiting.take() {
+                waiting.send(()).unwrap();
+            }
+            self.transport.reap(timeout)
+        }
+    }
+
+    fn held_stream() -> (UsbPcmStreamHandle, io::PipeWriter) {
+        let (reader, writer) = io::pipe().unwrap();
+        let connection = duplicate_connection(reader.as_raw_fd()).unwrap();
+        drop(reader);
+        let (waiting, ready) = mpsc::channel();
+        let ring = SharedPcmRingBuffer::new(2, 48_000, 128);
+        ring.push_interleaved(&[0; 96]);
+        let mut consumer = SharedPcmRingConsumer::new(ring.clone());
+        let worker = std::thread::spawn(move || {
+            let mut held = HeldTransfer {
+                transport: UsbFsTransport::new(connection.as_raw_fd(), 7, 1, 8, 776, None),
+                waiting: Some(waiting),
+            };
+            let params = StreamParams {
+                rate: 48_000,
+                channels: 2,
+                slot_bytes: 2,
+                slots: 1,
+                packets_per_urb: 8,
+                max_packet: 776,
+            };
+            run_stream(&mut held, &params, &mut consumer)
+        });
+        ready.recv_timeout(Duration::from_secs(2)).unwrap();
+        (
+            UsbPcmStreamHandle {
+                ring,
+                worker: Some(worker),
+                abandoned: Arc::new(AtomicBool::new(false)),
+            },
+            writer,
+        )
+    }
+
+    #[test]
+    fn stalled_cleanup_keeps_the_duplicate_and_reservation_after_stop_returns() {
+        let (reader, _writer) = io::pipe().unwrap();
+        let fd = reader.as_raw_fd();
+        let connection = StreamConnection::acquire(fd).unwrap();
+        let (release, released) = mpsc::channel();
+        let (done, finished) = mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            released.recv().unwrap();
+            assert!(connection.file.metadata().is_ok());
+            drop(connection);
+            done.send(()).unwrap();
+            Ok(StreamStats::default())
+        });
+        let stream = UsbPcmStreamHandle {
+            ring: SharedPcmRingBuffer::new(2, 48_000, 128),
+            worker: Some(worker),
+            abandoned: Arc::new(AtomicBool::new(false)),
+        };
+        stream.stop();
+        assert!(stream.finish().is_err());
+        assert!(StreamConnection::acquire(fd).is_err());
+        release.send(()).unwrap();
+        finished.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(StreamConnection::acquire(fd).is_ok());
+    }
+
+    #[test]
+    fn stop_interrupts_a_held_transfer_without_waiting_for_data() {
+        let (stream, _writer) = held_stream();
+        let start = Instant::now();
+        stream.stop();
+        let (stats, _) = stream.finish().unwrap();
+        assert!(start.elapsed() < Duration::from_millis(300));
+        assert_eq!(stats.urbs_submitted, 1);
+        assert_eq!(stats.urbs_completed, 0);
+    }
+
+    #[test]
+    fn silent_device_cannot_hold_a_drain_open() {
+        let (stream, _writer) = held_stream();
+        assert!(
+            matches!(stream.finish(), Err(PlayerError::UsbHardware { msg }) if msg.contains("timed out"))
+        );
+    }
+
+    #[test]
+    fn disconnect_during_drain_reports_hardware_error() {
+        let (stream, writer) = held_stream();
+        stream.mark_eof();
+        drop(writer);
+        assert!(
+            matches!(stream.finish(), Err(PlayerError::UsbHardware { msg }) if msg.contains("poll USB transfer"))
+        );
+    }
+
+    #[test]
+    fn completion_only_releases_the_matching_in_flight_allocation() {
+        let mut t = UsbFsTransport::new(-1, 7, 2, 8, 776, None);
+        let mut stale = UsbFsTransport::new(-1, 7, 2, 8, 776, None);
+        let old = UsbFsTransport::urb_ptr(&mut stale.slots[0]);
+        let current = UsbFsTransport::urb_ptr(&mut t.slots[0]);
+        t.slots[0].in_flight = true;
+        assert!(t.retire(old).is_err());
+        assert!(t.slots[0].in_flight);
+        assert_eq!(t.retire(current).unwrap(), 0);
+        assert!(t.retire(current).is_err());
+    }
 
     // Known-good values from the Linux kernel / libusb for 64-bit systems.
     #[cfg(target_pointer_width = "64")]
@@ -702,7 +1032,6 @@ mod tests {
         assert_eq!(USBDEVFS_SETINTERFACE, 0x8008_5504);
         assert_eq!(USBDEVFS_SUBMITURB, 0x8038_550A);
         assert_eq!(USBDEVFS_DISCARDURB, 0x0000_550B);
-        assert_eq!(USBDEVFS_REAPURB, 0x4008_550C);
         assert_eq!(USBDEVFS_REAPURBNDELAY, 0x4008_550D);
     }
 
@@ -734,6 +1063,6 @@ mod tests {
         assert!(set_interface(-1, 2, 1).is_err());
         let mut t = UsbFsTransport::new(-1, 7, 2, 8, 776, Some((0x83, 4)));
         assert!(t.submit(0, &[96], &[0u8; 96]).is_err());
-        assert!(t.reap().is_err());
+        assert!(t.reap(Duration::ZERO).is_err());
     }
 }

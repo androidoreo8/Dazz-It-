@@ -151,16 +151,16 @@ fun SpeakerAutoEqCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text("20 Hz", style = HigType.caption2, color = colors.tertiaryLabel)
-                    Text("100 Hz", style = HigType.caption2, color = colors.tertiaryLabel)
-                    Text("1 kHz", style = HigType.caption2, color = colors.tertiaryLabel)
-                    Text("10 kHz", style = HigType.caption2, color = colors.tertiaryLabel)
-                    Text("20 kHz", style = HigType.caption2, color = colors.tertiaryLabel)
+                    Text("20 Hz", style = HigType.caption2, color = colors.secondaryLabel)
+                    Text("100 Hz", style = HigType.caption2, color = colors.secondaryLabel)
+                    Text("1 kHz", style = HigType.caption2, color = colors.secondaryLabel)
+                    Text("10 kHz", style = HigType.caption2, color = colors.secondaryLabel)
+                    Text("20 kHz", style = HigType.caption2, color = colors.secondaryLabel)
                 }
                 Text(
                     text = "Yellow: 20 Hz–20 kHz measured curve  ·  Accent: conservative EQ (40 Hz–12 kHz)",
                     style = HigType.caption2,
-                    color = colors.tertiaryLabel,
+                    color = colors.secondaryLabel,
                 )
             }
 

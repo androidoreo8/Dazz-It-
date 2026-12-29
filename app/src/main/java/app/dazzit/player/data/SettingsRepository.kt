@@ -727,7 +727,7 @@ data class UserSettings(
     val playerUiStyle: PlayerUiStyle = PlayerUiStyle.DEFAULT,
     val miniplayerTransitionStyle: MiniplayerTransitionStyle = MiniplayerTransitionStyle.PAINT_DROPLET,
     val miniplayerManualToggleEnabled: Boolean = false,
-    val performanceTelemetryEnabled: Boolean = !app.dazzit.player.core.AppPowerPolicy.state.value.weakChipset,
+    val performanceTelemetryEnabled: Boolean = false,
     val rescanIntervalValue: Int = 1,
     val rescanIntervalUnit: RescanIntervalUnit = RescanIntervalUnit.DAYS,
     val smartTransitions: Boolean = true,

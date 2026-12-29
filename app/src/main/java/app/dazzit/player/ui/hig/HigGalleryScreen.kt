@@ -316,8 +316,8 @@ fun HigGalleryScreen(
                                 Text("Callout · 16/21", style = HigType.callout, color = colors.secondaryLabel)
                                 Text("Subheadline · 15/20", style = HigType.subheadline, color = colors.secondaryLabel)
                                 Text("Footnote · 13/18", style = HigType.footnote, color = colors.secondaryLabel)
-                                Text("Caption 1 · 12/16", style = HigType.caption1, color = colors.tertiaryLabel)
-                                Text("Caption 2 · 11/13", style = HigType.caption2, color = colors.tertiaryLabel)
+                                Text("Caption 1 · 12/16", style = HigType.caption1, color = colors.secondaryLabel)
+                                Text("Caption 2 · 11/13", style = HigType.caption2, color = colors.secondaryLabel)
                             }
                         }
                     }

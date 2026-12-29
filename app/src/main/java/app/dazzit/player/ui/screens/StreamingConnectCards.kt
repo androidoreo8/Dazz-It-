@@ -479,7 +479,7 @@ internal fun SpotifyConnectCard(
                 )
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

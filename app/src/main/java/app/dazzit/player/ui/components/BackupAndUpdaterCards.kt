@@ -13,25 +13,24 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.HigType
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.SystemUpdateAlt
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,16 +60,16 @@ fun QualityUpgradeSettingsCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = ContinuousRoundedShape(HigRadius.group),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = "Audio Quality",
-                style = MaterialTheme.typography.titleMedium,
+                style = HigType.headline,
                 fontWeight = FontWeight.SemiBold,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             AppleToggleRow(
                 title = "Seamless Quality Upgrade",
                 subtitle = "Automatically switch lossy or lower-res tracks to verified lossless or Hi-Res copies mid-song.",
@@ -79,6 +78,7 @@ fun QualityUpgradeSettingsCard(
                 testTag = "seamless_quality_upgrade_toggle",
             )
             HorizontalDivider(
+                thickness = app.dazzit.player.ui.hig.higHairline(),
                 modifier = Modifier.padding(vertical = 10.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
             )
@@ -95,20 +95,20 @@ fun QualityUpgradeSettingsCard(
 
 @Composable
 private fun TransparencyRow(title: String, hint: String, value: Float, onChange: (Float) -> Unit, testTag: String) {
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(8.dp))
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(title, modifier = Modifier.weight(1f), style = HigType.callout, fontWeight = FontWeight.Medium)
         Text(
             text = "${(value * 100f).roundToInt()}%",
-            style = MaterialTheme.typography.labelMedium,
+            style = HigType.footnote,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(hint, style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
     HigSlider(
         value = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
         onValueChange = onChange,
@@ -141,7 +141,7 @@ fun PerformanceAndFpsSettingsCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = ContinuousRoundedShape(HigRadius.group),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -153,6 +153,7 @@ fun PerformanceAndFpsSettingsCard(
                 testTag = "deep_performance_mode_toggle",
             )
             HorizontalDivider(
+                thickness = app.dazzit.player.ui.hig.higHairline(),
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
             )
@@ -189,12 +190,13 @@ fun PerformanceAndFpsSettingsCard(
                 testTag = "card_transparency_slider",
             )
             HorizontalDivider(
+                thickness = app.dazzit.player.ui.hig.higHairline(),
                 modifier = Modifier.padding(vertical = 12.dp),
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
             )
             Text(
                 text = "Display Refresh Rate",
-                style = MaterialTheme.typography.bodyLarge,
+                style = HigType.body,
                 fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(8.dp))
@@ -203,11 +205,11 @@ fun PerformanceAndFpsSettingsCard(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 DisplayRefreshRateTarget.entries.forEach { target ->
-                    FilterChip(
-                        selected = refreshRateTarget == target,
+                    HigButton(
+                        text = target.title,
+                        style = if (refreshRateTarget == target) HigButtonStyle.Filled else HigButtonStyle.Gray,
                         onClick = { onSelectRefreshRate(target) },
-                        label = { Text(target.title) },
-                        modifier = Modifier.testTag("fps_chip_${target.name.lowercase()}"),
+                        modifier = Modifier.semantics { selected = refreshRateTarget == target }.testTag("fps_chip_${target.name.lowercase()}"),
                     )
                 }
             }
@@ -230,11 +232,10 @@ fun GitHubUpdaterSettingsCard(
     selectedChannel: app.dazzit.player.core.UpdateChannel = app.dazzit.player.core.UpdateChannel.STABLE,
     onSelectChannel: (app.dazzit.player.core.UpdateChannel) -> Unit = {},
 ) {
-    var draftSlug by remember(repoSlug) { mutableStateOf(repoSlug) }
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = ContinuousRoundedShape(HigRadius.group),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -244,26 +245,26 @@ fun GitHubUpdaterSettingsCard(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.SystemUpdateAlt,
-                    contentDescription = "App Updates",
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
                     text = "App Updates",
-                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                    style = HigType.headline,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Spacer(Modifier.weight(1f))
                 MorphingPill(
                     label = "v$currentVersion",
                     containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = "Update Channel",
-                style = MaterialTheme.typography.labelMedium,
+                style = HigType.footnote,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(6.dp))
@@ -281,18 +282,17 @@ fun GitHubUpdaterSettingsCard(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = statusMessage,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = HigType.footnote,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Spacer(Modifier.height(10.dp))
-            Button(
+            Spacer(Modifier.height(8.dp))
+            HigButton(
+                text = if (isChecking) "Checking…" else "Check Updates",
                 onClick = onCheckNow,
                 enabled = !isChecking,
                 modifier = Modifier.testTag("updater_check_now_button"),
-            ) {
-                Text(if (isChecking) "Checking…" else "Check Updates")
-            }
+            )
         }
     }
 }
@@ -310,6 +310,8 @@ fun GitHubUpdateChangelogDialog(
     downloadStatus: String? = null,
 ) {
     val isDownloading = downloadProgress != null
+    val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+    var browserError by remember(result.manualDownloadUrl) { mutableStateOf(false) }
     val colors = app.dazzit.player.ui.hig.rememberHigColors()
     app.dazzit.player.ui.hig.HigAlertDialog(
         onDismissRequest = { if (!isDownloading) onLater() },
@@ -329,8 +331,14 @@ fun GitHubUpdateChangelogDialog(
                     .fillMaxWidth()
                     .heightIn(max = maxChangelogHeight)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (!isDownloading && downloadStatus != null) {
+                    Text(downloadStatus, style = app.dazzit.player.ui.hig.HigType.callout, color = colors.label)
+                    if (browserError) {
+                        Text(result.manualDownloadUrl, style = app.dazzit.player.ui.hig.HigType.footnote, color = colors.label)
+                    }
+                }
                 if (isDownloading) {
                     val pct = (downloadProgress ?: 0).coerceIn(0, 100)
                     Text(
@@ -347,13 +355,13 @@ fun GitHubUpdateChangelogDialog(
                     if (result.publishedAt.isNotBlank()) {
                         Text(
                             text = result.publishedAt,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = HigType.footnote,
                             color = colors.secondaryLabel,
                         )
                     }
                     Text(
                         text = result.changelogMarkdown,
-                        style = MaterialTheme.typography.bodySmall,
+                        style = app.dazzit.player.ui.hig.HigType.footnote,
                         color = colors.label,
                     )
                 }
@@ -362,7 +370,7 @@ fun GitHubUpdateChangelogDialog(
         confirmButton = {
             if (!isDownloading) {
                 app.dazzit.player.ui.hig.HigButton(
-                    text = "Update",
+                    text = if (downloadStatus == null) "Update" else "Retry",
                     onClick = onUpdate,
                     style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                     size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
@@ -379,7 +387,14 @@ fun GitHubUpdateChangelogDialog(
                     size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
                 )
             } else {
-                app.dazzit.player.ui.hig.HigButton(
+                if (downloadStatus != null && result.manualDownloadUrl.isNotBlank()) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "GitHub",
+                        onClick = { browserError = runCatching { uriHandler.openUri(result.manualDownloadUrl) }.isFailure },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
+                        size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                    )
+                } else app.dazzit.player.ui.hig.HigButton(
                     text = "Skip",
                     onClick = onNeverRemind,
                     style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
@@ -414,19 +429,19 @@ fun SelectableBackupSettingsCard(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
+        shape = ContinuousRoundedShape(HigRadius.group),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = "Backup & Restore",
-                style = MaterialTheme.typography.titleMedium,
+                style = HigType.headline,
                 fontWeight = FontWeight.SemiBold,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = "Backups exclude sign-in details and audio files.",
-                style = MaterialTheme.typography.bodySmall,
+                style = HigType.footnote,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(8.dp))
@@ -439,11 +454,11 @@ fun SelectableBackupSettingsCard(
                         checked = section in selectedSections,
                         enabled = enabled,
                         onCheckedChange = { onToggleSection(section, it) },
-                        modifier = Modifier.testTag("backup_cb_${section.name.lowercase()}"),
+                        modifier = Modifier.semantics { contentDescription = section.label }.testTag("backup_cb_${section.name.lowercase()}"),
                     )
                     Text(
                         text = section.label,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = HigType.callout,
                     )
                 }
             }
@@ -451,30 +466,28 @@ fun SelectableBackupSettingsCard(
                 Spacer(Modifier.height(6.dp))
                 Text(
                     text = statusMessage,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = HigType.footnote,
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1)) {
-                Button(
+                HigButton(
+                    text = "Export",
+                    leadingIcon = Icons.Rounded.FileUpload,
+                    style = HigButtonStyle.Filled,
                     onClick = onExportBackup,
                     enabled = enabled && selectedSections.isNotEmpty(),
                     modifier = Modifier.testTag("backup_export_button"),
-                ) {
-                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Export")
-                }
-                OutlinedButton(
+                )
+                HigButton(
+                    text = "Import",
+                    leadingIcon = Icons.Rounded.FileDownload,
+                    style = HigButtonStyle.Tinted,
                     onClick = onImportBackup,
                     enabled = enabled && selectedSections.isNotEmpty(),
                     modifier = Modifier.testTag("backup_import_button"),
-                ) {
-                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(6.dp))
-                    Text("Import")
-                }
+                )
             }
         }
     }
@@ -496,13 +509,13 @@ private fun AppleToggleRow(
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge,
+                style = HigType.body,
                 fontWeight = FontWeight.Medium,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
+                style = HigType.footnote,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

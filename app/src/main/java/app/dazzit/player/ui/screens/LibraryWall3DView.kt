@@ -929,20 +929,6 @@ fun Wall3DLibraryStage(
                 }
             }
 
-            // Keep the floor fade. The top edge meets the source selector directly.
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(34.dp)
-                    .background(
-                        Brush.verticalGradient(
-                            0.0f to Color.Transparent,
-                            1.0f to MaterialTheme.colorScheme.surface,
-                        ),
-                    ),
-            )
-
             // Picked-up chosen tile floating closer to camera & gliding to the right side of the screen
             // in sync with the sliding left track info popup
             Isolated {

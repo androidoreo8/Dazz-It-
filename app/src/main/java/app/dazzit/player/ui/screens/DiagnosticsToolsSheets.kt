@@ -346,7 +346,7 @@ private fun ConflictComparisonCard(
             }
         }
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
         Row(
             modifier = Modifier.fillMaxWidth(),

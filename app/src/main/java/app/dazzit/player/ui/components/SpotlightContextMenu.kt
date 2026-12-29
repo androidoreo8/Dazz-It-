@@ -679,7 +679,7 @@ fun SpotlightContextMenuHost(
                             if (ratingKey.isNotEmpty()) {
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                                    thickness = 0.75.dp,
+                                    thickness = app.dazzit.player.ui.hig.higHairline(),
                                 )
                                 Row(
                                     modifier = Modifier
@@ -777,7 +777,7 @@ fun SpotlightContextMenuHost(
                             if (idx < activeTarget.actions.lastIndex) {
                                 HorizontalDivider(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
-                                    thickness = 0.75.dp,
+                                    thickness = app.dazzit.player.ui.hig.higHairline(),
                                 )
                             }
                         }

@@ -14,6 +14,11 @@ use crate::usb::tone::ToneGen;
 
 /// Source of interleaved MSB-justified `i32` PCM frames for the USB isochronous scheduler.
 pub trait PcmFrameSource {
+    /// Unlike EOF, cancellation abandons queued transfers immediately.
+    fn cancelled(&self) -> bool {
+        false
+    }
+
     /// How many frames are currently available (`None` means bounded/unknown).
     fn remaining_frames(&self) -> Option<u64>;
     /// Append up to `frames * channels` interleaved `i32` samples to `out`.
@@ -167,6 +172,10 @@ impl SharedPcmRingBuffer {
         self.cv.notify_all();
     }
 
+    pub(super) fn stopped(&self) -> bool {
+        self.state.lock().unwrap().stopped
+    }
+
     pub fn queued_frames(&self) -> usize {
         let guard = self.state.lock().unwrap();
         guard.samples.len() / self.channels as usize
@@ -213,6 +222,10 @@ impl SharedPcmRingConsumer {
 }
 
 impl PcmFrameSource for SharedPcmRingConsumer {
+    fn cancelled(&self) -> bool {
+        self.ring.stopped()
+    }
+
     fn remaining_frames(&self) -> Option<u64> {
         let guard = self.ring.state.lock().unwrap();
         if guard.stopped {
@@ -238,9 +251,11 @@ impl PcmFrameSource for SharedPcmRingConsumer {
         let available_frames = guard.samples.len() / ch;
         if available_frames < frames && !guard.eof {
             guard.underruns = guard.underruns.saturating_add(1);
-            // PCM zeros are unsafe in a one-bit stream. Drain and report failure.
+            // PCM zeros are unsafe in a one-bit stream. Drain submitted
+            // transfers, reject further writes and report the underrun.
             if self.stop_on_underrun {
-                guard.stopped = true;
+                guard.samples.clear();
+                guard.eof = true;
                 return 0;
             }
         }
@@ -274,8 +289,8 @@ pub trait IsoTransport {
         packet_lengths: &[u32],
         data: &[u8],
     ) -> Result<(), PlayerError>;
-    /// Wait for one transfer to finish.
-    fn reap(&mut self) -> Result<Completion, PlayerError>;
+    /// Wait at most `timeout` for a completion. None lets the scheduler check stop.
+    fn reap(&mut self, timeout: Duration) -> Result<Option<Completion>, PlayerError>;
 }
 
 pub struct StreamParams {
@@ -293,6 +308,11 @@ pub struct StreamParams {
 /// A gap this long between two transfer completions means we were not
 /// scheduled in time (each transfer is 1 ms of audio).
 pub const LATE_COMPLETION_US: u64 = 4000;
+
+// A healthy stream completes a data transfer every millisecond. Allow long
+// scheduling hiccups, but check for stop even when the DAC is completely silent.
+const STOP_POLL_INTERVAL: Duration = Duration::from_millis(10);
+const DATA_TIMEOUT: Duration = Duration::from_millis(500);
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct StreamStats {
@@ -386,6 +406,9 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
     let mut inflight = 0usize;
 
     for slot in 0..p.slots {
+        if src.cancelled() {
+            break;
+        }
         match build_urb(&mut sizer, src, p, &mut stats.frames_sent) {
             Some((lengths, data)) => {
                 stats.bytes_sent += data.len() as u64;
@@ -398,9 +421,19 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
         }
     }
 
-    let mut last_data = std::time::Instant::now();
-    while inflight > 0 {
-        match t.reap()? {
+    let mut last_data = Instant::now();
+    while inflight > 0 && !src.cancelled() {
+        // Feedback can continue indefinitely after the OUT endpoint stalls.
+        let remaining = DATA_TIMEOUT.saturating_sub(last_data.elapsed());
+        if remaining.is_zero() {
+            return Err(PlayerError::UsbHardware {
+                msg: "USB audio data transfer timed out".into(),
+            });
+        }
+        let Some(completion) = t.reap(STOP_POLL_INTERVAL.min(remaining))? else {
+            continue;
+        };
+        match completion {
             Completion::Feedback { q16 } => {
                 if let Some(v) = q16 {
                     sizer.set_feedback_q16(v);
@@ -411,7 +444,7 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
                 slot,
                 packet_errors,
             } => {
-                let now = std::time::Instant::now();
+                let now = Instant::now();
                 let gap = now.duration_since(last_data).as_micros() as u64;
                 last_data = now;
                 stats.max_gap_us = stats.max_gap_us.max(gap);
@@ -494,11 +527,15 @@ mod tests {
             self.max_inflight_seen = self.max_inflight_seen.max(self.queue.len());
             Ok(())
         }
-        fn reap(&mut self) -> Result<Completion, PlayerError> {
+        fn reap(&mut self, timeout: Duration) -> Result<Option<Completion>, PlayerError> {
             self.reaps += 1;
             if let Some((every, q16)) = self.feedback_every {
+                if every == 0 {
+                    assert!(self.reaps <= 100, "feedback kept a stalled stream alive");
+                    std::thread::sleep(timeout);
+                }
                 if self.reaps.is_multiple_of(every + 1) {
-                    return Ok(Completion::Feedback { q16: Some(q16) });
+                    return Ok(Some(Completion::Feedback { q16: Some(q16) }));
                 }
             }
             let (slot, packet_errors) = self
@@ -506,10 +543,10 @@ mod tests {
                 .pop_front()
                 .ok_or_else(|| err("nothing in flight"))?;
             self.busy[slot] = false;
-            Ok(Completion::Data {
+            Ok(Some(Completion::Data {
                 slot,
                 packet_errors,
-            })
+            }))
         }
     }
 
@@ -594,6 +631,34 @@ mod tests {
     }
 
     #[test]
+    fn continuous_feedback_cannot_hide_a_stalled_data_endpoint() {
+        let mut gen = ToneGen::new(48_000, 16, 1);
+        let mut m = Mock::new(4);
+        m.feedback_every = Some((0, 6 << 16));
+        let result = run_stream(&mut m, &params(48_000, 2, 4), &mut gen);
+        assert!(
+            matches!(result, Err(PlayerError::UsbHardware { msg }) if msg.contains("timed out"))
+        );
+        assert!(m.reaps > 1);
+        assert_eq!(m.submits, 4);
+    }
+
+    #[test]
+    fn eof_drains_every_submitted_transfer_including_the_partial_tail() {
+        let ring = SharedPcmRingBuffer::new(2, 48_000, 256);
+        assert_eq!(ring.push_interleaved(&[0; 2 * 145]), 2 * 145);
+        ring.mark_eof();
+        let mut consumer = SharedPcmRingConsumer::new(ring);
+        let mut m = Mock::new(2);
+        m.feedback_every = Some((1, 6 << 16));
+        let stats = run_stream(&mut m, &params(48_000, 2, 2), &mut consumer).unwrap();
+        assert_eq!(stats.frames_sent, 145);
+        assert_eq!(stats.urbs_submitted, 4);
+        assert_eq!(stats.urbs_completed, 4);
+        assert!(m.queue.is_empty());
+    }
+
+    #[test]
     fn timing_statistics_are_recorded() {
         let mut gen = ToneGen::new(48_000, 24, 1);
         let mut m = Mock::new(4);
@@ -652,6 +717,8 @@ mod tests {
         assert!(data.is_empty());
         assert_eq!(ring.underruns(), 1);
         assert_eq!(consumer.remaining_frames(), Some(0));
+        assert!(!consumer.cancelled());
+        assert_eq!(ring.push_interleaved(&[0; 2]), 0);
     }
 
     #[test]

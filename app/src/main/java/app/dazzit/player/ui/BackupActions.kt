@@ -108,7 +108,7 @@ class BackupActions internal constructor(
         val linked = if (referenced.isEmpty()) emptyList() else {
             val live = current.linkedTracks.filter { it.id in referenced && LinkedTracks.isRememberable(it) }
                 .map(LinkedTracks::from)
-            LinkedTracks.merge(links.load().filter { it.id in referenced }, live)
+            LinkedTracks.merge(links.load(strict = true).filter { it.id in referenced }, live, allowEviction = false)
                 .map { it.copy(coverUrl = "") }
         }
         val eq = if (BackupSection.EQUALIZER_SETTINGS in selected) {
@@ -234,7 +234,7 @@ class BackupActions internal constructor(
         val incoming = bundle.linkedTracks.filter { it.id in ids }.map { it.copy(coverUrl = "") }
             .filter { LinkedTracks.isRememberable(it.toLibraryTrack()) }
         if (incoming.isEmpty()) return
-        val saved = links.remember(incoming).map { it.toLibraryTrack() }
+        val saved = links.remember(incoming, allowEviction = false).map { it.toLibraryTrack() }
         state.update { it.copy(linkedTracks = (it.linkedTracks + saved).distinctBy { track -> track.id }) }
     }
 }

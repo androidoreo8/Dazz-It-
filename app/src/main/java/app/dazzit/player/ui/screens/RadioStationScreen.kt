@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.hig.higHairline
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -228,7 +229,7 @@ fun RadioStationScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = hPad)
-                            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape),
+                            .border(higHairline(), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape),
                     ) {
                         Column(
                             modifier = Modifier.padding(18.dp),

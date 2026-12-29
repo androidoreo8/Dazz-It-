@@ -194,7 +194,7 @@ fun AudioAnalysisSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = Color(0xFF333333))
 
                 // Codec + Technical metadata grid (matching reference photo 3)
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -291,7 +291,7 @@ fun AudioAnalysisSheet(
                     }
                 }
 
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = Color(0xFF333333))
 
                 // Silence & gaps section (matching reference photo 1)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -306,7 +306,7 @@ fun AudioAnalysisSheet(
                     )
                 }
 
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = Color(0xFF333333))
 
                 // Spectrogram section (matching reference photo 1)
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -375,7 +375,7 @@ fun AudioAnalysisSheet(
                     )
                 }
 
-                HorizontalDivider(color = Color(0xFF333333))
+                HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = Color(0xFF333333))
 
                 // Peak, True Peak, DC Offset & Dynamics section (matching reference photo 2)
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

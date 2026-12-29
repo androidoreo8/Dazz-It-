@@ -132,20 +132,22 @@ fun ObbyFloatingIconNavBar(
     batteryBarEnabled: Boolean = false,
     hideStatusBar: Boolean = false,
 ) {
-    val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
     val motion = LocalDazzitMotion.current
     val pillShape = CircleShape
     val (batteryState, showBatteryBar) = rememberNavBatteryState(batteryBarEnabled, hideStatusBar)
 
-    val items: List<Triple<String, ImageVector, () -> Unit>> = remember(activeTab, onSelectTab, onOpenSearch) {
+    val selectTab by rememberUpdatedState(onSelectTab)
+    val openSearch by rememberUpdatedState(onOpenSearch)
+    val hasSearch = onOpenSearch != null
+    val items: List<Triple<String, ImageVector, () -> Unit>> = remember(hasSearch) {
         buildList {
-            add(Triple("Home", Icons.Outlined.Home) { onSelectTab(PrimaryNavTab.HOME) })
-            add(Triple("Library", Icons.Outlined.LibraryMusic) { onSelectTab(PrimaryNavTab.LIBRARY) })
-            if (onOpenSearch != null) {
-                add(Triple("Search", Icons.Outlined.Search, onOpenSearch))
+            add(Triple("Home", Icons.Outlined.Home) { selectTab(PrimaryNavTab.HOME) })
+            add(Triple("Library", Icons.Outlined.LibraryMusic) { selectTab(PrimaryNavTab.LIBRARY) })
+            if (hasSearch) {
+                add(Triple("Search", Icons.Outlined.Search) { openSearch?.invoke() })
             }
-            add(Triple("Settings", Icons.Outlined.Settings) { onSelectTab(PrimaryNavTab.SETTINGS) })
+            add(Triple("Settings", Icons.Outlined.Settings) { selectTab(PrimaryNavTab.SETTINGS) })
         }
     }
 
@@ -167,11 +169,6 @@ fun ObbyFloatingIconNavBar(
     val innerVPad = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp
 
     val deepPerf = LocalDeepPerformanceMode.current
-    val glassEnabled = LocalLiquidGlassEnabled.current
-    val finish = LocalSurfaceFinish.current
-    val isSolid = deepPerf || !glassEnabled ||
-        finish == app.dazzit.player.data.SurfaceFinish.TONAL ||
-        finish == app.dazzit.player.data.SurfaceFinish.MATTE
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
@@ -186,13 +183,7 @@ fun ObbyFloatingIconNavBar(
         val itemWidthDp = if (liquid) rawItemWidth.coerceAtLeast(0.dp) else rawItemWidth.coerceIn(36.dp, 56.dp)
         val stepDp = itemWidthDp + itemSpacingDp
         app.dazzit.player.ui.hig.NavigationGlass(
-            modifier = Modifier
-                .graphicsLayer {
-                    shadowElevation = if (isSolid || liquid) 0f else 6.dp.toPx()
-                    shape = pillShape
-                    clip = false
-                }
-                .testTag("obby_floating_nav_bar"),
+            modifier = Modifier.testTag("obby_floating_nav_bar"),
             shape = pillShape,
         ) {
             if (showBatteryBar) {
@@ -223,11 +214,14 @@ fun ObbyFloatingIconNavBar(
             ) {
                 items.forEachIndexed { index, (label, icon, action) ->
                     val isSelected = index == selectedIndex
-                    val tint by animateColorAsState(
-                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                        animationSpec = motion.springSpec(0.9f, 520f),
-                        label = "obbyNavTint_$label",
-                    )
+                    val targetTint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                    val tint = if (motion.enabled && !deepPerf) {
+                        animateColorAsState(
+                            targetValue = targetTint,
+                            animationSpec = motion.springSpec(0.9f, 520f),
+                            label = "obbyNavTint_$label",
+                        ).value
+                    } else targetTint
                     val interactionSource = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
@@ -251,7 +245,7 @@ fun ObbyFloatingIconNavBar(
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = label,
+                            contentDescription = null,
                             tint = tint,
                             modifier = Modifier
                                 .size(22.dp)
@@ -451,6 +445,7 @@ fun ObbyFloatingMiniplayer(
     val isArtFocus = mpCfg.style == app.dazzit.player.core.MiniplayerBarStyle.ARTWORK_FOCUS
     val pillShape = CircleShape
     val deepPerf = LocalDeepPerformanceMode.current
+    val allowFling = LocalDazzitMotion.current.enabled && !deepPerf
     val weakChip = remember(mpCtx) { app.dazzit.player.core.LowEndChipsetProfile.detect(mpCtx).disableHeavyBlur }
     val glassEnabled = LocalLiquidGlassEnabled.current
     val glassTransparency = app.dazzit.player.ui.hig.LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
@@ -546,8 +541,9 @@ fun ObbyFloatingMiniplayer(
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestOpen() })
                 }
-                .pointerInput(Unit) {
-                    val tracker = VelocityTracker()
+                .pointerInput(allowFling) {
+                    // Keep deliberate distance-based swipes available even with motion off.
+                    val tracker = if (allowFling) VelocityTracker() else null
                     var dx = 0f
                     var dy = 0f
                     val slopPx = 10.dp.toPx()
@@ -557,7 +553,7 @@ fun ObbyFloatingMiniplayer(
                     val swipeVelPx = 400.dp.toPx()
                     detectDragGestures(
                         onDragStart = {
-                            tracker.resetTracking()
+                            tracker?.resetTracking()
                             dx = 0f
                             dy = 0f
                         },
@@ -567,12 +563,12 @@ fun ObbyFloatingMiniplayer(
                         },
                         onDrag = { change, drag ->
                             change.consume()
-                            tracker.addPosition(change.uptimeMillis, change.position)
+                            tracker?.addPosition(change.uptimeMillis, change.position)
                             dx += drag.x
                             dy += drag.y
                         },
                         onDragEnd = {
-                            val vel = tracker.calculateVelocity()
+                            val vel = tracker?.calculateVelocity() ?: androidx.compose.ui.unit.Velocity.Zero
                             when {
                                 abs(dy) > slopPx && abs(dy) > abs(dx) && (dy < -dismissDistPx || vel.y < -dismissVelPx) -> {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
