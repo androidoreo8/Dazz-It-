@@ -511,6 +511,7 @@ class MainActivity : ComponentActivity() {
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
             var showDapQueue by remember { mutableStateOf(false) }
             var showOutputHubSheet by remember { mutableStateOf(false) }
+            var showPreDazzSheet by remember { mutableStateOf(false) }
     LaunchedEffect(vm) {
         for (message in vm.receiverExits) {
             showOutputHubSheet = false
@@ -1178,6 +1179,7 @@ class MainActivity : ComponentActivity() {
                                 isPlayerExpanded = false
                                 navController.navigate(StreamReceiverRoute) { launchSingleTop = true }
                             },
+                            onOpenPreDazz = { showPreDazzSheet = true },
                         )
                     }
 
@@ -2203,6 +2205,17 @@ class MainActivity : ComponentActivity() {
                             },
                             widditDisplayName = uiState.settings.widditDisplayName,
                             onSaveWidditDisplayName = vm::setWidditDisplayName,
+                        )
+                    }
+                    if (showPreDazzSheet) {
+                        app.dazzit.player.ui.components.PreDazzSheet(
+                            localTracks = uiState.queue,
+                            activeOutputDeviceName = uiState.activeOutputDeviceName,
+                            activeOutputDeviceType = uiState.activeOutputDeviceType,
+                            usbDacName = uiState.usbDacName,
+                            onPlayNext = vm::playNext,
+                            onAddToQueue = vm::enqueueTrack,
+                            onDismiss = { showPreDazzSheet = false },
                         )
                     }
                     } // Shared overlay depth includes Output and global dialogs.

@@ -553,14 +553,39 @@ impl CuePreviewEngine {
         main_route: CueRouteTarget,
         cue_route: CueRouteTarget,
     ) -> Result<CueRouteCombo, CuePreviewError> {
-        let combo = validate_cue_routes(&main_route, &cue_route)?;
-        let session = DecodeSession::open_path(path)
-            .map_err(|e| CuePreviewError::Decode { msg: e.to_string() })?;
+        // Stop any active cue playback first so a failed track or route switch
+        // never leaves previous cue audio running invisibly.
+        self.stop_worker();
+        {
+            let mut mb = lock_unpoison(&self.shared.mailbox);
+            mb.pending_track = None;
+            mb.state = CuePlaybackState::Stopped;
+            mb.running = false;
+            mb.paused = true;
+            mb.granted_facts = None;
+        }
+        self.shared.position_ms.store(0, Ordering::Release);
+        self.shared.is_eof.store(false, Ordering::Release);
+        self.shared.underruns.store(0, Ordering::Release);
+
+        let combo = match validate_cue_routes(&main_route, &cue_route) {
+            Ok(c) => c,
+            Err(e) => {
+                lock_unpoison(&self.shared.mailbox).last_error = Some(e.to_string());
+                return Err(e);
+            }
+        };
+        let session = match DecodeSession::open_path(path) {
+            Ok(s) => s,
+            Err(e) => {
+                let err = CuePreviewError::Decode { msg: e.to_string() };
+                lock_unpoison(&self.shared.mailbox).last_error = Some(err.to_string());
+                return Err(err);
+            }
+        };
         let format = session.format();
         let duration_ms = format.duration_ms.unwrap_or(0);
         let is_eof = session.is_eof();
-
-        self.stop_worker();
 
         let mut mb = lock_unpoison(&self.shared.mailbox);
         mb.pending_track = Some(LoadedTrack {
@@ -604,7 +629,7 @@ impl CuePreviewEngine {
         // Clean up any exited worker handle before spawning a new one.
         self.join_worker_only();
 
-        let (track, cue_route, initial_pos_ms) = {
+        let (track, main_route, cue_route, initial_pos_ms) = {
             let mut mb = lock_unpoison(&self.shared.mailbox);
             let Some(track) = mb.pending_track.take() else {
                 return Err(CuePreviewError::NotLoaded);
@@ -614,7 +639,7 @@ impl CuePreviewEngine {
                 return Err(CuePreviewError::NotLoaded);
             };
             let pos = self.shared.position_ms.load(Ordering::Acquire);
-            (track, cue_route, pos)
+            (track, mb.main_route, cue_route, pos)
         };
 
         let cfg = build_cue_output_config(track.format, &cue_route);
@@ -633,6 +658,24 @@ impl CuePreviewEngine {
             }
         };
 
+        let facts = sink.granted_facts();
+        if let Some(CueRouteTarget::Aaudio { device_id: main_id }) = main_route {
+            if main_id > 0 && facts.device_id == main_id {
+                let _ = sink.stop();
+                let msg = format!(
+                    "platform routed cue stream to main output device ({main_id}); blocked to prevent cue leak"
+                );
+                let mut mb = lock_unpoison(&self.shared.mailbox);
+                mb.pending_track = Some(track);
+                mb.state = CuePlaybackState::Stopped;
+                mb.running = false;
+                mb.paused = true;
+                mb.granted_facts = None;
+                mb.last_error = Some(msg.clone());
+                return Err(CuePreviewError::OutputOpenFailed { msg });
+            }
+        }
+
         if let Err(e) = sink.start() {
             let _ = sink.stop();
             let msg = e.to_string();
@@ -646,7 +689,6 @@ impl CuePreviewEngine {
             return Err(CuePreviewError::OutputOpenFailed { msg });
         }
 
-        let facts = sink.granted_facts();
         let eof = track.session.is_eof();
         {
             let mut mb = lock_unpoison(&self.shared.mailbox);
@@ -1063,6 +1105,25 @@ mod tests {
         let same = CueRouteTarget::Aaudio { device_id: 3 };
         let err = engine.load("/nonexistent/cue.wav", same, same).unwrap_err();
         assert!(matches!(err, CuePreviewError::SameDevice { .. }));
+        assert_eq!(engine.status().state, CuePlaybackState::Stopped);
+    }
+
+    #[test]
+    fn play_rejects_when_platform_routes_back_to_main_aaudio_device() {
+        let wav = TempWav::new("reroute_leak", 44_100, 2, 22_050, 220.0);
+        let hijacked_factory: CueSinkFactory = Arc::new(|_route, mut cfg| {
+            cfg.device_id = Some(10);
+            Ok(Box::new(crate::output::MockAudioSink::new(cfg)))
+        });
+        let engine = CuePreviewEngine::new(hijacked_factory);
+
+        let main_route = CueRouteTarget::Aaudio { device_id: 10 };
+        let cue_route = CueRouteTarget::Aaudio { device_id: 22 };
+        engine.load(&wav.path, main_route, cue_route).unwrap();
+
+        let err = engine.play().unwrap_err();
+        assert!(matches!(err, CuePreviewError::OutputOpenFailed { .. }));
+        assert!(err.to_string().contains("blocked to prevent cue leak"));
         assert_eq!(engine.status().state, CuePlaybackState::Stopped);
     }
 }

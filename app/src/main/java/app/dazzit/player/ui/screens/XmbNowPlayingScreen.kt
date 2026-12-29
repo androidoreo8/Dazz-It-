@@ -270,6 +270,7 @@ fun XmbNowPlayingScreen(
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
             "dac_it" -> extraActions.onOpenDacIt()
+            "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
         }
     }

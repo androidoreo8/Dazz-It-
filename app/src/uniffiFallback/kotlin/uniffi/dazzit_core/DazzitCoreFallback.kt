@@ -1049,6 +1049,32 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     override fun close() = Unit
 }
 
+class RustCuePreviewEngine() : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun load(
+        path: String,
+        mainKind: String,
+        mainDeviceId: Int,
+        mainUsbBus: UByte,
+        mainUsbAddr: UByte,
+        cueKind: String,
+        cueDeviceId: Int,
+        cueUsbBus: UByte,
+        cueUsbAddr: UByte,
+    ): String = missingNativeCore()
+
+    fun play(): Unit = missingNativeCore()
+    fun pause(): Unit = missingNativeCore()
+    fun seekMs(positionMs: ULong): ULong = missingNativeCore()
+    fun setVolume(volume: Float): Unit = missingNativeCore()
+    fun stop(): Unit = missingNativeCore()
+    fun statusJson(): String = missingNativeCore()
+    override fun close() = Unit
+}
+
 class RustDspChainHandle(sampleRate: UInt) : AutoCloseable {
     init {
         missingNativeCore()

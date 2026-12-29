@@ -184,6 +184,7 @@ data class PlayerExtraActions(
     val onOpenExplore: () -> Unit = {},
     val onOpenStats: () -> Unit = {},
     val onOpenDacIt: () -> Unit = {},
+    val onOpenPreDazz: () -> Unit = {},
     val onEditTags: (List<LibraryTrack>) -> Unit = {},
 )
 

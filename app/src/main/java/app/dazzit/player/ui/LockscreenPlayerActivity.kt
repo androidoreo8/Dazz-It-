@@ -138,6 +138,7 @@ class LockscreenPlayerActivity : ComponentActivity() {
         onOpenExplore = leave,
         onOpenStats = leave,
         onOpenDacIt = leave,
+        onOpenPreDazz = leave,
         onEditTags = { leave() },
     )
 

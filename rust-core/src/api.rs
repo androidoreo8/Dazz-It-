@@ -8,6 +8,9 @@
 
 use std::sync::Mutex;
 
+use crate::engine::cue_preview::{
+    CuePlaybackState, CuePreviewEngine, CuePreviewError, CueRouteCombo, CueRouteTarget,
+};
 use crate::fidelity;
 
 // ---------------------------------------------------------------------
@@ -845,6 +848,78 @@ impl Default for Player {
 mod tests {
     use super::*;
     use std::sync::{Arc, Mutex as StdMutex};
+
+    #[test]
+    fn cue_preview_parses_android_ids_and_usb_topology() {
+        assert_eq!(
+            cue_route_target("aaudio", 17, 1, 2).unwrap(),
+            CueRouteTarget::Aaudio { device_id: 17 }
+        );
+        assert_eq!(
+            cue_route_target("direct_usb", 42, 3, 9).unwrap(),
+            CueRouteTarget::DirectUsb {
+                usb_fd: 42,
+                bus: 3,
+                address: 9,
+            }
+        );
+    }
+
+    #[test]
+    fn cue_preview_rejects_matching_devices_and_unknown_kinds_before_decode() {
+        let engine = RustCuePreviewEngine::new();
+        for (main, cue, id, reason) in [
+            ("aaudio", "aaudio", 7, "same output device"),
+            ("direct_usb", "direct_usb", 8, "same output device"),
+            ("unknown", "aaudio", 8, "unknown"),
+            ("aaudio", "unknown", 8, "unknown"),
+        ] {
+            let result = engine.load(String::new(), main.into(), 7, 1, 2, cue.into(), id, 1, 2);
+            assert!(matches!(result, Err(PlayerError::Output { msg }) if msg.contains(reason)));
+        }
+        let kind = "aaudio";
+        let result = engine.load(String::new(), kind.into(), 7, 0, 0, kind.into(), 8, 0, 0);
+        assert!(matches!(result, Err(PlayerError::Decode { .. })));
+    }
+
+    #[test]
+    fn cue_preview_status_and_load_share_route_names() {
+        let engine = RustCuePreviewEngine {
+            inner: CuePreviewEngine::new(Arc::new(|_, _| {
+                Err(PlayerError::UsbHardware {
+                    msg: "DAC disconnected".into(),
+                })
+            })),
+        };
+        engine.set_volume(0.25);
+        let status = || serde_json::from_str::<serde_json::Value>(&engine.status_json()).unwrap();
+        assert_eq!(
+            status(),
+            serde_json::json!({
+                "state": "Stopped", "route_combo": null, "position_ms": 0,
+                "duration_ms": 0, "volume": 0.25, "underruns": 0, "last_error": null,
+            })
+        );
+
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/audio/tiny.wav");
+        for (main, cue, expected) in [
+            ("direct_usb", "aaudio", "DirectUsbMainAndAaudioCue"),
+            ("aaudio", "direct_usb", "AaudioMainAndDirectUsbCue"),
+            ("aaudio", "aaudio", "DualAaudio"),
+            ("direct_usb", "direct_usb", "DualDirectUsb"),
+        ] {
+            let combo = engine
+                .load(path.into(), main.into(), 7, 1, 2, cue.into(), 8, 1, 3)
+                .unwrap();
+            assert_eq!(combo, expected);
+            assert_eq!(status()["route_combo"], expected);
+        }
+        assert!(matches!(
+            engine.play(),
+            Err(PlayerError::UsbHardware { .. })
+        ));
+        assert!(status()["last_error"].is_string());
+    }
 
     struct Recorder(Arc<StdMutex<Vec<OutputStatus>>>);
     impl PlaybackObserver for Recorder {
@@ -2303,6 +2378,138 @@ impl RustPlaybackEngine {
             buffer_size_frames: facts.buffer_size_frames,
             is_aaudio: matches!(facts.backend, crate::output::OutputBackendKind::Aaudio),
         })
+    }
+}
+
+fn cue_route_target(
+    kind: &str,
+    device_id: i32,
+    bus: u8,
+    address: u8,
+) -> Result<CueRouteTarget, PlayerError> {
+    match kind {
+        "aaudio" => Ok(CueRouteTarget::Aaudio { device_id }),
+        "direct_usb" => Ok(CueRouteTarget::DirectUsb {
+            usb_fd: device_id,
+            bus,
+            address,
+        }),
+        _ => Err(PlayerError::Output {
+            msg: format!("unknown cue preview route kind: {kind}"),
+        }),
+    }
+}
+
+fn cue_combo_name(combo: CueRouteCombo) -> &'static str {
+    match combo {
+        CueRouteCombo::DirectUsbMainAndAaudioCue => "DirectUsbMainAndAaudioCue",
+        CueRouteCombo::AaudioMainAndDirectUsbCue => "AaudioMainAndDirectUsbCue",
+        CueRouteCombo::DualAaudio => "DualAaudio",
+        CueRouteCombo::DualDirectUsb => "DualDirectUsb",
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct RustCuePreviewEngine {
+    inner: CuePreviewEngine,
+}
+
+impl Default for RustCuePreviewEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RustCuePreviewEngine {
+    fn player_error(&self, error: CuePreviewError) -> PlayerError {
+        match error {
+            CuePreviewError::Decode { msg } => PlayerError::Decode { msg },
+            // The engine wraps both backends' sink errors in OutputOpenFailed.
+            CuePreviewError::OutputOpenFailed { msg }
+                if matches!(
+                    self.inner.status().cue_route,
+                    Some(CueRouteTarget::DirectUsb { .. })
+                ) =>
+            {
+                PlayerError::UsbHardware { msg }
+            }
+            _ => PlayerError::Output {
+                msg: error.to_string(),
+            },
+        }
+    }
+}
+
+#[uniffi::export]
+impl RustCuePreviewEngine {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Self {
+            inner: CuePreviewEngine::new(CuePreviewEngine::default_sink_factory()),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn load(
+        &self,
+        path: String,
+        main_kind: String,
+        main_device_id: i32,
+        main_usb_bus: u8,
+        main_usb_addr: u8,
+        cue_kind: String,
+        cue_device_id: i32,
+        cue_usb_bus: u8,
+        cue_usb_addr: u8,
+    ) -> Result<String, PlayerError> {
+        let main = cue_route_target(&main_kind, main_device_id, main_usb_bus, main_usb_addr)?;
+        let cue = cue_route_target(&cue_kind, cue_device_id, cue_usb_bus, cue_usb_addr)?;
+        let combo = self
+            .inner
+            .load(path, main, cue)
+            .map_err(|e| self.player_error(e))?;
+        Ok(cue_combo_name(combo).into())
+    }
+
+    pub fn play(&self) -> Result<(), PlayerError> {
+        self.inner.play().map_err(|e| self.player_error(e))
+    }
+
+    pub fn pause(&self) {
+        self.inner.pause();
+    }
+
+    pub fn seek_ms(&self, position_ms: u64) -> Result<u64, PlayerError> {
+        self.inner
+            .seek_ms(position_ms)
+            .map_err(|e| self.player_error(e))
+    }
+
+    pub fn set_volume(&self, volume: f32) {
+        self.inner.set_volume(volume);
+    }
+
+    pub fn stop(&self) {
+        self.inner.stop();
+    }
+
+    pub fn status_json(&self) -> String {
+        let status = self.inner.status();
+        let state = match status.state {
+            CuePlaybackState::Stopped => "Stopped",
+            CuePlaybackState::Playing => "Playing",
+            CuePlaybackState::Paused => "Paused",
+        };
+        serde_json::json!({
+            "state": state,
+            "route_combo": status.route_combo.map(cue_combo_name),
+            "position_ms": status.position_ms,
+            "duration_ms": status.duration_ms,
+            "volume": status.volume_linear,
+            "underruns": status.underruns,
+            "last_error": status.last_error,
+        })
+        .to_string()
     }
 }
 
