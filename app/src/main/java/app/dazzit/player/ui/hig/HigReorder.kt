@@ -203,10 +203,16 @@ fun <T> HigReorderColumn(
                     onStart = {
                         settling?.cancel()
                         settling = null
-                        if (active != null) drop()
+                        val regrabbingSame = active == id
+                        if (!regrabbingSame && active != null) drop()
                         active = id
                         target = order.indexOfFirst { keyOf(it) == id }
-                        finger = 0f
+                        if (regrabbingSame) {
+                            finger = offset.value
+                        } else {
+                            finger = 0f
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { offset.snapTo(0f) }
+                        }
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onDrag = { delta ->
@@ -221,7 +227,7 @@ fun <T> HigReorderColumn(
                             finger > high -> high + (finger - high) * 0.25f
                             else -> finger
                         }
-                        scope.launch { offset.snapTo(shown) }
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { offset.snapTo(shown) }
                         val slot = reorderSlot(sizes, gap, at, finger)
                         if (slot != target) {
                             target = slot
@@ -233,7 +239,7 @@ fun <T> HigReorderColumn(
                         if (cancelled) target = at
                         settling = scope.launch {
                             offset.animateTo(reorderTravel(sizes(), gap, at, target), settleSpec)
-                            drop()
+                            if (active == id) drop()
                         }
                     },
                     onStep = { step ->
@@ -271,12 +277,15 @@ class HigLazyReorder<T> internal constructor(
 ) {
     val items = mutableStateListOf<Pair<Any, T>>()
     internal var move: (Int, Int) -> Unit = { _, _ -> }
+    internal var settleSpec: androidx.compose.animation.core.FiniteAnimationSpec<Float> =
+        androidx.compose.animation.core.spring()
     internal var active by mutableStateOf<Any?>(null)
     private var startOffset = 0f
     private var from = -1
     private var dragged by mutableFloatStateOf(0f)
     private val settle = Animatable(0f)
     private var settlingKey by mutableStateOf<Any?>(null)
+    private var settleJob: Job? = null
     private var scroller: Job? = null
 
     private fun info(key: Any?): LazyListItemInfo? = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }
@@ -289,9 +298,13 @@ class HigLazyReorder<T> internal constructor(
 
     internal fun start(key: Any) {
         val at = info(key) ?: return
+        val carry = if (settlingKey == key) settle.value else 0f
+        settleJob?.cancel()
+        settleJob = null
+        settlingKey = null
         active = key
         startOffset = at.offset.toFloat()
-        dragged = 0f
+        dragged = carry
         from = items.indexOfFirst { it.first == key }
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         scroller?.cancel()
@@ -349,9 +362,10 @@ class HigLazyReorder<T> internal constructor(
         scroller?.cancel()
         if (animate) {
             settlingKey = key
-            scope.launch {
+            settleJob?.cancel()
+            settleJob = scope.launch {
                 settle.snapTo(rest)
-                settle.animateTo(0f)
+                settle.animateTo(0f, settleSpec)
                 if (settlingKey == key) settlingKey = null
             }
         }
@@ -380,8 +394,10 @@ fun <T> rememberHigLazyReorder(
     val haptic = LocalHapticFeedback.current
     val edge = with(LocalDensity.current) { 64.dp.toPx() }
     val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
+    val settleSpec = higSnappySpring<Float>()
     val state = remember(list, edge, animate) { HigLazyReorder<T>(list, scope, haptic, edge, animate) }
     state.move = onMove
+    state.settleSpec = settleSpec
     remember(state, items) {
         state.items.clear()
         state.items.addAll(items)

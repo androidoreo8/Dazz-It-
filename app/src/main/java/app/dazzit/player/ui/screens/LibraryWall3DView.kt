@@ -229,7 +229,7 @@ fun Wall3DLibraryStage(
             if (switchingTile) {
                 pickupAnim.snapTo(0.08f)
             }
-            if (latestMotion.enabled) {
+            if (latestMotion.enabled && !deepPerf) {
                 pickupAnim.animateTo(
                     targetValue = 1f,
                     animationSpec = latestMotion.springSpec(
@@ -241,7 +241,7 @@ fun Wall3DLibraryStage(
                 pickupAnim.snapTo(1f)
             }
         } else if (activeOverlayIdx != null) {
-            if (latestMotion.enabled) {
+            if (latestMotion.enabled && !deepPerf) {
                 pickupAnim.animateTo(
                     targetValue = 0f,
                     animationSpec = latestMotion.springSpec(

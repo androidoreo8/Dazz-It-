@@ -143,7 +143,7 @@ fun HigPopoverMenu(
     Popup(
         popupPositionProvider = positionProvider,
         onDismissRequest = onDismissRequest,
-        properties = PopupProperties(focusable = true),
+        properties = PopupProperties(focusable = expanded),
     ) {
         val menuScroll = rememberScrollState()
         val keys = app.dazzit.player.dap.BindDapWindow(onDismissRequest, popup = true)
