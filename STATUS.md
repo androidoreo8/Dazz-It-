@@ -1,5 +1,11 @@
 # Status
 
+## next/152 — integration review
+
+Fixed old audio surviving a seek or quick skip, short output writes, replay after a late decoder error, and pause or seek during the Rust player's final drain. Library and backup writes now swap complete files only. Startup cleanup skips recent cover and lyric writes. Download fixes cover cancellation, metered network changes, model replacement and stale vocal renders. The screen filter preserves playback duration changes.
+
+40 isolated JVM checks passed with network access stubbed, including two temporary checks against the cached official archives: both ARM engine ranges unpacked and matched their hashes, and Kuromoji read Japanese text from the extracted dictionary. No Gradle, Cargo, emulator or hardware run. CI still needs to check the complete builds and R8 register count. On-device checks remain for audio transitions, wheel focus, live screens, network changes and native ONNX startup.
+
 ## v1.0.17-nightly.1 (151) — in testing
 
 Surfans F20 Pro+ navigation is ready for CI and player checks. Enable F20 navigation in DAP controls or offer Dazz It! as Home. The exact old F20 preset upgrades automatically. Per-button choices override the mode. Hold Play to switch between Navigation and Media, or hold Center for the quick menu. Navigation uses the wheel and Center to browse and select. Reverse goes back and Forward opens Apps. On a slider, press Center to adjust and Center or Reverse to finish. In a cover collection or the action dock, Reverse skips the remaining items. On a top page, Reverse jumps to the tab bar. The wheel can also move the seek bar. Text fields open the keyboard only when Center is pressed. Media uses the wheel for volume and Reverse and Forward for tracks. Apps and the quick menu use navigation in either mode.
