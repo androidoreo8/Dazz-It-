@@ -139,7 +139,7 @@ jobs:
               abi = os.environ["DAZZIT_ABI"]
               libs = {p for p in apk.namelist() if p.startswith("lib/") and p.endswith(".so")}
               assert apk.testzip() is None
-              assert len([n for n in apk.namelist() if n.startswith("com/atilika/kuromoji/ipadic/") and n.endswith(".bin")]) == 8
+              assert len([n for n in apk.namelist() if n.startswith("com/atilika/kuromoji/ipadic/") and n.endswith(".bin")]) == 0
               assert {p.split("/")[1] for p in libs} == {abi}
               for library in ("libdazzit_core.so", "libjnidispatch.so"):
                   header = apk.read(f"lib/{abi}/{library}")[:20]

@@ -39,6 +39,10 @@ Rust: the shared rate converter for blends is now a windowed sinc filter. A revi
 
 Open-source notices: added `app/src/main/assets/licenses/third-party.txt` (components plus full licence texts; `licenses/opus.txt` kept) and root `THIRD_PARTY_NOTICES.md`. Settings → Security & Privacy → About now has Open-source licences (also in settings search) opening a new `LicencesSheet` that loads the text off the main thread and shows it paragraph by paragraph. Non-permissive items: NewPipeExtractor (GPL-3.0-or-later), uniffi and symphonia (MPL-2.0), JNA (Apache-2.0 chosen from dual licence), and proprietary Google Play Services, Google ID, ML Kit and Discord SDK. To check: AIME Target 2026 (`aime-2026.txt`) has no published licence. Not compiled here; checked by reading the code.
 
+## Smaller APK: Japanese dictionary download
+
+The Kuromoji dictionary (13.3 MB of the APK) is no longer packaged. It downloads once from Maven Central, pinned by SHA-256, on unmetered Wi-Fi or from the Download button in the lyrics options; Local mode blocks it. Until then kana-only lines romanize by rule and Kanji lines stay as written. The tokenizer is released after 90 seconds idle. Not built or run yet: check APK size, the download, and Japanese romanization in the compact build.
+
 ## v1.0.16-nightly.9 (150) — published prerelease
 
 Published 29 Dec 2026. The tag run (52334807833) passed Rust checks, Android tests and both APK builds. The attached ARMv8 APK matched GitHub's SHA-256, installed on the Android 17 emulator and cold-started to Settings with no crash. ARMv7 startup and hardware playback were not tested.

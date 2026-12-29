@@ -101,6 +101,8 @@ android {
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/DEPENDENCIES"
             excludes += "**/*.proto"
+            // Fetched on first need by JapaneseDictionary. Unit tests still read them from the jar.
+            excludes += "com/atilika/kuromoji/ipadic/*.bin"
         }
     }
 
