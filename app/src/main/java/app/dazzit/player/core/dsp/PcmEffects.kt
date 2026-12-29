@@ -60,6 +60,7 @@ internal class PcmEffects {
         tuning: Tuning432Settings,
     ): Boolean {
         val changed = sampleRate != rate || channelCount != channels
+        if (changed) env = 0f
         rate = sampleRate
         channels = channelCount
         if (changed || peq !== preset) {
@@ -104,6 +105,17 @@ internal class PcmEffects {
     /** Sound from before a jump must not ring on after it. */
     fun afterSeek() {
         convolver?.reset()
+        pitch?.reset()
+        env = 0f
+        // Rebuild the small stateful filters on the next update, even at the same rate.
+        eq = null
+        preset = null
+        tube = null
+        tubeSettings = null
+        dac = null
+        dacSettings = null
+        crossfeed = null
+        crossfeedLevel = CrossfeedLevel.OFF
     }
 
     /** What the correction still holds when a song ends, already processed. Null when there is nothing. */

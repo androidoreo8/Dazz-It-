@@ -147,6 +147,22 @@ class PlaybackBlocksTest {
     }
 
     @Test
+    fun seekDiscardsFilterHistoryAndDelayedAudio() {
+        for (channels in 1..2) {
+            val chain = PcmEffects()
+            fun process(block: FloatArray) {
+                chain.update(rate, channels, preset, TubeAmpSettings(), R2rDacSettings(), Tuning432Settings(enabled = true))
+                chain.process(block)
+            }
+            process(noise(8_192 * channels))
+            chain.afterSeek()
+            val silence = FloatArray(4_096 * channels)
+            process(silence)
+            assertTrue(silence.all { it == 0f })
+        }
+    }
+
+    @Test
     fun gainGlideMatchesTheOldLoopInAnyBlockSize() {
         val source = noise(12_000)
         for ((from, target) in listOf(0.05f to 1f, 1f to 0.2f, 0.68f to 0.68f)) {

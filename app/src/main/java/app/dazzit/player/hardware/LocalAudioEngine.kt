@@ -1462,18 +1462,19 @@ class LocalAudioEngine(
                     decoderTiming.reset()
                     mc.flush()
                     effects.afterSeek()
+                    // The codec flush doesn't discard samples already queued in AudioTrack.
+                    track?.let { out ->
+                        out.pause()
+                        out.flush()
+                        trackFrames = 0L
+                        if (mixHold == null) out.play()
+                    }
                     mixHold?.let { held ->
                         // A jump is the moment to go back to the song's own rate.
                         mixHold = null
                         held.close()
                         activeBitPerfectReported = null
-                        track?.let { out ->
-                            runCatching {
-                                out.pause()
-                                out.flush()
-                            }
-                            out.release()
-                        }
+                        track?.release()
                         track = null
                     }
                     if (!usbRoute.seek(activeSourceFormat)) {
@@ -2366,6 +2367,11 @@ class LocalAudioEngine(
                     reader.seekToMs(seekTo)
                     filter?.reset()
                     effects.afterSeek()
+                    track?.let { out ->
+                        out.pause()
+                        out.flush()
+                        out.play()
+                    }
                     dopOddMarker = false
                     lastPosReport = -1L
                 }
