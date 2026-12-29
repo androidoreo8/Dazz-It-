@@ -714,7 +714,7 @@ fun ExploreSearchScreen(
                                                     StitchTrackArtwork(
                                                         uri = leadTrack.uri,
                                                         contentDescription = topArtist,
-                                                        maxDimPx = 0,
+                                                        maxDimPx = 336,
                                                         modifier = Modifier.fillMaxSize(),
                                                     )
                                                 }
@@ -865,7 +865,7 @@ fun ExploreSearchScreen(
                                         StitchTrackArtwork(
                                             uri = track.uri,
                                             contentDescription = track.title,
-                                            maxDimPx = 0,
+                                            maxDimPx = 336,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }

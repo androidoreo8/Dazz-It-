@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.compose.ui.graphics.Color
 import app.dazzit.player.data.PerformanceTelemetry
+import app.dazzit.player.data.StorageCleanup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -439,19 +440,19 @@ object ArtworkLoader {
     private val writes = java.util.concurrent.atomic.AtomicInteger()
     private fun trimSpatialCache(directory: File?) {
         if (writes.getAndIncrement() % 128 != 0) return
-        val files = directory?.listFiles { file ->
+        trimDiskCovers(directory?.listFiles().orEmpty().filter { it.name.endsWith(".jpg") })
+    }
+
+    /** Shared list sizes and every other size have their own limit, so full-size covers can't push out the small ones. */
+    internal fun trimDiskCovers(covers: List<File>, sharedLimit: Long = 96L shl 20, otherLimit: Long = 200L shl 20) {
+        val (shared, other) = covers.partition { file ->
             when (file.name.substringAfterLast('_')) {
                 "96.jpg", "144.jpg", "224.jpg", "336.jpg", "480.jpg", "720.jpg" -> true
                 else -> false
             }
-        } ?: return
-        var bytes = files.sumOf { it.length() }
-        if (bytes <= 96L * 1024 * 1024) return
-        for (file in files.sortedBy { it.lastModified() }) {
-            val length = file.length()
-            if (file.delete()) bytes -= length
-            if (bytes <= 80L * 1024 * 1024) break
         }
+        StorageCleanup.trimOldest(shared, sharedLimit, sharedLimit / 6 * 5)
+        StorageCleanup.trimOldest(other, otherLimit)
     }
 
     private fun uriHashPrefix(uri: Uri): String {

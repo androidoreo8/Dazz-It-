@@ -2200,6 +2200,7 @@ fun QueueSheet(
                 StitchTrackArtwork(
                     uri = active.uri,
                     contentDescription = "${active.title} artwork",
+                    maxDimPx = 336,
                     modifier = Modifier
                         .size(42.dp)
                         .clip(RoundedCornerShape(6.dp)),
@@ -2392,6 +2393,7 @@ fun QueueSheet(
                         StitchTrackArtwork(
                             uri = track.uri,
                             contentDescription = "${track.title} artwork",
+                            maxDimPx = 336,
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(6.dp)),
@@ -2511,6 +2513,7 @@ fun PlayerMoreActionsSheet(
             StitchTrackArtwork(
                 uri = track?.uri,
                 contentDescription = track?.title,
+                maxDimPx = 336,
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(8.dp)),

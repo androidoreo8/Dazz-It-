@@ -1085,7 +1085,7 @@ internal fun MusicHomeFeedList(
                                     StitchTrackArtwork(
                                         uri = track.uri,
                                         contentDescription = track.title,
-                                        maxDimPx = 0,
+                                        maxDimPx = 480,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     if (index == 0) {
@@ -1261,7 +1261,7 @@ internal fun MusicHomeFeedList(
                         StitchTrackArtwork(
                             uri = song.uri,
                             contentDescription = song.title,
-                            maxDimPx = 0,
+                            maxDimPx = 336,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }

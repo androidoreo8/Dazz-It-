@@ -387,7 +387,7 @@ fun RadioStationScreen(
                                     StitchTrackArtwork(
                                         uri = track.uri,
                                         contentDescription = track.title,
-                                        maxDimPx = 0,
+                                        maxDimPx = 336,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
