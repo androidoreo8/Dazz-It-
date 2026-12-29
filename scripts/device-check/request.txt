@@ -1,2 +1,2 @@
-52441415062
-lyrics,settings,restart,players
+52444870884
+tabs,keys,settings,lyrics,restart,players
