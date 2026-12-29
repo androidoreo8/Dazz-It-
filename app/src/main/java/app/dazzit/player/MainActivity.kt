@@ -2210,9 +2210,7 @@ class MainActivity : ComponentActivity() {
                     if (showPreDazzSheet) {
                         app.dazzit.player.ui.components.PreDazzSheet(
                             localTracks = uiState.queue,
-                            activeOutputDeviceName = uiState.activeOutputDeviceName,
-                            activeOutputDeviceType = uiState.activeOutputDeviceType,
-                            usbDacName = uiState.usbDacName,
+                            readMain = vm::preDazzMain,
                             onPlayNext = vm::playNext,
                             onAddToQueue = vm::enqueueTrack,
                             onDismiss = { showPreDazzSheet = false },

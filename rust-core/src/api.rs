@@ -874,18 +874,45 @@ mod tests {
             ("unknown", "aaudio", 8, "unknown"),
             ("aaudio", "unknown", 8, "unknown"),
         ] {
-            let result = engine.load(String::new(), main.into(), 7, 1, 2, cue.into(), id, 1, 2);
+            let result = engine.load(
+                String::new(),
+                main.into(),
+                7,
+                1,
+                2,
+                cue.into(),
+                id,
+                1,
+                2,
+                vec![],
+            );
             assert!(matches!(result, Err(PlayerError::Output { msg }) if msg.contains(reason)));
         }
         let kind = "aaudio";
-        let result = engine.load(String::new(), kind.into(), 7, 0, 0, kind.into(), 8, 0, 0);
+        let result = engine.load(
+            String::new(),
+            kind.into(),
+            7,
+            0,
+            0,
+            kind.into(),
+            8,
+            0,
+            0,
+            vec![],
+        );
         assert!(matches!(result, Err(PlayerError::Decode { .. })));
     }
 
     #[test]
     fn cue_preview_status_and_load_share_route_names() {
         let engine = RustCuePreviewEngine {
-            inner: CuePreviewEngine::new(Arc::new(|_, _| {
+            inner: CuePreviewEngine::new(Arc::new(|route, cfg, descriptors| {
+                if matches!(route, CueRouteTarget::Aaudio { .. }) {
+                    assert_eq!(descriptors, None);
+                    return Ok(Box::new(crate::output::MockAudioSink::new(cfg)));
+                }
+                assert_eq!(descriptors, Some([1, 2, 3].as_slice()));
                 Err(PlayerError::UsbHardware {
                     msg: "DAC disconnected".into(),
                 })
@@ -909,16 +936,36 @@ mod tests {
             ("direct_usb", "direct_usb", "DualDirectUsb"),
         ] {
             let combo = engine
-                .load(path.into(), main.into(), 7, 1, 2, cue.into(), 8, 1, 3)
+                .load(
+                    path.into(),
+                    main.into(),
+                    7,
+                    1,
+                    2,
+                    cue.into(),
+                    8,
+                    1,
+                    3,
+                    if cue == "direct_usb" {
+                        vec![1, 2, 3]
+                    } else {
+                        vec![]
+                    },
+                )
                 .unwrap();
             assert_eq!(combo, expected);
             assert_eq!(status()["route_combo"], expected);
+            if cue == "direct_usb" {
+                assert!(matches!(
+                    engine.play(),
+                    Err(PlayerError::UsbHardware { .. })
+                ));
+                assert!(status()["last_error"].is_string());
+            } else {
+                engine.play().unwrap();
+                assert_eq!(status()["state"], "Playing");
+            }
         }
-        assert!(matches!(
-            engine.play(),
-            Err(PlayerError::UsbHardware { .. })
-        ));
-        assert!(status()["last_error"].is_string());
     }
 
     struct Recorder(Arc<StdMutex<Vec<OutputStatus>>>);
@@ -2461,12 +2508,25 @@ impl RustCuePreviewEngine {
         cue_device_id: i32,
         cue_usb_bus: u8,
         cue_usb_addr: u8,
+        cue_usb_descriptors: Vec<u8>,
     ) -> Result<String, PlayerError> {
-        let main = cue_route_target(&main_kind, main_device_id, main_usb_bus, main_usb_addr)?;
-        let cue = cue_route_target(&cue_kind, cue_device_id, cue_usb_bus, cue_usb_addr)?;
+        // Even an unknown route kind must silence the previous preview.
+        let main = cue_route_target(&main_kind, main_device_id, main_usb_bus, main_usb_addr)
+            .inspect_err(|_| self.inner.stop())?;
+        let cue = cue_route_target(&cue_kind, cue_device_id, cue_usb_bus, cue_usb_addr)
+            .inspect_err(|_| self.inner.stop())?;
         let combo = self
             .inner
-            .load(path, main, cue)
+            .load_with_usb_descriptors(
+                path,
+                main,
+                cue,
+                if cue_usb_descriptors.is_empty() {
+                    None
+                } else {
+                    Some(cue_usb_descriptors)
+                },
+            )
             .map_err(|e| self.player_error(e))?;
         Ok(cue_combo_name(combo).into())
     }

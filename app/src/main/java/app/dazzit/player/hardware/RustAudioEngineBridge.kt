@@ -81,6 +81,7 @@ internal object RustAudioEngineBridge {
         sourceCodec: LocalCodec,
         startPositionMs: Long,
         weakDevice: Boolean,
+        onRoute: (Int?) -> Unit,
         deviceId: Int? = null,
         peqPreset: PeqPreset? = null,
         crossfeedLevel: Int = 0,
@@ -136,6 +137,7 @@ internal object RustAudioEngineBridge {
             val initialGain = volumeProvider()
             runCatching { engine.setVolumeLinear(initialGain) }
             engine.play()
+            onRoute(engine.grantedOutputFacts()?.deviceId)
             // Tier C managed output: NEVER report bit-perfect.
             onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
             runPollLoop(
@@ -154,6 +156,7 @@ internal object RustAudioEngineBridge {
         } catch (_: Exception) {
             return false
         } finally {
+            onRoute(null)
             runCatching { engine.stop() }
             runCatching { engine.close() }
         }

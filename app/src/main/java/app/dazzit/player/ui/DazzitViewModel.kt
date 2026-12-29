@@ -176,6 +176,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val audioProbe = AudioProbe(audioManager)
     private val localEngine = LocalAudioEngine(application, audioManager)
+    @Volatile private var directMain: java.lang.ref.WeakReference<UsbDirectPcmSink>? = null
+
+    // Only live sinks establish Main. Attached devices and preferred outputs are guesses.
+    fun preDazzMain(): PreDazzMain {
+        val usb = directMain?.get()?.takeIf { it.isNativeTransportActive }
+        if (usb != null) return PreDazzMain(usbPath = usb.deviceName)
+        val id = localEngine.nativeRouteId ?: app.dazzit.player.hardware.DapDirectOutput.routedDevice()?.id
+        return PreDazzMain(androidId = id)
+    }
     private val smartDjVoice = SmartDjVoice(application)
     internal val cast: app.dazzit.player.stream.cast.CastController by lazy {
         app.dazzit.player.stream.cast.CastController(getApplication<Application>(), viewModelScope, castHost())
@@ -2688,6 +2697,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         ) {
                             is UsbDirectPcmSink.OpenResult.Ready -> {
                                 val sink = opened.sink
+                                directMain = java.lang.ref.WeakReference(sink)
                                 val directFacts = OutputFacts(
                                     deviceId = sink.deviceId,
                                     deviceType = OutputDeviceType.USB_DAC,

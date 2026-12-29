@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use crate::api::PlayerError;
 use crate::decode::{DecodeSession, DecodedFormat};
-use crate::output::{open_best_output, AudioOutputConfig, AudioOutputSink, GrantedOutputFacts};
+use crate::output::{
+    open_best_output, AudioOutputConfig, AudioOutputSink, DirectUsbAudioSink, GrantedOutputFacts,
+};
 
 const CUE_BLOCK_FRAMES: usize = 1_024;
 const CUE_RING_BUFFER_MS: u32 = 400;
@@ -192,7 +194,11 @@ pub struct CuePreviewStatus {
 /// Injectable sink factory so Android `AAudio` (with `device_id`) and `DirectUsb`
 /// backends can plug into [`CuePreviewEngine`] while host tests use `MockAudioSink`.
 pub type CueSinkFactory = Arc<
-    dyn Fn(&CueRouteTarget, AudioOutputConfig) -> Result<Box<dyn AudioOutputSink>, PlayerError>
+    dyn Fn(
+            &CueRouteTarget,
+            AudioOutputConfig,
+            Option<&[u8]>,
+        ) -> Result<Box<dyn AudioOutputSink>, PlayerError>
         + Send
         + Sync,
 >;
@@ -215,6 +221,7 @@ pub fn build_cue_output_config(
 }
 
 struct LoadedTrack {
+    cue_usb_descriptors: Option<Vec<u8>>,
     session: DecodeSession,
     format: DecodedFormat,
     duration_ms: u64,
@@ -362,8 +369,11 @@ impl ProducerContext {
             }
 
             if self.sink.is_disconnected() {
+                let error = self.sink.stop().err();
                 let mut mb = lock_unpoison(&self.shared.mailbox);
-                mb.last_error = Some("cue output device disconnected".into());
+                if !self.decoder_eof || error.is_some() {
+                    mb.last_error = Some("cue output device disconnected".into());
+                }
                 mb.running = false;
                 mb.paused = true;
                 mb.state = CuePlaybackState::Stopped;
@@ -529,19 +539,19 @@ impl CuePreviewEngine {
 
     /// Creates a cue preview engine backed by [`crate::output::MockAudioSink`] for host testing.
     pub fn new_mock() -> Self {
-        Self::new(Arc::new(|_route, cfg| {
+        Self::new(Arc::new(|_route, cfg, _| {
             Ok(Box::new(crate::output::MockAudioSink::new(cfg)))
         }))
     }
 
-    /// Default platform factory: opens AAudio via [`open_best_output`] and rejects
-    /// unwired `DirectUsb` routes with a structured error.
+    /// Open the requested backend only. Falling back could leak cue audio to Main.
     pub fn default_sink_factory() -> CueSinkFactory {
-        Arc::new(|route, cfg| match route {
+        Arc::new(|route, cfg, descriptors| match route {
             CueRouteTarget::Aaudio { .. } => open_best_output(cfg),
-            CueRouteTarget::DirectUsb { bus, address, .. } => Err(PlayerError::UsbHardware {
-                msg: format!("DirectUSB cue sink not configured for bus={bus} address={address}"),
-            }),
+            CueRouteTarget::DirectUsb { usb_fd, .. } => {
+                let sink = DirectUsbAudioSink::open(*usb_fd, descriptors.unwrap_or_default(), cfg)?;
+                Ok(Box::new(sink))
+            }
         })
     }
 
@@ -553,20 +563,19 @@ impl CuePreviewEngine {
         main_route: CueRouteTarget,
         cue_route: CueRouteTarget,
     ) -> Result<CueRouteCombo, CuePreviewError> {
-        // Stop any active cue playback first so a failed track or route switch
-        // never leaves previous cue audio running invisibly.
-        self.stop_worker();
-        {
-            let mut mb = lock_unpoison(&self.shared.mailbox);
-            mb.pending_track = None;
-            mb.state = CuePlaybackState::Stopped;
-            mb.running = false;
-            mb.paused = true;
-            mb.granted_facts = None;
-        }
-        self.shared.position_ms.store(0, Ordering::Release);
-        self.shared.is_eof.store(false, Ordering::Release);
-        self.shared.underruns.store(0, Ordering::Release);
+        self.load_with_usb_descriptors(path, main_route, cue_route, None)
+    }
+
+    /// Stages descriptors with their track so retries use the same claimed DAC.
+    pub fn load_with_usb_descriptors(
+        &self,
+        path: impl AsRef<Path>,
+        main_route: CueRouteTarget,
+        cue_route: CueRouteTarget,
+        cue_usb_descriptors: Option<Vec<u8>>,
+    ) -> Result<CueRouteCombo, CuePreviewError> {
+        // Silence the previous cue even if the replacement fails validation or decode.
+        self.stop();
 
         let combo = match validate_cue_routes(&main_route, &cue_route) {
             Ok(c) => c,
@@ -589,6 +598,7 @@ impl CuePreviewEngine {
 
         let mut mb = lock_unpoison(&self.shared.mailbox);
         mb.pending_track = Some(LoadedTrack {
+            cue_usb_descriptors,
             session,
             format,
             duration_ms,
@@ -629,7 +639,7 @@ impl CuePreviewEngine {
         // Clean up any exited worker handle before spawning a new one.
         self.join_worker_only();
 
-        let (track, main_route, cue_route, initial_pos_ms) = {
+        let (track, cue_route, initial_pos_ms) = {
             let mut mb = lock_unpoison(&self.shared.mailbox);
             let Some(track) = mb.pending_track.take() else {
                 return Err(CuePreviewError::NotLoaded);
@@ -639,31 +649,34 @@ impl CuePreviewEngine {
                 return Err(CuePreviewError::NotLoaded);
             };
             let pos = self.shared.position_ms.load(Ordering::Acquire);
-            (track, mb.main_route, cue_route, pos)
+            (track, cue_route, pos)
         };
 
         let cfg = build_cue_output_config(track.format, &cue_route);
-        let mut sink = match (self.sink_factory)(&cue_route, cfg) {
-            Ok(s) => s,
-            Err(e) => {
-                let msg = e.to_string();
-                let mut mb = lock_unpoison(&self.shared.mailbox);
-                mb.pending_track = Some(track);
-                mb.state = CuePlaybackState::Stopped;
-                mb.running = false;
-                mb.paused = true;
-                mb.granted_facts = None;
-                mb.last_error = Some(msg.clone());
-                return Err(CuePreviewError::OutputOpenFailed { msg });
-            }
-        };
+        let mut sink =
+            match (self.sink_factory)(&cue_route, cfg, track.cue_usb_descriptors.as_deref()) {
+                Ok(s) => s,
+                Err(e) => {
+                    let msg = e.to_string();
+                    let mut mb = lock_unpoison(&self.shared.mailbox);
+                    mb.pending_track = Some(track);
+                    mb.state = CuePlaybackState::Stopped;
+                    mb.running = false;
+                    mb.paused = true;
+                    mb.granted_facts = None;
+                    mb.last_error = Some(msg.clone());
+                    return Err(CuePreviewError::OutputOpenFailed { msg });
+                }
+            };
 
         let facts = sink.granted_facts();
-        if let Some(CueRouteTarget::Aaudio { device_id: main_id }) = main_route {
-            if main_id > 0 && facts.device_id == main_id {
+        // Only the selected Android port has passed the physical route checks.
+        // A fallback to any other port (including an unknown ID) is unsafe.
+        if let CueRouteTarget::Aaudio { device_id } = cue_route {
+            if device_id > 0 && facts.device_id != device_id {
                 let _ = sink.stop();
                 let msg = format!(
-                    "platform routed cue stream to main output device ({main_id}); blocked to prevent cue leak"
+                    "platform granted device {} instead of {device_id}, blocked to prevent cue leak", facts.device_id
                 );
                 let mut mb = lock_unpoison(&self.shared.mailbox);
                 mb.pending_track = Some(track);
@@ -984,7 +997,7 @@ mod tests {
         let captured_ring: Arc<Mutex<Option<Arc<AudioRing>>>> = Arc::new(Mutex::new(None));
         let ring_slot = Arc::clone(&captured_ring);
 
-        let factory: CueSinkFactory = Arc::new(move |_route, cfg| {
+        let factory: CueSinkFactory = Arc::new(move |_route, cfg, _| {
             let sink = MockAudioSink::new(cfg);
             *lock_unpoison(&ring_slot) = Some(sink.ring());
             Ok(Box::new(sink))
@@ -1067,9 +1080,78 @@ mod tests {
     }
 
     #[test]
+    fn default_usb_factory_rejects_missing_connection_facts() {
+        let wav = TempWav::new("usb_validation", 48_000, 2, 1024, 440.0);
+        let engine = CuePreviewEngine::new(CuePreviewEngine::default_sink_factory());
+        let main = CueRouteTarget::Aaudio { device_id: 7 };
+        for (usb_fd, descriptors, reason) in [
+            (-1, Some(vec![1]), "fd"),
+            (8, None, "descriptors"),
+            (8, Some(vec![]), "descriptors"),
+        ] {
+            let cue = CueRouteTarget::DirectUsb {
+                usb_fd,
+                bus: 1,
+                address: 3,
+            };
+            engine
+                .load_with_usb_descriptors(&wav.path, main, cue, descriptors)
+                .unwrap();
+            assert!(
+                matches!(engine.play(), Err(CuePreviewError::OutputOpenFailed { msg }) if msg.contains(reason))
+            );
+            assert_eq!(engine.status().state, CuePlaybackState::Stopped);
+            assert!(engine.status().granted_facts.is_none());
+        }
+    }
+
+    #[test]
+    fn usb_factory_receives_track_descriptors_and_replacement_stops_before_validation() {
+        let wav = TempWav::new("usb_dispatch", 48_000, 2, 1024, 440.0);
+        let cue = CueRouteTarget::DirectUsb {
+            usb_fd: 7,
+            bus: 1,
+            address: 3,
+        };
+        let ring_slot = Arc::new(Mutex::new(None));
+        let capture = Arc::clone(&ring_slot);
+        let engine = CuePreviewEngine::new(Arc::new(move |route, mut cfg, descriptors| {
+            assert_eq!(*route, cue);
+            assert_eq!(descriptors, Some([4, 5, 6].as_slice()));
+            assert_eq!((cfg.sample_rate, cfg.channels), (48_000, 2));
+            cfg.device_id = Some(7); // USB fd can equal an unrelated Android device ID.
+            let sink = MockAudioSink::new(cfg);
+            *lock_unpoison(&capture) = Some(sink.ring());
+            Ok(Box::new(sink))
+        }));
+        for main in [
+            CueRouteTarget::Aaudio { device_id: 7 },
+            CueRouteTarget::DirectUsb {
+                usb_fd: 8,
+                bus: 1,
+                address: 2,
+            },
+        ] {
+            engine
+                .load_with_usb_descriptors(&wav.path, main, cue, Some(vec![4, 5, 6]))
+                .unwrap();
+            engine.play().unwrap();
+            assert_eq!(engine.status().state, CuePlaybackState::Playing);
+            let ring = lock_unpoison(&ring_slot).take().unwrap();
+            assert!(!ring.is_paused());
+            let err = engine
+                .load_with_usb_descriptors(&wav.path, cue, cue, Some(vec![9]))
+                .unwrap_err();
+            assert!(matches!(err, CuePreviewError::SameDevice { .. }));
+            assert!(ring.is_paused());
+            assert_eq!(engine.play().unwrap_err(), CuePreviewError::NotLoaded);
+        }
+    }
+
+    #[test]
     fn graceful_open_failure_leaves_status_stopped_with_error() {
         let wav = TempWav::new("open_fail", 44_100, 2, 22_050, 220.0);
-        let failing_factory: CueSinkFactory = Arc::new(|_route, _cfg| {
+        let failing_factory: CueSinkFactory = Arc::new(|_route, _cfg, _| {
             Err(PlayerError::UsbHardware {
                 msg: "firmware blocks simultaneous output".into(),
             })
@@ -1111,7 +1193,7 @@ mod tests {
     #[test]
     fn play_rejects_when_platform_routes_back_to_main_aaudio_device() {
         let wav = TempWav::new("reroute_leak", 44_100, 2, 22_050, 220.0);
-        let hijacked_factory: CueSinkFactory = Arc::new(|_route, mut cfg| {
+        let hijacked_factory: CueSinkFactory = Arc::new(|_route, mut cfg, _| {
             cfg.device_id = Some(10);
             Ok(Box::new(crate::output::MockAudioSink::new(cfg)))
         });
@@ -1125,5 +1207,18 @@ mod tests {
         assert!(matches!(err, CuePreviewError::OutputOpenFailed { .. }));
         assert!(err.to_string().contains("blocked to prevent cue leak"));
         assert_eq!(engine.status().state, CuePlaybackState::Stopped);
+
+        // A Direct USB Main must not bypass the check for a rerouted Android cue.
+        let usb = CueRouteTarget::DirectUsb {
+            usb_fd: -1,
+            bus: 1,
+            address: 2,
+        };
+        engine.load(&wav.path, usb, cue_route).unwrap();
+        assert!(engine
+            .play()
+            .unwrap_err()
+            .to_string()
+            .contains("blocked to prevent cue leak"));
     }
 }

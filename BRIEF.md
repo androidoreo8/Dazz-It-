@@ -222,6 +222,6 @@ No "Bit-Perfect" claim ships without evidence.
 - **Network stream security:** plain TCP with pairing token, or TLS/Noise.
 - **YouTube module:** inside the main APK or an optional build.
 - **License:** Future versions are source-available under **PolyForm Noncommercial License 1.0.0** ([LICENSE](LICENSE)) with separate donation and commercial terms ([COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md)) — not OSI-approved open source. Pre-cutover releases (through `v1.0.17-nightly.3`) remain under MIT ([LICENSE-MIT-HISTORICAL](LICENSE-MIT-HISTORICAL)).
-- **Package name:** `app.dazzit.player` is a placeholder.
+- **Package name:** `app.dazzit.player` (finalized package ID).
 - **Poweramp preset compatibility:** collect real exported files from the owner and add them as test fixtures.
 - **Release signing and distribution** (GitHub Releases, F-Droid, Play): decide before P2 ends.

@@ -1064,6 +1064,7 @@ class RustCuePreviewEngine() : AutoCloseable {
         cueDeviceId: Int,
         cueUsbBus: UByte,
         cueUsbAddr: UByte,
+        cueUsbDescriptors: ByteArray,
     ): String = missingNativeCore()
 
     fun play(): Unit = missingNativeCore()

@@ -10,7 +10,7 @@ import time
 
 import uiautomator2 as u2
 
-APP = "com.aistudio.dazzit.kxmpzq"
+APP = "app.dazzit.player"
 PLAYERS = ["Default", "Dazzle", "Flow", "Cassette Tape", "Vinyl Turntable", "CD Player", "CD Tray", "Spectrum"]
 SCAN = "Scan All Storage"
 CRASH = re.compile(r"FATAL EXCEPTION|ANR in " + re.escape(APP) + r"|Fatal signal")

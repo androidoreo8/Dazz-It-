@@ -1,5 +1,6 @@
 package app.dazzit.player
 
+import app.dazzit.player.ui.PreDazzMain
 import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.ui.components.PreDazzRouteKind
 import app.dazzit.player.ui.components.PreDazzRouteOption
@@ -35,6 +36,7 @@ class PreDazzRouteLogicTest {
         usbBus = bus,
         usbAddr = addr,
         isUsbAudio = true,
+        usbDeviceName = id,
     )
 
     @Test
@@ -107,15 +109,70 @@ class PreDazzRouteLogicTest {
     }
 
     @Test
-    fun directUsbIsMainOnlyAndCueRequiresAnExplicitAndroidId() {
-        val dac = directUsb("desktop", bus = 1, addr = 2)
+    fun directUsbCueSelectableWithPermissionForAaudioMainAndDualDirectUsb() {
         val wired = aaudio("wired", 7).copy(outputType = OutputDeviceType.HEADSET)
-        val routes = listOf(wired, dac)
-        assertEquals(dac, resolveMainRoute(routes, "", OutputDeviceType.USB_DAC, dac.label))
-        assertTrue(canUsePreDazzCue(dac, wired, routes))
-        assertFalse(canUsePreDazzCue(wired, dac, routes))
-        assertFalse(canUsePreDazzCue(dac, wired.copy(deviceId = 0), routes))
+        val dac1 = directUsb("desktop", bus = 1, addr = 2).copy(label = "Desktop DAC")
+        val dac2 = directUsb("portable", bus = 1, addr = 3).copy(label = "Portable DAC")
+        val routes = listOf(wired, dac1, dac2)
+
+        assertEquals(dac1, resolveMainRoute(routes, PreDazzMain(usbPath = "desktop")))
+        assertTrue(canUsePreDazzCue(dac1, wired, routes))
+        assertTrue(canUsePreDazzCue(wired, dac1, routes))
+        assertTrue(canUsePreDazzCue(dac1, dac2, routes))
+        assertFalse(canUsePreDazzCue(dac1, dac1, routes))
+        assertFalse(canUsePreDazzCue(wired, dac1.copy(needsPermission = true), routes))
+        assertFalse(canUsePreDazzCue(dac1, dac2.copy(needsPermission = true), routes))
+        assertFalse(canUsePreDazzCue(wired, dac1.copy(usbBus = 0, usbAddr = 0), routes))
+        assertFalse(canUsePreDazzCue(dac1, wired.copy(deviceId = 0), routes))
         assertFalse(canUsePreDazzCue(wired, wired, routes))
+    }
+
+    @Test
+    fun crossStackAaudioMainBlocksSameOrAmbiguousDirectUsbCue() {
+        val dac1 = directUsb("desktop", bus = 1, addr = 2).copy(label = "ACME Studio-DAC 42")
+        val dac2 = directUsb("portable", bus = 1, addr = 3).copy(label = "Portable DAC")
+        val mainSameAsDac1 = aaudio("usb", 8).copy(
+            label = "studio DAC-42",
+            isUsbAudio = true,
+            outputType = OutputDeviceType.USB_DAC,
+        )
+        val mainGeneric = mainSameAsDac1.copy(label = "USB Audio (Android)")
+
+        // Single physical DAC attached: cross-stack Direct USB cue is blocked.
+        assertFalse(canUsePreDazzCue(mainSameAsDac1, dac1, listOf(mainSameAsDac1, dac1)))
+        assertFalse(canUsePreDazzCue(mainGeneric, dac1, listOf(mainGeneric, dac1)))
+
+        // Two physical DACs: matching DAC is blocked, distinct DAC is allowed.
+        val twoDacs = listOf(mainSameAsDac1, dac1, dac2)
+        assertFalse(canUsePreDazzCue(mainSameAsDac1, dac1, twoDacs))
+        assertTrue(canUsePreDazzCue(mainSameAsDac1, dac2, twoDacs))
+        assertFalse(canUsePreDazzCue(mainSameAsDac1, dac2.copy(needsPermission = true), twoDacs))
+
+        // Generic Android USB label cannot distinguish which of the two DACs is Main.
+        val ambiguous = listOf(mainGeneric, dac1, dac2)
+        assertFalse(canUsePreDazzCue(mainGeneric, dac1, ambiguous))
+        assertFalse(canUsePreDazzCue(mainGeneric, dac2, ambiguous))
+    }
+
+    @Test
+    fun allFourActiveCombosPassEligibilityAndClassify() {
+        val wired = aaudio("wired", 7).copy(outputType = OutputDeviceType.HEADSET)
+        val bt = aaudio("bt", 8).copy(outputType = OutputDeviceType.BLUETOOTH)
+        val dac1 = directUsb("dac1", bus = 1, addr = 2).copy(label = "DAC One")
+        val dac2 = directUsb("dac2", bus = 1, addr = 3).copy(label = "DAC Two")
+        val routes = listOf(wired, bt, dac1, dac2)
+
+        assertTrue(canUsePreDazzCue(dac1, wired, routes))
+        assertEquals("DirectUsbMainAndAaudioCue", classifyPreDazzCombo(dac1, wired))
+
+        assertTrue(canUsePreDazzCue(wired, dac1, routes))
+        assertEquals("AaudioMainAndDirectUsbCue", classifyPreDazzCombo(wired, dac1))
+
+        assertTrue(canUsePreDazzCue(wired, bt, routes))
+        assertEquals("DualAaudio", classifyPreDazzCombo(wired, bt))
+
+        assertTrue(canUsePreDazzCue(dac1, dac2, routes))
+        assertEquals("DualDirectUsb", classifyPreDazzCombo(dac1, dac2))
     }
 
     @Test
@@ -124,37 +181,36 @@ class PreDazzRouteLogicTest {
         val bluetooth = aaudio("bt", 8).copy(outputType = OutputDeviceType.BLUETOOTH)
         val dac = directUsb("desktop")
         val routes = listOf(wired, dac, bluetooth)
-        val main = resolveMainRoute(routes, "", OutputDeviceType.BLUETOOTH, dac.label)
+        val main = resolveMainRoute(routes, PreDazzMain(androidId = 8))
         assertEquals(bluetooth, main)
         assertFalse(canUsePreDazzCue(main, bluetooth, routes))
         assertTrue(canUsePreDazzCue(main, wired, routes))
     }
 
     @Test
-    fun ambiguousMainBlocksAllCandidatesUntilNameResolvesIt() {
-        val a = aaudio("a", 7).copy(outputType = OutputDeviceType.BLUETOOTH, subtitle = "Studio · Android Audio")
-        val b = aaudio("b", 8).copy(outputType = OutputDeviceType.BLUETOOTH, subtitle = "Travel · Android Audio")
-        val wired = aaudio("wired", 9).copy(outputType = OutputDeviceType.HEADSET)
-        val routes = listOf(wired, a, b)
-        val main = resolveMainRoute(routes, "", OutputDeviceType.BLUETOOTH, null)
-        assertTrue(main.deviceId <= 0)
-        assertFalse(canUsePreDazzCue(main, a, routes))
-        assertFalse(canUsePreDazzCue(main, b, routes))
-        assertTrue(canUsePreDazzCue(main, wired, routes))
-        assertEquals(b, resolveMainRoute(routes, "TRAVEL", OutputDeviceType.BLUETOOTH, null))
-        assertTrue(resolveMainRoute(routes, wired.label, OutputDeviceType.SPEAKER, null).deviceId <= 0)
+    fun unknownOrDisconnectedMainBlocksCue() {
+        val a = aaudio("a", 7).copy(outputType = OutputDeviceType.BLUETOOTH)
+        val b = directUsb("b", bus = 1, addr = 3)
+        val routes = listOf(a, b)
+        for (live in listOf(PreDazzMain(), PreDazzMain(androidId = 9), PreDazzMain(usbPath = "gone"))) {
+            val main = resolveMainRoute(routes, live)
+            assertFalse(canUsePreDazzCue(main, a, routes))
+            assertFalse(canUsePreDazzCue(main, b, routes))
+        }
     }
 
     @Test
-    fun ambiguousUsbMainNeverGuessesFirstDac() {
+    fun liveBackendAndPortDistinguishIdenticalDacs() {
         val a = directUsb("a", bus = 1, addr = 2)
-        val b = directUsb("b", bus = 1, addr = 3)
-        val android = aaudio("usb", 8).copy(isUsbAudio = true, outputType = OutputDeviceType.USB_DAC)
+        val b = directUsb("b", bus = 1, addr = 3).copy(label = a.label)
+        val android = aaudio("usb", 8).copy(label = a.label, isUsbAudio = true, outputType = OutputDeviceType.USB_DAC)
         val routes = listOf(a, b, android)
-        val main = resolveMainRoute(routes, "", OutputDeviceType.USB_DAC, null)
-        assertEquals(0, main.usbAddr)
+        assertEquals(android, resolveMainRoute(routes, PreDazzMain(androidId = 8)))
+        assertFalse(canUsePreDazzCue(android, b, routes))
+        val main = resolveMainRoute(routes, PreDazzMain(usbPath = "b"))
+        assertEquals(b, main)
         assertFalse(canUsePreDazzCue(main, android, routes))
-        assertEquals(b, resolveMainRoute(routes, b.label, OutputDeviceType.USB_DAC, null))
+        assertTrue(canUsePreDazzCue(main, a, routes))
     }
 
     @Test

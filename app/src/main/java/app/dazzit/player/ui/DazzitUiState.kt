@@ -280,3 +280,6 @@ data class TrackTransitionEvent(
     val direction: Int = 1,
     val reason: TrackTransitionReason = TrackTransitionReason.MANUAL_SKIP,
 )
+
+/** A live USB connection path or an Android audio port ID, never a guessed route. */
+data class PreDazzMain(val usbPath: String? = null, val androidId: Int? = null)

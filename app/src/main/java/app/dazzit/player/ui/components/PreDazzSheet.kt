@@ -1,7 +1,14 @@
 package app.dazzit.player.ui.components
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbDeviceConnection
+import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -9,6 +16,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -75,6 +83,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.core.OutputDeviceType
+import app.dazzit.player.ui.PreDazzMain
+import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.canPlayOffline
 import app.dazzit.player.ui.hig.ContinuousRoundedShape
@@ -114,6 +124,8 @@ data class PreDazzRouteOption(
     val usbAddr: Int = 0,
     val isUsbAudio: Boolean = false,
     val outputType: OutputDeviceType = if (isUsbAudio) OutputDeviceType.USB_DAC else OutputDeviceType.OTHER,
+    val needsPermission: Boolean = false,
+    val usbDeviceName: String? = null,
 )
 
 data class PreDazzStatusSnapshot(
@@ -315,6 +327,8 @@ private fun enumeratePreDazzRoutes(context: Context): List<PreDazzRouteOption> {
             usbBus = bus,
             usbAddr = addr,
             isUsbAudio = true,
+            needsPermission = !hasPermission,
+            usbDeviceName = device.deviceName,
         )
     }
 
@@ -323,39 +337,41 @@ private fun enumeratePreDazzRoutes(context: Context): List<PreDazzRouteOption> {
 
 internal fun resolveMainRoute(
     routes: List<PreDazzRouteOption>,
-    activeOutputDeviceName: String,
-    activeOutputDeviceType: OutputDeviceType,
-    usbDacName: String?,
-): PreDazzRouteOption {
-    // usbDacName also reports attached DACs while another output is active.
-    val usb = activeOutputDeviceType == OutputDeviceType.USB_DAC
-    val candidates = routes.filter { it.outputType == activeOutputDeviceType }
-    val direct = candidates.filter { it.kind == PreDazzRouteKind.DIRECT_USB }
-    val outputs = direct.ifEmpty { candidates }
-    if (activeOutputDeviceType != OutputDeviceType.OTHER) {
-        outputs.singleOrNull()?.let { return it }
+    live: PreDazzMain,
+): PreDazzRouteOption = routes.singleOrNull {
+    if (live.usbPath != null) {
+        it.kind == PreDazzRouteKind.DIRECT_USB && it.usbDeviceName == live.usbPath &&
+            it.usbBus in 1..255 && it.usbAddr in 1..255
+    } else {
+        it.kind == PreDazzRouteKind.AAUDIO && it.deviceId > 0 && it.deviceId == live.androidId
     }
-    val name = activeOutputDeviceName.normalizedDeviceName()
-    if (name.isNotEmpty()) {
-        // A generic "Bluetooth Audio" label cannot distinguish A2DP from LE.
-        outputs.singleOrNull {
-            it.subtitle.substringBefore(" · ", "").normalizedDeviceName() == name ||
-                (usb && it.label.normalizedDeviceName() == name)
-        }?.let { return it }
-        if (usb) outputs.singleOrNull { deviceNamesOverlap(it.label, name) }?.let { return it }
+} ?: PreDazzRouteOption(
+    id = "main:unknown",
+    label = "Waiting for Main",
+    subtitle = "Start playback to confirm the output",
+    kind = PreDazzRouteKind.AAUDIO,
+    deviceId = -1,
+)
+
+internal fun isSameOrAmbiguousPreDazzCue(
+    main: PreDazzRouteOption,
+    cue: PreDazzRouteOption,
+    routes: List<PreDazzRouteOption>,
+): Boolean {
+    if (main.deviceId <= 0 && (main.kind == PreDazzRouteKind.AAUDIO || main.usbBus <= 0 || main.usbAddr <= 0)) {
+        // An unknown Main cannot rule out any device of its type.
+        if (main.outputType == OutputDeviceType.OTHER || main.outputType == cue.outputType) return true
     }
-    val useDirect = usb && (direct.isNotEmpty() || !usbDacName.isNullOrBlank())
-    return PreDazzRouteOption(
-        id = "main:unknown",
-        label = activeOutputDeviceName.ifBlank {
-            usbDacName?.takeIf { usb && it.isNotBlank() } ?: "Active Output"
-        },
-        subtitle = if (useDirect) "Direct USB" else "Android Audio",
-        kind = if (useDirect) PreDazzRouteKind.DIRECT_USB else PreDazzRouteKind.AAUDIO,
-        deviceId = -1,
-        isUsbAudio = usb,
-        outputType = activeOutputDeviceType,
-    )
+    if (main.kind != cue.kind && main.isUsbAudio && cue.isUsbAudio) {
+        val dacs = routes.filter { it.kind == PreDazzRouteKind.DIRECT_USB }
+        if (isSamePreDazzRoute(main, cue, sameUsbHardware = dacs.size <= 1)) return true
+        // A generic Android label cannot prove the two USB stacks target different DACs.
+        val android = if (main.kind == PreDazzRouteKind.AAUDIO) main else cue
+        val direct = if (main.kind == PreDazzRouteKind.DIRECT_USB) main else cue
+        val matched = dacs.singleOrNull { deviceNamesOverlap(it.label, android.label) } ?: return true
+        return isSamePreDazzRoute(direct, matched)
+    }
+    return isSamePreDazzRoute(main, cue)
 }
 
 internal fun canUsePreDazzCue(
@@ -363,19 +379,96 @@ internal fun canUsePreDazzCue(
     cue: PreDazzRouteOption,
     routes: List<PreDazzRouteOption>,
 ): Boolean {
-    if (cue.kind != PreDazzRouteKind.AAUDIO || cue.deviceId <= 0) return false
-    if (main.deviceId <= 0 && (main.kind == PreDazzRouteKind.AAUDIO || main.usbBus <= 0 || main.usbAddr <= 0)) {
-        // An unknown Main cannot rule out any device of its type.
-        if (main.outputType == OutputDeviceType.OTHER || main.outputType == cue.outputType) return false
+    when (cue.kind) {
+        PreDazzRouteKind.AAUDIO -> if (cue.deviceId <= 0) return false
+        PreDazzRouteKind.DIRECT_USB -> if (cue.usbBus <= 0 || cue.usbAddr <= 0 || cue.needsPermission) return false
     }
-    if (main.kind == PreDazzRouteKind.DIRECT_USB && cue.isUsbAudio) {
-        val dacs = routes.filter { it.kind == PreDazzRouteKind.DIRECT_USB }
-        if (isSamePreDazzRoute(main, cue, sameUsbHardware = dacs.size <= 1)) return false
-        // A generic Android label is insufficient proof that the second DAC is the Cue.
-        val matched = dacs.singleOrNull { deviceNamesOverlap(it.label, cue.label) } ?: return false
-        return !isSamePreDazzRoute(main, matched)
+    return !isSameOrAmbiguousPreDazzCue(main, cue, routes)
+}
+
+private data class OpenUsbCue(
+    val connection: UsbDeviceConnection,
+    val claimedInterfaces: List<UsbInterface>,
+    val rawDescriptors: ByteArray,
+)
+
+private fun findUsbDeviceForOption(usbManager: UsbManager, option: PreDazzRouteOption): UsbDevice? {
+    option.usbDeviceName?.let { name -> usbManager.deviceList[name] }?.let { return it }
+    if (option.usbBus <= 0 || option.usbAddr <= 0) return null
+    return usbManager.deviceList.values.firstOrNull { device ->
+        val hasAudioClass = device.deviceClass == UsbConstants.USB_CLASS_AUDIO ||
+            (0 until device.interfaceCount).any { idx ->
+                device.getInterface(idx).interfaceClass == UsbConstants.USB_CLASS_AUDIO
+            }
+        hasAudioClass && parseUsbBusAddr(device.deviceName) == (option.usbBus to option.usbAddr)
     }
-    return !isSamePreDazzRoute(main, cue)
+}
+
+private fun openDirectUsbCue(context: Context, option: PreDazzRouteOption): OpenUsbCue {
+    val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+        ?: error("USB host unavailable")
+    val device = findUsbDeviceForOption(manager, option)
+        ?: error("USB DAC disconnected")
+    if (!manager.hasPermission(device)) {
+        error("USB permission required")
+    }
+    val conn = manager.openDevice(device)
+        ?: error("Unable to open USB DAC")
+    val claimed = mutableListOf<UsbInterface>()
+    var handedOff = false
+    try {
+        val raw = conn.rawDescriptors
+        if (raw == null || raw.isEmpty()) error("Could not read USB descriptors")
+        val info = UsbDescriptors.parse(raw)
+        val ifaceIds = (info.altSettings.map { it.interfaceNumber } + info.audioControlInterface).toSet()
+        for (id in ifaceIds) {
+            val iface = (0 until device.interfaceCount)
+                .map { device.getInterface(it) }
+                .firstOrNull { it.id == id }
+                ?: error("Missing USB interface $id")
+            if (!conn.claimInterface(iface, true)) {
+                error("USB DAC busy")
+            }
+            claimed.add(iface)
+        }
+
+        handedOff = true
+        return OpenUsbCue(
+            connection = conn,
+            claimedInterfaces = claimed.toList(),
+            rawDescriptors = raw,
+        )
+    } finally {
+        if (!handedOff) {
+            claimed.asReversed().forEach { iface ->
+                runCatching { conn.releaseInterface(iface) }
+            }
+            runCatching { conn.close() }
+        }
+    }
+}
+
+private fun requestPreDazzUsbPermission(
+    context: Context,
+    option: PreDazzRouteOption,
+    permissionAction: String,
+): String? {
+    val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager
+        ?: return "USB host unavailable"
+    val device = findUsbDeviceForOption(manager, option)
+        ?: return "USB DAC disconnected"
+    val intent = Intent(permissionAction).setPackage(context.packageName)
+        .putExtra("requestedDevice", device.deviceName)
+    val pendingIntent = PendingIntent.getBroadcast(
+        context,
+        option.id.hashCode(),
+        intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+    return runCatching { manager.requestPermission(device, pendingIntent) }
+        .exceptionOrNull()
+        ?.message
+        ?.ifBlank { "Could not request USB permission" }
 }
 
 @Suppress("DEPRECATION")
@@ -410,14 +503,16 @@ private fun routeIcon(option: PreDazzRouteOption): ImageVector = when {
 }
 
 /** All commands, including polling and disposal, run on the same serial IO dispatcher. */
-private class PreDazzController {
+private class PreDazzController(val readMain: () -> PreDazzMain) {
     private var engine: RustCuePreviewEngine? = null
     private var pfd: ParcelFileDescriptor? = null
+    private var activeUsbConnection: UsbDeviceConnection? = null
+    private var activeUsbClaimedInterfaces: List<UsbInterface> = emptyList()
     var available by mutableStateOf(false)
         private set
     var routes by mutableStateOf<List<PreDazzRouteOption>>(emptyList())
         private set
-    var main by mutableStateOf(resolveMainRoute(emptyList(), "", OutputDeviceType.OTHER, null))
+    var main by mutableStateOf(resolveMainRoute(emptyList(), PreDazzMain()))
         private set
     var cue by mutableStateOf<PreDazzRouteOption?>(null)
         private set
@@ -441,10 +536,24 @@ private class PreDazzController {
         pfd = null
     }
 
+    private fun releaseUsb() {
+        val conn = activeUsbConnection
+        val claimed = activeUsbClaimedInterfaces
+        activeUsbConnection = null
+        activeUsbClaimedInterfaces = emptyList()
+        if (conn != null) {
+            claimed.asReversed().forEach { iface ->
+                runCatching { conn.releaseInterface(iface) }
+            }
+            runCatching { conn.close() }
+        }
+    }
+
     fun dispose() {
         try {
             runCatching { engine?.stop() }
         } finally {
+            releaseUsb()
             closePfd()
             runCatching { engine?.close() }
             engine = null
@@ -452,18 +561,22 @@ private class PreDazzController {
     }
 
     private fun stopAndRelease() {
-        engine?.stop()
-        closePfd()
+        try {
+            engine?.stop()
+        } finally {
+            releaseUsb()
+            closePfd()
+        }
         status = stoppedCue
         pollError = null
     }
 
-    fun refreshRoutes(context: Context, name: String, type: OutputDeviceType, usbName: String?) {
+    fun refreshRoutes(context: Context) {
         val result = runCatching { enumeratePreDazzRoutes(context) }
         val next = result.getOrDefault(emptyList())
-        val nextMain = resolveMainRoute(next, name, type, usbName)
+        val nextMain = resolveMainRoute(next, readMain())
         val compatible = next.filter { canUsePreDazzCue(nextMain, it, next) }
-        val nextCue = if (routes.isEmpty() && nextMain.deviceId > 0) {
+        val nextCue = if (main.id == "main:unknown" && nextMain.id != "main:unknown") {
             compatible.firstOrNull()
         } else {
             compatible.firstOrNull { it.id == cue?.id }
@@ -489,6 +602,11 @@ private class PreDazzController {
         val active = engine ?: return
         runCatching {
             status = decodeCueStatus(active.statusJson()) ?: error("Cue engine status unavailable")
+            if (status.state == "Stopped" && activeUsbConnection != null) {
+                val ended = status
+                stopAndRelease()
+                status = ended
+            }
             pollError = null
         }.onFailure { pollError = it.detail("Cue engine status unavailable") }
     }
@@ -512,6 +630,7 @@ private class PreDazzController {
         path: String,
         main: PreDazzRouteOption,
         cue: PreDazzRouteOption,
+        cueUsbDescriptors: ByteArray,
     ) = load(
         path = path,
         mainKind = main.kind.wireValue,
@@ -522,9 +641,15 @@ private class PreDazzController {
         cueDeviceId = cue.deviceId,
         cueUsbBus = cue.usbBus.coerceIn(0, 255).toUByte(),
         cueUsbAddr = cue.usbAddr.coerceIn(0, 255).toUByte(),
+        cueUsbDescriptors = cueUsbDescriptors,
     )
 
+    fun showBanner(message: String?) {
+        banner = message
+    }
+
     fun loadAndPlay(context: Context, track: LibraryTrack, volume: Float) {
+        refreshRoutes(context)
         val output = cue
         if (output == null || !canUsePreDazzCue(main, output, routes)) {
             banner = "Choose a different output for Cue"
@@ -537,8 +662,27 @@ private class PreDazzController {
                 ?: error("Could not open local file for PreDazz preview")
             pfd = source.second
             try {
-                loadTrack(source.first, main, output)
+                val usbCue = if (output.kind == PreDazzRouteKind.DIRECT_USB) {
+                    openDirectUsbCue(context, output).also {
+                        activeUsbConnection = it.connection
+                        activeUsbClaimedInterfaces = it.claimedInterfaces
+                    }
+                } else {
+                    null
+                }
+                val resolvedCue = if (usbCue != null) {
+                    output.copy(deviceId = usbCue.connection.fileDescriptor)
+                } else {
+                    output
+                }
+                loadTrack(
+                    path = source.first,
+                    main = main,
+                    cue = resolvedCue,
+                    cueUsbDescriptors = usbCue?.rawDescriptors ?: ByteArray(0),
+                )
                 setVolume(volume)
+                check(resolveMainRoute(routes, readMain()) == main) { "Main output changed" }
                 play()
             } catch (failure: Throwable) {
                 // Preserve the original failure if the engine also fails to stop.
@@ -549,6 +693,9 @@ private class PreDazzController {
     }
 
     fun toggle(context: Context, volume: Float) {
+        val previous = main
+        refreshRoutes(context)
+        if (previous != main) return
         when (status.state) {
             "Playing" -> command("Pause failed") { pause() }
             "Paused" -> command("Play failed") { play() }
@@ -571,9 +718,7 @@ private class PreDazzController {
 @Composable
 fun PreDazzSheet(
     localTracks: List<LibraryTrack>,
-    activeOutputDeviceName: String,
-    activeOutputDeviceType: OutputDeviceType,
-    usbDacName: String?,
+    readMain: () -> PreDazzMain,
     onPlayNext: (LibraryTrack) -> Unit,
     onAddToQueue: (LibraryTrack) -> Unit,
     onDismiss: () -> Unit,
@@ -588,13 +733,51 @@ fun PreDazzSheet(
 
     val io = remember { Dispatchers.IO.limitedParallelism(1) }
     val scope = rememberCoroutineScope()
-    val controller = remember { PreDazzController() }
+    val controller = remember { PreDazzController(readMain) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var refreshNonce by remember { mutableIntStateOf(0) }
     var searchQuery by remember { mutableStateOf("") }
     var isScrubbing by remember { mutableStateOf(false) }
     var scrubMs by remember { mutableLongStateOf(0L) }
     var cueVolume by remember { mutableFloatStateOf(0.85f) }
+
+    val permissionAction = remember(context.packageName) { "${context.packageName}.PREDAZZ_USB_PERMISSION" }
+
+    DisposableEffect(context, permissionAction) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(recvContext: Context?, intent: Intent?) {
+                if (intent?.action != permissionAction) return
+                val path = intent.getStringExtra("requestedDevice") ?: return
+                val manager = context.getSystemService(UsbManager::class.java) ?: return
+                val device = manager.deviceList[path]
+                refreshNonce++
+                scope.launch(io) {
+                    controller.showBanner(when {
+                        device == null -> "USB DAC disconnected"
+                        manager.hasPermission(device) -> null
+                        else -> "USB permission denied"
+                    })
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(permissionAction),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
+    DisposableEffect(lifecycle) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) scope.launch(io) { controller.stop() }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
 
     DisposableEffect(Unit) {
         scope.launch(io) { controller.initialize() }
@@ -603,14 +786,27 @@ fun PreDazzSheet(
         }
     }
 
-    LaunchedEffect(refreshNonce, activeOutputDeviceName, activeOutputDeviceType, usbDacName) {
-        withContext(io) {
-            controller.refreshRoutes(context, activeOutputDeviceName, activeOutputDeviceType, usbDacName)
+    LaunchedEffect(refreshNonce, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            withContext(io) {
+                controller.refreshRoutes(context)
+                while (true) {
+                    delay(300L)
+                    if (resolveMainRoute(controller.routes, readMain()) != controller.main) {
+                        controller.refreshRoutes(context)
+                    }
+                }
+            }
         }
     }
 
     val routes = controller.routes
-    val cueRoutes = remember(routes) { routes.filter { it.kind == PreDazzRouteKind.AAUDIO && it.deviceId > 0 } }
+    val cueRoutes = remember(routes) {
+        routes.filter {
+            (it.kind == PreDazzRouteKind.AAUDIO && it.deviceId > 0) ||
+                (it.kind == PreDazzRouteKind.DIRECT_USB && it.usbBus > 0 && it.usbAddr > 0)
+        }
+    }
     val mainRoute = controller.main
     val cueRoute = controller.cue
     val comboWire = cueRoute?.let { classifyPreDazzCombo(mainRoute, it) }
@@ -642,7 +838,7 @@ fun PreDazzSheet(
         }.take(40)
     }
 
-    val shouldPoll = status.state == "Playing" || controller.pollError != null
+    val shouldPoll = status.state != "Stopped" || controller.pollError != null
     LaunchedEffect(lifecycle, shouldPoll) {
         if (!shouldPoll) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -786,15 +982,15 @@ fun PreDazzSheet(
                 }
             }
 
-            if (mainRoute.deviceId <= 0) {
+            if (mainRoute.id == "main:unknown") {
                 Text(
-                    text = "Main route unverified — confirm Cue is a different output",
+                    text = "Start Main playback before choosing Cue",
                     style = HigType.caption1,
                     color = colors.systemRed,
                 )
             }
 
-            // The Rust cue sink supports only explicitly addressed AAudio outputs.
+            // Cue Output selector (AAudio and Direct USB outputs)
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "CUE OUTPUT",
@@ -818,7 +1014,7 @@ fun PreDazzSheet(
                             .padding(14.dp),
                     ) {
                         Text(
-                            text = "No Android Audio outputs detected. Tap Refresh.",
+                            text = "No compatible Cue outputs detected. Tap Refresh.",
                             style = HigType.subheadline,
                             color = onSurfaceVariant,
                         )
@@ -827,15 +1023,17 @@ fun PreDazzSheet(
                     cueRoutes.forEach { option ->
                         key(option.id) {
                             val selected = option == cueRoute
+                            val sameOrAmbiguous = isSameOrAmbiguousPreDazzCue(mainRoute, option, routes)
+                            val needsUsbPermission =
+                                option.kind == PreDazzRouteKind.DIRECT_USB && option.needsPermission && !sameOrAmbiguous
                             val blocked = !canUsePreDazzCue(mainRoute, option, routes)
                             val (rowBg, rowBorder) = rememberPopupCardSurface(
                                 selected = selected,
                                 fallback = if (selected) primary.copy(alpha = 0.14f) else colors.secondaryGroupedBackground,
                             )
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = HigSpacing.minTouch)
                                     .clip(cardShape)
                                     .background(rowBg, cardShape)
                                     .then(
@@ -847,37 +1045,59 @@ fun PreDazzSheet(
                                         scope.launch(io) { controller.selectCue(option) }
                                     }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(
-                                    imageVector = routeIcon(option),
-                                    contentDescription = null,
-                                    tint = if (selected) primary else onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = option.label,
-                                        style = HigType.subheadline.copy(fontWeight = FontWeight.Medium),
-                                        color = onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = if (blocked) "Same as Main or unverified" else option.subtitle,
-                                        style = HigType.caption1,
-                                        color = if (blocked) colors.systemRed else onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (selected) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = HigSpacing.minTouch - 20.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
                                     Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Selected cue output",
-                                        tint = primary,
+                                        imageVector = routeIcon(option),
+                                        contentDescription = null,
+                                        tint = if (selected) primary else onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = option.label,
+                                            style = HigType.subheadline.copy(fontWeight = FontWeight.Medium),
+                                            color = onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = if (sameOrAmbiguous) "Same as Main or unverified" else option.subtitle,
+                                            style = HigType.caption1,
+                                            color = if (sameOrAmbiguous) colors.systemRed else onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                    if (selected) {
+                                        Icon(
+                                            imageVector = Icons.Default.CheckCircle,
+                                            contentDescription = "Selected cue output",
+                                            tint = primary,
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                if (needsUsbPermission) {
+                                    HigButton(
+                                        text = "Grant USB Permission",
+                                        onClick = {
+                                            val err = requestPreDazzUsbPermission(context, option, permissionAction)
+                                            if (err != null) {
+                                                scope.launch(io) { controller.showBanner(err) }
+                                            }
+                                        },
+                                        style = HigButtonStyle.Tinted,
+                                        size = HigButtonSize.Small,
+                                        leadingIcon = Icons.Default.Usb,
+                                        modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
                             }

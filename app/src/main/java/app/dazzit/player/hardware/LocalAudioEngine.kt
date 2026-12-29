@@ -127,6 +127,8 @@ class LocalAudioEngine(
     private val context: Context,
     private val audioManager: AudioManager,
 ) {
+    @Volatile var nativeRouteId: Int? = null
+        private set
     private val activeRequest = AtomicReference<PlayRequest?>(null)
     private val isPausedFlag = app.dazzit.player.core.PlaybackPause()
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
@@ -2084,6 +2086,7 @@ class LocalAudioEngine(
                 uri = uri,
                 sourceCodec = sourceCodec,
                 startPositionMs = startPositionMs,
+                onRoute = { nativeRouteId = it },
                 weakDevice = app.dazzit.player.core.AppPowerPolicy.state.value.weakChipset,
                 peqPreset = eqPresetRef.get(),
                 crossfeedLevel = PcmEffects.globalCrossfeed.ordinal,

@@ -5,12 +5,24 @@ plugins {
     alias(libs.plugins.google.services) apply false
 }
 
-val hasGoogleServicesJson = listOf(
+// A legacy Firebase client cannot serve the new application ID. Check the
+// Android client field in every supplied variant before enabling the plugin.
+val googleConfigs = listOf(
     "google-services.json",
     "src/debug/google-services.json",
     "src/Debug/google-services.json",
     "src/release/google-services.json",
-).any { file(it).exists() }
+    "src/Release/google-services.json",
+).map { file(it) }.filter { it.isFile }
+val hasGoogleServicesJson = googleConfigs.isNotEmpty() && googleConfigs.all { config ->
+    val json = groovy.json.JsonSlurper().parse(config) as? Map<*, *>
+    val clients = json?.get("client") as? List<*>
+    clients?.any { client ->
+        val info = (client as? Map<*, *>)?.get("client_info") as? Map<*, *>
+        val androidClient = info?.get("android_client_info") as? Map<*, *>
+        androidClient?.get("package_name") == "app.dazzit.player"
+    } == true
+}
 
 if (hasGoogleServicesJson) {
     apply(plugin = "com.google.gms.google-services")
@@ -27,7 +39,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.aistudio.dazzit.kxmpzq"
+        applicationId = "app.dazzit.player"
         // Other ABIs may have JNA libraries but no matching Rust engine.
         if (hasGeneratedUniffi) {
             val nativeAbi = providers.environmentVariable("DAZZIT_ABI").orElse("arm64-v8a").get()
@@ -39,8 +51,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 153
-        versionName = "1.0.17-nightly.3"
+        versionCode = 154
+        versionName = "1.0.17-nightly.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

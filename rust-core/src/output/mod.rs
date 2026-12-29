@@ -5,6 +5,7 @@
 
 pub mod aaudio;
 pub mod ring;
+pub mod usb_sink;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
@@ -13,11 +14,13 @@ use crate::api::PlayerError;
 
 pub use aaudio::AaudioSink;
 pub use ring::AudioRing;
+pub use usb_sink::DirectUsbAudioSink;
 
 /// Identifies which output backend actually opened the stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputBackendKind {
     Aaudio,
+    DirectUsb,
     Mock,
 }
 
@@ -81,7 +84,7 @@ pub struct GrantedOutputFacts {
     pub is_exclusive: bool,
     /// Raw backend sharing mode (`0` = exclusive, `1` = shared, `-1` = mock/unknown).
     pub sharing_mode: i32,
-    /// Output device id (`-1` if unknown).
+    /// Android device id or Direct USB file descriptor (`-1` if unknown).
     pub device_id: i32,
     pub frames_per_burst: u32,
     pub buffer_size_frames: u32,
