@@ -58,6 +58,8 @@ import app.dazzit.player.data.LibraryIndexRepository
 import app.dazzit.player.data.LibraryIndexState
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.ListeningStatsRepository
+import app.dazzit.player.core.SongLyricTiming
+import app.dazzit.player.core.alignLinesToTimestamps
 import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsProvidersConfig
 import app.dazzit.player.data.LyricsSaveDestination
@@ -129,6 +131,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -1256,6 +1259,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 _uiState.update { it.copy(activeLyrics = null, isLoadingLyrics = false) }
                 if (song != null && !song.isReferenceTone) resolveLyricsForTrack(song)
             }
+        }
+        viewModelScope.launch {
+            observeLyricTiming()
         }
         viewModelScope.launch {
             _uiState.map { Triple(it.activeTrack?.id, it.isPlaying, it.playbackState::class) }
@@ -3571,7 +3577,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             if (sameSong(_uiState.value.activeTrack, track)) {
                 val baseResolved = resolved ?: stLyricsFallback(forceOnlineOnly) ?: run {
                     val uri = track.uri
-                    if (uri != null && app.dazzit.player.core.AutoLyricsPipeline.isEnabled(getApplication())) {
+                    if (uri != null && app.dazzit.player.core.SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE &&
+                        app.dazzit.player.core.AutoLyricsPipeline.isEnabled(getApplication())) {
                         val lrc = app.dazzit.player.core.AutoLyricsPipeline.generateFallbackLrc(
                             context = getApplication(),
                             uri = uri,
@@ -3620,7 +3627,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         force = forceOnlineOnly,
                     )
                     if (timed != null) _uiState.update { st ->
-                        if (!st.localOnly && sameSong(st.activeTrack, track) && st.activeLyrics === resolved) {
+                        if (!st.localOnly && sameSong(st.activeTrack, track) && (st.activeLyrics?.originalTiming ?: st.activeLyrics) === resolved) {
                             st.copy(activeLyrics = timed)
                         } else st
                     }
@@ -3629,29 +3636,54 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    private suspend fun maybeApplySmartLyricSync(
-        track: LibraryTrack,
-        lyrics: TrackLyrics?,
-    ): TrackLyrics? {
-        val settings = _uiState.value.settings
-        if (!settings.smartLyricSyncEnabled || lyrics == null || lyrics.lines.isEmpty()) return lyrics
-        if (lyrics.isSynced) return lyrics
-        val durationMs = track.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs
-        val aligned = smartLyricSyncManager.smartAlignTrackLyrics(
-            cacheKey = "${track.id}:${track.title}:${track.artist}",
+    private fun maybeApplySmartLyricSync(track: LibraryTrack, lyrics: TrackLyrics?): TrackLyrics? {
+        if (!_uiState.value.settings.smartLyricSyncEnabled || lyrics == null || lyrics.isSynced) return lyrics
+        val aligned = app.dazzit.player.core.SmartLyricSyncCatalog.alignLinesToTimestamps(
             lines = lyrics.lines.map { it.text },
-            durationMs = durationMs,
-            selectedModelIds = settings.smartLyricEnabledModels,
+            durationMs = track.durationMs.takeIf { it > 0L } ?: _uiState.value.durationMs,
         )
         if (aligned.isEmpty()) return lyrics
-        val usingModel = smartLyricSyncManager.hasInstalledModel(settings.smartLyricEnabledModels)
         return lyrics.copy(
-            lines = aligned.map { (ts, text) ->
-                app.dazzit.player.hardware.LyricLine(timeMs = ts, text = text)
-            },
+            lines = aligned.map { (ts, text) -> app.dazzit.player.hardware.LyricLine(ts, text) },
             isSynced = true,
-            sourceLabel = if (usingModel) "Smart Sync (Model)" else "Smart Sync",
+            sourceLabel = "Smart Sync (Estimated)",
+            originalTiming = lyrics,
         )
+    }
+
+    private suspend fun observeLyricTiming() {
+        // Ignore position ticks and our own display-only updates. A new source
+        // (including real word timing) immediately cancels the previous scan.
+        fun raw(st: DazzitUiState) = st.activeLyrics?.originalTiming ?: st.activeLyrics
+        fun audio(st: DazzitUiState) = st.settings.lyricsBehavior.audioTiming && !st.settings.deepPerformanceMode
+        _uiState.distinctUntilChanged { old, next ->
+            sameSong(old.activeTrack, next.activeTrack) && raw(old) === raw(next) &&
+                old.settings.smartLyricSyncEnabled == next.settings.smartLyricSyncEnabled && audio(old) == audio(next)
+        }.collectLatest { st ->
+            val track = st.activeTrack ?: return@collectLatest
+            val original = raw(st) ?: return@collectLatest
+            fun show(value: TrackLyrics) {
+                _uiState.update { now ->
+                    if (!sameSong(track, now.activeTrack) || raw(now) !== original ||
+                        st.settings.smartLyricSyncEnabled != now.settings.smartLyricSyncEnabled || audio(st) != audio(now)
+                    ) now else now.copy(
+                        activeLyrics = value,
+                        smartLyricSyncStatus = value.sourceLabel.takeIf { value.originalTiming != null },
+                    )
+                }
+            }
+            show(maybeApplySmartLyricSync(track, original) ?: original)
+            if (!st.settings.smartLyricSyncEnabled || !audio(st)) return@collectLatest
+            try {
+                SongLyricTiming.refine(getApplication(), songs, track, original) { _uiState.value }?.let(::show)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Source removed or permission revoked. Keep the initial display.
+            } catch (_: UnsatisfiedLinkError) {
+                // Native timing unavailable for this ABI.
+            }
+        }
     }
 
     private fun stLyricsFallback(keepExisting: Boolean): TrackLyrics? =
@@ -5906,35 +5938,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun setSmartLyricSyncEnabled(enabled: Boolean) {
-        viewModelScope.launch {
-            settingsRepo.setSmartLyricSyncEnabled(enabled)
-            val track = _uiState.value.activeTrack
-            val currentLyrics = _uiState.value.activeLyrics
-            if (enabled && track != null && currentLyrics != null && !currentLyrics.isSynced && currentLyrics.lines.isNotEmpty()) {
-                _uiState.update { it.copy(smartLyricSyncStatus = "Aligning lyrics…", smartLyricSyncProgress = 0.4f) }
-                val synced = maybeApplySmartLyricSync(track, currentLyrics)
-                _uiState.update { st ->
-                    if (!sameSong(st.activeTrack, track)) return@update st
-                    st.copy(
-                        activeLyrics = synced,
-                        smartLyricSyncStatus = synced?.sourceLabel ?: "Smart Sync active",
-                        smartLyricSyncProgress = 1f,
-                        transientStatus = "Smart Sync active — auto-scroll enabled",
-                    )
-                }
-            } else if (!enabled && track != null && currentLyrics?.sourceLabel?.startsWith("Smart Sync") == true) {
-                _uiState.update { it.copy(smartLyricSyncStatus = null, smartLyricSyncProgress = null) }
-                resolveLyricsForTrack(track)
-            } else {
-                _uiState.update {
-                    it.copy(
-                        smartLyricSyncStatus = if (enabled) "Smart Sync armed" else null,
-                        smartLyricSyncProgress = null,
-                        transientStatus = null,
-                    )
-                }
-            }
-        }
+        _uiState.update { it.copy(settings = it.settings.copy(smartLyricSyncEnabled = enabled)) }
+        viewModelScope.launch { settingsRepo.setSmartLyricSyncEnabled(enabled) }
     }
 
     fun toggleSmartLyricModel(modelId: String, checked: Boolean) {

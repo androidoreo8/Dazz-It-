@@ -53,6 +53,7 @@ data class SmartLyricDownloadState(
  * and local `.lrc` cache keyed by file hash or YouTube Music track ID.
  */
 object SmartLyricSyncCatalog {
+    const val LYRIC_MODELS_AVAILABLE = false
     const val SILERO_VAD_MODEL_ID = "ggml-silero-v5.1.2.bin"
     const val SENSE_VOICE_MODEL_ID = "sensevoice-small-int8"
     const val ENGLISH_BEST_FALLBACK_ID = "ggml-small.en-q5_1"

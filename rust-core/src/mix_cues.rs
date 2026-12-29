@@ -74,13 +74,37 @@ mod tests {
 /// Decode only a bounded prefix. Missing headers, truncated packets and silence
 /// return no cue so playback can always fall back to the original start.
 pub fn stream_intro(bytes: Vec<u8>) -> Option<u64> {
-    use symphonia::core::{
-        audio::SampleBuffer, codecs::CODEC_TYPE_OPUS, io::MediaSourceStream, probe::Hint,
-    };
+    use symphonia::core::io::MediaSourceStream;
     if bytes.is_empty() || bytes.len() > 512 * 1024 {
         return None;
     }
     let source = MediaSourceStream::new(Box::new(std::io::Cursor::new(bytes)), Default::default());
+    let mut elapsed_us = 0u64;
+    let mut first = None;
+    visit_audio(source, 4096, |rate, channels, samples| {
+        for window in samples.chunks((rate / 100) * channels) {
+            if audible(window) {
+                first = Some((elapsed_us / 1000).saturating_sub(60));
+                return true;
+            }
+            elapsed_us += (window.len() / channels) as u64 * 1_000_000 / rate as u64;
+            if elapsed_us >= 25_000_000 {
+                return true;
+            }
+        }
+        false
+    })?;
+    first
+}
+
+/// Shared packet decoder for isolated analysis. A visitor can stop the scan
+/// by returning true. Clean EOF returns Some(false), errors return None.
+pub(crate) fn visit_audio(
+    source: symphonia::core::io::MediaSourceStream,
+    packet_limit: usize,
+    mut visit: impl FnMut(usize, usize, &[f32]) -> bool,
+) -> Option<bool> {
+    use symphonia::core::{audio::SampleBuffer, codecs::CODEC_TYPE_OPUS, probe::Hint};
     let mut reader = symphonia::default::get_probe()
         .format(
             &Hint::new(),
@@ -108,9 +132,16 @@ pub fn stream_intro(bytes: Vec<u8>) -> Option<u64> {
         None
     };
     let mut pcm = vec![0.0f32; 5760 * 2];
-    let mut elapsed_us = 0u64;
-    for _ in 0..4096 {
-        let packet = reader.next_packet().ok()?;
+    for _ in 0..packet_limit {
+        let packet = match reader.next_packet() {
+            Ok(packet) => packet,
+            Err(symphonia::core::errors::Error::IoError(e))
+                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
+                return Some(false)
+            }
+            Err(_) => return None,
+        };
         if packet.track_id() != id {
             continue;
         }
@@ -133,14 +164,8 @@ pub fn stream_intro(bytes: Vec<u8>) -> Option<u64> {
             pcm.extend_from_slice(out.samples());
             (spec.rate as usize, channels, &pcm[..])
         };
-        for window in samples.chunks((rate / 100) * channels) {
-            if audible(window) {
-                return Some((elapsed_us / 1000).saturating_sub(60));
-            }
-            elapsed_us += (window.len() / channels) as u64 * 1_000_000 / rate as u64;
-            if elapsed_us >= 25_000_000 {
-                return None;
-            }
+        if visit(rate, channels, samples) {
+            return Some(true);
         }
     }
     None

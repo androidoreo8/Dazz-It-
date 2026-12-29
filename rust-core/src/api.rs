@@ -2013,3 +2013,60 @@ pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {
 pub fn analyze_stream_intro(bytes: Vec<u8>) -> Option<u64> {
     crate::mix_cues::stream_intro(bytes)
 }
+
+// Separate, read-only analysis. Times are media times, before display offsets.
+#[derive(uniffi::Record)]
+pub struct TimingSourceLine {
+    pub text: String,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    pub word_starts: Vec<i64>,
+}
+
+#[derive(uniffi::Record)]
+pub struct TimingSource {
+    pub lines: Vec<TimingSourceLine>,
+    pub online: bool,
+}
+
+#[derive(uniffi::Record, Debug)]
+pub struct EstimatedWord {
+    pub text: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+#[derive(uniffi::Record, Debug)]
+pub struct LineEstimate {
+    pub index: i32,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub confidence: f32,
+    pub words: Vec<EstimatedWord>,
+    pub word_confidence: f32,
+}
+
+#[derive(uniffi::Record, Debug, Default)]
+pub struct SongTiming {
+    pub candidate: i32,
+    pub lines: Vec<LineEstimate>,
+    pub offset_ms: i32,
+    pub drift_ppm: i32,
+    pub suggest_only: bool,
+    pub wrong_version: bool,
+}
+
+#[uniffi::export(callback_interface)]
+pub trait TimingBudget: Send + Sync {
+    fn can_continue(&self) -> bool;
+}
+
+/// Consumes the detached descriptor even on early exit.
+#[uniffi::export]
+pub fn analyze_lyric_timing(
+    fd: i32,
+    sources: Vec<TimingSource>,
+    budget: Box<dyn TimingBudget>,
+) -> Option<SongTiming> {
+    crate::lyric_sync::timing::analyze(fd, &sources, budget.as_ref())
+}
