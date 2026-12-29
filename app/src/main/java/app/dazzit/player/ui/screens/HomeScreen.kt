@@ -406,7 +406,7 @@ fun HomeScreen(
                                     }
                                     Spacer(modifier = Modifier.width(HigSpacing.x1))
                                     Box(modifier = Modifier.weight(1f)) {
-                                        AnimatedVisibility(
+                                        androidx.compose.animation.AnimatedVisibility(
                                             visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
                                             enter = motion.expandVerticalEnter(280),
                                             exit = motion.shrinkVerticalExit(220),
