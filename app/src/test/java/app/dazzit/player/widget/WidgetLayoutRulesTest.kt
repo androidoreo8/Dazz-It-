@@ -129,7 +129,7 @@ class WidgetLayoutRulesTest {
         assertFalse(cut.endsWith(" \u2026"))
         assertEquals("", ellipsizeText("Hello", 5f, measure))
         assertEquals("", ellipsizeText("", 100f, measure))
-        val emoji = "\uD83C\uDFB5\uD83C\uDFB5\uD83C\uDFB5"
+        val emoji = "\uD83C\uDFB5\uD83C\uDFB5\uD83C\uDFB5\uD83C\uDFB5"
         val cutEmoji = ellipsizeText(emoji, 30f) { s -> s.codePointCount(0, s.length) * 10f }
         assertEquals("\uD83C\uDFB5\uD83C\uDFB5\u2026", cutEmoji)
     }
