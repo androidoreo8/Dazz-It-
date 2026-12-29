@@ -29,6 +29,27 @@ class PlaybackQueueTest {
     private val c = a.copy(id = "c")
     private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
 
+    @Test fun queueEditsDuringStartupWinEvenWhenCleared() {
+        val saved = listOf(b)
+        assertEquals(saved, initial.restoreUpNext(saved, edited = false).upNextQueue)
+        assertTrue(initial.restoreUpNext(saved, edited = true).upNextQueue.isEmpty())
+        val changed = initial.copy(upNextQueue = listOf(c))
+        assertEquals(listOf(c), changed.restoreUpNext(saved, edited = false).upNextQueue)
+    }
+
+    @Test fun unreadableFilesCannotRepeatOrSkipPastTheLimit() {
+        val failed = UnreadableTracks()
+        val single = PlaybackQueue(MutableStateFlow(initial.copy(queue = listOf(a))))
+        assertTrue(failed.canAdvanceFrom(a.id))
+        assertNull(single.advance(true, SmartSessionMemory(), failed))
+        assertFalse(failed.canAdvanceFrom(a.id))
+        assertTrue(failed.canAdvanceFrom(b.id))
+        assertTrue(failed.canAdvanceFrom(c.id))
+        assertFalse(failed.canAdvanceFrom("fourth"))
+        failed.reset()
+        assertTrue(failed.canPlay(a.id))
+    }
+
     @Test fun savedMergeKeepsFirstMatchWithoutCollapsingQueueIds() {
         val first = a.copy(videoId = "shared")
         val next = b.copy(videoId = "shared")

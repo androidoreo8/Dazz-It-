@@ -2,10 +2,12 @@ package app.dazzit.player.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStoreFile
@@ -27,6 +29,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okio.buffer
+import okio.source
 import java.util.concurrent.ConcurrentHashMap
 
 enum class StreamQuality(val label: String, val maxBitrateKbps: Int) {
@@ -187,11 +191,12 @@ private val dazzitSettingsDataStores = ConcurrentHashMap<String, DataStore<Prefe
 private val Context.dazzitDataStore: DataStore<Preferences>
     get() {
         val appCtx = applicationContext ?: this
-        val file = appCtx.preferencesDataStoreFile("dazzit_settings")
+        val file = appCtx.preferencesDataStoreFile("dazzit_settings_v2")
         val key = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
         return dazzitSettingsDataStores.getOrPut(key) {
             PreferenceDataStoreFactory.create(
                 corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                migrations = listOf(SettingsRepository.LegacySettings(appCtx)),
                 produceFile = { file },
             )
         }
@@ -1099,15 +1104,44 @@ class SettingsRepository(private val context: Context) {
 
     private val serverSecrets = ServerSecrets(context)
 
-    /** Moves sign-in data saved by older versions out of the settings store. */
-    suspend fun moveServerSecrets() {
-        val keys = listOf(Keys.SUBSONIC_SERVERS_JSON, Keys.JELLYFIN_SERVERS_JSON, Keys.NETWORK_SHARES_JSON)
-        val saved = context.dazzitDataStore.data.first()
-        if (keys.none { ServerSecrets.mustMove(saved[it]) }) return
-        context.dazzitDataStore.edit { prefs ->
-            keys.forEach { key ->
-                prefs[key]?.takeIf(ServerSecrets::mustMove)?.let { prefs[key] = serverSecrets.put(key.name, it) }
+    /** Only the old file is excluded from Android backup. Never copy plain sign-ins into its successor. */
+    internal class LegacySettings(
+        context: Context,
+        private val secrets: ServerSecrets = ServerSecrets(context),
+    ) : DataMigration<Preferences> {
+        private val legacy = context.preferencesDataStoreFile("dazzit_settings")
+        private var retry = false
+
+        override suspend fun shouldMigrate(currentData: Preferences) = legacy.isFile
+
+        override suspend fun migrate(currentData: Preferences): Preferences {
+            val old = try {
+                legacy.source().buffer().use { PreferencesSerializer.readFrom(it) }
+            } catch (_: androidx.datastore.core.CorruptionException) {
+                return currentData
             }
+            val prefs = (if (currentData.asMap().isEmpty()) old else currentData).toMutablePreferences()
+            retry = false
+            for (key in listOf(Keys.SUBSONIC_SERVERS_JSON, Keys.JELLYFIN_SERVERS_JSON, Keys.NETWORK_SHARES_JSON)) {
+                if (key in currentData) continue
+                val saved = old[key] ?: continue
+                if (!ServerSecrets.mustMove(saved)) {
+                    prefs[key] = saved
+                    continue
+                }
+                try {
+                    prefs[key] = secrets.put(key.name, saved)
+                } catch (_: Exception) {
+                    // Keep other settings usable and retry this key on the next launch.
+                    prefs.remove(key)
+                    retry = true
+                }
+            }
+            return prefs.toPreferences()
+        }
+
+        override suspend fun cleanUp() {
+            if (!retry) legacy.delete()
         }
     }
 

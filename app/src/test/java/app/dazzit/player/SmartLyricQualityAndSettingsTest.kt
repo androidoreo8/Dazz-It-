@@ -31,6 +31,7 @@ class SmartLyricQualityAndSettingsTest {
 
     @Test
     fun smartLyricCatalogDeduplicatesAndManagesSileroVad() {
+        assertFalse(SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE)
         assertTrue(SmartLyricSyncCatalog.resolveRequiredModelIds(emptySet()).isEmpty())
         val required = SmartLyricSyncCatalog.resolveRequiredModelIds(
             setOf(
@@ -41,6 +42,24 @@ class SmartLyricQualityAndSettingsTest {
         )
         assertEquals(3, required.size)
         assertTrue(SmartLyricSyncCatalog.SILERO_VAD_MODEL_ID in required)
+    }
+
+    @Test
+    fun smartLyricHonestStatusAndNoteOnlyDetection() {
+        assertEquals("Downloaded" to false, SmartLyricSyncCatalog.downloadStatusText(null, "abc123"))
+        assertEquals("Downloaded" to false, SmartLyricSyncCatalog.downloadStatusText("  ", "abc123"))
+        assertEquals("Downloaded" to false, SmartLyricSyncCatalog.downloadStatusText("deadbeef", "abc123"))
+        assertEquals(
+            "Ready (SHA-256 verified)" to true,
+            SmartLyricSyncCatalog.downloadStatusText("ABC123", "abc123"),
+        )
+        assertTrue(
+            SmartLyricSyncCatalog.isNoteOnlyLrc(
+                "[by:DazzIt-AutoLyrics-v1]\n[re:DazzIt Auto-Lyrics (ggml-tiny-q5_1)]\n[00:01.00]♪\n[00:05.00]♪",
+            ),
+        )
+        assertFalse(SmartLyricSyncCatalog.isNoteOnlyLrc("[00:01.00]Midnight echo ♪"))
+        assertFalse(SmartLyricSyncCatalog.isNoteOnlyLrc(null))
     }
 
     @Test

@@ -132,16 +132,24 @@ object InAppApkInstaller {
     @Suppress("DEPRECATION")
     private fun checkApk(context: Context, apk: File) {
         val pm = context.packageManager
-        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        val flags = signingFlags(Build.VERSION.SDK_INT)
         val offered = pm.getPackageArchiveInfo(apk.path, flags)
-            ?: pm.getPackageArchiveInfo(apk.path, 0)
             ?: error("The download is not a usable app. Try again.")
         val installed = pm.getPackageInfo(context.packageName, flags)
         require(offered.packageName == installed.packageName) { "This update belongs to a different app." }
-        require(version(offered) >= version(installed)) { "This update is older than the installed app." }
-        // Some Android versions can't read an APK's signers. Android's installer still checks them.
-        val theirs = signers(offered)
-        require(theirs.isEmpty() || theirs == signers(installed)) { "This update isn't signed by Dazz It!." }
+        requireValidUpdate(version(offered), version(installed), signers(offered), signers(installed))
+    }
+
+    // Older archive parsers collect certificates only when GET_SIGNATURES is also set.
+    // On 28+ read the actual APK signers from SigningInfo, never the legacy rotation history.
+    @Suppress("DEPRECATION")
+    internal fun signingFlags(sdk: Int) = if (sdk >= 28) {
+        PackageManager.GET_SIGNATURES or PackageManager.GET_SIGNING_CERTIFICATES
+    } else PackageManager.GET_SIGNATURES
+
+    internal fun requireValidUpdate(offered: Long, installed: Long, theirs: Set<String>, ours: Set<String>) {
+        require(offered > installed) { "This update isn't newer than the installed app." }
+        require(theirs.isNotEmpty() && theirs == ours) { "Couldn't verify the Dazz It! signature." }
     }
 
     @Suppress("DEPRECATION")
@@ -151,7 +159,7 @@ object InAppApkInstaller {
     @Suppress("DEPRECATION")
     private fun signers(info: PackageInfo): Set<String> {
         val all = if (Build.VERSION.SDK_INT >= 28) info.signingInfo?.apkContentsSigners else info.signatures
-        return all.orEmpty().filterNotNull().map { it.toCharsString() }.toSet()
+        return all.orEmpty().map { it?.toCharsString()?.ifEmpty { null } ?: return emptySet() }.toSet()
     }
 
     private suspend fun downloadParallelRanges(

@@ -11,6 +11,19 @@ import kotlin.random.Random
 internal enum class Origin { REPEAT, QUEUED, DJ, LIBRARY }
 internal data class NextTrack(val track: LibraryTrack, val origin: Origin)
 
+/** Failed songs stay excluded until a song finishes or the listener makes another choice. */
+internal class UnreadableTracks {
+    private val failed = mutableSetOf<String>()
+
+    fun reset() = failed.clear()
+    fun canAdvanceFrom(id: String) = failed.size < 3 && failed.add(id)
+    fun canPlay(id: String) = id !in failed
+}
+
+internal fun DazzitUiState.restoreUpNext(saved: List<LibraryTrack>, edited: Boolean): DazzitUiState =
+    if (edited || upNextQueue.isNotEmpty() || isPlaying || saved.isEmpty()) this
+    else copy(upNextQueue = saved.filter { allowsPlayback(it) })
+
 /** Shared decision for skip, automatic completion, external senders and decoder preload. */
 internal fun nextTrack(
     state: DazzitUiState,
@@ -171,12 +184,13 @@ internal class PlaybackQueue(
         }
     }
 
-    fun advance(manual: Boolean, memory: SmartSessionMemory): NextTrack? {
+    fun advance(manual: Boolean, memory: SmartSessionMemory, unreadable: UnreadableTracks? = null): NextTrack? {
         while (true) {
             val st = state.value
             val next = nextTrack(st, manual = manual) { temperature ->
                 preview.take(st, st.activeTrack?.id) ?: LibraryShuffle.pick(st, memory, temperature)
             } ?: return null
+            if (unreadable?.canPlay(next.track.id) == false) return null
             val pending = when (next.origin) {
                 Origin.QUEUED -> st.upNextQueue
                 Origin.DJ -> st.smartDjUpcoming

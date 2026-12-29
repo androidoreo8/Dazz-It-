@@ -98,6 +98,29 @@ interface AutomixBridge {
     fun onStatus(status: app.dazzit.player.core.AutomixStatus)
 }
 
+/** A new playback thread owns each play request, including all its gapless handoffs. */
+class PlaybackFailure(
+    val trackId: String,
+    val message: String,
+    val decoder: Boolean,
+) {
+    private val generation = Thread.currentThread()
+
+    internal fun appliesTo(current: Thread?, activeId: String?, playing: Boolean) =
+        generation === current && trackId == activeId && playing
+}
+
+private class UnreadableSource(message: String) : Exception(message)
+
+private fun readSample(extractor: MediaExtractor, buffer: ByteBuffer): Int = try {
+    extractor.readSampleData(buffer, 0)
+} catch (e: Exception) {
+    throw UnreadableSource(e.message ?: "Could not read the audio file.")
+}
+
+internal fun isDecoderFailure(error: Exception) =
+    error is UnreadableSource || error is MediaCodec.CodecException
+
 /**
  * Real Android MediaExtractor + MediaCodec + AudioTrack playback engine
  * with live Parametric EQ DSP processing, TPDF dither, and true zero-gap
@@ -123,7 +146,8 @@ class LocalAudioEngine(
     private val manualMix = ManualMixGate()
     internal fun requestManualMix(from: String, to: String) = manualMix.request(from, to)
 
-    private var playbackThread: Thread? = null
+    @Volatile internal var playbackThread: Thread? = null
+        private set
 
     // Hold only an idle claim. Never close an fd while native URBs are in flight.
     private val idleUsb = AtomicReference<DirectDsdOutput.Lease?>(null)
@@ -579,7 +603,7 @@ class LocalAudioEngine(
         val onStreamStats: (bufferMs: Int, underruns: Int) -> Unit,
         val onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         val onCompleted: () -> Unit,
-        val onError: (String) -> Unit,
+        val onError: (PlaybackFailure) -> Unit,
     ) {
         // A blocked decoder can outlive stop's bounded join. Starting another song must never
         // clear the old stop flag or let the old decoder consume the new song's seek.
@@ -587,6 +611,8 @@ class LocalAudioEngine(
         val seekRequestMs = AtomicReference<Long?>(null)
         val pcmReader = PcmFloatReader()
         val mixRates = MixRateMemo()
+        var activeTrackId = trackId
+        fun fail(message: String, decoder: Boolean) = onError(PlaybackFailure(activeTrackId, message, decoder))
     }
 
     fun playUri(
@@ -621,7 +647,7 @@ class LocalAudioEngine(
         onStreamStats: (bufferMs: Int, underruns: Int) -> Unit = { _, _ -> },
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
-        onError: (String) -> Unit,
+        onError: (PlaybackFailure) -> Unit,
     ) {
         stop()
         if (!directDsd || !sourceCodec.isDsd()) releaseIdleUsb()
@@ -665,13 +691,15 @@ class LocalAudioEngine(
             onError = onError,
         )
         activeRequest.set(request)
-        playbackThread = Thread {
+        val thread = Thread {
             try {
                 request.play()
             } finally {
                 activeRequest.compareAndSet(request, null)
             }
-        }.apply { start() }
+        }
+        playbackThread = thread
+        thread.start()
     }
 
     private fun PlayRequest.play() {
@@ -702,7 +730,7 @@ class LocalAudioEngine(
                 onStreamStats = onStreamStats,
                 onPosition = onPosition,
                 onCompleted = onCompleted,
-                onError = onError,
+                onError = this::fail,
             )
             return
         }
@@ -753,7 +781,7 @@ class LocalAudioEngine(
             }
             val opened = mixSource ?: openDecoderForUri(uri, streamSource)
             if (opened == null) {
-                onError("No audio stream found in selected file.")
+                fail("No audio stream found in selected file.", decoder = true)
                 return
             }
             activeExtractor = opened.first
@@ -761,7 +789,6 @@ class LocalAudioEngine(
             val inputFormat = opened.third
 
             var verifyOpus = inputFormat.getString(MediaFormat.KEY_MIME) == "audio/opus"
-            var activeTrackId = trackId
             var activeStreamToken = 0L
             var activeUri = uri
             var activeSourceFormat = sourceFormat
@@ -1542,7 +1569,7 @@ class LocalAudioEngine(
                     val inIdx = mc.dequeueInputBuffer(10_000)
                     if (inIdx >= 0) {
                         val inBuf = mc.getInputBuffer(inIdx)!!
-                        val sampleSize = ext.readSampleData(inBuf, 0)
+                        val sampleSize = readSample(ext, inBuf)
                         if (sampleSize < 0) {
                             mc.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             sawInputEos = true
@@ -1620,7 +1647,7 @@ class LocalAudioEngine(
                                     AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
                                     AndroidFormat.ENCODING_PCM_32BIT -> 4
                                     AndroidFormat.ENCODING_PCM_FLOAT -> 0
-                                    else -> error("Unsupported decoder PCM")
+                                    else -> throw UnreadableSource("Unsupported decoder PCM")
                                 }
                                 remotePcm(sampleRate, channels, width, ByteArray(bufferInfo.size).also { outBuf.get(it) })
                             } else if (wroteUsbDirect) {
@@ -2044,7 +2071,7 @@ class LocalAudioEngine(
             }
         } catch (e: Exception) {
             if (!stopRequested.get()) {
-                onError(e.message ?: "Playback error")
+                fail(e.message ?: "Playback error", isDecoderFailure(e))
             }
         } finally {
             stopDeckOnExit?.invoke()
@@ -2177,7 +2204,7 @@ class LocalAudioEngine(
                 val chunk = runCatching { decoder.readF32Bytes(wanted.toUInt()) }.getOrElse {
                     // Falling back opens the original URI at the beginning, replaying everything heard so far.
                     if (!started) return false
-                    throw java.io.IOException("Could not continue decoding this track.", it)
+                    throw UnreadableSource("Could not read the audio file.")
                 }
                 if (stopRequested.get()) break
                 if (seekRequestMs.get() != null) continue
@@ -2269,7 +2296,7 @@ class LocalAudioEngine(
         onStreamStats: (bufferMs: Int, underruns: Int) -> Unit,
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
-        onError: (String) -> Unit,
+        onError: (String, Boolean) -> Unit,
     ) {
         var stream: java.io.InputStream? = null
         var track: AudioTrack? = null
@@ -2289,12 +2316,12 @@ class LocalAudioEngine(
         try {
             val dsd = DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
             if (dsd == null) {
-                onError("Unsupported or corrupted DSF/DFF DSD stream (DST compression is not supported).")
+                onError("Unsupported or corrupted DSF/DFF DSD stream (DST compression is not supported).", true)
                 return
             }
             stream = context.contentResolver.openInputStream(uri)
             if (stream == null) {
-                onError("Could not open DSD stream.")
+                onError("Could not open DSD stream.", true)
                 return
             }
             var reader = DsdFrameBlockReader(dsd, stream)
@@ -2617,12 +2644,12 @@ class LocalAudioEngine(
             if (!stopRequested.get()) {
                 val msg = e.message ?: "Native Rust audio library unavailable in this build."
                 onDsdReport(msg)
-                onError(msg)
+                onError(msg, false)
             }
         } catch (e: Exception) {
             if (!stopRequested.get()) {
                 onDsdReport(e.message ?: "DSD playback error")
-                onError(e.message ?: "DSD playback error")
+                onError(e.message ?: "DSD playback error", false)
             }
         } finally {
             filter?.close()

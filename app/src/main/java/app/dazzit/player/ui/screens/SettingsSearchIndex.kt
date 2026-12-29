@@ -96,7 +96,11 @@ object SettingsSearchEngine {
         IndexedSetting("library_health", "Library health", "Find extra copies, missing covers and bad tags", SettingsCategory.LIBRARY_UI, listOf("health", "duplicate", "duplicates", "copies", "missing cover", "missing covers", "bad tags", "tags", "repair", "fix", "clean up", "undo")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
         IndexedSetting("lyrics", "Lyrics & Romanization", "Translation, language, captions and reading styles", SettingsCategory.PLAYER_UI, listOf("lyrics", "translation", "translation on top", "translate", "romanized", "karaoke", "paper", "nocturne")),
-        IndexedSetting("smart_lyric_sync", "Smart Lyric Sync & Auto-Lyrics", "Download Whisper/SenseVoice models & last-resort Auto-Lyrics fallback", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "auto lyrics", "autolyrics", "sync", "whisper", "sensevoice", "transcribe", "lrc", "model", "download")),
+        if (app.dazzit.player.core.SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE) {
+            IndexedSetting("smart_lyric_sync", "Smart Lyric Sync & Auto-Lyrics", "Download Whisper/SenseVoice models & last-resort Auto-Lyrics fallback", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "auto lyrics", "autolyrics", "sync", "whisper", "sensevoice", "transcribe", "lrc", "model", "download"))
+        } else {
+            IndexedSetting("smart_lyric_sync", "Smart Sync", "Estimate line timing for lyrics that have none", SettingsCategory.PLAYER_UI, listOf("lyrics", "lyric", "sync", "smart sync", "timing", "plain", "lrc"))
+        },
 
         // STREAMING
         IndexedSetting("streaming_account", "YouTube Music & Spotify", "Connect streaming accounts & playlist sync", SettingsCategory.STREAMING, listOf("youtube", "ytm", "spotify", "sync", "playlist", "streaming", "account", "login")),

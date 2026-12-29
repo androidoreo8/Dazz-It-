@@ -80,6 +80,24 @@ class BackupRoundTripTest {
         assertEquals(mapped, SpeedDialRules.merge(mapped, dial, first.ids))
     }
 
+    @Test fun differentSessionsOfTheSameTrackOnTheSameDayCountOnceEach() {
+        val session = ListeningSessionEntry("a", "Title", "Singer", "Album", "FLAC", true,
+            startedAtMs = 100, durationMs = 12, dateIso = "2026-01-02", hourOfDay = 10)
+        val track = TrackStatEntry("a", "Title", "Singer", "Album", "FLAC", true, 44100, 16, 1, 12L)
+        val a = ListeningStatsData(totalPlays = 1, tracks = mapOf("a" to track),
+            dailyPlays = mapOf(session.dateIso to 1), playLog = listOf(session))
+        val b = a.copy(playLog = listOf(session.copy(startedAtMs = 200, durationMs = 30)))
+        val merged = mergeListeningStats(a, b)
+        assertEquals(2, merged.totalPlays)
+        assertEquals(42L, merged.totalListeningMs)
+        assertEquals(42L, merged.losslessListeningMs)
+        assertEquals(2, merged.hourlyPlays[10])
+        assertEquals(2, merged.dailyPlays[session.dateIso])
+        assertEquals(42L, merged.dailyMs[session.dateIso])
+        assertEquals(track.copy(plays = 2, listenMs = 42), merged.tracks["a"])
+        assertEquals(merged, mergeListeningStats(merged, b))
+    }
+
     @Test fun historyKeepsLargerCountersAndOneCopyOfEachSession() {
         val track = TrackStatEntry("a", "Title", "Singer", "Album", "FLAC", true, 44100, 16, 4, 20L)
         val session = ListeningSessionEntry("a", "Title", "Singer", "Album", "FLAC", true,

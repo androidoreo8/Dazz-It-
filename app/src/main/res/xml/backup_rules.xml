@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
+    <!-- Earlier versions kept plain server credentials here until migration succeeded. -->
+    <exclude domain="file" path="datastore/dazzit_settings.preferences_pb" />
+    <exclude domain="file" path="datastore/dazzit_settings.preferences_pb.tmp" />
     <!-- Exclude hardware-Keystore-encrypted preference files so reinstalls never restore unreadable ciphertexts -->
     <exclude domain="sharedpref" path="innertube_cookie_secure.xml" />
     <exclude domain="sharedpref" path="spotify_session_secure.xml" />

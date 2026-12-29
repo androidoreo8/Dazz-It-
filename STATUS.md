@@ -6,11 +6,15 @@ Fixed old audio surviving a seek or quick skip, short output writes, replay afte
 
 40 isolated JVM checks passed with network access stubbed, including two temporary checks against the cached official archives: both ARM engine ranges unpacked and matched their hashes, and Kuromoji read Japanese text from the extracted dictionary. No Gradle, Cargo, emulator or hardware run. CI still needs to check the complete builds and R8 register count. On-device checks remain for audio transitions, wheel focus, live screens, network changes and native ONNX startup.
 
-## v1.0.17-nightly.1 (151) — in testing
-
 Surfans F20 Pro+ navigation is ready for CI and player checks. Enable F20 navigation in DAP controls or offer Dazz It! as Home. The exact old F20 preset upgrades automatically. Per-button choices override the mode. Hold Play to switch between Navigation and Media, or hold Center for the quick menu. Navigation uses the wheel and Center to browse and select. Reverse goes back and Forward opens Apps. On a slider, press Center to adjust and Center or Reverse to finish. In a cover collection or the action dock, Reverse skips the remaining items. On a top page, Reverse jumps to the tab bar. The wheel can also move the seek bar. Text fields open the keyboard only when Center is pressed. Media uses the wheel for volume and Reverse and Forward for tracks. Apps and the quick menu use navigation in either mode.
 
 Source review only. Added tests for keys, wheel bursts, focus boundaries and slider adjustment. Builds, tests, F20 key delivery, focus return, scrolling under load and both shells still need verification. Typing, long-press menus, drag gestures, web sign-in, games, long text without buttons, permission prompts and other Android windows still need touch.
+
+Memory and storage, checked by reading only and not compiled or measured yet: small song tiles load small covers, analysis results are limited by size, caches are trimmed even when only playback is running, and saving the library no longer holds it as text or reads the old copy again. Thirty seconds after start the app removes half-written files from an earlier run, installed or day-old updates and old share pictures. Limits were added for full-size covers (200 MB), online covers (512 MB) and online lyrics (64 MB). Tag recovery copies are never removed automatically. The storage screen still counts only cached and downloaded songs.
+
+Screen work (not yet compiled or measured): song position ticks no longer rebuild Home, Library or Settings, only the open player and the mini player bar. Spinning decks turn while drawing instead of rebuilding every frame. Moving backgrounds run at about 30 frames a second when paused or on weak chips, and rest behind the open player.
+
+## v1.0.17-nightly.1 (151) — release candidate
 
 New sound tools: Pure Mode, Crossfeed, correction files (WAV) and a rebuilt DazzU blind test with equal loudness and repeat checks. Results from the old DazzU should not be trusted.
 
@@ -41,12 +45,30 @@ Found while testing on the emulator:
 - On a 480×640 screen the cassette, vinyl, CD and Spectrum decks were cut off, and Dazzle lost its cover. Decks now shrink to fit, so their own keys are small there; the button row below stays full size.
 - Follow-up reviews by other models found and fixed: stopping, seeking or pausing in the last moment of a song, a queue edit while the next song opens, lost samples when a held output ends, the scan re-reading every file each time, and shuffle announcing one song and playing another.
 
-Memory and storage, checked by reading only and not compiled or measured yet: small song tiles load small covers, analysis results are limited by size, caches are trimmed even when only playback is running, and saving the library no longer holds it as text or reads the old copy again. Thirty seconds after start the app removes half-written files from an earlier run, installed or day-old updates and old share pictures. Limits were added for full-size covers (200 MB), online covers (512 MB) and online lyrics (64 MB). Tag recovery copies are never removed automatically. The storage screen still counts only cached and downloaded songs.
-Screen work (not yet compiled or measured): song position ticks no longer rebuild Home, Library or Settings, only the open player and the mini player bar. Spinning decks turn while drawing instead of rebuilding every frame. Moving backgrounds run at about 30 frames a second when paused or on weak chips, and rest behind the open player.
-
 Rust: the shared rate converter for blends is now a windowed sinc filter. A review of this build also led to fixes in Library health undo, playlist file ownership, lyric word timing, lock screen queue clearing, touch sizes and screen reader buttons.
 
-Open-source notices: added `app/src/main/assets/licenses/third-party.txt` (components plus full licence texts; `licenses/opus.txt` kept) and root `THIRD_PARTY_NOTICES.md`. Settings → Security & Privacy → About now has Open-source licences (also in settings search) opening a new `LicencesSheet` that loads the text off the main thread and shows it paragraph by paragraph. Non-permissive items: NewPipeExtractor (GPL-3.0-or-later), uniffi and symphonia (MPL-2.0), JNA (Apache-2.0 chosen from dual licence), and proprietary Google Play Services, Google ID, ML Kit and Discord SDK. To check: AIME Target 2026 (`aime-2026.txt`) has no published licence. Not compiled here; checked by reading the code.
+Beta readiness audit (29 Dec 2026), fixed here:
+
+- Music server and network share sign-ins moved to encrypted storage that Android backup skips. Existing ones move at the first start.
+- The updater offers only releases of the chosen channel or steadier ones, honours Later and Skip at startup, and checks size, SHA-256, package, version and signer before opening Android's installer. CI refuses a release signed with another key.
+- The audio path card says "Selected path" and no longer claims Bit-Perfect. Only the Rust status does.
+- PRIVACY.md now names the microphone use, automatic song lookups and the update check.
+- Lost connections no longer mark songs as missing. An unreadable local file is skipped, three in a row at most and never on Direct USB. Up Next survives Android closing the app. Playback waits for a call to end. Save failures are reported. Play Alongside is applied at startup.
+- Battery: listening history is written every 30 s instead of 5 s, and only placed widgets refresh. Meters run only while something shows them. The system hears about the position only when it drifts. Hidden screens, moving artwork and a paused song stop polling. No battery measurement yet.
+- A second review by GPT-6.3 Astra found 11 more problems, all fixed with unit tests: sign-ins lost after a temporary Android keystore failure, plain sign-ins reaching Android backup when their move failed (settings now live in `dazzit_settings_v2`, the old file is excluded), a crash when a sign-in can't be saved, songs marked missing after a slow match, an endless retry of a damaged song, late errors stopping the wrong song, a new queue lost at startup, Play during a call, looser update checks, a hidden stable release and undercounted merged history.
+- `.github/workflows/device-check.yml` runs a build on cloud emulators, one at 480×640 on Android 12, and saves screenshots.
+- Open-source licences in Settings, About. `THIRD_PARTY_NOTICES.md` lists every component.
+
+Auto-Lyrics: the speech models never produced words, only timed ♪ markers, so their downloads and switch are hidden (`SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE = false`). Smart Sync stays and is labelled as estimated. Earlier downloads can be deleted in Settings. Audio-aware timing is planned as a separate build.
+
+Built by, for the record:
+
+- **Claude Opus 5.6**: coordination, most of the features, playback fixes, battery and emulator work.
+- **GPT-6.3 Astra** (Codex and OpenCode): backup and restore, beta readiness audit, battery audit, playback and file safety reviews.
+- **Gemini Helium** (Antigravity): hidden-screen battery fixes, accessibility, Auto-Lyrics cleanup, player, lyrics and settings reviews.
+- **DeepSeek V4.1 Flash Free** (OpenCode): open-source notices, library scan, shuffle and artwork video reviews.
+
+Owner decision (29 Dec 2026): NewPipeExtractor (GPL-3.0-or-later) stays for now, although the app is MIT and also ships proprietary Google and Discord libraries. Find a better alternative, get proper licence advice, and remove it once the alternative works.
 
 ## Smaller APK: Japanese dictionary download
 
@@ -290,7 +312,6 @@ Edge Deck uses a lower pivot, a longer scaled arm and a lead-in at 96% radius. D
 - Mixxit selects the existing transition path for supported lossless tracks and reserves shuffle candidates. Added pre-roll, stereo silence trim, decoder format updates and buffered handoff through the existing PCM writer. Requires two available decoders for overlap. Enable before starting a track. The phase pill follows active playback and overlap only.
 - Added Pixel desktop chrome, stationary tab fades and a folding surface picker. Liquid Glass, Acrylic, Frosted, Prism, Material 3, Matte, Brushed metal and Y2K share theme colors. Surface effects off uses solid controls. Updated Obby contrast, system bars, theme defaults, volume and labels.
 - Verification: debug APK built, 354 Android unit tests and 153 Rust tests passed. Windows scripts/check.sh stops at existing Clippy errors in local.rs, api.rs, dsd.rs and library.rs. Physical Surfans routing, silence, overlap, screen contrast and animation checks remain outstanding.
-
 
 ## v1.0.13-nightly.6 - Multi-PO DAP routing & Mixxit! fixes (nightly, code 121)
 

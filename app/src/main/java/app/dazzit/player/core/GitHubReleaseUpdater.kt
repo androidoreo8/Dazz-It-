@@ -152,11 +152,7 @@ object GitHubReleaseUpdater {
     ): Result<CheckedUpdateResult> = withContext(Dispatchers.IO) {
         val slug = normalizeSlug(repoSlug).ifEmpty { DEFAULT_REPO_SLUG }
         runCatching {
-            val url = if (channel == UpdateChannel.STABLE) {
-                "https://api.github.com/repos/$slug/releases/latest"
-            } else {
-                "https://api.github.com/repos/$slug/releases?per_page=100"
-            }
+            val url = "https://api.github.com/repos/$slug/releases?per_page=100"
             val conn = app.dazzit.player.net.openHttp(URL(url)).apply {
                 requestMethod = "GET"
                 connectTimeout = 10_000
@@ -166,25 +162,21 @@ object GitHubReleaseUpdater {
             }
             val body = try {
                 val code = conn.responseCode
-                if (code == 404 && channel == UpdateChannel.STABLE) {
-                    return@runCatching CheckedUpdateResult(
-                        updateAvailable = false,
-                        latestVersion = currentVersion,
-                        releaseTitle = "No Stable release yet",
-                        changelogMarkdown = "Only pre-releases are currently published. Switch to Beta to check for pre-releases.",
-                        releasePageUrl = "https://github.com/$slug/releases",
-                        publishedAt = "",
-                        suppressedByPreference = false,
-                    )
-                }
                 if (code !in 200..299) error("GitHub Releases returned HTTP $code for $slug")
                 conn.inputStream.bufferedReader().use { it.readText() }
             } finally {
                 conn.disconnect()
             }
-            val releases = if (channel == UpdateChannel.STABLE) listOf(json.decodeFromString<GitHubReleasePayload>(body))
-                else json.decodeFromString<List<GitHubReleasePayload>>(body)
-            val payload = newest(releases, channel) ?: error("No ${channel.label} release yet")
+            val releases = json.decodeFromString<List<GitHubReleasePayload>>(body)
+            val payload = newest(releases, channel) ?: return@runCatching CheckedUpdateResult(
+                updateAvailable = false,
+                latestVersion = currentVersion,
+                releaseTitle = "No ${channel.label} release yet",
+                changelogMarkdown = "No releases are available for this channel.",
+                releasePageUrl = "https://github.com/$slug/releases",
+                publishedAt = "",
+                suppressedByPreference = false,
+            )
             val version = payload.tag_name.ifBlank { payload.name }.trim()
             val isNewer = compareSemver(version, currentVersion) > 0
             val suppressed = isNewer && !shouldPromptUser(version, currentVersion, neverRemindVersion, snoozedUntilMs)

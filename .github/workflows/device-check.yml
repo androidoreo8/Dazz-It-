@@ -1,0 +1,67 @@
+name: Device check
+
+# Installs a build on an emulator shaped like a small music player and takes screenshots.
+on:
+  push:
+    branches: ["device-check/**"]
+  workflow_dispatch:
+    inputs:
+      run:
+        description: CI run to take the APK from
+        required: true
+      steps:
+        description: Parts to run, separated by commas
+        default: players,lyrics,settings,restart,keys
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: small-player, api: 31, size: 480x640, density: 240 }
+          - { name: phone, api: 34, size: 720x1600, density: 280 }
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read the request
+        run: |
+          RUN="${{ inputs.run }}"; STEPS="${{ inputs.steps }}"
+          [ -n "$RUN" ] || RUN=$(sed -n 1p scripts/device-check/request.txt)
+          [ -n "$STEPS" ] || STEPS=$(sed -n 2p scripts/device-check/request.txt)
+          echo "RUN=$RUN" >> "$GITHUB_ENV"; echo "STEPS=$STEPS" >> "$GITHUB_ENV"
+      - name: Get the APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run download "$RUN" --name dazzit-debug-apk --dir apk && find apk -type f
+      - name: Allow KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Tools and test songs
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg
+          pip install -q "uiautomator2>=3,<4" pillow
+          bash scripts/device-check/songs.sh songs
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: google_apis
+          arch: x86_64
+          cores: 4
+          ram-size: 4096M
+          disk-size: 6G
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: python scripts/device-check/tour.py --apk apk --songs songs --size ${{ matrix.size }} --density ${{ matrix.density }} --steps "$STEPS" --out shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-${{ matrix.name }}
+          path: shots

@@ -274,7 +274,11 @@ internal fun parsePrimaryArtist(query: String, data: JSONObject): YoutubeArtistR
     }
 }
 
-internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = null): YoutubeSearchResult {
+internal fun searchCatalogueRanked(
+    query: String,
+    session: InnerTubeSession? = null,
+    failures: MatchFailures? = null,
+): YoutubeSearchResult {
     val clean = query.trim()
     if (clean.isBlank()) {
         return YoutubeSearchResult(tracks = catalogue("", session))
@@ -292,7 +296,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
         )
     }
 
-    var result = runCatching { attemptUnfiltered() }.getOrElse { YoutubeSearchResult() }
+    var result = runCatching { attemptUnfiltered() }.onFailure { failures?.record(it) }.getOrElse { YoutubeSearchResult() }
     if (result.tracks.isEmpty()) {
         // Cold-launch retry: fall back to songs-filtered search once (and unauthenticated if needed)
         val filtered = runCatching {
@@ -302,7 +306,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
                 session = session,
             )
             parseTrackNodes(data)
-        }.getOrDefault(emptyList())
+        }.onFailure { failures?.record(it) }.getOrDefault(emptyList())
         if (filtered.isNotEmpty()) {
             result = result.copy(tracks = filtered)
         } else if (session != null) {
@@ -316,7 +320,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
                     primaryArtist = parsePrimaryArtist(clean, data),
                     tracks = parseTrackNodes(data),
                 )
-            }.getOrNull()
+            }.onFailure { failures?.record(it) }.getOrNull()
             if (anonTracks != null && (anonTracks.tracks.isNotEmpty() || anonTracks.primaryArtist != null)) {
                 result = anonTracks
             }
@@ -348,7 +352,7 @@ internal fun searchCatalogueRanked(query: String, session: InnerTubeSession? = n
                         coverUrl = upgradeYouTubeArtworkUrl(thumb),
                     )
                 }
-        }.getOrDefault(emptyList())
+        }.onFailure { failures?.record(it) }.getOrDefault(emptyList())
         if (ytVideos.isNotEmpty()) {
             result = result.copy(tracks = ytVideos)
         }

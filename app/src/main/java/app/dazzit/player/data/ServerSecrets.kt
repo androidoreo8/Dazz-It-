@@ -2,41 +2,75 @@ package app.dazzit.player.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Sign-in data for music servers and network shares. It lives in files that Android backup skips.
  * The settings store only keeps a marker, which changes on every save so observers notice.
  */
-internal class ServerSecrets(private val context: Context) {
-    private val known = ConcurrentHashMap<String, String>()
+internal class ServerSecrets(
+    private val context: Context,
+    private val openSecure: () -> SharedPreferences? = {
+        SecurePrefsFactory.openWithoutReset(context, "dazzit_servers_secure")
+    },
+) {
+    private val fallback by lazy { context.getSharedPreferences("dazzit_servers_private", Context.MODE_PRIVATE) }
+    private var encrypted: SharedPreferences? = null
 
-    private val store: SharedPreferences by lazy {
-        // Some players ship a broken Keystore. Their copy stays private to the app and out of backups.
-        SecurePrefsFactory.openOrNull(context, "dazzit_servers_secure")
-            ?: context.getSharedPreferences("dazzit_servers_private", Context.MODE_PRIVATE)
+    private fun secure() = encrypted ?: openSecure()?.also { encrypted = it }
+
+    private fun SharedPreferences.replace(key: String, value: String?) {
+        val previous = getString(key, null)
+        fun write(text: String?): Boolean {
+            val editor = edit()
+            if (text == null) editor.remove(key) else editor.putString(key, text)
+            return editor.commit()
+        }
+        try {
+            check(write(value)) { "Could not save the sign-in" }
+        } catch (e: Exception) {
+            // Android changes the in-memory value even when the disk write fails.
+            runCatching { write(previous) }
+            throw e
+        }
+    }
+
+    private fun promote(store: SharedPreferences, key: String, pending: String) {
+        store.replace(key, pending.takeUnless { it == EMPTY })
+        fallback.replace(key, null)
     }
 
     /** Saves [json] and returns what may go into the settings store. */
-    fun put(key: String, json: String): String {
-        if (json.isBlank() || json == EMPTY) {
-            store.edit().remove(key).commit()
-            known[key] = EMPTY
-            return EMPTY
+    fun put(key: String, json: String): String = synchronized(lock) {
+        val value = json.ifBlank { EMPTY }
+        val store = secure()
+        if (store == null) {
+            // An empty list also records a sign-out while the encrypted copy is inaccessible.
+            fallback.replace(key, value)
+        } else {
+            fallback.getString(key, null)?.let { promote(store, key, it) }
+            store.replace(key, value.takeUnless { it == EMPTY })
+            if (value == EMPTY) return@synchronized EMPTY
         }
-        check(store.edit().putString(key, json).commit()) { "Could not save the sign-in" }
-        known[key] = json
-        return MARKER + System.nanoTime()
+        MARKER + System.nanoTime()
     }
 
-    /** The value behind [saved]. Older versions stored the sign-in itself, so that is returned as it is. */
-    fun read(key: String, saved: String?): String = when {
-        saved == null -> EMPTY
-        !isMarker(saved) -> saved
-        else -> known.getOrPut(key) { runCatching { store.getString(key, null) }.getOrNull() ?: EMPTY }
+    fun read(key: String, saved: String?): String = synchronized(lock) {
+        if (saved == null || !isMarker(saved)) return@synchronized saved ?: EMPTY
+        val pending = try { fallback.getString(key, null) } catch (_: Exception) { return@synchronized EMPTY }
+        try {
+            val store = secure() ?: return@synchronized pending ?: EMPTY
+            if (pending != null) {
+                promote(store, key, pending)
+                pending
+            } else store.getString(key, null) ?: EMPTY
+        } catch (_: Exception) {
+            encrypted = null
+            pending ?: EMPTY
+        }
     }
 
     companion object {
+        private val lock = Any()
         private const val EMPTY = "[]"
         private const val MARKER = "secure:"
         fun isMarker(saved: String) = saved.startsWith(MARKER)
