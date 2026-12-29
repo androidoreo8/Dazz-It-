@@ -68,6 +68,7 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -272,6 +273,7 @@ fun PlayerDockAction.toXmbDockAction(
     PlayerDockAction.DAC_IT -> XmbDockAction(id, "Dac It", Icons.Outlined.WifiTethering)
     PlayerDockAction.TRIP_PLAYLIST -> XmbDockAction(id, "Rive", Icons.AutoMirrored.Outlined.PlaylistAdd)
     PlayerDockAction.AB_COMPARE -> XmbDockAction(id, "A/B", Icons.Outlined.GraphicEq)
+    PlayerDockAction.PREDAZZ -> XmbDockAction(id, "PreDazz", Icons.Outlined.Headphones)
     PlayerDockAction.SPEED_PITCH -> XmbDockAction(id, "Speed", Icons.Outlined.Speed)
     PlayerDockAction.SETTINGS -> XmbDockAction(id, "Settings", Icons.Outlined.Settings)
 }
