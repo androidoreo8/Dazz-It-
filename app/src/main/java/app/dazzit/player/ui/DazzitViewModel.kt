@@ -4784,10 +4784,26 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val scheme = uri.scheme ?: return
         if (!scheme.startsWith("discord-")) return
         val code = uri.getQueryParameter("code")
-        app.dazzit.player.hardware.PlaybackDiagnosticsLog.record("DISCORD_OAUTH", "callback uri=${uri.toString().take(120)} hasCode=${!code.isNullOrBlank()}")
+        val err = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+        val stateOk = app.dazzit.player.integrations.DiscordPresenceConfig.consumeOAuthState(
+            uri.getQueryParameter("state"),
+        )
+        app.dazzit.player.hardware.PlaybackDiagnosticsLog.record(
+            "DISCORD_OAUTH",
+            "callback hasCode=${!code.isNullOrBlank()} hasError=${!err.isNullOrBlank()} stateOk=$stateOk",
+        )
+        if (!stateOk) {
+            app.dazzit.player.integrations.DiscordPresenceConfig.clearPkceVerifier()
+            android.widget.Toast.makeText(
+                getApplication(),
+                "Discord sign-in: Session check failed. Please try again.",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
         if (code.isNullOrBlank()) {
-            val err = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error") ?: "No code returned"
-            android.widget.Toast.makeText(getApplication(), "Discord sign-in: $err", android.widget.Toast.LENGTH_LONG).show()
+            val message = err ?: "No code returned"
+            android.widget.Toast.makeText(getApplication(), "Discord sign-in: $message", android.widget.Toast.LENGTH_LONG).show()
             return
         }
         android.widget.Toast.makeText(getApplication(), "Completing Discord sign-in…", android.widget.Toast.LENGTH_SHORT).show()

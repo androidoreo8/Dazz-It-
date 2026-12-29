@@ -257,6 +257,11 @@ fun StreamReceiverScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
+                                    Text(
+                                        text = "Local streaming isn't encrypted. Use it on Wi-Fi you trust.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
                             }
 

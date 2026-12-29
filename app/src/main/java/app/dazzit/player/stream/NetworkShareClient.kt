@@ -8,6 +8,7 @@ import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -68,6 +69,8 @@ data class NetworkShareEntry(
  */
 object NetworkShareClient {
     private val AUDIO_EXTS = setOf("flac", "wav", "aiff", "alac", "m4a", "mp3", "ogg", "opus", "dsf", "dff")
+    private const val MAX_PROPFIND_BYTES = 2 * 1024 * 1024
+    private const val MAX_REDIRECTS = 3
 
     suspend fun testConnection(config: NetworkShareConfig): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
@@ -104,28 +107,54 @@ object NetworkShareClient {
     private fun listWebDavEntries(config: NetworkShareConfig, path: String): List<NetworkShareEntry> {
         val scheme = if (config.useHttps) "https" else "http"
         val cleanPath = "/" + path.trim('/')
-        val base = "$scheme://${config.host.trim()}:${config.port}$cleanPath"
-        val conn = app.dazzit.player.net.openHttp(URL(base)).apply {
-            requestMethod = "PROPFIND"
-            connectTimeout = 6_000
-            readTimeout = 8_000
-            setRequestProperty("Depth", "1")
-            if (config.username.isNotBlank()) {
-                val creds = Base64.encodeToString(
-                    "${config.username}:${config.password}".toByteArray(Charsets.UTF_8),
-                    Base64.NO_WRAP,
-                )
-                setRequestProperty("Authorization", "Basic $creds")
+        val origin = "$scheme://${config.host.trim()}:${config.port}"
+        var currentUrl = URL("$origin$cleanPath")
+        val authHeader = if (config.username.isNotBlank()) {
+            val creds = Base64.encodeToString(
+                "${config.username}:${config.password}".toByteArray(Charsets.UTF_8),
+                Base64.NO_WRAP,
+            )
+            "Basic $creds"
+        } else {
+            null
+        }
+        var redirects = 0
+        while (true) {
+            val conn = app.dazzit.player.net.openHttp(currentUrl).apply {
+                instanceFollowRedirects = false
+                requestMethod = "PROPFIND"
+                connectTimeout = 6_000
+                readTimeout = 8_000
+                setRequestProperty("Depth", "1")
+                if (authHeader != null) {
+                    setRequestProperty("Authorization", authHeader)
+                }
             }
+            val xml = try {
+                val code = conn.responseCode
+                if (code in 301..303 || code == 307 || code == 308) {
+                    val location = conn.getHeaderField("Location")?.trim().orEmpty()
+                    if (location.isEmpty() || redirects >= MAX_REDIRECTS) {
+                        throw IOException("WebDAV redirect rejected (HTTP $code)")
+                    }
+                    val nextUrl = URL(currentUrl, location)
+                    if (!isSameOriginUrl(currentUrl, nextUrl)) {
+                        throw IOException("Blocked cross-origin WebDAV redirect")
+                    }
+                    redirects++
+                    currentUrl = nextUrl
+                    continue
+                }
+                if (code !in 200..299 && code != 207) error("WebDAV HTTP $code")
+                readUtf8Capped(conn.inputStream, MAX_PROPFIND_BYTES)
+            } finally {
+                conn.disconnect()
+            }
+            if (containsForbiddenXmlDecl(xml)) {
+                throw IOException("WebDAV reply rejected")
+            }
+            return parseWebDavPropfind(xml, origin, currentUrl.path.ifBlank { cleanPath })
         }
-        val xml = try {
-            val code = conn.responseCode
-            if (code !in 200..299 && code != 207) error("WebDAV HTTP $code")
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-        return parseWebDavPropfind(xml, "$scheme://${config.host.trim()}:${config.port}", cleanPath)
     }
 
     internal fun parseWebDavPropfind(
@@ -133,6 +162,7 @@ object NetworkShareClient {
         originUrl: String,
         requestedPath: String,
     ): List<NetworkShareEntry> {
+        if (xml.length > MAX_PROPFIND_BYTES || containsForbiddenXmlDecl(xml)) return emptyList()
         val out = mutableListOf<NetworkShareEntry>()
         val respRe = Regex("""<(?:\w+:)?response\b[^>]*>(.*?)</(?:\w+:)?response>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
         val hrefRe = Regex("""<(?:\w+:)?href[^>]*>(.*?)</(?:\w+:)?href>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))
@@ -141,7 +171,9 @@ object NetworkShareClient {
         respRe.findAll(xml).forEach { m ->
             val block = m.groupValues[1]
             val rawHref = hrefRe.find(block)?.groupValues?.getOrNull(1)?.trim() ?: return@forEach
-            val decodedHref = runCatching { URLDecoder.decode(rawHref, "UTF-8") }.getOrDefault(rawHref)
+            val resolvedUrl = resolveSameOriginUrl(originUrl, requestedPath, rawHref) ?: return@forEach
+            val resolvedPath = runCatching { URL(resolvedUrl).path }.getOrDefault(rawHref)
+            val decodedHref = runCatching { URLDecoder.decode(resolvedPath, "UTF-8") }.getOrDefault(resolvedPath)
             val normHref = "/" + decodedHref.trim('/')
             if (normHref.equals(requestedPath.trimEnd('/'), ignoreCase = true)) return@forEach
             val isDir = colRe.containsMatchIn(block) || rawHref.endsWith("/")
@@ -149,12 +181,11 @@ object NetworkShareClient {
             if (name.isBlank()) return@forEach
             val ext = name.substringAfterLast('.', "").lowercase()
             if (!isDir && ext !in AUDIO_EXTS) return@forEach
-            val fullUrl = if (rawHref.startsWith("http", ignoreCase = true)) rawHref else "$originUrl$rawHref"
             out += NetworkShareEntry(
                 name = name,
                 fullPath = normHref,
                 isDirectory = isDir,
-                streamUrl = if (isDir) null else fullUrl,
+                streamUrl = if (isDir) null else resolvedUrl,
             )
         }
         return out.sortedWith(compareByDescending<NetworkShareEntry> { it.isDirectory }.thenBy { it.name.lowercase() })

@@ -27,6 +27,8 @@ import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.Collections
+import java.util.concurrent.CopyOnWriteArraySet
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
@@ -120,6 +122,13 @@ class Bpa1ReceiverServer(
     @Volatile private var packetCredit = false
     private val controlWriteLock = Any()
     private val sessionLock = Any()
+    private var activeSessionId = 0L
+    private val unauthControlSlots = Semaphore(MAX_CONCURRENT_UNAUTH_CONTROL)
+    private val trackedSockets = CopyOnWriteArraySet<Socket>()
+    private val authLockout = AuthLockoutTracker(
+        maxFailures = MAX_FAILED_AUTH_ATTEMPTS,
+        cooldownNanos = AUTH_COOLDOWN_NANOS,
+    )
 
     @Volatile private var controlServer: ServerSocket? = null
     @Volatile private var audioServer: ServerSocket? = null
@@ -140,6 +149,7 @@ class Bpa1ReceiverServer(
         if (running.get()) return true
         val token = _snapshot.value.pairingToken.ifBlank { Bpa1Protocol.generatePairingToken() }
         return try {
+            // Wildcard bind (bindAddress == null) is intentional so USB tethering, hotspot, and Ethernet peers stay reachable.
             val ctrl = ServerSocket(requestedControlPort, 4, bindAddress)
             val aud = try {
                 ServerSocket(requestedAudioPort, 4, bindAddress)
@@ -205,6 +215,9 @@ class Bpa1ReceiverServer(
         }
         unregisterMdnsAndReleaseLock()
         disconnectActivePeerInternal(notifyListener = false, reason = null)
+        trackedSockets.forEach { runCatching { it.close() } }
+        trackedSockets.clear()
+        authLockout.clear()
         detachUsbAccessory()
         runCatching { controlServer?.close() }
         runCatching { audioServer?.close() }
@@ -233,6 +246,7 @@ class Bpa1ReceiverServer(
 
     fun rotatePairingToken(): String {
         val next = Bpa1Protocol.generatePairingToken()
+        authLockout.clear()
         _snapshot.update { cur ->
             val host = cur.localAddresses.firstOrNull() ?: "127.0.0.1"
             val nextUri = if (cur.listening && cur.controlPort > 0) {
@@ -345,6 +359,11 @@ class Bpa1ReceiverServer(
             } catch (_: IOException) {
                 break
             }
+            if (!running.get() || !unauthControlSlots.tryAcquire()) {
+                runCatching { socket.close() }
+                continue
+            }
+            trackedSockets.add(socket)
             Thread({ handleControlConnection(socket) }, "Bpa1ControlConn").apply {
                 isDaemon = true
                 start()
@@ -353,9 +372,20 @@ class Bpa1ReceiverServer(
     }
 
     private fun handleControlConnection(socket: Socket) {
+        var slotHeld = true
+        fun releaseSlot() {
+            if (slotHeld) {
+                slotHeld = false
+                unauthControlSlots.release()
+            }
+        }
         try {
             socket.tcpNoDelay = true
             socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+            val addrKey = socket.inetAddress?.hostAddress.orEmpty()
+            val isActivePeer = synchronized(sessionLock) {
+                peerAuthenticated.get() && activePeerAddress.get() == socket.inetAddress
+            }
             val input = BufferedInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
 
@@ -368,6 +398,20 @@ class Bpa1ReceiverServer(
                         deviceName = deviceDisplayName,
                         audioPort = 0,
                         reason = "Expected Hello handshake",
+                    ),
+                )
+                socket.close()
+                return
+            }
+
+            if (!isActivePeer && authLockout.isLockedOut(addrKey, System.nanoTime())) {
+                writeControlMessage(
+                    output,
+                    Bpa1Protocol.ControlMessage.HelloAck(
+                        accepted = false,
+                        deviceName = deviceDisplayName,
+                        audioPort = 0,
+                        reason = "Too many failed attempts",
                     ),
                 )
                 socket.close()
@@ -388,7 +432,10 @@ class Bpa1ReceiverServer(
                 socket.close()
                 return
             }
-            if (first.pairingToken != expectedToken) {
+            if (expectedToken.isEmpty() || !constantTimeEquals(first.pairingToken, expectedToken)) {
+                if (!isActivePeer) {
+                    authLockout.recordFailure(addrKey, System.nanoTime())
+                }
                 writeControlMessage(
                     output,
                     Bpa1Protocol.ControlMessage.HelloAck(
@@ -403,17 +450,20 @@ class Bpa1ReceiverServer(
                 return
             }
 
+            authLockout.recordSuccess(addrKey)
             socket.soTimeout = 0
             val peerName = first.peerName.ifBlank { socket.inetAddress?.hostAddress ?: "LAN Peer" }
             synchronized(sessionLock) {
                 detachUsbAccessory()
                 disconnectActivePeerInternal(notifyListener = false, reason = null, detachAoa = false)
+                activeSessionId++
                 activeControlSocket = socket
                 packetCredit = first.capabilities and Bpa1Protocol.CAPABILITY_PACKET_CREDIT != 0
                 activeControlOut = output
                 activePeerAddress.set(socket.inetAddress)
                 peerAuthenticated.set(true)
             }
+            releaseSlot()
 
             val audioPortNow = audioServer?.localPort ?: 0
             writeControlMessage(
@@ -457,6 +507,8 @@ class Bpa1ReceiverServer(
                 _snapshot.update { it.copy(lastError = e.message ?: "Control link closed") }
             }
         } finally {
+            releaseSlot()
+            trackedSockets.remove(socket)
             synchronized(sessionLock) {
                 if (activeControlSocket === socket) {
                     disconnectActivePeerInternal(notifyListener = true, reason = "Peer control closed", detachAoa = false)
@@ -474,27 +526,42 @@ class Bpa1ReceiverServer(
             } catch (_: IOException) {
                 break
             }
-            if (!peerAuthenticated.get() || _snapshot.value.transportMode != Bpa1TransportMode.LAN_TCP) {
+            val session = synchronized(sessionLock) {
+                val expectedAddr = activePeerAddress.get()
+                val sessionControl = activeControlSocket
+                val ok = running.get() &&
+                    peerAuthenticated.get() &&
+                    _snapshot.value.transportMode == Bpa1TransportMode.LAN_TCP &&
+                    expectedAddr != null &&
+                    sessionControl != null &&
+                    socket.inetAddress == expectedAddr
+                if (!ok) {
+                    null
+                } else {
+                    runCatching { activeAudioSocket?.close() }
+                    activeAudioSocket = socket
+                    trackedSockets.add(socket)
+                    sessionControl to activeSessionId
+                }
+            }
+            if (session == null) {
                 runCatching { socket.close() }
                 continue
             }
-            val expectedAddr = activePeerAddress.get()
-            if (expectedAddr != null && socket.inetAddress != expectedAddr) {
-                runCatching { socket.close() }
-                continue
-            }
-            runCatching { activeAudioSocket?.close() }
-            activeAudioSocket = socket
-            Thread({ readAudioSocket(socket) }, "Bpa1AudioReader").apply {
+            val (sessionControl, sessionId) = session
+            Thread({ readAudioSocket(socket, sessionControl, sessionId) }, "Bpa1AudioReader").apply {
                 isDaemon = true
                 start()
             }
         }
     }
 
-    private fun readAudioSocket(socket: Socket) {
-        val control = activeControlOut ?: return socket.close()
+    private fun readAudioSocket(socket: Socket, sessionControl: Socket, sessionId: Long) {
         try {
+            val control = synchronized(sessionLock) {
+                if (activeSessionId != sessionId || activeControlSocket !== sessionControl) return
+                activeControlOut
+            } ?: return
             socket.tcpNoDelay = true
             val dataIn = DataInputStream(BufferedInputStream(socket.getInputStream(), 32 * 1024))
             val hdrBuf = ByteArray(Bpa1Protocol.HEADER_BYTES)
@@ -511,7 +578,13 @@ class Bpa1ReceiverServer(
                     dataIn.readFully(fullFrame, Bpa1Protocol.HEADER_BYTES, hdr.payloadBytes)
                 }
 
-                if (activeControlOut !== control || activeAudioSocket !== socket) break
+                val sameSession = synchronized(sessionLock) {
+                    activeSessionId == sessionId &&
+                        activeControlSocket === sessionControl &&
+                        activeControlOut === control &&
+                        activeAudioSocket === socket
+                }
+                if (!sameSession) break
                 listener.onPacket(fullFrame, hdr)
                 acknowledgePacket(control)
                 _snapshot.update {
@@ -531,9 +604,12 @@ class Bpa1ReceiverServer(
                 _snapshot.update { it.copy(lastError = e.message ?: "Audio stream interrupted") }
             }
         } finally {
+            trackedSockets.remove(socket)
             runCatching { socket.close() }
-            if (activeAudioSocket === socket) {
-                activeAudioSocket = null
+            synchronized(sessionLock) {
+                if (activeAudioSocket === socket) {
+                    activeAudioSocket = null
+                }
             }
         }
     }
@@ -652,7 +728,7 @@ class Bpa1ReceiverServer(
                     if (msg is Bpa1Protocol.ControlMessage.Hello) {
                         peerName = msg.peerName.ifBlank { accessoryLabel }
                         val versionOk = msg.version == Bpa1Protocol.PROTOCOL_VERSION
-                        val tokenOk = msg.pairingToken == _snapshot.value.pairingToken || msg.pairingToken.isEmpty()
+                        val tokenOk = msg.pairingToken.isEmpty() || constantTimeEquals(msg.pairingToken, _snapshot.value.pairingToken)
                         val ok = versionOk && tokenOk
                         val reason = when {
                             !versionOk -> "Unsupported BPA1 version ${msg.version}"
@@ -839,6 +915,7 @@ class Bpa1ReceiverServer(
         detachAoa: Boolean = true,
     ) {
         synchronized(sessionLock) {
+            activeSessionId++
             peerAuthenticated.set(false)
             activePeerAddress.set(null)
             runCatching { activeAudioSocket?.close() }
@@ -925,6 +1002,9 @@ class Bpa1ReceiverServer(
 
     companion object {
         private const val HANDSHAKE_TIMEOUT_MS = 5_000
+        private const val MAX_CONCURRENT_UNAUTH_CONTROL = 8
+        private const val MAX_FAILED_AUTH_ATTEMPTS = 5
+        private const val AUTH_COOLDOWN_NANOS = 30_000_000_000L
 
         fun defaultDeviceName(): String {
             val model = runCatching { Build.MODEL }.getOrNull().orEmpty().trim()
