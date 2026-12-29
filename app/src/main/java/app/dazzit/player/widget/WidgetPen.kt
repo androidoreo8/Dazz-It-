@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Matrix
 import android.graphics.Typeface
 import android.text.TextPaint
-import android.text.TextUtils
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
@@ -91,11 +90,18 @@ internal fun DrawScope.cornered(at: Rect, radius: Float): Path = Path().apply {
     }
 }
 
-/** Fills [at] with the middle of a cover, or with a quiet note when there is none. */
-internal fun DrawScope.cover(image: ImageBitmap?, at: Rect, blank: Color, clip: Path? = null, alpha: Float = 1f) {
+/** Fills [at] with the middle of a cover, or with a quiet gradient (and optional note) when there is none. */
+internal fun DrawScope.cover(
+    image: ImageBitmap?,
+    at: Rect,
+    blank: Color,
+    clip: Path? = null,
+    alpha: Float = 1f,
+    showPlaceholder: Boolean = true,
+) {
     if (at.width < 1f || at.height < 1f) return
     if (clip != null) {
-        clipPath(clip) { cover(image, at, blank, null, alpha) }
+        clipPath(clip) { cover(image, at, blank, null, alpha, showPlaceholder) }
         return
     }
     if (image == null) {
@@ -109,7 +115,9 @@ internal fun DrawScope.cover(image: ImageBitmap?, at: Rect, blank: Color, clip: 
             at.size,
             alpha,
         )
-        icon(Icons.Rounded.MusicNote, at.center, min(at.width, at.height) * 0.42f, Color.White.copy(alpha = 0.72f * alpha))
+        if (showPlaceholder) {
+            icon(Icons.Rounded.MusicNote, at.center, min(at.width, at.height) * 0.42f, Color.White.copy(alpha = 0.72f * alpha))
+        }
         return
     }
     val scale = maxOf(at.width / image.width, at.height / image.height)
@@ -218,6 +226,44 @@ internal fun WidgetButton.spoken(state: WidgetPlayerState): String = when (this)
     else -> title
 }
 
+/**
+ * Cuts [text] with an ellipsis so the measured width stays within [maxWidth].
+ * Uses [measure] directly rather than [android.text.TextUtils.ellipsize] so devices and tests agree.
+ */
+internal fun ellipsizeText(text: String, maxWidth: Float, measure: (String) -> Float): String {
+    if (text.isEmpty() || maxWidth <= 0f) return ""
+    if (measure(text) <= maxWidth) return text
+    val ellipsis = "\u2026"
+    if (measure(ellipsis) > maxWidth) return ""
+    val offsets = IntArray(text.codePointCount(0, text.length) + 1)
+    var count = 0
+    var pos = 0
+    while (pos < text.length) {
+        offsets[count++] = pos
+        pos += Character.charCount(text.codePointAt(pos))
+    }
+    offsets[count] = text.length
+    var lo = 0
+    var hi = count
+    var best = ellipsis
+    while (lo <= hi) {
+        val mid = (lo + hi) ushr 1
+        val candidate = text.substring(0, offsets[mid]).trimEnd() + ellipsis
+        if (measure(candidate) <= maxWidth) {
+            best = candidate
+            lo = mid + 1
+        } else {
+            hi = mid - 1
+        }
+    }
+    while (best.length > 1 && measure(best) > maxWidth) {
+        val body = best.dropLast(1)
+        val prev = body.offsetByCodePoints(body.length, -1)
+        best = body.substring(0, prev).trimEnd() + ellipsis
+    }
+    return best
+}
+
 /** Text without a composition: Inter, one line, cut with an ellipsis. */
 internal class WidgetPen(private val context: Context, private val shadow: Boolean = false) {
     private val fonts = arrayOfNulls<Typeface>(3)
@@ -255,23 +301,31 @@ internal class WidgetPen(private val context: Context, private val shadow: Boole
         align: WidgetAlign = WidgetAlign.START,
         shrink: Boolean = false,
     ) {
-        if (text.isBlank() || at.width < size) return
+        if (text.isBlank() || at.width <= 0f || at.height <= 0f || size <= 0f) return
         val paint = paint(size, color, weight)
         if (shrink) {
             val natural = paint.measureText(text)
-            if (natural > at.width) paint.textSize = (size * at.width / natural).coerceAtLeast(size * 0.6f)
+            if (natural > at.width) paint.textSize = (size * at.width / natural).coerceAtLeast(size * 0.5f)
+            val m = paint.fontMetrics
+            val lineH = m.descent - m.ascent
+            if (lineH > at.height) paint.textSize = (paint.textSize * at.height / lineH).coerceAtLeast(size * 0.4f)
         }
-        val shown = TextUtils.ellipsize(text, paint, at.width, TextUtils.TruncateAt.END).toString()
+        val shown = ellipsizeText(text, at.width) { paint.measureText(it) }
+        if (shown.isEmpty()) return
         val length = paint.measureText(shown)
         val x = when (align) {
             WidgetAlign.START -> at.left
             WidgetAlign.CENTER -> at.center.x - length / 2f
             WidgetAlign.END -> at.right - length
-        }
+        }.coerceIn(at.left, (at.right - length).coerceAtLeast(at.left))
         val metrics = paint.fontMetrics
-        scope.drawContext.canvas.nativeCanvas.drawText(
+        val native = scope.drawContext.canvas.nativeCanvas
+        native.save()
+        native.clipRect(at.left - 0.5f, at.top - 1f, at.right + 0.5f, at.bottom + 1f)
+        native.drawText(
             shown, x, at.center.y - (metrics.ascent + metrics.descent) / 2f, paint,
         )
+        native.restore()
     }
 
     companion object {
