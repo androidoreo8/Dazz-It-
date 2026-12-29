@@ -45,6 +45,7 @@ import androidx.compose.runtime.snapshotFlow
 import app.dazzit.player.data.CardGradientStyle
 import app.dazzit.player.data.CoverFlowConfig
 import app.dazzit.player.data.LibraryScrollMode
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -81,6 +82,7 @@ fun CoverFlowCarousel(
     val safeConfig = config.clamped()
     val safeActive = activeIndex.coerceIn(0, items.lastIndex)
     val motion = LocalDazzitMotion.current
+    val deepPerf = LocalDeepPerformanceMode.current
     val emitUiTick = LocalUiSoundTick.current
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -96,6 +98,7 @@ fun CoverFlowCarousel(
     val latestActive by rememberUpdatedState(safeActive)
     val latestScrollMode by rememberUpdatedState(scrollMode)
     val latestMotion by rememberUpdatedState(motion)
+    val latestDeepPerf by rememberUpdatedState(deepPerf)
     val latestOnChange by rememberUpdatedState(onActiveIndexChange)
     val latestSensitivity by rememberUpdatedState(safeConfig.swipeSensitivity)
 
@@ -115,9 +118,9 @@ fun CoverFlowCarousel(
         }
     }
 
-    LaunchedEffect(safeActive, motion.enabled, items.size) {
+    LaunchedEffect(safeActive, motion.enabled, deepPerf, items.size) {
         if (!isDragging && settlingTarget != safeActive && abs(animIdx.value - safeActive.toFloat()) > 0.004f) {
-            if (motion.enabled) {
+            if (motion.enabled && !deepPerf) {
                 val fromPos = animIdx.value
                 animIdx.animateTo(
                     targetValue = safeActive.toFloat(),
@@ -161,7 +164,7 @@ fun CoverFlowCarousel(
                             dragAccumPx = 0f
                             startDragIndex = currentPos
                             tracker.resetTracking()
-                            scope.launch { animIdx.stop() }
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { animIdx.stop() }
                         },
                         onHorizontalDrag = { change, dragAmount ->
                             change.consume()
@@ -236,7 +239,7 @@ fun CoverFlowCarousel(
                             val initialSlotVel = (-vx / stepPx).coerceIn(-18f, 18f)
                             scope.launch {
                                 animIdx.snapTo(fromPos)
-                                if (latestMotion.enabled) {
+                                if (latestMotion.enabled && !latestDeepPerf) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
                                         animationSpec = latestMotion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.36f),
@@ -256,7 +259,7 @@ fun CoverFlowCarousel(
                             latestOnChange(target)
                             scope.launch {
                                 animIdx.snapTo(fromPos)
-                                if (latestMotion.enabled) {
+                                if (latestMotion.enabled && !latestDeepPerf) {
                                     animIdx.animateTo(
                                         targetValue = target.toFloat(),
                                         animationSpec = latestMotion.smoothSpringSpec(),

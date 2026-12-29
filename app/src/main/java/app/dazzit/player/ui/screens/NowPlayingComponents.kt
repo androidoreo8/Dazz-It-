@@ -304,10 +304,12 @@ fun XmbSwipingDock(
     val clampedSelected = selectedIndex.coerceIn(0, items.lastIndex)
     val animIndex = remember { Animatable(clampedSelected.toFloat()) }
     var isDragging by remember { mutableStateOf(false) }
+    var settlingTarget by remember { mutableStateOf<Int?>(null) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
     val motion = LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val latestItemsSize by rememberUpdatedState(items.size)
     val latestSelectedIndex by rememberUpdatedState(clampedSelected)
@@ -316,9 +318,9 @@ fun XmbSwipingDock(
     val latestOnActivateItem by rememberUpdatedState(onActivateItem)
 
     val wheel = usingDapKeys()
-    LaunchedEffect(clampedSelected, motion.enabled, wheel) {
-        if (!isDragging && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
-            if (motion.enabled && !wheel) {
+    LaunchedEffect(clampedSelected, motion.enabled, deepPerf, wheel) {
+        if (!isDragging && settlingTarget != clampedSelected && abs(animIndex.value - clampedSelected.toFloat()) > 0.01f) {
+            if (motion.enabled && !deepPerf && !wheel) {
                 animIndex.animateTo(
                     targetValue = clampedSelected.toFloat(),
                     animationSpec = motion.springSpec(dampingRatio = 0.86f, baseStiffness = 380f),
@@ -344,14 +346,16 @@ fun XmbSwipingDock(
                 detectHorizontalDragGestures(
                     onDragStart = {
                         isDragging = true
+                        settlingTarget = null
                         velocityTracker.resetTracking()
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { animIndex.stop() }
                     },
                     onHorizontalDrag = { change, dragAmount ->
                         change.consume()
                         velocityTracker.addPosition(change.uptimeMillis, change.position)
                         val deltaSlots = -dragAmount / slotPx
                         val lastIdx = (latestItemsSize - 1).coerceAtLeast(0).toFloat()
-                        scope.launch {
+                        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                             val cur = animIndex.value
                             val damped = if ((cur < 0f && deltaSlots < 0f) || (cur > lastIdx && deltaSlots > 0f)) {
                                 deltaSlots * 0.30f
@@ -368,12 +372,13 @@ fun XmbSwipingDock(
                         val speedSlotsPerSec = abs(vx) / slotPx
                         val throwSlots = -sign(vx) * (speedSlotsPerSec * 0.22f + speedSlotsPerSec.pow(1.45f) * 0.045f)
                         val targetIdx = (animIndex.value + throwSlots).roundToInt().coerceIn(0, lastIdx)
+                        settlingTarget = targetIdx
                         if (targetIdx != latestSelectedIndex) {
                             latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
                         }
                         latestOnIndexChange(targetIdx)
                         scope.launch {
-                            if (motion.enabled) {
+                            if (motion.enabled && !deepPerf) {
                                 animIndex.animateTo(
                                     targetValue = targetIdx.toFloat(),
                                     animationSpec = motion.springSpec(
@@ -385,15 +390,17 @@ fun XmbSwipingDock(
                             } else {
                                 animIndex.snapTo(targetIdx.toFloat())
                             }
+                            if (settlingTarget == targetIdx) settlingTarget = null
                         }
                     },
                     onDragCancel = {
                         isDragging = false
                         val lastIdx = (latestItemsSize - 1).coerceAtLeast(0)
                         val targetIdx = animIndex.value.roundToInt().coerceIn(0, lastIdx)
+                        settlingTarget = targetIdx
                         latestOnIndexChange(targetIdx)
                         scope.launch {
-                            if (motion.enabled) {
+                            if (motion.enabled && !deepPerf) {
                                 animIndex.animateTo(
                                     targetValue = targetIdx.toFloat(),
                                     animationSpec = motion.springSpec(
@@ -404,6 +411,7 @@ fun XmbSwipingDock(
                             } else {
                                 animIndex.snapTo(targetIdx.toFloat())
                             }
+                            if (settlingTarget == targetIdx) settlingTarget = null
                         }
                     },
                 )

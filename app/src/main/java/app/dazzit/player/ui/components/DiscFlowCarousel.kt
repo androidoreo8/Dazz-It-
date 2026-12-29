@@ -180,7 +180,7 @@ internal fun DiscFlowCarousel(
                             startIndex = dragPosition
                             dragPx = 0f
                             tracker.resetTracking()
-                            scope.launch { position.stop() }
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { position.stop() }
                         },
                         onHorizontalDrag = { change, amount ->
                             change.consume()
@@ -199,7 +199,7 @@ internal fun DiscFlowCarousel(
                                 dragPosition > last -> last + rubberBandPx(dragPosition - last, 1f, 0.55f)
                                 else -> dragPosition
                             }
-                            scope.launch { position.snapTo(shown) }
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { position.snapTo(shown) }
                         },
                         onDragEnd = {
                             val velocity = tracker.calculateVelocity().x * latestSensitivity

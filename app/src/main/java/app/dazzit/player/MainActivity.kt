@@ -1730,9 +1730,14 @@ class MainActivity : ComponentActivity() {
                         // Keep the dragged position until the outgoing surface is disposed.
                         // Only an interrupted dismissal should pull the player back up.
                         val sheetDragOffsetY = remember { Animatable(0f) }
-                        LaunchedEffect(isPlayerExpanded) {
+                        val animateSheet = motion.enabled && !performance.value
+                        LaunchedEffect(isPlayerExpanded, animateSheet) {
                             if (isPlayerExpanded && sheetDragOffsetY.value != 0f) {
-                                sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                if (animateSheet) {
+                                    sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                } else {
+                                    sheetDragOffsetY.snapTo(0f)
+                                }
                             }
                         }
                         LaunchedEffect(transition) {
@@ -1770,20 +1775,26 @@ class MainActivity : ComponentActivity() {
                                 .then(if (wheel) Modifier.focusRequester(deckFocus).focusGroup() else Modifier)
                                 .then(sharedBoundsModifier)
                                 .clip(sheetShape)
-                                // Absorb any unconsumed taps/scrolls so users can never interact
-                                // with Home/Library/Settings behind any expanded player UI.
-                                .pointerInput(Unit) {
-                                    awaitPointerEventScope {
-                                        while (true) {
-                                            awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                                .changes
-                                                .forEach { it.consume() }
+                                // Absorb unconsumed touches only while expanded so users can touch
+                                // Home/Library/Settings immediately once dismissal begins.
+                                .then(
+                                    if (isPlayerExpanded) {
+                                        Modifier.pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
+                                                        .changes
+                                                        .forEach { it.consume() }
+                                                }
+                                            }
                                         }
-                                    }
-                                },
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
                         ) {
                             val handleSheetDragDelta: (Float) -> Unit = { dy ->
-                                coroutineScope.launch {
+                                coroutineScope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                     val candidate = sheetDragOffsetY.value + dy
                                     val next = if (candidate < 0f) {
                                         rubberBandPx(candidate, maxHeightPx * 0.28f, constant = 0.45f)
@@ -1799,17 +1810,25 @@ class MainActivity : ComponentActivity() {
                                     isPlayerExpanded = false
                                 } else {
                                     coroutineScope.launch {
-                                        sheetDragOffsetY.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = motion.momentumSpringSpec(),
-                                            initialVelocity = vy,
-                                        )
+                                        if (animateSheet) {
+                                            sheetDragOffsetY.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = motion.momentumSpringSpec(),
+                                                initialVelocity = vy,
+                                            )
+                                        } else {
+                                            sheetDragOffsetY.snapTo(0f)
+                                        }
                                     }
                                 }
                             }
                             val handleSheetDragCancel: () -> Unit = {
                                 coroutineScope.launch {
-                                    sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                    if (animateSheet) {
+                                        sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
+                                    } else {
+                                        sheetDragOffsetY.snapTo(0f)
+                                    }
                                 }
                             }
                             LiveState(vm, performance.value) { live -> app.dazzit.player.ui.components.NowPlayingDeckHost(

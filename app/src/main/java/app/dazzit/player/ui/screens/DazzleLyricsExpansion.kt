@@ -65,14 +65,21 @@ internal fun DazzleLyricsExpansion(
     val motion = LocalDazzitMotion.current
     val scope = rememberCoroutineScope()
     val expansion = remember { Animatable(if (open) 1f else 0f) }
-    val snap = instant || !motion.enabled
+    val pendingVelocity = remember { floatArrayOf(0f) }
+    val snap = instant || !motion.enabled || app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
 
     LaunchedEffect(open, snap) {
         val target = if (open) 1f else 0f
+        val releaseVel = pendingVelocity[0]
+        pendingVelocity[0] = 0f
         if (snap) {
             expansion.snapTo(target)
         } else {
-            expansion.animateTo(target, motion.smoothSpringSpec(visibilityThreshold = 0.001f))
+            expansion.animateTo(
+                targetValue = target,
+                animationSpec = motion.smoothSpringSpec(visibilityThreshold = 0.001f),
+                initialVelocity = releaseVel,
+            )
         }
     }
     val stillShowing by remember { derivedStateOf { expansion.value > 0.001f } }
@@ -116,8 +123,8 @@ internal fun DazzleLyricsExpansion(
                 }
             }
             .background(MaterialTheme.colorScheme.background)
-            // Nothing underneath may be tapped through the lyrics.
-            .pointerInput(Unit) { detectTapGestures { } }
+            // Nothing underneath may be tapped through the lyrics while open; let taps through while closing.
+            .then(if (open) Modifier.pointerInput(Unit) { detectTapGestures { } } else Modifier)
             .testTag("dazzle_full_lyrics"),
     ) {
         backdrop()
@@ -149,24 +156,28 @@ internal fun DazzleLyricsExpansion(
                             // Where an exponential glide at this speed would come to rest.
                             val projected = expansion.value + velocity / 1000f * 0.998f / (1f - 0.998f)
                             val closing = projected < 0.6f
-                            scope.launch {
-                                val target = if (closing) 0f else 1f
-                                if (latestSnap) {
-                                    expansion.snapTo(target)
-                                } else {
-                                    expansion.animateTo(
-                                        targetValue = target,
-                                        animationSpec = latestMotion.smoothSpringSpec(visibilityThreshold = 0.001f),
-                                        initialVelocity = velocity,
-                                    )
+                            if (closing) {
+                                pendingVelocity[0] = velocity
+                                latestClose()
+                            } else {
+                                scope.launch {
+                                    if (latestSnap) {
+                                        expansion.snapTo(1f)
+                                    } else {
+                                        expansion.animateTo(
+                                            targetValue = 1f,
+                                            animationSpec = latestMotion.smoothSpringSpec(visibilityThreshold = 0.001f),
+                                            initialVelocity = velocity,
+                                        )
+                                    }
                                 }
                             }
-                            if (closing) latestClose()
                         }
 
                         detectVerticalDragGestures(
                             onDragStart = {
                                 tracker.resetTracking()
+                                pendingVelocity[0] = 0f
                                 start = expansion.value
                                 dragged = 0f
                             },
@@ -175,7 +186,7 @@ internal fun DazzleLyricsExpansion(
                                 tracker.addPosition(change.uptimeMillis, change.position)
                                 dragged += amount
                                 val next = (start - dragged / (heightPx * 0.7f)).coerceIn(0f, 1f)
-                                scope.launch { expansion.snapTo(next) }
+                                scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { expansion.snapTo(next) }
                             },
                             onDragEnd = { release(tracker.calculateVelocity().y) },
                             onDragCancel = { release(0f) },
