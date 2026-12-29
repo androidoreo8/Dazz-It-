@@ -3,16 +3,138 @@ package app.dazzit.player.hardware
 import android.content.Context
 import android.media.AudioFormat as AndroidFormat
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.EasyEqCompressorMode
+import app.dazzit.player.core.GaplessPolicy
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.PlaybackPause
 import app.dazzit.player.core.RustFidelityBridge
+import app.dazzit.player.core.dsp.ImpulseResponse
+import app.dazzit.player.core.dsp.PcmEffects
+import app.dazzit.player.core.dsp.R2rDacSettings
+import app.dazzit.player.core.dsp.TubeAmpSettings
 import uniffi.dazzit_core.PeqPreset as RustPeqPreset
 import uniffi.dazzit_core.RustPlaybackEngine
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+
+internal data class RustDspSnapshot(
+    val peqPreset: PeqPreset? = null,
+    val crossfeedLevel: Int = 0,
+    val loudnessEnabled: Boolean = false,
+    val loudnessVolumeDb: Float = 0f,
+    val loudnessStrength: Float = 0f,
+    val limiterEnabled: Boolean = false,
+    val limiterCeilingDb: Float = -1f,
+    val replayGainEnabled: Boolean = false,
+    val replayGainDb: Float = 0f,
+    val tubeAmp: TubeAmpSettings = TubeAmpSettings(),
+    val r2rDac: R2rDacSettings = R2rDacSettings(),
+    val compressorMode: EasyEqCompressorMode = EasyEqCompressorMode.OFF,
+    val softLimiter: Boolean = false,
+    val channelBalance: Float = 0f,
+    val impulse: ImpulseResponse? = null,
+) {
+    companion object {
+        fun current(
+            peqPreset: PeqPreset?,
+            tubeAmp: TubeAmpSettings,
+            r2rDac: R2rDacSettings,
+            replayGainEnabled: Boolean,
+            replayGainDb: Float,
+        ): RustDspSnapshot {
+            val iso = PcmEffects.globalIso226Loudness
+            val limiter = PcmEffects.globalLookaheadLimiter
+            return RustDspSnapshot(
+                peqPreset = peqPreset,
+                crossfeedLevel = PcmEffects.globalCrossfeed.ordinal,
+                loudnessEnabled = iso.enabled,
+                loudnessVolumeDb = iso.attenuationDb,
+                loudnessStrength = iso.strength,
+                limiterEnabled = limiter.enabled,
+                limiterCeilingDb = limiter.ceilingDb,
+                replayGainEnabled = replayGainEnabled,
+                replayGainDb = replayGainDb,
+                tubeAmp = tubeAmp,
+                r2rDac = r2rDac,
+                compressorMode = PcmEffects.globalCompressorMode,
+                softLimiter = PcmEffects.globalOutputLimiter,
+                channelBalance = PcmEffects.globalChannelBalance,
+                impulse = PcmEffects.globalImpulse,
+            )
+        }
+    }
+}
+
+internal enum class RustDspStage { PEQ, CROSSFEED, LOUDNESS, LIMITER, REPLAY_GAIN, TUBE, R2R, DYNAMICS, IMPULSE }
+
+private inline fun <T> nativeOrNull(block: () -> T): T? = try {
+    block()
+} catch (_: LinkageError) {
+    null
+} catch (_: Exception) {
+    null
+}
+
+// Rust takes ownership immediately on entry, including on decode failure. If the
+// native symbol is missing it never runs and Kotlin must reclaim the descriptor.
+internal inline fun <T> ParcelFileDescriptor.transferToRust(open: (Int) -> T): T {
+    val fd = detachFd()
+    return try {
+        open(fd)
+    } catch (error: UnsatisfiedLinkError) {
+        ParcelFileDescriptor.adoptFd(fd).close()
+        throw error
+    }
+}
+
+/** Rust has one pending slot. Only the audible boundary commits it to the UI. */
+internal class RustGaplessQueue(
+    private var activeTrackId: String,
+    private var activeFormat: AudioFormat,
+    private val peek: (String, AudioFormat) -> GaplessTrackCandidate?,
+    private val enqueue: (GaplessTrackCandidate) -> Boolean,
+) {
+    private var lastCount = 0uL
+    private var queued: GaplessTrackCandidate? = null
+    private var failed: GaplessTrackCandidate? = null
+    val hasQueuedTrack: Boolean get() = queued != null
+
+    fun preload(positionMs: Long, durationMs: Long) {
+        // There is no native unqueue operation. Keep the queue editable until near EOF.
+        if (queued != null || durationMs - positionMs > 2_000L) return
+        val next = nativeOrNull { peek(activeTrackId, activeFormat) } ?: return
+        if (next == failed || next.streamed || next.progressive ||
+            !GaplessPolicy.canStreamGaplessly(activeFormat, next.format) ||
+            !RustAudioEngineBridge.validRange(next.cueStartMs, next.cueEndMs)
+        ) return
+        val scheme = next.uri.scheme
+        if (scheme != "content" && scheme != "file" && scheme != "android.resource") return
+        if (nativeOrNull { enqueue(next) } == true) queued = next else failed = next
+    }
+
+    fun isStale(): Boolean = queued != null && nativeOrNull { peek(activeTrackId, activeFormat) } != queued
+
+    fun onSeek() {
+        queued = null
+        failed = null
+    }
+
+    fun transition(count: ULong): GaplessTrackCandidate? {
+        if (count <= lastCount) return null
+        lastCount = count
+        val next = queued ?: return null
+        queued = null
+        failed = null
+        activeTrackId = next.trackId
+        activeFormat = next.format
+        return next
+    }
+}
 
 /**
  * Thin Kotlin bridge to `uniffi.dazzit_core.RustPlaybackEngine` (native Rust AAudio output).
@@ -65,15 +187,91 @@ internal object RustAudioEngineBridge {
         replayGainEnabled: Boolean = false,
         replayGainDb: Float = 0f,
     ) {
-        try {
-            engine.setDspPeq(toRustPeqPreset(peqPreset))
-            engine.setDspCrossfeed(crossfeedLevel.coerceIn(0, 3).toUByte())
-            engine.setDspLoudness(loudnessEnabled, loudnessVolumeDb, loudnessStrength)
-            engine.setDspLimiter(limiterEnabled, limiterCeilingDb)
-            engine.setDspReplayGain(replayGainEnabled, replayGainDb)
-        } catch (_: LinkageError) {
-        } catch (_: Exception) {
+        syncRustDspDiff(
+            engine,
+            RustDspSnapshot(
+                peqPreset, crossfeedLevel, loudnessEnabled, loudnessVolumeDb, loudnessStrength,
+                limiterEnabled, limiterCeilingDb, replayGainEnabled, replayGainDb,
+            ),
+            previous = null,
+        )
+    }
+
+    internal inline fun syncRustDspDiff(
+        next: RustDspSnapshot,
+        previous: RustDspSnapshot?,
+        push: (RustDspStage) -> Unit,
+    ) {
+        if (previous == next) return
+        if (previous == null || previous.peqPreset != next.peqPreset) push(RustDspStage.PEQ)
+        if (previous == null || previous.crossfeedLevel != next.crossfeedLevel) push(RustDspStage.CROSSFEED)
+        if (previous == null || previous.loudnessEnabled != next.loudnessEnabled ||
+            previous.loudnessVolumeDb != next.loudnessVolumeDb || previous.loudnessStrength != next.loudnessStrength
+        ) push(RustDspStage.LOUDNESS)
+        if (previous == null || previous.limiterEnabled != next.limiterEnabled ||
+            previous.limiterCeilingDb != next.limiterCeilingDb
+        ) push(RustDspStage.LIMITER)
+        if (previous == null || previous.replayGainEnabled != next.replayGainEnabled ||
+            previous.replayGainDb != next.replayGainDb
+        ) push(RustDspStage.REPLAY_GAIN)
+        if (previous?.tubeAmp != next.tubeAmp) push(RustDspStage.TUBE)
+        if (previous?.r2rDac != next.r2rDac) push(RustDspStage.R2R)
+        if (previous == null || previous.compressorMode != next.compressorMode ||
+            previous.softLimiter != next.softLimiter || previous.channelBalance != next.channelBalance
+        ) push(RustDspStage.DYNAMICS)
+        if (previous == null || previous.impulse !== next.impulse) push(RustDspStage.IMPULSE)
+    }
+
+    fun syncRustDspDiff(engine: RustPlaybackEngine, next: RustDspSnapshot, previous: RustDspSnapshot?) {
+        syncRustDspDiff(next, previous) { stage ->
+            // An unavailable setter must not prevent the remaining stages from updating.
+            nativeOrNull {
+                when (stage) {
+                    RustDspStage.PEQ -> engine.setDspPeq(toRustPeqPreset(next.peqPreset))
+                    RustDspStage.CROSSFEED -> engine.setDspCrossfeed(next.crossfeedLevel.coerceIn(0, 3).toUByte())
+                    RustDspStage.LOUDNESS -> engine.setDspLoudness(
+                        next.loudnessEnabled, next.loudnessVolumeDb, next.loudnessStrength,
+                    )
+                    RustDspStage.LIMITER -> engine.setDspLimiter(next.limiterEnabled, next.limiterCeilingDb)
+                    RustDspStage.REPLAY_GAIN -> engine.setDspReplayGain(next.replayGainEnabled, next.replayGainDb)
+                    RustDspStage.TUBE -> with(next.tubeAmp) {
+                        engine.setDspTubeAmp(
+                            enabled, topology.ordinal.toUByte(), drive, biasAsymmetry, transformerWarmth, wetMix,
+                        )
+                    }
+                    RustDspStage.R2R -> with(next.r2rDac) {
+                        engine.setDspR2rDac(
+                            enabled, topology.ordinal.toUByte(), ladderTexture, nosRolloff, analogWarmth, wetMix,
+                        )
+                    }
+                    RustDspStage.DYNAMICS -> engine.setDspDynamics(
+                        next.compressorMode.ordinal.toUByte(), next.softLimiter, next.channelBalance,
+                    )
+                    RustDspStage.IMPULSE -> {
+                        val ir = next.impulse
+                        val pcm = nativeOrNull { ir?.toPlanarPcmLeBytes() }
+                        if (ir == null || pcm == null) {
+                            engine.setDspImpulsePcm(false, 0u, 0u, byteArrayOf())
+                        } else {
+                            engine.setDspImpulsePcm(true, ir.sampleRateHz.toUInt(), ir.channelCount.toUByte(), pcm)
+                        }
+                    }
+                }
+            }
         }
+    }
+
+    fun validRange(startPositionMs: Long, endPositionMs: Long): Boolean =
+        endPositionMs <= 0L || endPositionMs > startPositionMs.coerceAtLeast(0L)
+
+    private fun queueNext(context: Context, engine: RustPlaybackEngine, next: GaplessTrackCandidate): Boolean {
+        // Content URIs often have no extension. An empty hint lets Symphonia probe the file.
+        val hint = next.uri.lastPathSegment?.substringAfterLast('.', "")?.lowercase().orEmpty()
+        val start = next.cueStartMs.coerceAtLeast(0L).toULong()
+        val end = next.cueEndMs.coerceAtLeast(0L).toULong()
+        return context.contentResolver.openFileDescriptor(next.uri, "r")?.use { pfd ->
+            pfd.transferToRust { engine.queueNextFd(it, hint, start, end) }
+        } == true
     }
 
     fun tryPlayNativeAaudio(
@@ -84,15 +282,12 @@ internal object RustAudioEngineBridge {
         weakDevice: Boolean,
         onRoute: ((() -> Int?)?) -> Unit,
         deviceId: Int? = null,
-        peqPreset: PeqPreset? = null,
-        crossfeedLevel: Int = 0,
-        loudnessEnabled: Boolean = false,
-        loudnessVolumeDb: Float = 0f,
-        loudnessStrength: Float = 0f,
-        limiterEnabled: Boolean = false,
-        limiterCeilingDb: Float = -1f,
-        replayGainEnabled: Boolean = false,
-        replayGainDb: Float = 0f,
+        trackId: String,
+        sourceFormat: AudioFormat,
+        endPositionMs: Long = 0L,
+        dspProvider: (() -> RustDspSnapshot)? = null,
+        gaplessNextProvider: ((activeTrackId: String, activeFormat: AudioFormat) -> GaplessTrackCandidate?)? = null,
+        onGaplessTransition: ((GaplessTrackCandidate) -> Unit)? = null,
         stopRequested: AtomicBoolean,
         isPausedFlag: PlaybackPause,
         seekRequestMs: AtomicReference<Long?>,
@@ -102,44 +297,38 @@ internal object RustAudioEngineBridge {
         onCompleted: () -> Unit,
         onOutputLost: () -> Unit,
     ): Boolean {
-        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
-            ?: return false
-        val engine = try {
-            RustPlaybackEngine.newNative(weakDevice = weakDevice, deviceId = deviceId)
-        } catch (_: LinkageError) {
-            runCatching { pfd.close() }
-            return false
-        } catch (_: Exception) {
-            runCatching { pfd.close() }
-            return false
+        if (!validRange(startPositionMs, endPositionMs)) {
+            // Never turn an empty or reversed CUE range into open-ended playback.
+            if (!stopRequested.get()) onCompleted()
+            return true
         }
+        val engine = nativeOrNull { RustPlaybackEngine.newNative(weakDevice = weakDevice, deviceId = deviceId) }
+            ?: return false
         var started = false
-        val fd = pfd.detachFd()
         try {
-            val fmt = engine.openFd(
-                inputFd = fd,
-                hintExt = hintExtForCodec(sourceCodec),
-                startMs = startPositionMs.coerceAtLeast(0L).toULong(),
-                endMs = 0uL,
-            )
+            val hint = hintExtForCodec(sourceCodec)
+            val fmt = context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                pfd.transferToRust { fd ->
+                    engine.openFd(
+                        inputFd = fd,
+                        hintExt = hint,
+                        startMs = startPositionMs.coerceAtLeast(0L).toULong(),
+                        endMs = endPositionMs.coerceAtLeast(0L).toULong(),
+                    )
+                }
+            } ?: return false
             val sampleRate = fmt.sampleRate.toInt()
             val channels = fmt.channels.toInt()
             if (sampleRate <= 0 || channels !in 1..2) return false
-            syncRustDsp(
-                engine = engine,
-                peqPreset = peqPreset,
-                crossfeedLevel = crossfeedLevel,
-                loudnessEnabled = loudnessEnabled,
-                loudnessVolumeDb = loudnessVolumeDb,
-                loudnessStrength = loudnessStrength,
-                limiterEnabled = limiterEnabled,
-                limiterCeilingDb = limiterCeilingDb,
-                replayGainEnabled = replayGainEnabled,
-                replayGainDb = replayGainDb,
-            )
-            val initialGain = volumeProvider()
-            runCatching { engine.setVolumeLinear(initialGain) }
             if (isPausedFlag.get()) isPausedFlag.awaitResume { stopRequested.get() }
+            if (stopRequested.get()) return true
+            val initialDsp = dspProvider?.invoke()
+            if (initialDsp != null) syncRustDspDiff(engine, initialDsp, previous = null)
+            val initialGain = volumeProvider()
+            nativeOrNull { engine.setVolumeLinear(initialGain) }
+            val gapless = if (gaplessNextProvider != null && onGaplessTransition != null) {
+                RustGaplessQueue(trackId, sourceFormat, gaplessNextProvider) { queueNext(context, engine, it) }
+            } else null
             if (stopRequested.get()) return true
             engine.play()
             started = true
@@ -151,6 +340,10 @@ internal object RustAudioEngineBridge {
             runPollLoop(
                 engine = engine,
                 initialGain = initialGain,
+                initialDsp = initialDsp,
+                dspProvider = dspProvider,
+                gapless = gapless,
+                onGaplessTransition = onGaplessTransition,
                 stopRequested = stopRequested,
                 isPausedFlag = isPausedFlag,
                 seekRequestMs = seekRequestMs,
@@ -176,6 +369,10 @@ internal object RustAudioEngineBridge {
     private fun runPollLoop(
         engine: RustPlaybackEngine,
         initialGain: Float,
+        initialDsp: RustDspSnapshot?,
+        dspProvider: (() -> RustDspSnapshot)?,
+        gapless: RustGaplessQueue?,
+        onGaplessTransition: ((GaplessTrackCandidate) -> Unit)?,
         stopRequested: AtomicBoolean,
         isPausedFlag: PlaybackPause,
         seekRequestMs: AtomicReference<Long?>,
@@ -184,7 +381,8 @@ internal object RustAudioEngineBridge {
         onCompleted: () -> Unit,
         onOutputLost: () -> Unit,
     ) {
-        val durationMs = runCatching { engine.durationMs().toLong() }.getOrDefault(0L)
+        var durationMs = engine.durationMs().toLong()
+        var lastDsp = initialDsp
         var lastGain = initialGain
         var lastPosEmitMs = 0L
         while (!stopRequested.get()) {
@@ -200,27 +398,47 @@ internal object RustAudioEngineBridge {
                 if (!stopRequested.get()) engine.resume()
                 continue
             }
+            val eof = engine.isEof()
+            val next = if (gapless?.hasQueuedTrack == true) {
+                gapless.transition(engine.gaplessTransitionCount())
+            } else null
+            if (next != null) {
+                durationMs = engine.durationMs().toLong().takeIf { it > 0L } ?: next.durationMs
+                if (stopRequested.get()) return
+                onGaplessTransition?.invoke(next.copy(durationMs = durationMs))
+                // The UI posts its queue advance to Main. Let it consume Up Next before peeking again.
+                lastPosEmitMs = SystemClock.elapsedRealtime()
+            }
+            val gain = volumeProvider()
+            if (abs(gain - lastGain) > 0.001f) {
+                if (nativeOrNull { engine.setVolumeLinear(gain) } != null) lastGain = gain
+            }
+            dspProvider?.invoke()?.let { current ->
+                syncRustDspDiff(engine, current, lastDsp)
+                lastDsp = current
+            }
+            // Seeking flushes any buffered successor and invalidates Rust's pending slot.
             val pendingSeek = seekRequestMs.getAndSet(null)
+                ?: if (!eof && gapless?.isStale() == true) engine.positionMs().toLong() else null
             if (pendingSeek != null) {
-                val target = pendingSeek.coerceAtLeast(0L)
-                val landed = runCatching { engine.seekMs(target.toULong()).toLong() }.getOrDefault(target)
+                val target = pendingSeek.coerceAtLeast(0L).let { if (durationMs > 0L) it.coerceAtMost(durationMs) else it }
+                val landed = runCatching { engine.seekMs(target.toULong()).toLong() }
+                    .onSuccess { gapless?.onSeek() }
+                    .getOrElse { engine.positionMs().toLong() }
                 onPosition(landed, durationMs)
                 lastPosEmitMs = SystemClock.elapsedRealtime()
                 continue
             }
-            val gain = volumeProvider()
-            if (abs(gain - lastGain) > 0.001f) {
-                runCatching { engine.setVolumeLinear(gain) }
-                lastGain = gain
-            }
-            if (runCatching { engine.isEof() }.getOrDefault(false)) {
+            if (eof) {
                 if (!stopRequested.get()) onCompleted()
                 return
             }
             val now = SystemClock.elapsedRealtime()
             if (now - lastPosEmitMs >= 160L) {
                 lastPosEmitMs = now
-                onPosition(runCatching { engine.positionMs().toLong() }.getOrDefault(0L), durationMs)
+                val position = engine.positionMs().toLong()
+                onPosition(position, durationMs)
+                if (!stopRequested.get()) gapless?.preload(position, durationMs)
             }
             try {
                 Thread.sleep(40L)

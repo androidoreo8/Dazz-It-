@@ -1,0 +1,670 @@
+package app.dazzit.player.ui
+
+import app.dazzit.player.core.AppPowerPolicy
+import android.app.Application
+import androidx.lifecycle.viewModelScope
+import app.dazzit.player.core.PlaybackState
+import app.dazzit.player.core.smart.SmartAudioEngine
+import android.content.Intent
+import app.dazzit.player.integrations.ScrobbleConfig
+import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.data.UserSettings
+import app.dazzit.player.stream.server.ServerKind
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal fun DazzitViewModel.pauseMain(track: LibraryTrack, state: DazzitUiState) {
+    val positionMs = state.positionMs
+    cancelMechanicalGate()
+    if (track.id.startsWith("peer:")) {
+        pcmReceiverOutput.pause()
+        val pausedState = PlaybackState.Paused(positionMs)
+        corePlayer.updatePlaybackState(pausedState)
+        _uiState.update {
+            it.copy(
+                isPlaying = false,
+                playbackState = pausedState,
+            )
+        }
+        discordClient.onPlaybackChanged(track, playing = false, posMs = positionMs, durMs = state.durationMs)
+        syncMediaSession(force = true)
+        return
+    }
+    listening.flush()
+    localEngine.pause()
+    smartDjVoice.stopSpeaking()
+    localEngine.setDuckGain(1.0f)
+    val pausedState = PlaybackState.Paused(positionMs)
+    corePlayer.updatePlaybackState(pausedState)
+    _uiState.update {
+        it.copy(
+            isPlaying = false,
+            playbackState = PlaybackState.Paused(it.positionMs),
+        )
+    }
+    discordClient.onPlaybackChanged(track, playing = false, posMs = positionMs, durMs = state.durationMs)
+    syncMediaSession(force = true)
+    persistPlaybackCheckpoint(force = true)
+}
+
+internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) {
+    if (dacItRx.get() != null) return controlDacIt(if (_uiState.value.isPlaying) CMD_PAUSE else CMD_PLAY)
+    if (outgoing.get() != null) return toggleSenderPause()
+    if (castActive && _uiState.value.activeTrack != null) return cast.togglePlayPause()
+    if (!_uiState.value.isPlaying && restoreFromRecapForExplicitPlay()) return
+    streamJob?.cancel()
+    val state = _uiState.value
+    val track = state.activeTrack
+    if (track == null) {
+        state.queue.firstOrNull { state.allowsPlayback(it) }?.let {
+            selectTrackAndPlay(it, bypassMechanicalGate = bypassMechanicalGate)
+        }
+        return
+    }
+    if (state.isPlaying) {
+        pauseMain(track, state)
+        return
+    }
+
+    if (state.isMechanicalGatePending && !bypassMechanicalGate) {
+        cancelMechanicalGate()
+        return
+    }
+
+    if (!bypassMechanicalGate && state.settings.playerUiStyle.isMechanicalGateStyle && !track.isReferenceTone) {
+        val gateToken = nextMechanicalGateToken++
+        _uiState.update {
+            it.copy(
+                mechanicalGateToken = gateToken,
+                mechanicalGateKind = MechanicalGateKind.RESUME,
+                isMechanicalGatePending = true,
+            )
+        }
+        if (!isPlayerScreenExpanded) {
+            scheduleMiniplayerMechanicalGate(
+                token = gateToken,
+                style = state.settings.playerUiStyle,
+                animationsEnabled = state.settings.animationsEnabled,
+            )
+        }
+        return
+    }
+
+    cancelMechanicalGate()
+    if (track.id.startsWith("peer:")) {
+        pcmReceiverOutput.resume()
+        val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
+        corePlayer.updatePlaybackState(resumedState)
+        _uiState.update {
+            it.copy(
+                isPlaying = true,
+                playbackState = resumedState,
+            )
+        }
+        discordClient.onPlaybackChanged(track, playing = true, posMs = state.positionMs, durMs = state.durationMs)
+        syncMediaSession(force = true)
+        return
+    }
+
+    if (track.uri != null && state.playbackState is PlaybackState.Paused && !track.isReferenceTone && !localEngine.canResumePlayback) {
+        restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
+    }
+    if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone && restoredCheckpointPendingStartMs == null) {
+        localEngine.resume()
+        val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
+        corePlayer.updatePlaybackState(resumedState)
+        _uiState.update {
+            it.copy(
+                isPlaying = true,
+                playbackState = PlaybackState.Playing(it.positionMs, it.durationMs),
+            )
+        }
+        discordClient.onPlaybackChanged(track, playing = true, posMs = state.positionMs, durMs = state.durationMs)
+        syncMediaSession(force = true)
+    } else {
+        selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
+    }
+}
+
+internal fun DazzitViewModel.skipNextImpl(bypassMechanicalGate: Boolean) {
+    unreadable.reset()
+    if (dacItRx.get() != null) return controlDacIt(CMD_NEXT)
+    val state = _uiState.value
+    // Live skip learning: if skipped early in a non-reference track, penalize similar acoustic profiles
+    val active = state.activeTrack
+    if (active != null && state.durationMs > 25_000L && state.positionMs in 1_000L..18_000L) {
+        smartMemory = smartMemory.recordEarlySkip(active, SmartAudioEngine.profileOf(active))
+    }
+
+    if (active != null && state.isPlaying && !state.isMechanicalGatePending && !castActive &&
+        !state.settings.playerUiStyle.isMechanicalGateStyle && state.automixStatus.enabled &&
+        state.playbackMode != PlaybackMode.REPEAT_ONE && !bypassMechanicalGate
+    ) {
+        val next = gaplessBridge.peekNextCandidate(active.id)
+        if (next != null && localEngine.requestManualMix(active.id, next.trackId)) return
+    }
+    advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate)
+}
+
+internal fun DazzitViewModel.skipPreviousImpl(bypassMechanicalGate: Boolean) {
+    if (dacItRx.get() != null) return controlDacIt(CMD_PREV)
+    val state = _uiState.value
+    if (state.positionMs > 3000L) {
+        seekTo(0L)
+        return
+    }
+    if (!state.localOnly && state.activeTrack?.videoId != null && !state.streaming.mixed && playHistory.isEmpty()) return
+    val target = resolvePreviousTrack(
+        activeTrack = state.activeTrack,
+        queue = state.playableLibrary(),
+        playbackMode = state.playbackMode,
+        history = playHistory,
+        memory = smartMemory,
+    )
+    if (target != null) {
+        emitTrackTransition(direction = -1, reason = TrackTransitionReason.MANUAL_SKIP)
+        selectTrackAndPlay(target, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
+    } else {
+        seekTo(0L)
+    }
+}
+
+internal fun DazzitViewModel.handleDiscordOAuthRedirectImpl(uri: android.net.Uri?) {
+    if (_uiState.value.localOnly) return
+    if (uri == null) return
+    val scheme = uri.scheme ?: return
+    if (!scheme.startsWith("discord-")) return
+    val code = uri.getQueryParameter("code")
+    val err = uri.getQueryParameter("error_description") ?: uri.getQueryParameter("error")
+    val stateOk = app.dazzit.player.integrations.DiscordPresenceConfig.consumeOAuthState(
+        uri.getQueryParameter("state"),
+    )
+    app.dazzit.player.hardware.PlaybackDiagnosticsLog.record(
+        "DISCORD_OAUTH",
+        "callback hasCode=${!code.isNullOrBlank()} hasError=${!err.isNullOrBlank()} stateOk=$stateOk",
+    )
+    if (!stateOk) {
+        app.dazzit.player.integrations.DiscordPresenceConfig.clearPkceVerifier()
+        android.widget.Toast.makeText(
+            getApplication(),
+            "Discord sign-in: Session check failed. Please try again.",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+        return
+    }
+    if (code.isNullOrBlank()) {
+        val message = err ?: "No code returned"
+        android.widget.Toast.makeText(getApplication(), "Discord sign-in: $message", android.widget.Toast.LENGTH_LONG).show()
+        return
+    }
+    android.widget.Toast.makeText(getApplication(), "Completing Discord sign-in…", android.widget.Toast.LENGTH_SHORT).show()
+    discordClient.exchangeOAuthCode(code)
+}
+
+internal fun DazzitViewModel.updateDiscordConfig(settings: UserSettings) {
+    if (!discordDelegate.isInitialized()) return
+    val saved = settings.discordPresenceConfig
+    val config = if (settings.homeFeedMode == HomeFeedMode.LOCAL) saved.copy(enabled = false) else saved
+    if (config == appliedDiscordConfig) return
+    runCatching {
+        discordClient.updateConfig(config)
+        appliedDiscordConfig = config
+    }
+}
+
+internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
+    val wasLocal = _uiState.value.localOnly
+    val local = settings.homeFeedMode == HomeFeedMode.LOCAL
+    _uiState.update {
+        if (local && it.activeDownloadLabel != null) {
+            it.copy(settings = settings, activeDownloadLabel = null, transientStatus = "Stopped downloads in Local mode")
+        } else it.copy(settings = settings)
+    }
+    onlineScope.setEnabled(!local)
+    app.dazzit.player.hardware.JapaneseDictionary.setOnline(!local)
+    app.dazzit.player.data.VocalStemPackStore.setOnline(!local)
+    if (scrobbleDelegate.isInitialized()) {
+        runCatching { scrobbleManager.updateConfig(if (local) ScrobbleConfig() else settings.scrobbleConfig) }
+    }
+    updateDiscordConfig(settings)
+    if (!local) {
+        if (wasLocal && settingsReady && settings.spotifyUnofficialEnabled) {
+            spotify.hydrateIfEnabled()
+            _uiState.update { it.copy(spotifyPlaylists = spotify.playlists) }
+        }
+        return
+    }
+    if (wasLocal) return
+    linkImport.reset()
+    if (castDelegate.isInitialized()) cast.enterLocalMode()
+    matchTarget.value = null
+    spotifyTarget.value = null
+    spotify.onDisabled()
+    clearExploreSearch()
+    tagEditor.stopSearch()
+    if (_uiState.value.batchEnrichProgress?.isRunning == true) cancelBatchEnrich()
+    lyricsJob?.cancel()
+    mixClaims.revoke()
+    cancelStreamDeck()
+    streamJob?.cancel()
+    playHistory.removeAll { !it.canPlayOffline() }
+    val active = _uiState.value.activeTrack
+    if (songReader != null || (active != null && !active.canPlayOffline())) {
+        stopAndReset()
+        restoredCheckpointPendingStartMs = null
+        _uiState.update { it.copy(activeTrack = null, durationMs = 0L, isMiniplayerVisible = false) }
+    }
+    _uiState.update { state ->
+        state.copy(
+            activeSpotifyCanvasUrl = null,
+            artworkVideoUrl = null,
+            isSyncingYoutubePlaylists = false,
+            isScanningConflicts = false,
+            isLoadingLyrics = false,
+            upNextQueue = state.playableTracks(state.upNextQueue),
+            smartDjUpcoming = state.playableTracks(state.smartDjUpcoming),
+        )
+    }
+    _uiState.value.activeTrack?.takeUnless { it.isReferenceTone }?.let { resolveLyricsForTrack(it) }
+}
+
+internal fun DazzitViewModel.setSpotifyUnofficialEnabledImpl(enabled: Boolean) {
+    if (!enabled) {
+        spotifyCanvasJob?.cancel()
+        spotify.onDisabled()
+    }
+    _uiState.update {
+        it.copy(
+            settings = it.settings.copy(spotifyUnofficialEnabled = enabled),
+            spotifyPlaylists = if (enabled) it.spotifyPlaylists else emptyList(),
+            activeSpotifyCanvasUrl = if (enabled) it.activeSpotifyCanvasUrl else null,
+            transientStatus = if (enabled) {
+                "Spotify enabled (Unofficial, may break)"
+            } else {
+                "Spotify disabled"
+            },
+        )
+    }
+    if (enabled) {
+        spotify.hydrateIfEnabled()
+        _uiState.update { it.copy(spotifyPlaylists = spotify.playlists) }
+    }
+    viewModelScope.launch { settingsRepo.setSpotifyUnofficialEnabled(enabled) }
+}
+
+internal fun DazzitViewModel.setWebModulesEnabledImpl(enabled: Boolean) {
+    _uiState.update {
+        it.copy(
+            settings = it.settings.copy(webModulesEnabled = enabled),
+            transientStatus = if (enabled) "Sandboxed Web Modules enabled" else "Web Modules disabled",
+        )
+    }
+    if (!enabled) _uiState.value.settings.addonSources.sources
+        .filter { it.id.startsWith("catalog_") }.forEach { dropCatalog(it.id) }
+    viewModelScope.launch { settingsRepo.setWebModulesEnabled(enabled) }
+}
+
+internal fun DazzitViewModel.saveMusicServerImpl(kind: ServerKind, json: String) {
+    if (_uiState.value.localOnly) return
+    if (_uiState.value.activeTrack?.id?.startsWith("${kind.prefix}:") == true) stopAndReset()
+    saveSignIn {
+        when (kind) {
+            ServerKind.SUBSONIC -> settingsRepo.setSubsonicServersJson(json)
+            ServerKind.JELLYFIN -> settingsRepo.setJellyfinServersJson(json)
+        }
+    }
+}
+
+internal fun DazzitViewModel.saveNetworkSharesJsonImpl(json: String) {
+    saveSignIn { settingsRepo.setNetworkSharesJson(json) }
+}
+
+internal fun DazzitViewModel.saveSignIn(save: suspend () -> Unit) {
+    viewModelScope.launch {
+        try {
+            withContext(Dispatchers.IO) { save() }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            setTransientStatus("Couldn't save the sign-in. Try again.")
+        }
+    }
+}
+
+internal fun DazzitViewModel.playNetworkStreamTrackImpl(track: LibraryTrack) {
+    if (_uiState.value.localOnly) return
+    val current = _uiState.value.queue
+    val updated = if (current.any { it.id == track.id }) current else (current + track)
+    _uiState.update { it.copy(queue = updated, activeTrack = track) }
+    selectTrackAndPlay(track)
+}
+
+internal fun DazzitViewModel.setSurfaceFinishImpl(finish: app.dazzit.player.data.SurfaceFinish) {
+    _uiState.update { it.copy(settings = it.settings.copy(surfaceFinish = finish)) }
+    viewModelScope.launch { settingsRepo.setSurfaceFinish(finish) }
+}
+
+internal fun DazzitViewModel.setWoodSpeciesImpl(species: app.dazzit.player.data.WoodSpecies) {
+    _uiState.update { it.copy(settings = it.settings.copy(woodSpecies = species)) }
+    viewModelScope.launch { settingsRepo.setWoodSpecies(species) }
+}
+
+internal fun DazzitViewModel.setWoodGrainImpl(grain: app.dazzit.player.data.WoodGrain) {
+    _uiState.update { it.copy(settings = it.settings.copy(woodGrain = grain)) }
+    viewModelScope.launch { settingsRepo.setWoodGrain(grain) }
+}
+
+internal fun DazzitViewModel.setWoodTintImpl(tint: app.dazzit.player.data.WoodTint) {
+    _uiState.update { it.copy(settings = it.settings.copy(woodTint = tint)) }
+    viewModelScope.launch { settingsRepo.setWoodTint(tint) }
+}
+
+internal fun DazzitViewModel.setLiquidGlassEnabledImpl(enabled: Boolean) {
+    viewModelScope.launch {
+        settingsRepo.setLiquidGlassEnabled(enabled)
+        _uiState.update {
+            it.copy(transientStatus = if (enabled) "Surface effects on" else "Surface effects off")
+        }
+    }
+}
+
+internal fun DazzitViewModel.setCardTransparencyImpl(value: Float) {
+    val clamped = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY)
+    _uiState.update { it.copy(settings = it.settings.copy(cardTransparency = clamped)) }
+    viewModelScope.launch { settingsRepo.setCardTransparency(clamped) }
+}
+
+internal fun DazzitViewModel.setGlassTransparencyImpl(value: Float) {
+    val clamped = value.coerceIn(0.2f, 1.0f)
+    _uiState.update { it.copy(settings = it.settings.copy(glassTransparency = clamped)) }
+    viewModelScope.launch { settingsRepo.setGlassTransparency(clamped) }
+}
+
+internal fun DazzitViewModel.setDeepPerformanceModeImpl(enabled: Boolean) {
+    viewModelScope.launch {
+        settingsRepo.setDeepPerformanceMode(enabled)
+        _uiState.update {
+            it.copy(
+                transientStatus = if (enabled) {
+                    "Performance Mode on — motion frozen"
+                } else {
+                    "Performance Mode off"
+                },
+            )
+        }
+    }
+}
+
+internal fun DazzitViewModel.setSeamlessQualityUpgradeEnabledImpl(enabled: Boolean) {
+    viewModelScope.launch {
+        settingsRepo.setSeamlessQualityUpgradeEnabled(enabled)
+        if (enabled) {
+            triggerPidazzIt()
+        }
+    }
+}
+
+internal fun DazzitViewModel.setDirectSourceStreamEnabledImpl(enabled: Boolean) {
+    viewModelScope.launch {
+        settingsRepo.setDirectSourceStreamEnabled(enabled)
+    }
+}
+
+internal fun DazzitViewModel.triggerPidazzItImpl() {
+    val state = _uiState.value
+    val active = state.activeTrack ?: run {
+        _uiState.update { it.copy(transientStatus = "Play a song first to Pidazz It!") }
+        return
+    }
+    viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+        _uiState.update {
+            it.copy(
+                qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                    phase = app.dazzit.player.ui.components.QualityUpgradePhase.PIDAZZING,
+                    label = "Pidazzing",
+                    detail = "Searching local copies & addons",
+                ),
+            )
+        }
+        val localCandidates = app.dazzit.player.core.QualityUpgradeCoordinator
+            .findHigherQualityLocalCandidates(
+                activeTrack = active,
+                libraryTracks = state.queue,
+            )
+        val rankedAddons = app.dazzit.player.core.QualityUpgradeCoordinator
+            .eligibleAddonsInPriorityOrder(state.settings.addonSources)
+
+        val bestLocal = localCandidates.firstOrNull()
+        if (bestLocal?.track != null) {
+            qualityUpgradeCache.putMatch(
+                sourceKey = active.id,
+                targetId = bestLocal.track.id,
+                sourceLabel = bestLocal.sourceLabel,
+                isLocal = true,
+                tier = bestLocal.tier,
+                sampleOffset = 0L,
+                loudnessGainDb = 0f,
+            )
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                selectTrackAndPlay(bestLocal.track)
+                _uiState.update {
+                    it.copy(
+                        qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                            phase = app.dazzit.player.ui.components.QualityUpgradePhase.UPGRADED,
+                            label = bestLocal.tier.label,
+                            detail = "Upgraded to ${bestLocal.sourceLabel}",
+                        ),
+                        transientStatus = "Upgraded to ${bestLocal.sourceLabel}",
+                    )
+                }
+            }
+        } else {
+            qualityUpgradeCache.putMiss(active.id)
+            val addonNote = if (rankedAddons.isNotEmpty()) {
+                "No higher local copy; checked ${rankedAddons.size} addon source(s)"
+            } else {
+                "Already at highest available quality"
+            }
+            _uiState.update {
+                it.copy(
+                    qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                        phase = app.dazzit.player.ui.components.QualityUpgradePhase.UNAVAILABLE,
+                        label = "Best available",
+                        detail = addonNote,
+                    ),
+                    transientStatus = addonNote,
+                )
+            }
+        }
+        kotlinx.coroutines.delay(4_500L)
+        _uiState.update { curr ->
+            if (curr.qualityUpgradeStatus.phase != app.dazzit.player.ui.components.QualityUpgradePhase.PIDAZZING) {
+                curr.copy(qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus())
+            } else curr
+        }
+    }
+}
+
+internal fun DazzitViewModel.setGithubUpdaterRepoSlugImpl(slug: String) {
+    viewModelScope.launch { settingsRepo.setGithubUpdaterRepoSlug(slug) }
+}
+
+internal fun DazzitViewModel.neverRemindUpdateVersionImpl(version: String) {
+    viewModelScope.launch { settingsRepo.setUpdaterNeverRemindVersion(version) }
+}
+
+internal fun DazzitViewModel.snoozeUpdateLaterImpl(hours: Long) {
+    viewModelScope.launch {
+        settingsRepo.setUpdaterSnoozedUntilMs(System.currentTimeMillis() + hours * 3_600_000L)
+    }
+}
+
+internal fun DazzitViewModel.persistPlaybackCheckpointImpl(force: Boolean) {
+    checkpoints.persist(_uiState.value, force, android.os.SystemClock.elapsedRealtime())
+}
+
+internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded() {
+    if (_uiState.value.activeTrack != null) return
+    val saved = settingsRepo.readPlaybackCheckpointSync() ?: return
+    val (restoredTrack, restoredPos) = checkpoints.restore(saved) ?: return
+    if (!_uiState.value.allowsPlayback(restoredTrack)) return
+    restoredCheckpointPendingStartMs = restoredPos
+    listening.begin(restoredTrack, restoredPos)
+    val pausedState = PlaybackState.Paused(restoredPos)
+    corePlayer.updatePlaybackState(pausedState)
+    _uiState.update { st ->
+        if (st.activeTrack != null) st
+        else st.copy(
+            activeTrack = restoredTrack,
+            positionMs = restoredPos,
+            durationMs = restoredTrack.durationMs,
+            isPlaying = false,
+            playbackState = pausedState,
+            isMiniplayerVisible = true,
+        )
+    }
+
+}
+
+internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, duration: Long) {
+    val st = _uiState.value
+    if (st.localOnly) return
+    val current = st.activeTrack?.id ?: return
+    if (position == 0L) {
+        cancelStreamDeck()
+    } else if (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
+        !streamCueDue(position, duration)) return
+    if (st.stopAfterTrackId == current) return cancelStreamDeck()
+    val next = transitionPreview.peek(st, current, smartMemory) ?: return cancelStreamDeck()
+    if (next.canPlayOffline()) return cancelStreamDeck()
+    val id = next.videoId?.takeIf { it.isNotBlank() } ?: return cancelStreamDeck()
+    val session = musicLogin.session
+    val opts = st.streaming
+    if (position == 0L) {
+        onlineScope.launch(Dispatchers.IO) { songs.prefetchStream(id, opts, session) }
+        return
+    }
+    val request = current to id
+    if (introRequest == request && (introJob?.isActive == true || streamDeck.get()?.track?.id == next.id)) return
+    if (introRequest == request && position - lastIntroAttempt < 5_000L) return
+    lastIntroAttempt = position
+    introRequest = request
+    introJob?.cancel()
+    clearStreamDeck()
+    introJob = onlineScope.launch(Dispatchers.IO) {
+        var reader: ReadAhead? = null
+        try {
+            if (opts.preferLocal && localMatch(next) != null) return@launch
+            songs.prefetchStream(id, opts, session, bufferIntro = true)
+            if (st.settings.playerUiStyle.isMechanicalGateStyle || next.id == current ||
+                coroutineContext[Job]?.isActive != true) return@launch
+            val ready = songs.prepare(next, opts, coroutineContext, session, preCue = true) { reader = it }
+            synchronized(this) {
+                val live = _uiState.value
+                if (!live.localOnly && coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
+                    live.automixStatus.enabled && transitionPreview.peek(live, current, smartMemory)?.id == next.id) {
+                    streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader))
+                    reader = null
+                }
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // Leave normal queue advance in charge on an unavailable range or unsupported format.
+        } finally {
+            reader?.close()
+        }
+    }
+}
+
+internal fun DazzitViewModel.setPlayerDockButtonScaleImpl(scale: Float) {
+    val clamped = scale.coerceIn(0.75f, 1.40f)
+    _uiState.update { st -> st.copy(settings = st.settings.copy(playerDockButtonScale = clamped)) }
+    viewModelScope.launch { settingsRepo.setPlayerDockButtonScale(clamped) }
+}
+
+internal fun DazzitViewModel.setPlayerDockActionIdsImpl(ids: List<String>) {
+    val normalized = app.dazzit.player.data.PlayerDockAction.normalizeDockIds(ids)
+    _uiState.update { st ->
+        st.copy(
+            settings = st.settings.copy(playerDockActionIds = normalized),
+            xmbDockIndex = st.xmbDockIndex.coerceIn(0, (normalized.size - 1).coerceAtLeast(0)),
+        )
+    }
+    viewModelScope.launch { settingsRepo.setPlayerDockActionIds(normalized) }
+}
+
+internal fun DazzitViewModel.setQueueAutoContinueEnabledImpl(enabled: Boolean) {
+    _uiState.update { it.copy(settings = it.settings.copy(queueAutoContinueEnabled = enabled)) }
+    viewModelScope.launch { settingsRepo.setQueueAutoContinueEnabled(enabled) }
+}
+
+internal fun DazzitViewModel.addRecentSearchImpl(query: String) {
+    val cleaned = query.trim()
+    if (cleaned.isBlank()) return
+    val next = (listOf(cleaned) + _uiState.value.settings.recentSearches.filterNot { it.equals(cleaned, ignoreCase = true) }).take(12)
+    _uiState.update { it.copy(settings = it.settings.copy(recentSearches = next)) }
+    viewModelScope.launch { settingsRepo.setRecentSearches(next) }
+}
+
+internal fun DazzitViewModel.clearRecentSearchesImpl() {
+    _uiState.update { it.copy(settings = it.settings.copy(recentSearches = emptyList())) }
+    viewModelScope.launch { settingsRepo.setRecentSearches(emptyList()) }
+}
+
+internal fun DazzitViewModel.shareTrackImpl(track: LibraryTrack?) {
+    if (track == null) return
+    val url = buildYouTubeMusicShareUrl(track)
+    val shareText = "${track.title} — ${track.artist}\n$url"
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, "${track.title} — ${track.artist}")
+        putExtra(Intent.EXTRA_TEXT, shareText)
+    }
+    val chooser = Intent.createChooser(sendIntent, "Share via YouTube Music").apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    runCatching {
+        getApplication<Application>().startActivity(chooser)
+    }.onFailure {
+        setTransientStatus("Share unavailable")
+    }
+}
+
+internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
+    sleepTimerJob?.cancel()
+    sleepTimerJob = null
+    if (minutes == null || minutes <= 0) {
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer off") }
+        return
+    }
+    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, transientStatus = "Sleep timer · ${minutes}m") }
+    sleepTimerJob = viewModelScope.launch {
+        val duration = minutes.toLong() * 60_000L
+        val deadline = android.os.SystemClock.uptimeMillis() + duration
+        // The deadline always runs. Minute-by-minute labels only matter on screen.
+        withTimeoutOrNull(duration) {
+            AppPowerPolicy.visible.collectLatest { shown ->
+                if (!shown) return@collectLatest
+                while (true) {
+                    val left = deadline - android.os.SystemClock.uptimeMillis()
+                    if (left <= 0L) break
+                    val minutesLeft = ((left + 59_999L) / 60_000L).toInt()
+                    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutesLeft) }
+                    delay((left - 1L) % 60_000L + 1L)
+                }
+            }
+        }
+        if (_uiState.value.isPlaying) {
+            togglePlayPause(bypassMechanicalGate = true)
+        }
+        _uiState.update { it.copy(sleepTimerRemainingMinutes = null, transientStatus = "Sleep timer paused playback") }
+    }
+}

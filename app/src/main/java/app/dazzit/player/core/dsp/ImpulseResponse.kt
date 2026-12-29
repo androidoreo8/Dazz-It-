@@ -2,6 +2,8 @@ package app.dazzit.player.core.dsp
 
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -97,6 +99,23 @@ internal class ImpulseWave(val sampleRate: Int, val channels: List<FloatArray>) 
 
 /** One saved correction file. Playback asks for it by sample rate and never waits for it to be prepared. */
 internal class ImpulseResponse(val name: String, private val read: () -> ImpulseWave) {
+    private class PlanarPcm(val sampleRate: Int, val channels: Int, val bytes: ByteArray)
+
+    // Retain only the encoded copy, not another full set of channel arrays.
+    private val planarPcm by lazy {
+        val wave = read()
+        val bytes = ByteArray(wave.length * wave.channels.size * Float.SIZE_BYTES)
+        val floats = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        for (channel in wave.channels) floats.put(channel)
+        PlanarPcm(wave.sampleRate, wave.channels.size, bytes)
+    }
+
+    val sampleRateHz: Int get() = planarPcm.sampleRate
+    val channelCount: Int get() = planarPcm.channels
+
+    /** Shared read-only PCM in channel order, with all frames of each channel contiguous. */
+    fun toPlanarPcmLeBytes(): ByteArray = planarPcm.bytes
+
     private class Slot {
         @Volatile var kernel: ConvolutionKernel? = null
     }

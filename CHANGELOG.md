@@ -1,16 +1,19 @@
-# Dazz It! v1.0.17-nightly.6
+# Dazz It! v2.0.0-beta.1
 
-**Upgrading from nightly.3 or earlier?** Back up your data in the old app first (**Backup & Restore → Export**), then download nightly.6 directly from GitHub because the package ID changed to `app.dazzit.player` in nightly.4.
+This build defaults to the **Beta** update channel. If you already chose a channel, your selection stays in place.
 
-**Upgrading from nightly.4?** If tapping **Update** in nightly.4 keeps redownloading without installing, download the matching ARMv8 or ARMv7 APK directly from GitHub:
+### What's new
 
-https://github.com/androidoreo8/Dazz-It-/releases/tag/v1.0.17-nightly.6
+- **Local playback** uses Rust and AAudio for supported tracks, including Tube Amp, R-2R DAC, compression, soft limiting, channel balance and impulse correction. You can adjust these effects during playback.
+- **CUE and gapless playback** respect track boundaries and check sample rate, bit depth and channel count before joining tracks. Seeking near a transition stays with the song you hear.
+- **Lyrics** reuse the shimmer gradient and shadows while a word is highlighted. The player, library and rhythm layouts are unchanged.
+- **Smaller app resources** remove unused fonts and artwork. Offline ML Kit translation stays available.
+- **App maintenance** splits navigation, startup, lyrics, Player UI Studio and streaming into smaller files.
 
-### What's New
-- **Much smaller APK downloads:** ARMv7 dropped from **29.88 MB → 18.58 MB (-37.8%)** and ARMv8 dropped from **37.37 MB → 19.72 MB (-47.2%)** via Rust Thin LTO + symbol stripping, compressed native library packaging, English-only resources, unused packaging metadata and legacy Google Auth removal, narrowed R8 rules, and converting 24 sound effects from WAV to Ogg Vorbis (saving ~1 MB with identical playback behavior).
-- **Faster startup & lower battery use:** Moved encrypted account stores, dictionary, DSP preference stores, Spotify session/playlists, and Widdit startup off the main thread; stopped unnecessary background library scan polling and hidden sleep-timer updates; released the CPU wake-lock earlier; combined duplicate artwork/lyrics requests and widget redraws; and slowed idle PreDazz route checks while keeping instant unplug detection.
-- **Lower memory & smoother sheets:** Sampled remote and tag-editor cover previews off the main thread with bounded reads and bitmap cleanup, and switched audio settings rows to lifecycle-aware state updates so they stop reacting to playback position ticks.
-- **Major code cleanup (no visual changes):** Split the 6 largest Kotlin files (`DazzitViewModel`, `SettingsRepository`, `LocalAudioEngine`, `SettingsScreen`, `LibraryScreen`, and `StitchChrome`) from `22,851` down to `12,639` lines while keeping playback, decks, and fidelity rules intact.
-- **Reliability fixes:** Guarded Spotify startup sync against premature completion, ensured slider writes do not drop final values during teardown or transient errors, separated decoder `stop()`/`release()` guards, and added ARM64 16 KiB page alignment + APK size breakdown checks to CI.
+### Upgrading
 
-This nightly uses the PolyForm Noncommercial 1.0.0 license. Earlier releases through nightly.3 retain their MIT license.
+**From v1.0.17-nightly.3 or earlier**, export your data in **Backup & Restore** before installing. The app ID changed in nightly.4. Install the [matching APK](https://github.com/androidoreo8/Dazz-It-/releases/tag/v2.0.0-beta.1), restore the backup and check your library before removing the old app.
+
+**From v1.0.17-nightly.4**, if Update keeps downloading without installing, install the matching ARMv7 or ARMv8 APK directly from the release page.
+
+This beta uses the PolyForm Noncommercial 1.0.0 license. Earlier releases through v1.0.17-nightly.3 retain their MIT license.

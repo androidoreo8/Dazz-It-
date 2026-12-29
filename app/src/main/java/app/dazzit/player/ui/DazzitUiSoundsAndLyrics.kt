@@ -1,0 +1,264 @@
+package app.dazzit.player.ui
+
+import android.net.Uri
+import androidx.lifecycle.viewModelScope
+import app.dazzit.player.data.LyricsBehaviorConfig
+import app.dazzit.player.data.LyricsProvidersConfig
+import app.dazzit.player.data.LyricsWindowStyle
+import app.dazzit.player.data.PerTrackLyricOffsetStore
+import app.dazzit.player.data.UiSoundOutputChannel
+import app.dazzit.player.data.UiSoundPreset
+import app.dazzit.player.hardware.LyricsResolver
+import app.dazzit.player.hardware.PlayerUiSfx
+import app.dazzit.player.hardware.UiSoundEngine
+import app.dazzit.player.sound.InterfaceSound
+import app.dazzit.player.sound.blocksUiSounds
+import app.dazzit.player.sound.interfaceSoundAllowed
+import app.dazzit.player.sound.interfaceSoundsBlockedByOutput
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+internal fun DazzitViewModel.setTranslationOnTopImpl(enabled: Boolean) {
+    _uiState.update { it.copy(settings = it.settings.copy(translationOnTop = enabled)) }
+    viewModelScope.launch { settingsRepo.setTranslationOnTop(enabled) }
+}
+
+internal fun DazzitViewModel.setLyricTranslationImpl(enabled: Boolean, language: String) {
+    _uiState.update { it.copy(settings = it.settings.copy(translateLyrics = enabled, lyricLanguage = language)) }
+    viewModelScope.launch { settingsRepo.setLyricTranslation(enabled, language) }
+}
+
+internal fun DazzitViewModel.setAutoRomanizeLyricsImpl(enabled: Boolean) {
+    _uiState.update { it.copy(settings = it.settings.copy(autoRomanizeLyrics = enabled)) }
+    viewModelScope.launch { settingsRepo.setAutoRomanizeLyrics(enabled) }
+}
+
+internal fun DazzitViewModel.uiSoundsBlocked(state: DazzitUiState = _uiState.value) = interfaceSoundsBlockedByOutput(
+    state = state,
+    casting = castDelegate.isInitialized() && (cast.active || cast.state.value.blocksUiSounds()),
+    peerSession = outgoing.get() != null || dacItRx.get() != null ||
+        (widditDelegate.isInitialized() && widditController.state.value.room != null),
+    dapDirect = app.dazzit.player.hardware.DapDirectOutput.loadConfig(getApplication()).enabled,
+    usbConnected = connectedDac != null || approvedDac != null,
+)
+
+internal fun DazzitViewModel.setInterfaceSoundsEnabledImpl(enabled: Boolean) {
+    _uiState.update { it.copy(settings = it.settings.copy(interfaceSoundsEnabled = enabled)) }
+    viewModelScope.launch { settingsRepo.setInterfaceSoundsEnabled(enabled) }
+}
+
+internal fun DazzitViewModel.playInterfaceSoundImpl(sound: InterfaceSound) {
+    val state = _uiState.value
+    if (!interfaceSoundAllowed(state) { uiSoundsBlocked(state) }) return
+    if (!interfaceSoundLimiter.tryAcquire(android.os.SystemClock.elapsedRealtime())) return
+    UiSoundEngine.playPlayerSfx(
+        context = getApplication(),
+        sfx = PlayerUiSfx.UI_TICK,
+        enabled = true,
+        channel = state.settings.libraryUiSoundChannel,
+        volume = state.settings.uiSoundVolume * 0.25f,
+        rate = sound.rate,
+    )
+}
+
+internal fun DazzitViewModel.playUiNavigationTickImpl() {
+    val s = _uiState.value.settings
+    if (!s.libraryUiSoundsEnabled || uiSoundsBlocked()) return
+    UiSoundEngine.playScrollTick(
+        context = getApplication(),
+        enabled = s.libraryUiSoundsEnabled,
+        preset = s.uiSoundPreset,
+        volume = s.uiSoundVolume,
+        isMusicPlaying = _uiState.value.isPlaying,
+        muteWhilePlaying = s.muteUiSoundsWhilePlaying,
+        channel = s.libraryUiSoundChannel,
+    )
+}
+
+internal fun DazzitViewModel.playPlayerUiSfxImpl(sfx: PlayerUiSfx) {
+    val s = _uiState.value.settings
+    if (!s.playerUiSoundsEnabled || uiSoundsBlocked()) return
+    UiSoundEngine.playPlayerSfx(
+        context = getApplication(),
+        sfx = sfx,
+        enabled = UiSoundEngine.shouldPlayPlayerUiSfxForStyle(s, sfx),
+        channel = s.playerUiSoundChannel,
+        volume = s.uiSoundVolume,
+    )
+}
+
+internal fun DazzitViewModel.setUiSoundsEnabledImpl(enabled: Boolean) {
+    setLibraryUiSoundsEnabled(enabled)
+}
+
+internal fun DazzitViewModel.setLibraryUiSoundsEnabledImpl(enabled: Boolean) {
+    _uiState.update {
+        it.copy(
+            settings = it.settings.copy(
+                uiSoundsEnabled = enabled,
+                libraryUiSoundsEnabled = enabled,
+            ),
+        )
+    }
+    viewModelScope.launch { settingsRepo.setLibraryUiSoundsEnabled(enabled) }
+}
+
+internal fun DazzitViewModel.setLibraryUiSoundChannelImpl(channel: UiSoundOutputChannel) {
+    _uiState.update {
+        it.copy(settings = it.settings.copy(libraryUiSoundChannel = channel))
+    }
+    viewModelScope.launch { settingsRepo.setLibraryUiSoundChannel(channel) }
+    if (uiSoundsBlocked()) return
+    UiSoundEngine.previewPreset(
+        context = getApplication(),
+        preset = _uiState.value.settings.uiSoundPreset,
+        volume = _uiState.value.settings.uiSoundVolume,
+        channel = channel,
+    )
+}
+
+internal fun DazzitViewModel.setPlayerUiSoundsEnabledImpl(enabled: Boolean) {
+    _uiState.update {
+        it.copy(settings = it.settings.copy(playerUiSoundsEnabled = enabled))
+    }
+    viewModelScope.launch { settingsRepo.setPlayerUiSoundsEnabled(enabled) }
+    if (enabled && !uiSoundsBlocked()) {
+        UiSoundEngine.playPlayerSfx(
+            context = getApplication(),
+            sfx = PlayerUiSfx.UI_TICK,
+            enabled = true,
+            channel = _uiState.value.settings.playerUiSoundChannel,
+            volume = _uiState.value.settings.uiSoundVolume,
+        )
+    }
+}
+
+internal fun DazzitViewModel.setPlayerUiSoundChannelImpl(channel: UiSoundOutputChannel) {
+    _uiState.update {
+        it.copy(settings = it.settings.copy(playerUiSoundChannel = channel))
+    }
+    viewModelScope.launch { settingsRepo.setPlayerUiSoundChannel(channel) }
+    if (uiSoundsBlocked()) return
+    UiSoundEngine.playPlayerSfx(
+        context = getApplication(),
+        sfx = PlayerUiSfx.UI_TICK,
+        enabled = _uiState.value.settings.playerUiSoundsEnabled,
+        channel = channel,
+        volume = _uiState.value.settings.uiSoundVolume,
+    )
+}
+
+internal fun DazzitViewModel.setUiSoundPresetImpl(preset: UiSoundPreset) {
+    viewModelScope.launch { settingsRepo.setUiSoundPreset(preset) }
+    if (uiSoundsBlocked()) return
+    UiSoundEngine.previewPreset(
+        context = getApplication(),
+        preset = preset,
+        volume = _uiState.value.settings.uiSoundVolume,
+        channel = _uiState.value.settings.libraryUiSoundChannel,
+    )
+}
+
+internal fun DazzitViewModel.importCustomUiSoundImpl(uri: Uri) {
+    takePersistablePermission(uri)
+    viewModelScope.launch {
+        val label = UiSoundEngine.importCustomSound(getApplication(), uri)
+        if (label != null) {
+            settingsRepo.setCustomUiSoundName(label)
+            settingsRepo.setUiSoundPreset(UiSoundPreset.CUSTOM)
+            settingsRepo.setLibraryUiSoundsEnabled(true)
+            if (!uiSoundsBlocked()) UiSoundEngine.previewPreset(
+                context = getApplication(),
+                preset = UiSoundPreset.CUSTOM,
+                volume = _uiState.value.settings.uiSoundVolume,
+                channel = _uiState.value.settings.libraryUiSoundChannel,
+            )
+            _uiState.update { it.copy(transientStatus = "Loaded: $label") }
+        } else {
+            _uiState.update { it.copy(transientStatus = "Could not load sound") }
+        }
+    }
+}
+
+internal fun DazzitViewModel.setOnlineLyricsEnabledImpl(enabled: Boolean) {
+    viewModelScope.launch {
+        settingsRepo.setOnlineLyricsEnabled(enabled)
+        _uiState.value.activeTrack?.let { resolveLyricsForTrack(it) }
+    }
+}
+
+internal fun DazzitViewModel.setLyricsProvidersImpl(config: LyricsProvidersConfig) {
+    val norm = config.normalized()
+    _uiState.update { it.copy(settings = it.settings.copy(lyricsProviders = norm)) }
+    viewModelScope.launch {
+        settingsRepo.setLyricsProviders(norm)
+    }
+}
+
+internal fun DazzitViewModel.moveLyricProviderImpl(id: String, delta: Int) {
+    setLyricsProviders(_uiState.value.settings.lyricsProviders.moveProvider(id, delta))
+}
+
+internal fun DazzitViewModel.toggleLyricProviderImpl(id: String, enabled: Boolean) {
+    setLyricsProviders(_uiState.value.settings.lyricsProviders.withProviderEnabled(id, enabled))
+}
+
+internal fun DazzitViewModel.addCustomLyricProviderImpl(name: String, rawUrl: String) : Boolean {
+    val trimmed = rawUrl.trim()
+    if (!trimmed.startsWith("https://", ignoreCase = true) && !trimmed.startsWith("http://", ignoreCase = true)) {
+        return false
+    }
+    val next = _uiState.value.settings.lyricsProviders.addCustomProvider(name, trimmed)
+    setLyricsProviders(next)
+    setTransientStatus("Added lyric provider")
+    return true
+}
+
+internal fun DazzitViewModel.removeCustomLyricProviderImpl(id: String) {
+    setLyricsProviders(_uiState.value.settings.lyricsProviders.removeCustomProvider(id))
+}
+
+internal fun DazzitViewModel.setLyricsWindowStyleImpl(style: LyricsWindowStyle) {
+    _uiState.update { it.copy(settings = it.settings.copy(lyricsWindowStyle = style)) }
+    viewModelScope.launch { settingsRepo.setLyricsWindowStyle(style) }
+}
+
+internal fun DazzitViewModel.setLyricsBehaviorImpl(behavior: LyricsBehaviorConfig) {
+    _uiState.update { it.copy(settings = it.settings.copy(lyricsBehavior = behavior)) }
+    viewModelScope.launch { settingsRepo.setLyricsBehavior(behavior) }
+}
+
+internal fun DazzitViewModel.setLyricsOffsetMsImpl(offsetMs: Int) {
+    val clamped = offsetMs.coerceIn(-5_000, 5_000)
+    _uiState.update { it.copy(settings = it.settings.copy(lyricsOffsetMs = clamped)) }
+    viewModelScope.launch { settingsRepo.setLyricsOffsetMs(clamped) }
+}
+
+internal fun DazzitViewModel.setLockscreenPlayerImpl(enabled: Boolean) {
+    _uiState.update { it.copy(settings = it.settings.copy(lockscreenPlayer = enabled)) }
+    viewModelScope.launch { settingsRepo.setLockscreenPlayer(enabled) }
+}
+
+internal fun DazzitViewModel.setActiveTrackLyricsOffsetMsImpl(offsetMs: Int) {
+    val track = _uiState.value.activeTrack ?: return
+    val uri = track.uri?.toString()
+    val next = if (offsetMs == 0) {
+        perTrackLyricOffsets.reset(track.id, uri)
+        0
+    } else {
+        perTrackLyricOffsets.setOffsetMs(track.id, uri, offsetMs)
+    }
+    val key = PerTrackLyricOffsetStore.trackKey(track.id, uri)
+    if (key.isNotEmpty()) {
+        lyricOffsetPrefs.edit().apply { if (next == 0) remove(key) else putInt(key, next) }.apply()
+    }
+    _uiState.update { it.copy(activeTrackLyricsOffsetMs = next) }
+}
+
+internal fun DazzitViewModel.clearLyricsCacheImpl() {
+    viewModelScope.launch(Dispatchers.IO) {
+        LyricsResolver.clearOnlineCache(getApplication())
+        _uiState.update { it.copy(transientStatus = "Lyrics cache cleared") }
+    }
+}

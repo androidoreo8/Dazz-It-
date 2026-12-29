@@ -2494,6 +2494,65 @@ impl RustPlaybackEngine {
         self.inner.set_dsp_replay_gain(enabled, gain_db, true);
     }
 
+    pub fn set_dsp_tube_amp(
+        &self,
+        enabled: bool,
+        topology: u8,
+        drive: f32,
+        bias_asymmetry: f32,
+        transformer_warmth: f32,
+        wet_mix: f32,
+    ) {
+        self.inner.set_dsp_tube_amp(
+            enabled,
+            topology,
+            drive,
+            bias_asymmetry,
+            transformer_warmth,
+            wet_mix,
+        );
+    }
+
+    pub fn set_dsp_r2r_dac(
+        &self,
+        enabled: bool,
+        topology: u8,
+        ladder_texture: f32,
+        nos_rolloff: f32,
+        analog_warmth: f32,
+        wet_mix: f32,
+    ) {
+        self.inner.set_dsp_r2r_dac(
+            enabled,
+            topology,
+            ladder_texture,
+            nos_rolloff,
+            analog_warmth,
+            wet_mix,
+        );
+    }
+
+    pub fn set_dsp_dynamics(&self, compressor_mode: u8, soft_limiter: bool, channel_balance: f32) {
+        self.inner
+            .set_dsp_dynamics(compressor_mode, soft_limiter, channel_balance);
+    }
+
+    /// Planar little-endian f32 impulse channels. Invalid or empty data clears the filter.
+    pub fn set_dsp_impulse_pcm(
+        &self,
+        enabled: bool,
+        sample_rate: u32,
+        channels: u8,
+        pcm_le_bytes: Vec<u8>,
+    ) {
+        self.inner
+            .set_dsp_impulse_pcm(enabled, sample_rate, channels, pcm_le_bytes);
+    }
+
+    pub fn gapless_transition_count(&self) -> u64 {
+        self.inner.gapless_transition_count()
+    }
+
     pub fn set_volume_linear(&self, gain: f32) {
         self.inner.set_volume_linear(gain);
     }
