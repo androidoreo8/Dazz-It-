@@ -2101,7 +2101,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
         // A song restored at startup is only shown, not loaded. Resuming an empty engine plays nothing.
-        if (!localEngine.canResumePlayback && !track.isReferenceTone) {
+        if (track.uri != null && !localEngine.canResumePlayback && !track.isReferenceTone) {
             restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: st.positionMs
         }
         val notLoadedYet = restoredCheckpointPendingStartMs != null && !track.isReferenceTone
@@ -4277,7 +4277,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
 
-        if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone && !localEngine.canResumePlayback) {
+        if (track.uri != null && state.playbackState is PlaybackState.Paused && !track.isReferenceTone && !localEngine.canResumePlayback) {
             restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
         }
         if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone && restoredCheckpointPendingStartMs == null) {

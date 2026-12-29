@@ -613,7 +613,7 @@ class DazzitCoreTests {
         assertEquals(app.dazzit.player.data.DefaultLibraryStyle.RIGHT_ARC, defaults.defaultLibraryStyle)
         assertEquals(app.dazzit.player.data.PlayerUiStyle.DEFAULT, defaults.playerUiStyle)
         assertFalse(defaults.firstTapInstaPlay)
-        assertTrue(defaults.performanceTelemetryEnabled)
+        assertFalse(defaults.performanceTelemetryEnabled)
         assertEquals(app.dazzit.player.data.ArcLibraryConfig(), defaults.arcConfig)
         assertEquals(app.dazzit.player.data.Wall3DConfig(), defaults.wall3DConfig)
         assertEquals(app.dazzit.player.data.CoverFlowConfig(), defaults.coverFlowConfig)
