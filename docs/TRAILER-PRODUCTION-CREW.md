@@ -9,7 +9,8 @@
 
 | Role | Recommended Model | Reasoning Level | Backup | Responsibility & Deliverable |
 |---|---|---|---|---|
-| **Director & Orchestrator** | **Gemini Neon** | **High** *(bump to Extra at final cut lock)* | Claude Opus 5.6 (`High`) | Owns overall vision, pacing, shot approvals, task routing, and final cut sign-off. Approves every phase gate before GPU renders start. |
+| **Director** *(creative)* | **Gemini Neon** | **High** *(bump to Extra at final cut lock)* | Claude Opus 5.6 (`High`) | Owns overall creative vision, pacing, shot taste, and final cut sign-off. Keeps a clean context — never reads raw render logs. |
+| **Orchestrator / Producer** *(logistics)* | **Claude Sonnet 5.6** | **Medium** *(High only for re-planning or conflict resolution)* | Gemini Helium (`High`) | Routes tasks across models, tracks phase gates and blockers, enforces `locks/gpu.lock`, verifies deliverables exist, and escalates only real decisions to the Director. |
 | **Script, Hook & Copy Lead** | **Claude Opus 5.6** | **High** | Claude Opus 5.5 (`High`) | Writes the 45–60 s story arc, sharp opening hook, and short on-screen title cards. Enforces plain, audiophile-honest copy (no hype claims). |
 | **Director of Photography (DOP)** | **Claude Opus 5.5** *(or 5.6)* | **Extra** *(taste-heavy camera work)* | GPT-6.3 Astra (`High`) | Designs camera angles, lenses, parallax moves, depth of field, deck hero framing (cassette, vinyl, CD, open reel, Dazzle), and match-cuts. |
 | **Art Director — Lighting, Color & Look-Dev** | **GPT-6.3 Astra** | **High** | Claude Opus 5.5 (`High`) | Locks the dark obsidian OLED palette, glass/rim-light references, color-grade/LUT spec, typography scale, and visual unity across `Daxx`, `Obby`, and `Pixel`. |
