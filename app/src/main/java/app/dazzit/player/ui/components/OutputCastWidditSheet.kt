@@ -189,17 +189,17 @@ fun OutputCastWidditSheet(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
-                        Text(
-                            text = if (widditState.active) {
-                                "Widdit Live · Room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1}/${WidditProtocol.MAX_MEMBERS})"
-                            } else {
-                                "Switch outputs, cast or open Widdit"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Text(
+                        text = if (widditState.active) {
+                            "Widdit Live · Room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1}/${WidditProtocol.MAX_MEMBERS})"
+                        } else {
+                            "Switch outputs, cast or open Widdit"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 IconButton(
                     onClick = { refreshNonce++ },

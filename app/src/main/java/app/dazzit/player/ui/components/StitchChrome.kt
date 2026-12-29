@@ -98,6 +98,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,9 +112,12 @@ import app.dazzit.player.ui.hig.higLiquidGlass
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -762,12 +766,16 @@ fun StitchTrackArtwork(
     val artState = remember(uriKey, effectiveMaxDimPx, artRevision) {
         mutableStateOf(uri?.let { EmbeddedArtCache.getBestCached(it, effectiveMaxDimPx) })
     }
+    var artMissing by remember(uriKey, effectiveMaxDimPx) {
+        mutableStateOf(uri == null || EmbeddedArtCache.isKnownMiss(uri))
+    }
     LaunchedEffect(uriKey, effectiveMaxDimPx, artRevision) {
         if (uri != null) {
             // A preload may have completed after remember() but before this effect started.
             val image = EmbeddedArtCache.getCached(uri, effectiveMaxDimPx)
                 ?: if (!EmbeddedArtCache.isKnownMiss(uri)) EmbeddedArtCache.load(context, uri, effectiveMaxDimPx) else null
             if (image != null) artState.value = image
+            artMissing = image == null
         }
     }
     val resolvedBitmap = artState.value
@@ -803,26 +811,28 @@ fun StitchTrackArtwork(
             ),
         )
     } else {
-        BoxWithConstraints(
-            modifier = effectModifier.background(
-                androidx.compose.ui.graphics.Brush.linearGradient(
-                    listOf(
-                        MaterialTheme.colorScheme.surfaceContainerHigh,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
-                        MaterialTheme.colorScheme.surfaceContainerLowest,
+        val glyph = rememberVectorPainter(Icons.Outlined.MusicNote)
+        val glyphTint = ColorFilter.tint(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f))
+        Box(
+            modifier = effectModifier
+                .background(
+                    androidx.compose.ui.graphics.Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerHigh,
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.22f),
+                            MaterialTheme.colorScheme.surfaceContainerLowest,
+                        ),
                     ),
-                ),
-            ),
-            contentAlignment = Alignment.Center,
-        ) {
-            val glyphSize = (minOf(maxWidth, maxHeight) * 0.40f).coerceIn(14.dp, 56.dp)
-            Icon(
-                imageVector = Icons.Outlined.MusicNote,
-                contentDescription = contentDescription,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.48f),
-                modifier = Modifier.size(glyphSize),
-            )
-        }
+                )
+                .drawBehind {
+                    // Only once the cover is known to be missing, so notes don't flash while covers load.
+                    if (!artMissing || blurRadiusDp > 0.dp) return@drawBehind
+                    val side = (size.minDimension * 0.40f).coerceAtMost(56.dp.toPx())
+                    translate((size.width - side) / 2f, (size.height - side) / 2f) {
+                        with(glyph) { draw(Size(side, side), colorFilter = glyphTint) }
+                    }
+                },
+        )
     }
 }
 
