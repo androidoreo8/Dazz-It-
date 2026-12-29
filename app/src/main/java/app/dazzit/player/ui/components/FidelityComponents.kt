@@ -186,6 +186,7 @@ fun XmbPspGoWallpaper(
     darkTheme: Boolean,
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
+    covered: () -> Boolean = { false },
     waveState: XmbWaveState = rememberXmbWaveState(),
     xmbColorTheme: app.dazzit.player.ui.theme.XmbColorTheme = app.dazzit.player.ui.theme.XmbColorTheme.DEFAULT,
     xmbGradientVariant: app.dazzit.player.ui.theme.XmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.PS3_SILK_HORIZON,
@@ -208,6 +209,8 @@ fun XmbPspGoWallpaper(
         }
     }
 
+    val weakChip = rememberWeakChip()
+    val latestCovered by androidx.compose.runtime.rememberUpdatedState(covered)
     val animatedPageOffset by androidx.compose.animation.core.animateFloatAsState(
         targetValue = pageIndex,
         animationSpec = if (animateWaves) {
@@ -221,34 +224,33 @@ fun XmbPspGoWallpaper(
         label = "xmbPagePhase",
     )
 
-    androidx.compose.runtime.LaunchedEffect(animateWaves, isPlaying) {
+    androidx.compose.runtime.LaunchedEffect(animateWaves, isPlaying, weakChip) {
         if (!animateWaves) {
             waveState.splashSpeedFactor = 0f
             waveState.splashPulse = 0f
             return@LaunchedEffect
         }
-        var lastNanos = 0L
-        while (true) {
-            androidx.compose.runtime.withFrameNanos { now ->
-                if (lastNanos != 0L) {
-                    val dt = ((now - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
-                    val targetSplash = computeTargetSplashWaveFactor(
-                        splashBoostActive = waveState.splashBoostActive,
-                        splashPulse = waveState.splashPulse,
-                    )
-                    val splashRate = if (waveState.splashBoostActive) 7.5f else 1.85f
-                    val nextSplashFactor = waveState.splashSpeedFactor +
-                        (targetSplash - waveState.splashSpeedFactor) * (1f - kotlin.math.exp(-splashRate * dt))
-                    waveState.splashSpeedFactor = if (nextSplashFactor < 0.002f && !waveState.splashBoostActive) 0f else nextSplashFactor
+        // The idle drift is slow enough for half the frames. Page changes and the launch wave get them all.
+        val relaxed = {
+            (weakChip || !isPlaying) && !waveState.splashBoostActive && waveState.splashSpeedFactor == 0f &&
+                kotlin.math.abs(waveState.directionalVelocity) < 0.1f
+        }
+        runAmbientFrames(relaxed = relaxed, hidden = { latestCovered() }) { seconds ->
+            val dt = seconds.coerceAtMost(0.05f)
+            val targetSplash = computeTargetSplashWaveFactor(
+                splashBoostActive = waveState.splashBoostActive,
+                splashPulse = waveState.splashPulse,
+            )
+            val splashRate = if (waveState.splashBoostActive) 7.5f else 1.85f
+            val nextSplashFactor = waveState.splashSpeedFactor +
+                (targetSplash - waveState.splashSpeedFactor) * (1f - kotlin.math.exp(-splashRate * dt))
+            waveState.splashSpeedFactor = if (nextSplashFactor < 0.002f && !waveState.splashBoostActive) 0f else nextSplashFactor
 
-                    val baseSpeed = if (isPlaying) 0.48f else 0.22f
-                    val splashBoostVelocity = 4.25f * waveState.splashSpeedFactor
-                    val impulse = waveState.directionalVelocity
-                    waveState.travelPhase = (waveState.travelPhase + (baseSpeed + splashBoostVelocity + impulse) * dt * motion.clampedSpeed)
-                    waveState.directionalVelocity = impulse * kotlin.math.exp(-3.1f * dt * motion.clampedSpeed)
-                }
-                lastNanos = now
-            }
+            val baseSpeed = if (isPlaying) 0.48f else 0.22f
+            val splashBoostVelocity = 4.25f * waveState.splashSpeedFactor
+            val impulse = waveState.directionalVelocity
+            waveState.travelPhase = (waveState.travelPhase + (baseSpeed + splashBoostVelocity + impulse) * dt * motion.clampedSpeed)
+            waveState.directionalVelocity = impulse * kotlin.math.exp(-3.1f * dt * motion.clampedSpeed)
         }
     }
 
@@ -432,7 +434,8 @@ object XmbRibbonMath {
  * - Optional seamless radial atmosphere (`#04153b` midnight sapphire -> `#0a2e73` deep cobalt)
  *   when no dynamic theme overrides the backdrop.
  * - 32 microscopic (`1–2 px`) out-of-focus light motes drifting slowly upward.
- * - Locked 60 fps animation cadence (frozen cleanly under [LocalDeepPerformanceMode]).
+ * - At most 60 fps, about 30 on weak chips, resting while the open player covers it
+ *   (frozen cleanly under [LocalDeepPerformanceMode]).
  * - Non-interactive background layer (`pointer-events: none` equivalent — zero pointer modifiers).
  */
 @Composable
@@ -447,24 +450,16 @@ fun XmbSilkWaveBackdrop(
     val frozen = perfMode || !motion.enabled
     var clockSec by remember { androidx.compose.runtime.mutableDoubleStateOf(phaseOffset.toDouble()) }
 
-    LaunchedEffect(frozen) {
+    val weakChip = rememberWeakChip()
+    val covered = LocalPlayerCovers.current
+    LaunchedEffect(frozen, weakChip) {
         if (frozen) return@LaunchedEffect
-        var lastNs = 0L
-        var accumNs = 0L
-        val frameStepNs = 16_666_666L // locked ~60 fps cadence
-        while (true) {
-            androidx.compose.runtime.withFrameNanos { ns ->
-                if (lastNs == 0L) {
-                    lastNs = ns
-                } else {
-                    val delta = (ns - lastNs).coerceIn(0L, 100_000_000L)
-                    lastNs = ns
-                    accumNs += delta
-                    if (accumNs >= frameStepNs) {
-                        clockSec += accumNs / 1_000_000_000.0
-                        accumNs = 0L
-                    }
-                }
+        var waited = 0f
+        runAmbientFrames(relaxed = { weakChip }, hidden = covered) { seconds ->
+            waited += seconds
+            if (waited >= 0.0166f) { // at most ~60 fps, also on faster screens
+                clockSec += waited
+                waited = 0f
             }
         }
     }

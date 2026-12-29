@@ -129,6 +129,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -620,6 +621,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         isEnabled = { !_uiState.value.localOnly && _uiState.value.settings.spotifyUnofficialEnabled },
     )
     val uiState: StateFlow<DazzitUiState> = _uiState.asStateFlow()
+    /** [uiState] without the position ticks. Its position is stale; pair it with [songPosition]. */
+    internal val screenState: Flow<DazzitUiState> =
+        _uiState.distinctUntilChanged { shown, next -> next.sameExceptPosition(shown) }
+    internal val songPosition: Flow<Long> = _uiState.map { it.positionMs }
     private val replacements = application.getSharedPreferences("track_replacements", Context.MODE_PRIVATE)
     val matchTarget = MutableStateFlow<LibraryTrack?>(null)
     val spotifyTarget = MutableStateFlow<LibraryTrack?>(null)

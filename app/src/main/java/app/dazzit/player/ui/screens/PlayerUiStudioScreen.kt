@@ -1482,7 +1482,7 @@ private fun PlayerUiLivePreviewCard(
 ) {
     val motion = LocalDazzitMotion.current
     val colorScheme = MaterialTheme.colorScheme
-    val spinDeg = rememberContinuousSpinAngle(
+    val spinDeg by rememberContinuousSpinAngle(
         isPlaying = isPlaying && !isMechanismOpen,
         degreesPerSecond = when (style) {
             PlayerUiStyle.VINYL -> 66.67f * (settings.vinylPlayerConfig.platterRpm / 33.3f)
@@ -2072,7 +2072,7 @@ private fun PlayerUiLivePreviewCard(
                                 Box(modifier = Modifier.size(138.dp)) {
                                     CompactDiscSurfaceContent(
                                         track = track,
-                                        spinAngleDeg = spinDeg,
+                                        spinAngleDeg = { spinDeg },
                                         fullDiscArtwork = cfg.fullDiscArtwork,
                                         rainbowSheenIntensity = cfg.rainbowSheenIntensity,
                                         artworkOpacity = cfg.artworkOpacity,
@@ -2185,7 +2185,7 @@ private fun PlayerUiLivePreviewCard(
                                 Box(modifier = Modifier.size(116.dp)) {
                                     CompactDiscSurfaceContent(
                                         track = track,
-                                        spinAngleDeg = spinDeg,
+                                        spinAngleDeg = { spinDeg },
                                         fullDiscArtwork = cfg.fullDiscArtwork,
                                         rainbowSheenIntensity = cfg.rainbowSheenIntensity,
                                         artworkOpacity = cfg.artworkOpacity,

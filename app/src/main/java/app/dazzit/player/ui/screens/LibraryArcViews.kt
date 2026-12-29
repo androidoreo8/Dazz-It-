@@ -89,6 +89,7 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.abs
@@ -908,6 +909,12 @@ private fun PovCylinderLibraryStage(
                     shakeY = 0f
                     shakeRoll = 0f
                 }
+            }
+            if (shakeEnergy < 0.005f && slotAnim.value == prevSlot) {
+                // Nothing moves, so sleep until the wheel turns again.
+                shakeEnergy = 0f
+                snapshotFlow { slotAnim.value }.first { it != prevSlot }
+                lastNanos = 0L
             }
         }
     }

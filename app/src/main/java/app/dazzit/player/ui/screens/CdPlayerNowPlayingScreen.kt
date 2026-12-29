@@ -260,10 +260,7 @@ fun CdPlayerNowPlayingScreen(
         motionEnabled = motion.enabled,
         motionSpeed = motion.speed,
     )
-    val discAngle = baseDiscAngle + motorKickDeg.value + discStrainDeg
-    androidx.compose.runtime.SideEffect {
-        sharedCtx?.onDiscAngleChanged?.invoke(discAngle)
-    }
+    val discAngle = { baseDiscAngle.value + motorKickDeg.value + discStrainDeg }
 
     // Play optical motor spin-up / spin-down backlash on play state transitions
     LaunchedEffect(uiState.isPlaying) {
@@ -1393,7 +1390,7 @@ fun CdPlayerNowPlayingScreen(
 @Composable
 internal fun CompactDiscSurfaceContent(
     track: LibraryTrack?,
-    spinAngleDeg: Float = 0f,
+    spinAngleDeg: () -> Float = { 0f },
     fullDiscArtwork: Boolean,
     rainbowSheenIntensity: Float,
     artworkOpacity: Float = 1.0f,
@@ -1415,7 +1412,7 @@ internal fun CompactDiscSurfaceContent(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { rotationZ = spinAngleDeg },
+                .graphicsLayer { rotationZ = spinAngleDeg() },
             contentAlignment = Alignment.Center,
         ) {
             if (fullDiscArtwork) {
@@ -1561,7 +1558,7 @@ internal fun CompactDiscSurfaceContent(
                             maxDimPx = 420,
                             modifier = Modifier
                                 .fillMaxSize()
-                                .graphicsLayer { rotationZ = spinAngleDeg },
+                                .graphicsLayer { rotationZ = spinAngleDeg() },
                         )
                     }
                 }

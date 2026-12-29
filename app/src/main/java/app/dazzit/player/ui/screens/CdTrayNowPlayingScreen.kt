@@ -227,10 +227,7 @@ fun CdTrayNowPlayingScreen(
         motionEnabled = motion.enabled,
         motionSpeed = motion.speed,
     )
-    val discAngle = baseDiscAngle + motorKickDeg.value + discStrainDeg
-    androidx.compose.runtime.SideEffect {
-        sharedCtx?.onDiscAngleChanged?.invoke(discAngle)
-    }
+    val discAngle = { baseDiscAngle.value + motorKickDeg.value + discStrainDeg }
 
     LaunchedEffect(uiState.isPlaying) {
         if (uiState.isPlaying != prevIsPlaying) {

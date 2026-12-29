@@ -480,8 +480,9 @@ fun CassetteNowPlayingScreen(
         else -> 0f
     }
 
-    val leftReelAngle = leftReelAccumDeg + motorKickDeg.value + reelStrainDeg
-    val rightReelAngle = rightReelAccumDeg + motorKickDeg.value + reelStrainDeg
+    // Read only while drawing: a turning reel must not rebuild the whole deck every frame.
+    val leftReelAngle = { leftReelAccumDeg + motorKickDeg.value + reelStrainDeg }
+    val rightReelAngle = { rightReelAccumDeg + motorKickDeg.value + reelStrainDeg }
 
     // Smooth shell lift/drag/swap animations
     val shellFollowTxPx by animateFloatAsState(
@@ -911,8 +912,8 @@ fun CassetteNowPlayingScreen(
         PortableWalkmanCassetteDeck(
             uiState = uiState,
             cassetteCfg = cassetteCfg,
-            leftReelDeg = leftReelAccumDeg + motorKickDeg.value,
-            rightReelDeg = rightReelAccumDeg + motorKickDeg.value,
+            leftReelDeg = { leftReelAccumDeg + motorKickDeg.value },
+            rightReelDeg = { rightReelAccumDeg + motorKickDeg.value },
             progress = fullProgress,
             isFullscreenLandscape = true,
             onTogglePlayPause = { togglePlaybackWithDeck() },
@@ -1107,8 +1108,8 @@ fun CassetteNowPlayingScreen(
             PortableWalkmanCassetteDeck(
                 uiState = uiState,
                 cassetteCfg = cassetteCfg,
-                leftReelDeg = leftReelAccumDeg + motorKickDeg.value,
-                rightReelDeg = rightReelAccumDeg + motorKickDeg.value,
+                leftReelDeg = { leftReelAccumDeg + motorKickDeg.value },
+                rightReelDeg = { rightReelAccumDeg + motorKickDeg.value },
                 progress = progress,
                 isFullscreenLandscape = false,
                 onTogglePlayPause = { togglePlaybackWithDeck() },
@@ -1791,7 +1792,7 @@ fun CassetteNowPlayingScreen(
                                                 maxSpoolR = maxSpoolR,
                                                 packFraction = tapePack.supplyPackFraction,
                                                 leaderOnly = tapePack.supplyLeaderOnly,
-                                                angleDeg = leftReelAngle,
+                                                angleDeg = leftReelAngle(),
                                                 reelFinish = cassetteCfg.reelFinish,
                                                 reelColorMode = cassetteCfg.reelColorMode,
                                                 customReelColorArgb = cassetteCfg.customReelColorArgb,
@@ -1807,7 +1808,7 @@ fun CassetteNowPlayingScreen(
                                                 maxSpoolR = maxSpoolR,
                                                 packFraction = tapePack.takeUpPackFraction,
                                                 leaderOnly = tapePack.takeUpLeaderOnly,
-                                                angleDeg = rightReelAngle,
+                                                angleDeg = rightReelAngle(),
                                                 reelFinish = cassetteCfg.reelFinish,
                                                 reelColorMode = cassetteCfg.reelColorMode,
                                                 customReelColorArgb = cassetteCfg.customReelColorArgb,
@@ -2247,7 +2248,7 @@ fun CassetteNowPlayingScreen(
                             val activeSegs = when {
                                 isStraining -> segs - 1
                                 uiState.isPlaying || effectiveSeekDir != 0 -> {
-                                    val pulse = abs(sin(Math.toRadians((leftReelAngle * 2.3).toDouble()))).toFloat()
+                                    val pulse = abs(sin(Math.toRadians((leftReelAngle() * 2.3).toDouble()))).toFloat()
                                     (8 + (pulse * 8f)).toInt().coerceIn(4, segs)
                                 }
                                 else -> 2

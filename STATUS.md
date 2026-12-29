@@ -36,6 +36,7 @@ Found while testing on the emulator:
 - Follow-up reviews by other models found and fixed: stopping, seeking or pausing in the last moment of a song, a queue edit while the next song opens, lost samples when a held output ends, the scan re-reading every file each time, and shuffle announcing one song and playing another.
 
 Memory and storage, checked by reading only and not compiled or measured yet: small song tiles load small covers, analysis results are limited by size, caches are trimmed even when only playback is running, and saving the library no longer holds it as text or reads the old copy again. Thirty seconds after start the app removes half-written files from an earlier run, installed or day-old updates and old share pictures. Limits were added for full-size covers (200 MB), online covers (512 MB) and online lyrics (64 MB). Tag recovery copies are never removed automatically. The storage screen still counts only cached and downloaded songs.
+Screen work (not yet compiled or measured): song position ticks no longer rebuild Home, Library or Settings, only the open player and the mini player bar. Spinning decks turn while drawing instead of rebuilding every frame. Moving backgrounds run at about 30 frames a second when paused or on weak chips, and rest behind the open player.
 
 Rust: the shared rate converter for blends is now a windowed sinc filter. A review of this build also led to fixes in Library health undo, playlist file ownership, lyric word timing, lock screen queue clearing, touch sizes and screen reader buttons.
 

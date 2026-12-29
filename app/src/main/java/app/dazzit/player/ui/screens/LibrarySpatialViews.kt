@@ -1310,6 +1310,18 @@ fun DoorFlipLibraryStage(
                     camShakeRoll = 0f
                 }
             }
+            val restingPos = if (isDragging) liveDoorPos else doorPos.value
+            if (restingPos == prevPos && shakeEnergy < 0.002f && impactEnergy < 0.002f && abs(strideFov - 1f) < 0.0005f) {
+                // Nothing moves, so sleep until the doors do.
+                shakeEnergy = 0f
+                impactEnergy = 0f
+                strideFov = 1f
+                camShakeX = 0f
+                camShakeY = 0f
+                camShakeRoll = 0f
+                snapshotFlow { if (isDragging) liveDoorPos else doorPos.value }.first { it != prevPos }
+                lastNanos = 0L
+            }
         }
     }
 

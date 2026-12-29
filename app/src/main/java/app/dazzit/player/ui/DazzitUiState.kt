@@ -223,6 +223,18 @@ data class DazzitUiState(
                 .orEmpty()
         }
 
+    /** True when at most the song position moved. Screens that never show it can skip such an update. */
+    internal fun sameExceptPosition(other: DazzitUiState): Boolean {
+        val here = playbackState
+        val there = other.playbackState
+        val sameKind = (here is PlaybackState.Playing && there is PlaybackState.Playing) ||
+            (here is PlaybackState.Paused && there is PlaybackState.Paused)
+        return this == other.copy(
+            positionMs = positionMs,
+            playbackState = if (sameKind) here else there,
+        )
+    }
+
     fun dspExtras(): DspToneAndGraphicState =
         dspExtras(if (eqAudition != null) settings.withoutEffects() else settings)
 
