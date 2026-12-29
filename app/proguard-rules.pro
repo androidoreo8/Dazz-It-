@@ -47,16 +47,6 @@
     public <methods>;
 }
 
-# --- NewPipeExtractor + Rhino JS engine + Jsoup ---
--keep class org.schabi.newpipe.extractor.** { *; }
--keep class org.mozilla.javascript.** { *; }
--keep class org.jsoup.nodes.** { *; }
--dontwarn org.mozilla.javascript.**
--dontwarn java.awt.**
--dontwarn java.beans.**
--dontwarn javax.script.**
--dontwarn org.w3c.dom.**
-
 # --- Kuromoji / TinyPinyin / KoreanRomanizer ---
 -keep class com.atilika.kuromoji.** { *; }
 -keep class com.github.promeg.pinyinhelper.** { *; }
