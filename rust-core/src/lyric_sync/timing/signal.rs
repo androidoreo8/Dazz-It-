@@ -3,6 +3,9 @@ use std::sync::Arc;
 
 pub(super) const MS: i64 = 40;
 const N: usize = 320; // 8 kHz, 25 Hz per bin
+const VOCAL_LO: usize = 10; // 250 Hz lower bound of vocal presence band
+const VOCAL_HI: usize = 152; // 3.8 kHz upper bound of vocal presence band
+const VOCAL_BINS: usize = VOCAL_HI - VOCAL_LO + 1;
 const MAX: usize = 25 * 60 * 12;
 
 #[derive(Default, Clone)]
@@ -14,7 +17,9 @@ pub(super) struct Frame {
     chroma: [f32; 12],
     level: f32,
     flux: f32,
-    centre: f32,
+    vocal_centre: f32,
+    vocal_band_share: f32,
+    flatness: f32,
     harmonic: f32,
 }
 
@@ -122,22 +127,46 @@ impl Scanner {
             .process_with_scratch(&mut self.side, &mut self.scratch);
         let mut f = Frame::default();
         let mut power = [0f32; 120];
-        let (mut mid, mut side, mut total) = (0., 0., 0.);
+        let mut mid_vocal = [0f32; VOCAL_BINS];
+        let (mut total, mut total_mid, mut vocal_mid, mut vocal_side) = (0., 0., 0., 0.);
+        let mut mid = 0.;
         for (i, p) in power.iter_mut().enumerate().skip(1) {
             *p = self.mid[i].norm_sqr();
             let s = self.side[i].norm_sqr();
             total += *p + s;
+            total_mid += *p;
             if i >= 4 {
                 mid += *p;
-                side += s;
                 let amp = p.sqrt();
                 f.flux += (amp - self.previous[i]).max(0.);
                 self.previous[i] = amp;
                 f.chroma[self.pitch_class[i]] += (*p + s).sqrt();
             }
+            if i >= VOCAL_LO {
+                vocal_mid += *p;
+                vocal_side += s;
+                mid_vocal[i - VOCAL_LO] = *p;
+            }
+        }
+        for i in power.len()..=VOCAL_HI {
+            let p = self.mid[i].norm_sqr();
+            let s = self.side[i].norm_sqr();
+            total_mid += p;
+            vocal_mid += p;
+            vocal_side += s;
+            mid_vocal[i - VOCAL_LO] = p;
         }
         f.level = total.sqrt();
-        f.centre = mid / (mid + side + 1e-9);
+        // Stereo Center-vs-Side ratio strictly inside the 250 Hz–3.8 kHz vocal band.
+        f.vocal_centre = vocal_mid / (vocal_mid + vocal_side + 1e-9);
+        // Reject mono bass drops / kick fundamentals sitting below 250 Hz.
+        f.vocal_band_share = vocal_mid / (total_mid + 1e-9);
+        // Wiener spectral flatness in the vocal band: broadband drums/noise sit high,
+        // pitched harmonic vocals sit low.
+        let mean_vocal = vocal_mid / VOCAL_BINS as f32;
+        let eps = mean_vocal * 1e-6 + 1e-12;
+        let log_sum: f32 = mid_vocal.iter().map(|&p| (p + eps).ln()).sum();
+        f.flatness = ((log_sum / VOCAL_BINS as f32).exp() / (mean_vocal + eps)).clamp(0., 1.);
         // Harmonic comb, 100..400 Hz. Require upper partials so a single
         // sustained instrument or bass sine isn't treated as a singer.
         for pitch in 4..=16 {
@@ -166,7 +195,12 @@ impl Scanner {
         let reference = (*levels.select_nth_unstable_by(p90, f32::total_cmp).1).max(0.01);
         for f in &mut frames {
             let loud = (f.level / (reference * 0.20)).clamp(0., 1.);
-            f.voice = loud * ((f.centre - 0.43) * 2.).clamp(0., 1.) * (0.21 + 0.79 * f.harmonic);
+            let centre_gate = ((f.vocal_centre - 0.52) / 0.30).clamp(0., 1.);
+            let presence_gate = (f.vocal_band_share / 0.12).clamp(0., 1.);
+            // Single-frame broadband noise flatness hovers around e^-gamma (~0.56),
+            // while harmonic vocals stay well below 0.14.
+            let tonality = (1. - (f.flatness - 0.14) / 0.24).clamp(0., 1.);
+            f.voice = loud * centre_gate * presence_gate * tonality * (0.21 + 0.79 * f.harmonic);
             f.onset = f.voice * (f.flux / (f.level + 0.001)).min(1.);
         }
         let mut spans = Vec::new();
@@ -212,11 +246,32 @@ impl Scanner {
     }
 }
 
-pub(super) struct Analysis {
-    pub frames: Vec<Frame>,
-    pub sung: Vec<usize>,
-    pub gaps: Vec<std::ops::Range<usize>>,
-    pub beat_confidence: f32,
+pub struct Analysis {
+    pub(super) frames: Vec<Frame>,
+    pub(super) sung: Vec<usize>,
+    pub(super) gaps: Vec<std::ops::Range<usize>>,
+    pub(super) beat_confidence: f32,
+}
+
+/// Return sorted, non-overlapping `(start_ms, end_ms)` singing spans, excluding
+/// instrumental intros, interludes, solos, and outros.
+pub fn detect_vocal_spans(analysis: &Analysis) -> Vec<(u64, u64)> {
+    let ms = MS as u64;
+    let mut spans = Vec::new();
+    let mut iter = analysis.sung.iter().copied();
+    let Some(mut start) = iter.next() else {
+        return spans;
+    };
+    let mut end = start;
+    for idx in iter {
+        if idx > end + 1 {
+            spans.push((start as u64 * ms, (end as u64 + 1) * ms));
+            start = idx;
+        }
+        end = idx;
+    }
+    spans.push((start as u64 * ms, (end as u64 + 1) * ms));
+    spans
 }
 
 // Autocorrelation of positive spectral flux, then choose the strongest

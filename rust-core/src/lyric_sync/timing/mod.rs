@@ -6,8 +6,12 @@ mod signal;
 mod tests;
 
 use crate::api::{LineEstimate, SongTiming, TimingBudget, TimingSource};
+pub use align::{
+    align_plain_lyrics_audio_aware, align_words_in_line, AlignedLineWithWords, WordTimingEstimate,
+};
 pub(crate) use signal::Scanner;
-use signal::{Analysis, MS};
+use signal::MS;
+pub use signal::{detect_vocal_spans, Analysis};
 use symphonia::core::io::MediaSourceStream;
 
 fn source(fd: i32) -> Option<MediaSourceStream> {

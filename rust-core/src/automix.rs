@@ -908,6 +908,788 @@ pub struct MixEnvelope {
     pub match_gain: f32,
 }
 
+/// Live per-deck MixxIt! EQ, filter, band-mute, and wet/dry parameters.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Record)]
+pub struct MixDeckFxParams {
+    pub lp_cutoff_hz: f32,
+    pub hp_cutoff_hz: f32,
+    pub low_shelf_db: f32,
+    pub mid_db: f32,
+    pub high_shelf_db: f32,
+    pub mute_lows: bool,
+    pub mute_mids: bool,
+    pub mute_highs: bool,
+    pub wet: f32,
+}
+
+impl Default for MixDeckFxParams {
+    fn default() -> Self {
+        Self {
+            lp_cutoff_hz: 20_000.0,
+            hp_cutoff_hz: 0.0,
+            low_shelf_db: 0.0,
+            mid_db: 0.0,
+            high_shelf_db: 0.0,
+            mute_lows: false,
+            mute_mids: false,
+            mute_highs: false,
+            wet: 1.0,
+        }
+    }
+}
+
+impl MixDeckFxParams {
+    /// Returns true when all EQ, filter, mute, and wet controls are neutral.
+    #[inline]
+    pub fn is_bypass(&self) -> bool {
+        let wet = if self.wet.is_finite() {
+            self.wet.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if wet <= 0.001 {
+            return true;
+        }
+        let lp_off = !self.lp_cutoff_hz.is_finite() || self.lp_cutoff_hz >= 19_500.0;
+        let hp_off = !self.hp_cutoff_hz.is_finite() || self.hp_cutoff_hz <= 20.0;
+        let low_off = !self.low_shelf_db.is_finite() || self.low_shelf_db.abs() <= 0.01;
+        let mid_off = !self.mid_db.is_finite() || self.mid_db.abs() <= 0.01;
+        let high_off = !self.high_shelf_db.is_finite() || self.high_shelf_db.abs() <= 0.01;
+        lp_off
+            && hp_off
+            && low_off
+            && mid_off
+            && high_off
+            && !self.mute_lows
+            && !self.mute_mids
+            && !self.mute_highs
+    }
+}
+
+/// Zero-allocation per-deck live EQ, HP/LP sweep filter, and 3-band kill processor.
+/// Smoothly glides all gains and cutoffs per sample to eliminate zipper noise and clicks.
+pub struct MixDeckFilter {
+    fs: f64,
+    channels: usize,
+    max_lp_hz: f64,
+    smooth_alpha: f64,
+    recompute_countdown: u8,
+
+    // Precomputed 3-band kill filters.
+    kill_hpf: Biquad,
+    kill_mid: Biquad,
+    kill_lpf: Biquad,
+    kill_hpf_state: [BiquadState; 2],
+    kill_mid_state: [BiquadState; 2],
+    kill_lpf_state: [BiquadState; 2],
+
+    // Dynamic EQ & sweep biquads.
+    low_biquad: Biquad,
+    mid_biquad: Biquad,
+    high_biquad: Biquad,
+    lp_biquad: Biquad,
+    hp_biquad: Biquad,
+    low_state: [BiquadState; 2],
+    mid_state: [BiquadState; 2],
+    high_state: [BiquadState; 2],
+    lp_state: [BiquadState; 2],
+    hp_state: [BiquadState; 2],
+
+    // Smoothed parameter state.
+    cur_low_db: f64,
+    cur_mid_db: f64,
+    cur_high_db: f64,
+    designed_low_db: f64,
+    designed_mid_db: f64,
+    designed_high_db: f64,
+
+    cur_lp_log_hz: f64,
+    cur_hp_log_hz: f64,
+    designed_lp_log_hz: f64,
+    designed_hp_log_hz: f64,
+    cur_lp_mix: f64,
+    cur_hp_mix: f64,
+
+    cur_kill_low: f64,
+    cur_kill_mid: f64,
+    cur_kill_high: f64,
+    cur_all_mute: f64,
+    cur_wet: f64,
+}
+
+impl MixDeckFilter {
+    const LOW_SHELF_HZ: f64 = 200.0;
+    const MID_PEAK_HZ: f64 = 1_000.0;
+    const HIGH_SHELF_HZ: f64 = 4_500.0;
+    const KILL_LOW_HZ: f64 = 250.0;
+    const KILL_HIGH_HZ: f64 = 3_000.0;
+    const MIN_CUTOFF_HZ: f64 = 20.0;
+    const EPS_DB: f64 = 0.005;
+    const EPS_MIX: f64 = 1e-5;
+    const EPS_LOG_HZ: f64 = 0.002;
+
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        let fs = sample_rate.max(8_000) as f64;
+        let max_lp_hz = (fs * 0.45).min(20_000.0);
+        let smooth_alpha = 1.0 - (-1.0 / (fs * 0.012)).exp();
+        let low_hz = Self::LOW_SHELF_HZ.min(max_lp_hz);
+        let mid_hz = Self::MID_PEAK_HZ.min(max_lp_hz);
+        let high_hz = Self::HIGH_SHELF_HZ.min(max_lp_hz);
+        let kill_low_hz = Self::KILL_LOW_HZ.min(max_lp_hz);
+        let kill_high_hz = Self::KILL_HIGH_HZ.min(max_lp_hz);
+        let lp_log = max_lp_hz.ln();
+        let hp_log = Self::MIN_CUTOFF_HZ.ln();
+
+        Self {
+            fs,
+            channels: (channels as usize).clamp(1, 2),
+            max_lp_hz,
+            smooth_alpha,
+            recompute_countdown: 0,
+            kill_hpf: Biquad::design(FilterKind::HighPass, fs, kill_low_hz, 0.0, FRAC_1_SQRT_2)
+                .expect("valid low-kill HPF"),
+            kill_mid: Biquad::design(FilterKind::Peaking, fs, mid_hz, -30.0, 0.9)
+                .expect("valid mid-kill peaking filter"),
+            kill_lpf: Biquad::design(FilterKind::LowPass, fs, kill_high_hz, 0.0, FRAC_1_SQRT_2)
+                .expect("valid high-kill LPF"),
+            kill_hpf_state: [BiquadState::default(); 2],
+            kill_mid_state: [BiquadState::default(); 2],
+            kill_lpf_state: [BiquadState::default(); 2],
+            low_biquad: Biquad::design(FilterKind::LowShelf, fs, low_hz, 0.0, FRAC_1_SQRT_2)
+                .expect("valid low-shelf biquad"),
+            mid_biquad: Biquad::design(FilterKind::Peaking, fs, mid_hz, 0.0, 1.0)
+                .expect("valid mid peaking biquad"),
+            high_biquad: Biquad::design(FilterKind::HighShelf, fs, high_hz, 0.0, FRAC_1_SQRT_2)
+                .expect("valid high-shelf biquad"),
+            lp_biquad: Biquad::design(FilterKind::LowPass, fs, max_lp_hz, 0.0, FRAC_1_SQRT_2)
+                .expect("valid LP biquad"),
+            hp_biquad: Biquad::design(
+                FilterKind::HighPass,
+                fs,
+                Self::MIN_CUTOFF_HZ,
+                0.0,
+                FRAC_1_SQRT_2,
+            )
+            .expect("valid HP biquad"),
+            low_state: [BiquadState::default(); 2],
+            mid_state: [BiquadState::default(); 2],
+            high_state: [BiquadState::default(); 2],
+            lp_state: [BiquadState::default(); 2],
+            hp_state: [BiquadState::default(); 2],
+            cur_low_db: 0.0,
+            cur_mid_db: 0.0,
+            cur_high_db: 0.0,
+            designed_low_db: 0.0,
+            designed_mid_db: 0.0,
+            designed_high_db: 0.0,
+            cur_lp_log_hz: lp_log,
+            cur_hp_log_hz: hp_log,
+            designed_lp_log_hz: lp_log,
+            designed_hp_log_hz: hp_log,
+            cur_lp_mix: 0.0,
+            cur_hp_mix: 0.0,
+            cur_kill_low: 0.0,
+            cur_kill_mid: 0.0,
+            cur_kill_high: 0.0,
+            cur_all_mute: 0.0,
+            cur_wet: 1.0,
+        }
+    }
+
+    #[inline]
+    fn is_neutral_settled(&self) -> bool {
+        self.cur_low_db == 0.0
+            && self.cur_mid_db == 0.0
+            && self.cur_high_db == 0.0
+            && self.cur_lp_mix == 0.0
+            && self.cur_hp_mix == 0.0
+            && self.cur_kill_low == 0.0
+            && self.cur_kill_mid == 0.0
+            && self.cur_kill_high == 0.0
+            && self.cur_all_mute == 0.0
+    }
+
+    #[inline]
+    pub fn is_bypassed(&self, params: MixDeckFxParams) -> bool {
+        let target_wet = if params.wet.is_finite() {
+            params.wet.clamp(0.0, 1.0) as f64
+        } else {
+            0.0
+        };
+        if target_wet <= 0.001 && self.cur_wet == 0.0 {
+            return true;
+        }
+        params.is_bypass() && self.is_neutral_settled()
+    }
+
+    #[inline]
+    fn clear_all_states(&mut self) {
+        self.low_state = [BiquadState::default(); 2];
+        self.mid_state = [BiquadState::default(); 2];
+        self.high_state = [BiquadState::default(); 2];
+        self.lp_state = [BiquadState::default(); 2];
+        self.hp_state = [BiquadState::default(); 2];
+        self.kill_hpf_state = [BiquadState::default(); 2];
+        self.kill_mid_state = [BiquadState::default(); 2];
+        self.kill_lpf_state = [BiquadState::default(); 2];
+    }
+
+    #[inline]
+    fn process_frame(&mut self, frame: &mut [f32], params: MixDeckFxParams) {
+        let target_wet = if params.wet.is_finite() {
+            params.wet.clamp(0.0, 1.0) as f64
+        } else {
+            0.0
+        };
+        let a = self.smooth_alpha;
+
+        self.cur_wet += (target_wet - self.cur_wet) * a;
+        if target_wet <= 0.001 && self.cur_wet <= Self::EPS_MIX {
+            self.cur_wet = 0.0;
+            self.clear_all_states();
+            return;
+        }
+        if (target_wet - self.cur_wet).abs() <= Self::EPS_MIX {
+            self.cur_wet = target_wet;
+        }
+
+        let target_low_db = if params.low_shelf_db.is_finite() {
+            params.low_shelf_db.clamp(-36.0, 24.0) as f64
+        } else {
+            0.0
+        };
+        let target_mid_db = if params.mid_db.is_finite() {
+            params.mid_db.clamp(-36.0, 24.0) as f64
+        } else {
+            0.0
+        };
+        let target_high_db = if params.high_shelf_db.is_finite() {
+            params.high_shelf_db.clamp(-36.0, 24.0) as f64
+        } else {
+            0.0
+        };
+
+        let lp_active = params.lp_cutoff_hz.is_finite() && params.lp_cutoff_hz < 19_500.0;
+        let hp_active = params.hp_cutoff_hz.is_finite() && params.hp_cutoff_hz > 20.0;
+        let target_lp_hz = if lp_active {
+            (params.lp_cutoff_hz as f64).clamp(Self::MIN_CUTOFF_HZ, self.max_lp_hz)
+        } else {
+            self.max_lp_hz
+        };
+        let target_hp_hz = if hp_active {
+            (params.hp_cutoff_hz as f64).clamp(Self::MIN_CUTOFF_HZ, self.max_lp_hz)
+        } else {
+            Self::MIN_CUTOFF_HZ
+        };
+        let target_lp_log = target_lp_hz.ln();
+        let target_hp_log = target_hp_hz.ln();
+        let target_lp_mix = if lp_active { 1.0 } else { 0.0 };
+        let target_hp_mix = if hp_active { 1.0 } else { 0.0 };
+
+        let target_kill_low = if params.mute_lows { 1.0 } else { 0.0 };
+        let target_kill_mid = if params.mute_mids { 1.0 } else { 0.0 };
+        let target_kill_high = if params.mute_highs { 1.0 } else { 0.0 };
+        let target_all_mute = if params.mute_lows && params.mute_mids && params.mute_highs {
+            1.0
+        } else {
+            0.0
+        };
+
+        let mut force_recompute = false;
+        if lp_active && self.cur_lp_mix == 0.0 {
+            self.cur_lp_log_hz = target_lp_log;
+            self.designed_lp_log_hz = target_lp_log - 1.0;
+            self.lp_state = [BiquadState::default(); 2];
+            force_recompute = true;
+        }
+        if hp_active && self.cur_hp_mix == 0.0 {
+            self.cur_hp_log_hz = target_hp_log;
+            self.designed_hp_log_hz = target_hp_log + 1.0;
+            self.hp_state = [BiquadState::default(); 2];
+            force_recompute = true;
+        }
+
+        // Smooth gains and log-cutoffs per sample.
+        self.cur_low_db += (target_low_db - self.cur_low_db) * a;
+        if (target_low_db - self.cur_low_db).abs() <= Self::EPS_DB {
+            self.cur_low_db = if target_low_db.abs() <= 0.01 {
+                0.0
+            } else {
+                target_low_db
+            };
+        }
+        self.cur_mid_db += (target_mid_db - self.cur_mid_db) * a;
+        if (target_mid_db - self.cur_mid_db).abs() <= Self::EPS_DB {
+            self.cur_mid_db = if target_mid_db.abs() <= 0.01 {
+                0.0
+            } else {
+                target_mid_db
+            };
+        }
+        self.cur_high_db += (target_high_db - self.cur_high_db) * a;
+        if (target_high_db - self.cur_high_db).abs() <= Self::EPS_DB {
+            self.cur_high_db = if target_high_db.abs() <= 0.01 {
+                0.0
+            } else {
+                target_high_db
+            };
+        }
+
+        self.cur_lp_log_hz += (target_lp_log - self.cur_lp_log_hz) * a;
+        if (target_lp_log - self.cur_lp_log_hz).abs() <= Self::EPS_LOG_HZ * 0.25 {
+            self.cur_lp_log_hz = target_lp_log;
+        }
+        self.cur_hp_log_hz += (target_hp_log - self.cur_hp_log_hz) * a;
+        if (target_hp_log - self.cur_hp_log_hz).abs() <= Self::EPS_LOG_HZ * 0.25 {
+            self.cur_hp_log_hz = target_hp_log;
+        }
+
+        self.cur_lp_mix += (target_lp_mix - self.cur_lp_mix) * a;
+        if (target_lp_mix - self.cur_lp_mix).abs() <= Self::EPS_MIX {
+            self.cur_lp_mix = target_lp_mix;
+            if self.cur_lp_mix == 0.0 {
+                self.lp_state = [BiquadState::default(); 2];
+            }
+        }
+        self.cur_hp_mix += (target_hp_mix - self.cur_hp_mix) * a;
+        if (target_hp_mix - self.cur_hp_mix).abs() <= Self::EPS_MIX {
+            self.cur_hp_mix = target_hp_mix;
+            if self.cur_hp_mix == 0.0 {
+                self.hp_state = [BiquadState::default(); 2];
+            }
+        }
+
+        self.cur_kill_low += (target_kill_low - self.cur_kill_low) * a;
+        if (target_kill_low - self.cur_kill_low).abs() <= Self::EPS_MIX {
+            self.cur_kill_low = target_kill_low;
+            if self.cur_kill_low == 0.0 {
+                self.kill_hpf_state = [BiquadState::default(); 2];
+            }
+        }
+        self.cur_kill_mid += (target_kill_mid - self.cur_kill_mid) * a;
+        if (target_kill_mid - self.cur_kill_mid).abs() <= Self::EPS_MIX {
+            self.cur_kill_mid = target_kill_mid;
+            if self.cur_kill_mid == 0.0 {
+                self.kill_mid_state = [BiquadState::default(); 2];
+            }
+        }
+        self.cur_kill_high += (target_kill_high - self.cur_kill_high) * a;
+        if (target_kill_high - self.cur_kill_high).abs() <= Self::EPS_MIX {
+            self.cur_kill_high = target_kill_high;
+            if self.cur_kill_high == 0.0 {
+                self.kill_lpf_state = [BiquadState::default(); 2];
+            }
+        }
+        self.cur_all_mute += (target_all_mute - self.cur_all_mute) * a;
+        if (target_all_mute - self.cur_all_mute).abs() <= Self::EPS_MIX {
+            self.cur_all_mute = target_all_mute;
+        }
+
+        if self.cur_low_db == 0.0 && target_low_db.abs() <= 0.01 {
+            self.low_state = [BiquadState::default(); 2];
+        }
+        if self.cur_mid_db == 0.0 && target_mid_db.abs() <= 0.01 {
+            self.mid_state = [BiquadState::default(); 2];
+        }
+        if self.cur_high_db == 0.0 && target_high_db.abs() <= 0.01 {
+            self.high_state = [BiquadState::default(); 2];
+        }
+
+        if force_recompute || self.recompute_countdown == 0 {
+            let mut updated = false;
+            if (self.cur_low_db - self.designed_low_db).abs() >= Self::EPS_DB {
+                if let Some(f) = Biquad::design(
+                    FilterKind::LowShelf,
+                    self.fs,
+                    Self::LOW_SHELF_HZ.min(self.max_lp_hz),
+                    self.cur_low_db,
+                    FRAC_1_SQRT_2,
+                ) {
+                    self.low_biquad = f;
+                    self.designed_low_db = self.cur_low_db;
+                    updated = true;
+                }
+            }
+            if (self.cur_mid_db - self.designed_mid_db).abs() >= Self::EPS_DB {
+                if let Some(f) = Biquad::design(
+                    FilterKind::Peaking,
+                    self.fs,
+                    Self::MID_PEAK_HZ.min(self.max_lp_hz),
+                    self.cur_mid_db,
+                    1.0,
+                ) {
+                    self.mid_biquad = f;
+                    self.designed_mid_db = self.cur_mid_db;
+                    updated = true;
+                }
+            }
+            if (self.cur_high_db - self.designed_high_db).abs() >= Self::EPS_DB {
+                if let Some(f) = Biquad::design(
+                    FilterKind::HighShelf,
+                    self.fs,
+                    Self::HIGH_SHELF_HZ.min(self.max_lp_hz),
+                    self.cur_high_db,
+                    FRAC_1_SQRT_2,
+                ) {
+                    self.high_biquad = f;
+                    self.designed_high_db = self.cur_high_db;
+                    updated = true;
+                }
+            }
+            if self.cur_lp_mix > 0.0
+                && (self.cur_lp_log_hz - self.designed_lp_log_hz).abs() >= Self::EPS_LOG_HZ
+            {
+                let hz = self
+                    .cur_lp_log_hz
+                    .exp()
+                    .clamp(Self::MIN_CUTOFF_HZ, self.max_lp_hz);
+                if let Some(f) =
+                    Biquad::design(FilterKind::LowPass, self.fs, hz, 0.0, FRAC_1_SQRT_2)
+                {
+                    self.lp_biquad = f;
+                    self.designed_lp_log_hz = self.cur_lp_log_hz;
+                    updated = true;
+                }
+            }
+            if self.cur_hp_mix > 0.0
+                && (self.cur_hp_log_hz - self.designed_hp_log_hz).abs() >= Self::EPS_LOG_HZ
+            {
+                let hz = self
+                    .cur_hp_log_hz
+                    .exp()
+                    .clamp(Self::MIN_CUTOFF_HZ, self.max_lp_hz);
+                if let Some(f) =
+                    Biquad::design(FilterKind::HighPass, self.fs, hz, 0.0, FRAC_1_SQRT_2)
+                {
+                    self.hp_biquad = f;
+                    self.designed_hp_log_hz = self.cur_hp_log_hz;
+                    updated = true;
+                }
+            }
+            if updated {
+                self.recompute_countdown = 15;
+            }
+        } else {
+            self.recompute_countdown -= 1;
+        }
+
+        if self.is_neutral_settled() {
+            return;
+        }
+
+        let low_eq_on = self.cur_low_db != 0.0;
+        let mid_eq_on = self.cur_mid_db != 0.0;
+        let high_eq_on = self.cur_high_db != 0.0;
+        let lp_mix = self.cur_lp_mix as f32;
+        let hp_mix = self.cur_hp_mix as f32;
+        let kill_low = self.cur_kill_low as f32;
+        let kill_mid = self.cur_kill_mid as f32;
+        let kill_high = self.cur_kill_high as f32;
+        let all_mute_gain = (1.0 - self.cur_all_mute) as f32;
+        let wet = self.cur_wet as f32;
+
+        let ch = frame.len().min(self.channels);
+        for (c, slot) in frame.iter_mut().take(ch).enumerate() {
+            let dry = *slot;
+            let mut s = dry;
+            if low_eq_on {
+                s = self.low_state[c].process(&self.low_biquad, s);
+            }
+            if mid_eq_on {
+                s = self.mid_state[c].process(&self.mid_biquad, s);
+            }
+            if high_eq_on {
+                s = self.high_state[c].process(&self.high_biquad, s);
+            }
+            if hp_mix > 0.0 {
+                let hp = self.hp_state[c].process(&self.hp_biquad, s);
+                s += (hp - s) * hp_mix;
+            }
+            if lp_mix > 0.0 {
+                let lp = self.lp_state[c].process(&self.lp_biquad, s);
+                s += (lp - s) * lp_mix;
+            }
+            if kill_low > 0.0 {
+                let kh = self.kill_hpf_state[c].process(&self.kill_hpf, s);
+                s += (kh - s) * kill_low;
+            }
+            if kill_mid > 0.0 {
+                let km = self.kill_mid_state[c].process(&self.kill_mid, s);
+                s += (km - s) * kill_mid;
+            }
+            if kill_high > 0.0 {
+                let kl = self.kill_lpf_state[c].process(&self.kill_lpf, s);
+                s += (kl - s) * kill_high;
+            }
+            if all_mute_gain < 1.0 {
+                s *= all_mute_gain;
+            }
+            *slot = if wet >= 1.0 { s } else { dry + (s - dry) * wet };
+        }
+    }
+
+    /// Processes interleaved float PCM in place with zero heap allocations.
+    pub fn process_in_place(&mut self, interleaved: &mut [f32], params: MixDeckFxParams) {
+        if interleaved.is_empty() || self.is_bypassed(params) {
+            return;
+        }
+        let ch = self.channels;
+        for frame in interleaved.chunks_exact_mut(ch) {
+            self.process_frame(frame, params);
+        }
+    }
+}
+
+/// Zero-allocation mid/side vocal pocket ducker (~300–3500 Hz on center Mid).
+/// Preserves stereo Side (`L - R`) content completely untouched; falls back to
+/// direct band attenuation on mono signals.
+pub struct VocalPocketDucker {
+    channels: usize,
+    smooth_alpha: f64,
+    bp: Biquad,
+    bp_state: BiquadState,
+    cur_amount: f64,
+}
+
+impl VocalPocketDucker {
+    const CENTER_HZ: f64 = 1_025.0;
+    const BAND_Q: f64 = 0.35;
+    const MAX_ATTEN: f32 = 0.95;
+    const EPS_AMOUNT: f64 = 1e-5;
+
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        let fs = sample_rate.max(8_000) as f64;
+        let center_hz = Self::CENTER_HZ.min(fs * 0.25);
+        Self {
+            channels: (channels as usize).clamp(1, 2),
+            smooth_alpha: 1.0 - (-1.0 / (fs * 0.012)).exp(),
+            bp: Biquad::design(FilterKind::BandPass, fs, center_hz, 0.0, Self::BAND_Q)
+                .expect("valid vocal pocket bandpass"),
+            bp_state: BiquadState::default(),
+            cur_amount: 0.0,
+        }
+    }
+
+    #[inline]
+    pub fn is_bypassed(&self, amount: f32) -> bool {
+        let target = if amount.is_finite() {
+            amount.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        target <= 0.001 && self.cur_amount == 0.0
+    }
+
+    #[inline]
+    fn process_frame(&mut self, frame: &mut [f32], amount: f32) {
+        let target = if amount.is_finite() {
+            amount.clamp(0.0, 1.0) as f64
+        } else {
+            0.0
+        };
+        self.cur_amount += (target - self.cur_amount) * self.smooth_alpha;
+        if target <= 0.001 && self.cur_amount <= Self::EPS_AMOUNT {
+            self.cur_amount = 0.0;
+            self.bp_state = BiquadState::default();
+            return;
+        }
+        if (target - self.cur_amount).abs() <= Self::EPS_AMOUNT {
+            self.cur_amount = target;
+        }
+
+        let k = self.cur_amount as f32 * Self::MAX_ATTEN;
+        if frame.len() >= 2 && self.channels >= 2 {
+            let mid = 0.5 * (frame[0] + frame[1]);
+            let duck = self.bp_state.process(&self.bp, mid) * k;
+            frame[0] -= duck;
+            frame[1] -= duck;
+        } else if let Some(s) = frame.first_mut() {
+            let duck = self.bp_state.process(&self.bp, *s) * k;
+            *s -= duck;
+        }
+    }
+
+    /// Processes interleaved float PCM in place with zero heap allocations.
+    pub fn process_in_place(&mut self, interleaved: &mut [f32], amount: f32) {
+        if interleaved.is_empty() || self.is_bypassed(amount) {
+            return;
+        }
+        let ch = self.channels;
+        for frame in interleaved.chunks_exact_mut(ch) {
+            self.process_frame(frame, amount);
+        }
+    }
+}
+
+/// Zero-allocation BPM-synced stereo feedback delay ring buffer (dotted-eighth)
+/// with high-cut damped feedback and smooth wet/dry blending.
+pub struct BeatEchoTail {
+    fs: f64,
+    channels: usize,
+    max_frames: usize,
+    buf: Vec<f32>,
+    write_pos: usize,
+    damp_state: [f32; 2],
+    damp_alpha: f32,
+    smooth_alpha: f64,
+    delay_alpha: f64,
+    cur_delay_frames: f64,
+    cur_wet: f64,
+    cur_send: f64,
+    quiet_frames: usize,
+    tail_active: bool,
+}
+
+impl BeatEchoTail {
+    const FEEDBACK: f32 = 0.45;
+    const DAMP_HZ: f64 = 3_500.0;
+    const EPS_WET: f64 = 1e-5;
+    const TAIL_FLOOR: f32 = 1e-6;
+
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        let fs = sample_rate.max(8_000) as f64;
+        let ch = (channels as usize).clamp(1, 2);
+        let max_frames = ((fs * 1.5).round() as usize).clamp(1, 576_000);
+        let default_delay = (0.75 * 60.0 / 120.0 * fs).clamp(1.0, (max_frames - 1).max(1) as f64);
+        let damp_alpha = (1.0 - (-2.0 * std::f64::consts::PI * Self::DAMP_HZ / fs).exp()) as f32;
+        Self {
+            fs,
+            channels: ch,
+            max_frames,
+            buf: vec![0.0; max_frames * ch],
+            write_pos: 0,
+            damp_state: [0.0; 2],
+            damp_alpha: damp_alpha.clamp(0.01, 1.0),
+            smooth_alpha: 1.0 - (-1.0 / (fs * 0.012)).exp(),
+            delay_alpha: 1.0 - (-1.0 / (fs * 0.030)).exp(),
+            cur_delay_frames: default_delay,
+            cur_wet: 0.0,
+            cur_send: 0.0,
+            quiet_frames: max_frames,
+            tail_active: false,
+        }
+    }
+
+    #[inline]
+    pub fn is_bypassed(&self, wet: f32) -> bool {
+        let target_wet = if wet.is_finite() {
+            wet.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        target_wet <= 0.001 && self.cur_wet == 0.0 && !self.tail_active
+    }
+
+    #[inline]
+    fn target_delay_frames(&self, bpm: f32) -> f64 {
+        let clamped_bpm = if bpm.is_finite() {
+            bpm.clamp(60.0, 200.0) as f64
+        } else {
+            120.0
+        };
+        let sec = 0.75 * 60.0 / clamped_bpm;
+        let max_d = self.max_frames.saturating_sub(1).max(1) as f64;
+        (sec * self.fs).clamp(1.0, max_d)
+    }
+
+    #[inline]
+    fn process_frame(&mut self, frame: &mut [f32], bpm: f32, wet: f32) {
+        let target_wet = if wet.is_finite() {
+            wet.clamp(0.0, 1.0) as f64
+        } else {
+            0.0
+        };
+        let target_send = if target_wet > 0.001 { 1.0 } else { 0.0 };
+        let target_delay = self.target_delay_frames(bpm);
+
+        if self.cur_wet == 0.0 && !self.tail_active {
+            if target_wet <= 0.001 {
+                return;
+            }
+            self.cur_delay_frames = target_delay;
+        }
+
+        self.cur_wet += (target_wet - self.cur_wet) * self.smooth_alpha;
+        if target_wet <= 0.001 && self.cur_wet <= Self::EPS_WET {
+            self.cur_wet = 0.0;
+        } else if (target_wet - self.cur_wet).abs() <= Self::EPS_WET {
+            self.cur_wet = target_wet;
+        }
+
+        self.cur_send += (target_send - self.cur_send) * self.smooth_alpha;
+        if (target_send - self.cur_send).abs() <= Self::EPS_WET {
+            self.cur_send = target_send;
+        }
+
+        self.cur_delay_frames += (target_delay - self.cur_delay_frames) * self.delay_alpha;
+        if (target_delay - self.cur_delay_frames).abs() < 0.05 {
+            self.cur_delay_frames = target_delay;
+        }
+
+        let max_f = self.max_frames;
+        let max_d = max_f.saturating_sub(1).max(1) as f64;
+        let delay = self.cur_delay_frames.clamp(1.0, max_d);
+        let d_floor = delay.floor() as usize;
+        let frac = (delay - d_floor as f64) as f32;
+        let idx0 = (self.write_pos + max_f - d_floor) % max_f;
+        let idx1 = if idx0 == 0 { max_f - 1 } else { idx0 - 1 };
+
+        let ch = frame.len().min(self.channels);
+        let wet_f = self.cur_wet as f32;
+        let send_f = self.cur_send as f32;
+        let mut frame_peak = 0.0f32;
+
+        for (c, slot) in frame.iter_mut().take(ch).enumerate() {
+            let dry = *slot;
+            let s0 = self.buf[idx0 * self.channels + c];
+            let s1 = self.buf[idx1 * self.channels + c];
+            let delayed = s0 + (s1 - s0) * frac;
+
+            let damped = self.damp_state[c] + (delayed - self.damp_state[c]) * self.damp_alpha;
+            self.damp_state[c] = if damped.abs() < Self::TAIL_FLOOR {
+                0.0
+            } else {
+                damped
+            };
+            let fb = (self.damp_state[c] * Self::FEEDBACK + dry * send_f).clamp(-4.0, 4.0);
+            let write_val = if fb.abs() < Self::TAIL_FLOOR { 0.0 } else { fb };
+            self.buf[self.write_pos * self.channels + c] = write_val;
+            frame_peak = frame_peak.max(delayed.abs()).max(write_val.abs());
+
+            if wet_f > 0.0 {
+                *slot = dry + delayed * wet_f;
+            }
+        }
+
+        self.write_pos += 1;
+        if self.write_pos == max_f {
+            self.write_pos = 0;
+        }
+
+        if frame_peak > Self::TAIL_FLOOR {
+            self.quiet_frames = 0;
+            self.tail_active = true;
+        } else {
+            self.quiet_frames = self.quiet_frames.saturating_add(1);
+            if self.quiet_frames >= max_f {
+                self.tail_active = false;
+                self.damp_state = [0.0; 2];
+            }
+        }
+    }
+
+    /// Processes interleaved float PCM in place with zero heap allocations.
+    pub fn process_in_place(&mut self, interleaved: &mut [f32], bpm: f32, wet: f32) {
+        if interleaved.is_empty() || self.is_bypassed(wet) {
+            return;
+        }
+        let ch = self.channels;
+        for frame in interleaved.chunks_exact_mut(ch) {
+            self.process_frame(frame, bpm, wet);
+        }
+    }
+}
+
 pub struct DeckPlayback {
     resampler: DualDeckResampler,
     stretch: WsolaStretcher,
@@ -915,6 +1697,10 @@ pub struct DeckPlayback {
     phase: AutoMixPhase,
     played: u64,
     fed: u64,
+    fx_a: MixDeckFilter,
+    fx_b: MixDeckFilter,
+    vocal: VocalPocketDucker,
+    echo: BeatEchoTail,
 }
 
 impl DeckPlayback {
@@ -932,6 +1718,10 @@ impl DeckPlayback {
             phase: AutoMixPhase::PreCueing,
             played: 0,
             fed: 0,
+            fx_a: MixDeckFilter::new(output.sample_rate, output.channels),
+            fx_b: MixDeckFilter::new(output.sample_rate, output.channels),
+            vocal: VocalPocketDucker::new(output.sample_rate, output.channels),
+            echo: BeatEchoTail::new(output.sample_rate, output.channels),
         }
     }
 
@@ -1046,6 +1836,94 @@ impl DeckPlayback {
         let tail = queue.peek(0, frames).flat_map(f32::to_le_bytes).collect();
         queue.retire(frames);
         tail
+    }
+
+    /// Runs live Deck A FX, vocal pocket ducker (A), echo tail (A), Deck B FX,
+    /// and equal-power/custom blending + `overlap_limit` in a single allocation-free pass.
+    #[allow(clippy::too_many_arguments)]
+    pub fn blend_with_fx(
+        &mut self,
+        a: &mut [u8],
+        b: &[u8],
+        env: MixEnvelope,
+        fx_a: MixDeckFxParams,
+        fx_b: MixDeckFxParams,
+        vocal_duck: f32,
+        echo_bpm: f32,
+        echo_wet: f32,
+    ) {
+        let ch = self.stretch.channels;
+        let stride = ch * 4;
+        if a.is_empty() || a.len() != b.len() || !a.len().is_multiple_of(stride) {
+            return;
+        }
+        let frames = a.len() / stride;
+        let last = frames.saturating_sub(1).max(1);
+        let bypass_a = self.fx_a.is_bypassed(fx_a);
+        let bypass_b = self.fx_b.is_bypassed(fx_b);
+        let bypass_vocal = self.vocal.is_bypassed(vocal_duck);
+        let bypass_echo = self.echo.is_bypassed(echo_wet);
+
+        for (i, (left, right)) in a
+            .chunks_exact_mut(stride)
+            .zip(b.chunks_exact(stride))
+            .enumerate()
+        {
+            let t = i as f32 / last as f32;
+            let lerp = |x: f32, y: f32| x + (y - x) * t;
+            let p = lerp(env.progress, env.end_progress).clamp(0.0, 1.0);
+
+            if p <= 0.0 && bypass_a && bypass_vocal && bypass_echo {
+                continue;
+            }
+            if p >= 1.0 && bypass_b {
+                left.copy_from_slice(right);
+                continue;
+            }
+
+            let mut sa = [0.0f32; 2];
+            let mut sb = [0.0f32; 2];
+            for c in 0..ch {
+                sa[c] = f32::from_le_bytes(left[c * 4..(c + 1) * 4].try_into().unwrap());
+                sb[c] = f32::from_le_bytes(right[c * 4..(c + 1) * 4].try_into().unwrap());
+            }
+            if !bypass_a {
+                self.fx_a.process_frame(&mut sa[..ch], fx_a);
+            }
+            if !bypass_vocal {
+                self.vocal.process_frame(&mut sa[..ch], vocal_duck);
+            }
+            if !bypass_echo {
+                self.echo.process_frame(&mut sa[..ch], echo_bpm, echo_wet);
+            }
+            if !bypass_b {
+                self.fx_b.process_frame(&mut sb[..ch], fx_b);
+            }
+
+            let (ga, gb) = if env.equal_power {
+                equal_power_gains(p)
+            } else {
+                (
+                    lerp(env.gain_a, env.end_gain_a),
+                    lerp(env.gain_b, env.end_gain_b),
+                )
+            };
+            // Release loudness matching before the native-rate bypass.
+            let gain = 1.0 + (env.match_gain - 1.0) * ((1.0 - p) * 10.0).min(1.0);
+            for c in 0..ch {
+                let out_s = if p >= 1.0 {
+                    sb[c]
+                } else if p <= 0.0 {
+                    sa[c]
+                } else {
+                    overlap_limit(sa[c] * ga + sb[c] * gb * gain, p)
+                };
+                left[c * 4..(c + 1) * 4].copy_from_slice(&out_s.to_le_bytes());
+            }
+        }
+        if env.end_progress >= 1.0 {
+            self.phase = AutoMixPhase::PostMixHandoff;
+        }
     }
 }
 
@@ -1534,5 +2412,241 @@ mod tests {
             "expected ~4800 frames, got {out_frames}"
         );
         assert!(r.consumed_src_frames() > 4_390);
+    }
+
+    #[test]
+    fn mix_deck_filter_sweeps_smoothly_without_clicks() {
+        let sr = 48_000u32;
+        let mut filter = MixDeckFilter::new(sr, 2);
+        let mut params = MixDeckFxParams::default();
+        assert!(params.is_bypass());
+
+        // Continuous rich tone: 100 Hz bass + 1 kHz mid + 6 kHz treble.
+        let total_frames = 24_000usize;
+        let block_frames = 256usize;
+        let mut buf = Vec::with_capacity(total_frames * 2);
+        for n in 0..total_frames {
+            let t = n as f32 / sr as f32;
+            let s = 0.2 * (2.0 * PI * 100.0 * t).sin()
+                + 0.2 * (2.0 * PI * 1_000.0 * t).sin()
+                + 0.1 * (2.0 * PI * 6_000.0 * t).sin();
+            buf.push(s);
+            buf.push(s);
+        }
+
+        // Measure baseline max sample-to-sample step before FX.
+        let raw_max_step = buf
+            .as_chunks::<2>()
+            .0
+            .windows(2)
+            .map(|w| (w[1][0] - w[0][0]).abs())
+            .fold(0.0f32, f32::max);
+
+        // Sweep low shelf, mid, high shelf, HP, LP, and mutes across blocks.
+        for (idx, block) in buf.chunks_exact_mut(block_frames * 2).enumerate() {
+            let p = idx as f32 / (total_frames / block_frames) as f32;
+            params.low_shelf_db = if p < 0.35 { -12.0 * (p / 0.35) } else { 6.0 };
+            params.mid_db = if p > 0.25 && p < 0.7 { -9.0 } else { 0.0 };
+            params.high_shelf_db = if p > 0.5 { 6.0 } else { -6.0 };
+            params.lp_cutoff_hz = 18_000.0 - p * 17_200.0; // 18 kHz -> 800 Hz
+            params.hp_cutoff_hz = 25.0 + p * 600.0; // 25 Hz -> 625 Hz
+            params.mute_lows = p > 0.45 && p < 0.6;
+            params.mute_mids = p > 0.6 && p < 0.75;
+            params.mute_highs = p > 0.75 && p < 0.9;
+            filter.process_in_place(block, params);
+        }
+
+        let mut max_step = 0.0f32;
+        for w in buf.windows(4).step_by(2) {
+            assert!(w[0].is_finite() && w[1].is_finite());
+            max_step = max_step.max((w[2] - w[0]).abs());
+        }
+        assert!(
+            max_step < raw_max_step * 2.5 + 0.05,
+            "detected click during sweep: max_step={max_step}, raw_max_step={raw_max_step}"
+        );
+    }
+
+    #[test]
+    fn vocal_pocket_ducker_attenuates_center_and_preserves_side() {
+        let sr = 48_000u32;
+        let frames = 16_000usize;
+        let freq = 1_000.0f32;
+
+        // 1. Center mono vocal (L == R): must be strongly attenuated.
+        let mut ducker_center = VocalPocketDucker::new(sr, 2);
+        let mut center = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let s = (2.0 * PI * freq * n as f32 / sr as f32).sin() * 0.5;
+            center.push(s);
+            center.push(s);
+        }
+        ducker_center.process_in_place(&mut center, 1.0);
+        let center_peak = center[center.len() / 2..]
+            .iter()
+            .fold(0.0f32, |m, &v| m.max(v.abs()));
+        assert!(
+            center_peak < 0.06,
+            "expected strong center 1 kHz attenuation, got peak={center_peak}"
+        );
+
+        // 2. Pure stereo side (L = -R): must be preserved identically.
+        let mut ducker_side = VocalPocketDucker::new(sr, 2);
+        let mut side = Vec::with_capacity(frames * 2);
+        for n in 0..frames {
+            let s = (2.0 * PI * freq * n as f32 / sr as f32).sin() * 0.5;
+            side.push(s);
+            side.push(-s);
+        }
+        let side_ref = side.clone();
+        ducker_side.process_in_place(&mut side, 1.0);
+        for (a, b) in side.iter().zip(&side_ref) {
+            assert!((a - b).abs() < 1e-6, "stereo side altered: {a} vs {b}");
+        }
+
+        // 3. Mono fallback attenuates directly.
+        let mut ducker_mono = VocalPocketDucker::new(sr, 1);
+        let mut mono: Vec<f32> = (0..frames)
+            .map(|n| (2.0 * PI * freq * n as f32 / sr as f32).sin() * 0.5)
+            .collect();
+        ducker_mono.process_in_place(&mut mono, 1.0);
+        let mono_peak = mono[mono.len() / 2..]
+            .iter()
+            .fold(0.0f32, |m, &v| m.max(v.abs()));
+        assert!(
+            mono_peak < 0.06,
+            "expected strong mono 1 kHz attenuation, got peak={mono_peak}"
+        );
+    }
+
+    #[test]
+    fn beat_echo_tail_emits_bpm_synced_decaying_echoes_and_silences() {
+        let sr = 48_000u32;
+        let bpm = 120.0f32;
+        // Dotted eighth at 120 BPM = 0.75 * 60 / 120 = 0.375 s = 18_000 frames.
+        let expected_delay = 18_000usize;
+        let mut echo = BeatEchoTail::new(sr, 2);
+
+        let frames = 90_000usize; // ~1.875 s
+        let mut buf = vec![0.0f32; frames * 2];
+        // Short impulse burst so damp filter passes cleanly with visible peak.
+        for i in 0..8 {
+            buf[i * 2] = 0.8;
+            buf[i * 2 + 1] = 0.8;
+        }
+        // Ramp wet in briefly first, then process burst + tail.
+        let mut warmup = vec![0.0f32; 4_800 * 2];
+        echo.process_in_place(&mut warmup, bpm, 0.5);
+        echo.process_in_place(&mut buf, bpm, 0.5);
+
+        let peak_in = |start: usize, end: usize| -> f32 {
+            buf[start * 2..end * 2]
+                .iter()
+                .step_by(2)
+                .fold(0.0f32, |m, &v| m.max(v.abs()))
+        };
+        let dry_peak = peak_in(0, 64);
+        let gap_peak = peak_in(500, expected_delay - 200);
+        let echo1_peak = peak_in(expected_delay - 50, expected_delay + 200);
+        let echo2_peak = peak_in(expected_delay * 2 - 50, expected_delay * 2 + 200);
+        let echo3_peak = peak_in(expected_delay * 3 - 50, expected_delay * 3 + 200);
+
+        assert!(dry_peak > 0.7, "dry impulse missing: {dry_peak}");
+        assert!(gap_peak < 1e-4, "unexpected energy before echo: {gap_peak}");
+        assert!(echo1_peak > 0.1, "first echo missing: {echo1_peak}");
+        assert!(
+            echo2_peak > 0.02 && echo2_peak < echo1_peak,
+            "second echo did not decay properly: e1={echo1_peak}, e2={echo2_peak}"
+        );
+        assert!(
+            echo3_peak < echo2_peak,
+            "third echo did not decay properly: e2={echo2_peak}, e3={echo3_peak}"
+        );
+
+        // Bypass settles cleanly back to exact silence / untouched audio.
+        let mut drain = vec![0.0f32; sr as usize * 2];
+        echo.process_in_place(&mut drain, bpm, 0.0);
+        let mut bypass_test = vec![0.25f32; 512 * 2];
+        let bypass_ref = bypass_test.clone();
+        echo.process_in_place(&mut bypass_test, bpm, 0.0);
+        assert_eq!(bypass_test, bypass_ref);
+    }
+
+    #[test]
+    fn blend_with_fx_default_params_is_bit_transparent() {
+        let format = pcm(48_000, 32, 2);
+        let mut deck = DeckPlayback::new(format, format, false);
+        let a_samples: Vec<f32> = (0..512).map(|i| (i as f32 * 0.07).sin() * 0.6).collect();
+        let b_samples: Vec<f32> = (0..512).map(|i| (i as f32 * 0.11).cos() * 0.4).collect();
+        let a_orig = float_bytes(&a_samples);
+        let b_orig = float_bytes(&b_samples);
+        let fx = MixDeckFxParams::default();
+        assert!(fx.is_bypass());
+
+        // Solo Deck A (progress = 0.0) must be bit-identical.
+        let mut a_solo = a_orig.clone();
+        deck.blend_with_fx(
+            &mut a_solo,
+            &b_orig,
+            MixEnvelope {
+                progress: 0.0,
+                end_progress: 0.0,
+                gain_a: 1.0,
+                gain_b: 0.0,
+                end_gain_a: 1.0,
+                end_gain_b: 0.0,
+                equal_power: true,
+                match_gain: 1.0,
+            },
+            fx,
+            fx,
+            0.0,
+            120.0,
+            0.0,
+        );
+        assert_eq!(a_solo, a_orig);
+
+        // Crossfade with default bypassed FX must match DeckPlayback::blend bit-for-bit.
+        let env = MixEnvelope {
+            progress: 0.1,
+            end_progress: 0.9,
+            gain_a: 1.0,
+            gain_b: 0.0,
+            end_gain_a: 0.0,
+            end_gain_b: 1.0,
+            equal_power: true,
+            match_gain: 1.0,
+        };
+        let mut a_ref = a_orig.clone();
+        let mut deck_ref = DeckPlayback::new(format, format, false);
+        deck_ref.blend(&mut a_ref, &b_orig, env);
+
+        let mut a_fx = a_orig.clone();
+        deck.blend_with_fx(&mut a_fx, &b_orig, env, fx, fx, 0.0, 120.0, 0.0);
+        assert_eq!(a_fx, a_ref);
+
+        // Full Deck B (progress = 1.0) must be bit-identical and set PostMixHandoff.
+        let mut a_end = a_orig;
+        deck.blend_with_fx(
+            &mut a_end,
+            &b_orig,
+            MixEnvelope {
+                progress: 1.0,
+                end_progress: 1.0,
+                gain_a: 0.0,
+                gain_b: 1.0,
+                end_gain_a: 0.0,
+                end_gain_b: 1.0,
+                equal_power: true,
+                match_gain: 1.0,
+            },
+            fx,
+            fx,
+            0.0,
+            120.0,
+            0.0,
+        );
+        assert_eq!(a_end, b_orig);
+        assert_eq!(deck.phase(), AutoMixPhase::PostMixHandoff);
     }
 }

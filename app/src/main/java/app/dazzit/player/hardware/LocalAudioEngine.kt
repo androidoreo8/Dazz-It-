@@ -136,6 +136,7 @@ class LocalAudioEngine(
     private val tubeAmpRef = AtomicReference(TubeAmpSettings())
     private val r2rDacRef = AtomicReference(R2rDacSettings())
     private val replayGainEnabledRef = AtomicBoolean(false)
+    @Volatile private var replayGainDb: Float = 0f
     private val replayGainProcessor = ReplayGainProcessor()
     private val gaplessEnabledRef = AtomicBoolean(true)
     private val volumeRef = AtomicReference(0.68f)
@@ -439,6 +440,7 @@ class LocalAudioEngine(
 
     fun setReplayGain(enabled: Boolean, gainDb: Float, glide: Boolean = false) {
         replayGainEnabledRef.set(enabled)
+        replayGainDb = if (enabled) gainDb else 0f
         replayGainProcessor.configure(enabled = enabled, gainDb = gainDb, glide = glide)
     }
 
@@ -832,7 +834,7 @@ class LocalAudioEngine(
                 endPositionMs <= 0L &&
                 !tierABitPerfectConfigured &&
                 !gaplessPreloadActive &&
-                (sourceCodec == LocalCodec.FLAC || sourceCodec == LocalCodec.WAV || sourceCodec == LocalCodec.ALAC)
+                RustAudioEngineBridge.isRustDecoderCodec(sourceCodec)
             // Single-track playback returns before the transition loop. Prefer the existing
             // two-deck path for Mixxit, retaining Rust playback if the platform lacks a codec.
             val mixSource = if (singleDeckEligible && automixBridge?.isEnabled() == true) {
@@ -2071,13 +2073,40 @@ class LocalAudioEngine(
         onPosition: (positionMs: Long, durationMs: Long) -> Unit,
         onCompleted: () -> Unit,
     ): Boolean {
-        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return false
-        val hintExt = when (sourceCodec) {
-            LocalCodec.FLAC -> "flac"
-            LocalCodec.WAV -> "wav"
-            LocalCodec.ALAC -> "m4a"
-            else -> ""
+        val iso = PcmEffects.globalIso226Loudness
+        val lim = PcmEffects.globalLookaheadLimiter
+        val kotlinOnlyDsp = tubeAmpRef.get().isAudiblyChanging() ||
+            r2rDacRef.get().isAudiblyChanging() ||
+            tuning432Ref.get().enabled ||
+            PcmEffects.globalImpulse != null
+        if (!kotlinOnlyDsp && RustAudioEngineBridge.tryPlayNativeAaudio(
+                context = context,
+                uri = uri,
+                sourceCodec = sourceCodec,
+                startPositionMs = startPositionMs,
+                weakDevice = app.dazzit.player.core.AppPowerPolicy.state.value.weakChipset,
+                peqPreset = eqPresetRef.get(),
+                crossfeedLevel = PcmEffects.globalCrossfeed.ordinal,
+                loudnessEnabled = iso.enabled,
+                loudnessVolumeDb = iso.attenuationDb,
+                loudnessStrength = iso.strength,
+                limiterEnabled = lim.enabled,
+                limiterCeilingDb = lim.ceilingDb,
+                replayGainEnabled = replayGainEnabledRef.get(),
+                replayGainDb = replayGainDb,
+                stopRequested = stopRequested,
+                isPausedFlag = isPausedFlag,
+                seekRequestMs = seekRequestMs,
+                volumeProvider = { managedGain() },
+                onTierChanged = onTierChanged,
+                onPosition = onPosition,
+                onCompleted = onCompleted,
+            )
+        ) {
+            return true
         }
+        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return false
+        val hintExt = RustAudioEngineBridge.hintExtForCodec(sourceCodec)
         val fd = pfd.detachFd()
         val decoder = runCatching { uniffi.dazzit_core.RustDecoder.openFd(fd, hintExt) }.getOrNull() ?: return false
         var outTrack: AudioTrack? = null

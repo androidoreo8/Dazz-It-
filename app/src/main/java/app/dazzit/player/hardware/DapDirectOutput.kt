@@ -25,6 +25,30 @@ data class DapDirectReport(
     val summary: String,
 )
 
+data class WiredPortDescriptor(
+    val id: Int,
+    val label: String,
+    val type: Int,
+)
+
+enum class WiredRouteMatchState {
+    NO_WIRED_PORT,
+    SINGLE_LOGICAL_PORT,
+    MATCHED,
+    MISMATCH,
+    SYSTEM_AUTO,
+    SPEAKER_OVERRIDE,
+}
+
+data class WiredRouteTruth(
+    val requestedLabel: String,
+    val actualLabel: String,
+    val wiredPortCount: Int,
+    val matchState: WiredRouteMatchState,
+    val note: String,
+    val hasFirmwareAmbiguity: Boolean,
+)
+
 /**
  * Clean-room DAP internal DAC direct-output helper.
  *
@@ -129,6 +153,51 @@ object DapDirectOutput {
         val track = currentTrack?.get() ?: return
         val target = findPreferredInternalDapDevice(manager, context)
         runCatching { track.setPreferredDevice(target) }
+    }
+
+    @Synchronized
+    fun inspectWiredRouteTruth(context: Context, audioManager: AudioManager): WiredRouteTruth {
+        val outputs = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+            .getOrDefault(emptyArray())
+        val wiredDevices = outputs.filter { isWiredPort(it.type) }
+        val wiredCount = wiredDevices.size
+        fun descriptorFor(info: AudioDeviceInfo): WiredPortDescriptor {
+            val rawName = info.productName?.toString()?.trim().orEmpty()
+            val baseName = rawName.ifBlank {
+                when (info.type) {
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
+                    AudioDeviceInfo.TYPE_LINE_ANALOG -> "Line Analog"
+                    AudioDeviceInfo.TYPE_LINE_DIGITAL -> "Line Digital"
+                    AudioDeviceInfo.TYPE_AUX_LINE -> "Aux Line"
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headset"
+                    else -> "Wired Output"
+                }
+            }
+            val label = if (wiredCount > 1 && isWiredPort(info.type)) {
+                val typeTag = when (info.type) {
+                    AudioDeviceInfo.TYPE_LINE_ANALOG -> "Analog"
+                    AudioDeviceInfo.TYPE_LINE_DIGITAL -> "Digital"
+                    AudioDeviceInfo.TYPE_AUX_LINE -> "Aux"
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Headset"
+                    else -> "Headphones"
+                }
+                "$typeTag #${info.id} - $baseName"
+            } else {
+                baseName
+            }
+            return WiredPortDescriptor(id = info.id, label = label, type = info.type)
+        }
+        val wiredPorts = wiredDevices.map(::descriptorFor)
+        val actual = routedDevice()?.let(::descriptorFor)
+        val mode = AudioUiEnhancementPrefs.ensureLoaded(context).headphoneJackOverride
+        val directEnabled = loadConfig(context).enabled
+        return resolveWiredRouteTruth(
+            mode = mode,
+            wiredPorts = wiredPorts,
+            requestedPortId = selectedPort,
+            actualRoutedPort = actual,
+            directEnabled = directEnabled,
+        )
     }
 
     /**
@@ -257,4 +326,141 @@ internal fun preferredPortId(
     HeadphoneJackOverride.AUTO -> if (direct) wired.singleOrNull() else null
     HeadphoneJackOverride.JACK -> selected?.takeIf { it in wired } ?: wired.singleOrNull()
     HeadphoneJackOverride.SPEAKER -> speaker
+}
+
+fun resolveWiredRouteTruth(
+    mode: HeadphoneJackOverride,
+    wiredPorts: List<WiredPortDescriptor>,
+    requestedPortId: Int?,
+    actualRoutedPort: WiredPortDescriptor?,
+    directEnabled: Boolean,
+): WiredRouteTruth {
+    val actualLabel = actualRoutedPort?.label?.takeIf { it.isNotBlank() } ?: "None"
+    val wiredCount = wiredPorts.size
+
+    if (wiredCount == 0) {
+        val requestedLabel = when {
+            mode == HeadphoneJackOverride.SPEAKER -> "Speaker"
+            requestedPortId != null -> "Port #$requestedPortId (unavailable)"
+            mode == HeadphoneJackOverride.JACK -> "Wired jack"
+            else -> "System Auto"
+        }
+        val note = when {
+            mode == HeadphoneJackOverride.SPEAKER ->
+                "No wired port detected; Speaker override active. Android reports $actualLabel."
+            requestedPortId != null ->
+                "Requested wired port #$requestedPortId is unavailable or unplugged. No wired output detected."
+            else ->
+                "No wired output port detected by Android."
+        }
+        return WiredRouteTruth(
+            requestedLabel = requestedLabel,
+            actualLabel = actualLabel,
+            wiredPortCount = 0,
+            matchState = WiredRouteMatchState.NO_WIRED_PORT,
+            note = note,
+            hasFirmwareAmbiguity = false,
+        )
+    }
+
+    if (wiredCount == 1) {
+        val onlyPort = wiredPorts.first()
+        val requestedMissing = requestedPortId != null && requestedPortId != onlyPort.id
+        val requestedLabel = when {
+            mode == HeadphoneJackOverride.SPEAKER -> "Speaker"
+            requestedMissing -> "Port #$requestedPortId (unavailable)"
+            mode == HeadphoneJackOverride.JACK || (mode == HeadphoneJackOverride.AUTO && directEnabled) -> onlyPort.label
+            else -> "System Auto"
+        }
+        val note = buildString {
+            append("Firmware exposes 1 logical wired port (physical 3.5 mm / 4.4 mm jack cannot be confirmed by Android)")
+            when {
+                requestedMissing -> append(". Requested port #$requestedPortId is unavailable.")
+                actualRoutedPort != null && actualRoutedPort.id != onlyPort.id ->
+                    append(". Android reports $actualLabel.")
+                mode == HeadphoneJackOverride.SPEAKER -> append(". Speaker override requested.")
+            }
+        }
+        return WiredRouteTruth(
+            requestedLabel = requestedLabel,
+            actualLabel = actualLabel,
+            wiredPortCount = 1,
+            matchState = WiredRouteMatchState.SINGLE_LOGICAL_PORT,
+            note = note,
+            hasFirmwareAmbiguity = true,
+        )
+    }
+
+    if (mode == HeadphoneJackOverride.SPEAKER) {
+        return WiredRouteTruth(
+            requestedLabel = "Speaker",
+            actualLabel = actualLabel,
+            wiredPortCount = wiredCount,
+            matchState = WiredRouteMatchState.SPEAKER_OVERRIDE,
+            note = if (actualRoutedPort != null) {
+                "Speaker override active; Android reports $actualLabel."
+            } else {
+                "Speaker override active; no active route reported yet."
+            },
+            hasFirmwareAmbiguity = false,
+        )
+    }
+
+    if (mode == HeadphoneJackOverride.AUTO && requestedPortId == null) {
+        return WiredRouteTruth(
+            requestedLabel = "System Auto",
+            actualLabel = actualLabel,
+            wiredPortCount = wiredCount,
+            matchState = WiredRouteMatchState.SYSTEM_AUTO,
+            note = if (actualRoutedPort != null) {
+                "System Auto routing across $wiredCount wired ports; Android reports $actualLabel."
+            } else {
+                "System Auto routing across $wiredCount wired ports; no active route reported yet."
+            },
+            hasFirmwareAmbiguity = false,
+        )
+    }
+
+    if (requestedPortId == null) {
+        return WiredRouteTruth(
+            requestedLabel = "Wired jack (unpinned)",
+            actualLabel = actualLabel,
+            wiredPortCount = wiredCount,
+            matchState = WiredRouteMatchState.SYSTEM_AUTO,
+            note = "Wired jack preference active across $wiredCount ports without a pinned port ID; Android reports $actualLabel.",
+            hasFirmwareAmbiguity = false,
+        )
+    }
+
+    val requestedPort = wiredPorts.firstOrNull { it.id == requestedPortId }
+    if (requestedPort == null) {
+        return WiredRouteTruth(
+            requestedLabel = "Port #$requestedPortId (unavailable)",
+            actualLabel = actualLabel,
+            wiredPortCount = wiredCount,
+            matchState = WiredRouteMatchState.MISMATCH,
+            note = "Requested port #$requestedPortId was removed or is unavailable. Android currently reports $actualLabel.",
+            hasFirmwareAmbiguity = false,
+        )
+    }
+
+    if (actualRoutedPort?.id == requestedPort.id) {
+        return WiredRouteTruth(
+            requestedLabel = requestedPort.label,
+            actualLabel = actualLabel,
+            wiredPortCount = wiredCount,
+            matchState = WiredRouteMatchState.MATCHED,
+            note = "Active route matches requested wired port (${requestedPort.label}).",
+            hasFirmwareAmbiguity = false,
+        )
+    }
+
+    return WiredRouteTruth(
+        requestedLabel = requestedPort.label,
+        actualLabel = actualLabel,
+        wiredPortCount = wiredCount,
+        matchState = WiredRouteMatchState.MISMATCH,
+        note = "Requested ${requestedPort.label}, but Android reports $actualLabel.",
+        hasFirmwareAmbiguity = false,
+    )
 }

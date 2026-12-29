@@ -1,7 +1,9 @@
 package app.dazzit.player.ui.components
 
 import app.dazzit.player.ui.hig.HigSlider
+import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -79,7 +81,10 @@ import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.hardware.AudioOutputController
 import app.dazzit.player.hardware.AudioOutputEndpoint
 import app.dazzit.player.hardware.CastRouteInfo
+import app.dazzit.player.hardware.DapDirectOutput
 import app.dazzit.player.hardware.OutputEndpointKind
+import app.dazzit.player.hardware.WiredRouteMatchState
+import app.dazzit.player.hardware.WiredRouteTruth
 import app.dazzit.player.integrations.widdit.WidditJoinRequest
 import app.dazzit.player.integrations.widdit.WidditProtocol
 import app.dazzit.player.integrations.widdit.WidditQueueItem
@@ -91,6 +96,7 @@ import app.dazzit.player.integrations.widdit.onWidditGoogleSignInClicked
 import app.dazzit.player.integrations.widdit.signOutWiddit
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
+import app.dazzit.player.ui.theme.LocalDeepPerformanceMode
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import com.google.firebase.Firebase
@@ -156,11 +162,14 @@ fun OutputCastWidditSheet(
     var selectedEndpointId by remember { mutableStateOf<Int?>(null) }
     var endpoints by remember { mutableStateOf<List<AudioOutputEndpoint>>(emptyList()) }
     var castRoutes by remember { mutableStateOf<List<CastRouteInfo>>(emptyList()) }
+    var wiredRouteTruth by remember { mutableStateOf<WiredRouteTruth?>(null) }
     var feedbackBanner by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(refreshNonce, selectedEndpointId) {
         endpoints = controller.listOutputEndpoints(selectedEndpointId)
         castRoutes = controller.listCastRoutes()
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        wiredRouteTruth = am?.let { DapDirectOutput.inspectWiredRouteTruth(context, it) }
     }
 
     app.dazzit.player.ui.hig.HigSheet(
@@ -283,6 +292,7 @@ fun OutputCastWidditSheet(
                     AudioOutputSection(
                         outputStatus = outputStatus,
                         endpoints = endpoints,
+                        wiredRouteTruth = wiredRouteTruth,
                         onSelectEndpoint = { ep ->
                             val ok = controller.selectOutputEndpoint(ep.id)
                             if (ok) {
@@ -395,7 +405,14 @@ private fun AudioOutputSection(
     endpoints: List<AudioOutputEndpoint>,
     onSelectEndpoint: (AudioOutputEndpoint) -> Unit,
     onOpenSystemSwitcher: () -> Unit,
+    wiredRouteTruth: WiredRouteTruth? = null,
 ) {
+    val context = LocalContext.current
+    val deepPerf = LocalDeepPerformanceMode.current
+    val resolvedTruth = wiredRouteTruth ?: remember(context, endpoints) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        am?.let { DapDirectOutput.inspectWiredRouteTruth(context, it) }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Active Rust Fidelity Readout
         Surface(
@@ -428,6 +445,113 @@ private fun AudioOutputSection(
                     )
                 }
                 FidelityStatusPill(status = outputStatus)
+            }
+        }
+
+        if (resolvedTruth != null) {
+            val (badgeLabel, badgeTint) = when (resolvedTruth.matchState) {
+                WiredRouteMatchState.MATCHED -> "Matched" to Color(0xFF34D399)
+                WiredRouteMatchState.MISMATCH -> "Mismatch" to MaterialTheme.colorScheme.error
+                WiredRouteMatchState.SINGLE_LOGICAL_PORT -> "1 Logical Port" to Color(0xFFFBBF24)
+                WiredRouteMatchState.NO_WIRED_PORT -> "No Wired Port" to MaterialTheme.colorScheme.onSurfaceVariant
+                WiredRouteMatchState.SPEAKER_OVERRIDE -> "Speaker" to MaterialTheme.colorScheme.primary
+                WiredRouteMatchState.SYSTEM_AUTO -> "Auto" to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(
+                        if (deepPerf) Modifier else Modifier.border(
+                            width = 1.dp,
+                            color = badgeTint.copy(alpha = 0.28f),
+                            shape = RoundedCornerShape(14.dp),
+                        ),
+                    )
+                    .testTag("wired_route_truth_card"),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Wired Route Truth",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (deepPerf) MaterialTheme.colorScheme.surfaceContainerHigh
+                            else badgeTint.copy(alpha = 0.14f),
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = badgeTint,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Requested",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(68.dp),
+                        )
+                        Text(
+                            text = resolvedTruth.requestedLabel,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Actual",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.width(68.dp),
+                        )
+                        Text(
+                            text = resolvedTruth.actualLabel,
+                            style = MonoSmStyle,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Text(
+                        text = resolvedTruth.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (resolvedTruth.hasFirmwareAmbiguity) badgeTint
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("wired_route_truth_note"),
+                    )
+                }
             }
         }
 

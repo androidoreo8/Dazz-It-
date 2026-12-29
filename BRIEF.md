@@ -94,12 +94,27 @@ dazzit/
 │   ├── api.rs                       THE boundary, written first (`Player`, `LocalCheck`, `UsbPcmStream`, `DirectDsd`, `DsdFilter`, `Bpa1StreamSession`)
 │   ├── fidelity.rs                  facts + source -> OutputStatus (only place that decides)
 │   ├── local.rs                     isolated Symphonia -> usbfs CRC32 integrity path
+│   ├── decode.rs                    unified Symphonia + libopus PCM decoder (CUE ranges, zero-alloc reads)
 │   ├── dsd.rs                       DSD packing & native/DoP helpers
+│   ├── dsd_modulator.rs             5th-order CRFB sigma-delta PCM-to-DSD modulator
 │   ├── usb/                         UAC2 descriptor parser, rate/volume controls, pacing, usbfs worker
-│   ├── dsp/                         biquad filters, parametric EQ, AutoEq/APO import
+│   ├── dsp/                         biquad, dual L/R PEQ, crossfeed, ISO 226, limiter, texture, convolver, gain, dither, `chain.rs`
+│   ├── output/                      lock-free SPSC ring buffer & dynamic Android `libaaudio.so` sink
+│   ├── automix.rs                   MixxIt! dual-deck WSOLA, rate policy, live FX (`MixDeckFilter`, vocal pocket, beat echo)
+│   ├── mix_planner.rs               song-aware MixxIt! style scoring & transition choreography
+│   ├── lyric_sync/                  model-free center-vs-side audio-aware word/line timing
+│   ├── analysis.rs, telemetry.rs    BPM/key/LUFS/STFT spectrogram, delay matcher, live 2048-pt FFT telemetry
+│   ├── eq_solver.rs, ab_compare.rs  GEQ<->PEQ & Auto-EQ solver, blind A/B & DazzU Bradley-Terry solver
+│   ├── queue.rs, library_views.rs   queue/Smart Shuffle, sorting, combined filters, ratings
+│   ├── metadata_engine.rs           `lofty` tag/header reader & writer, embedded art extraction
+│   ├── playlists.rs, recap.rs       M3U/M3U8/PLS/XSPF/JSPF/CUE, artist splitting, recap/Dazzer Points
+│   ├── social_recap.rs              privacy-safe checksummed Friends Recap codes & leaderboard merging
+│   ├── rhythm_engine.rs             pure `.osu`/`.osb`/`dazhu` beatmap, storyboard & rhythm-grid math
+│   ├── servers.rs, net_transport.rs Subsonic/Jellyfin/UPnP/SemVer/DoH logic & LAN SSDP/HTTP range relay
+│   ├── online_parsers.rs            InnerTube/Spotify/ListenBrainz parsers & AI-label filter
+│   ├── yt_resolver.rs               clean-room non-GPL InnerTube `/youtubei/v1/player` builder/parser/selector
 │   ├── stream/                      BPA1 wire codec & receiver ring buffer (`bpa1.rs`)
-│   └── engine/state.rs              renegotiation state machine (pure, tested)
-│       (planned: unified decode/output/)
+│   └── engine/                      `playback.rs` (Decode -> DSP -> AAudio/mock + gapless) & `state.rs`
 ├── uniffi-bindgen/                  helper that generates Kotlin from api.rs
 ├── app/                             Gradle Android application module (Compose UI, hardware probes, MediaSession, streaming)
 ├── scripts/                         build-rust.sh, gen-bindings.sh, check.sh

@@ -1,2 +1,3 @@
-//! Playback engine internals. P1 adds decoding and the ring buffer here.
+//! Playback engine internals. Unified decoder -> DSP -> AAudio/mock output + state machine.
+pub mod playback;
 pub mod state;

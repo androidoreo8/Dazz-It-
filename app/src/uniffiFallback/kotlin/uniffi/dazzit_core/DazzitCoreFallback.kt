@@ -624,11 +624,33 @@ data class MixEnvelope(
     var endGainA: Float, var endGainB: Float, var equalPower: Boolean, var matchGain: Float,
 )
 
+data class MixDeckFxParams(
+    var lpCutoffHz: Float,
+    var hpCutoffHz: Float,
+    var lowShelfDb: Float,
+    var midDb: Float,
+    var highShelfDb: Float,
+    var muteLows: Boolean,
+    var muteMids: Boolean,
+    var muteHighs: Boolean,
+    var wet: Float,
+)
+
 class MixTransition(source: AudioFormat, output: AudioFormat, light: Boolean) : AutoCloseable {
     fun offer(pcm: ByteArray): Boolean = missingNativeCore()
     fun queuedFrames(): UInt = missingNativeCore()
     fun incoming(frames: UInt, tempo: Float): ByteArray = missingNativeCore()
     fun blend(outgoing: ByteArray, incoming: ByteArray, envelope: MixEnvelope): ByteArray = missingNativeCore()
+    fun blendWithFx(
+        outgoing: ByteArray,
+        incoming: ByteArray,
+        envelope: MixEnvelope,
+        fxA: MixDeckFxParams,
+        fxB: MixDeckFxParams,
+        vocalDuck: Float,
+        echoBpm: Float,
+        echoWet: Float,
+    ): ByteArray = missingNativeCore()
     fun phase(): AutoMixPhase = missingNativeCore()
     fun playedFrames(): ULong = missingNativeCore()
     fun handoff(): ByteArray = missingNativeCore()
@@ -981,3 +1003,119 @@ fun verifyQualityUpgradeAlignment(
     maxLagSamples: UInt,
     minConfidence: Float,
 ): AlignmentVerification = missingNativeCore()
+
+data class NativeOutputFacts(
+    var sampleRate: UInt,
+    var channels: UByte,
+    var bitDepth: UShort,
+    var isFloat: Boolean,
+    var isExclusive: Boolean,
+    var sharingMode: Int,
+    var deviceId: Int,
+    var framesPerBurst: UInt,
+    var bufferSizeFrames: UInt,
+    var isAaudio: Boolean,
+)
+
+class RustPlaybackEngine private constructor() : AutoCloseable {
+    companion object {
+        fun newNative(weakDevice: Boolean, deviceId: Int?): RustPlaybackEngine = missingNativeCore()
+    }
+
+    fun openFd(inputFd: Int, hintExt: String, startMs: ULong, endMs: ULong): DecodedTrackFormat =
+        missingNativeCore()
+
+    fun queueNextFd(inputFd: Int, hintExt: String, startMs: ULong, endMs: ULong): Boolean =
+        missingNativeCore()
+
+    fun play(): Unit = missingNativeCore()
+    fun pause(): Unit = missingNativeCore()
+    fun resume(): Unit = missingNativeCore()
+    fun stop(): Unit = missingNativeCore()
+    fun seekMs(positionMs: ULong): ULong = missingNativeCore()
+    fun setDspPeq(preset: PeqPreset?): Unit = missingNativeCore()
+    fun setDspCrossfeed(level: UByte): Unit = missingNativeCore()
+    fun setDspLoudness(enabled: Boolean, volumeDb: Float, strength: Float): Unit = missingNativeCore()
+    fun setDspLimiter(enabled: Boolean, ceilingDb: Float): Unit = missingNativeCore()
+    fun setDspReplayGain(enabled: Boolean, gainDb: Float): Unit = missingNativeCore()
+    fun setVolumeLinear(gain: Float): Unit = missingNativeCore()
+    fun positionMs(): ULong = missingNativeCore()
+    fun durationMs(): ULong = missingNativeCore()
+    fun isPlaying(): Boolean = missingNativeCore()
+    fun isEof(): Boolean = missingNativeCore()
+    fun isDspActive(): Boolean = missingNativeCore()
+    fun underrunCount(): UInt = missingNativeCore()
+    fun grantedOutputFacts(): NativeOutputFacts? = missingNativeCore()
+    override fun close() = Unit
+}
+
+class RustDspChainHandle(sampleRate: UInt) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun setPeq(preset: PeqPreset?): Unit = missingNativeCore()
+    fun setCrossfeed(level: UByte): Unit = missingNativeCore()
+    fun setLoudness(enabled: Boolean, volumeDb: Float, strength: Float): Unit = missingNativeCore()
+    fun setLimiter(enabled: Boolean, ceilingDb: Float): Unit = missingNativeCore()
+    fun setReplayGain(enabled: Boolean, gainDb: Float): Unit = missingNativeCore()
+    fun isActive(): Boolean = missingNativeCore()
+    fun processF32Bytes(pcm: ByteArray): ByteArray = missingNativeCore()
+    fun reset(): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+class RustDsdModulator(
+    inputRate: UInt,
+    dsdMultiplier: UShort,
+    dopMode: Boolean,
+) : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun processF32ToI32Words(pcmF32Bytes: ByteArray): List<Int> = missingNativeCore()
+    fun reset(): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+class RustTelemetryBus() : AutoCloseable {
+    init {
+        missingNativeCore()
+    }
+
+    fun pushF32Bytes(pcm: ByteArray, sampleRate: UInt, channels: UByte): Unit = missingNativeCore()
+    fun snapshotJson(binCount: UInt): String = missingNativeCore()
+    fun reset(): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+fun rustChooseMixStyleJson(
+    profileAJson: String,
+    profileBJson: String,
+    historyJson: String,
+): String = missingNativeCore()
+
+fun rustAnalyzePcmJson(
+    pcmF32Bytes: ByteArray,
+    sampleRate: UInt,
+    channels: UByte,
+): String = missingNativeCore()
+
+fun rustSolveGeqToPeq(gainsDb: List<Float>): PeqPreset = missingNativeCore()
+
+fun rustParsePlaylistText(formatHint: String, text: String): String = missingNativeCore()
+
+fun rustExportRecapCode(payloadJson: String): String = missingNativeCore()
+
+fun rustDecodeRecapCode(code: String): String = missingNativeCore()
+
+fun rustYtBuildPlayerRequest(videoId: String, client: String): String = missingNativeCore()
+
+fun rustYtParsePlayerStreams(
+    responseJson: String,
+    preferOpus: Boolean,
+    maxBitrateBps: UInt,
+): String = missingNativeCore()
+
+fun rustParseOsuBeatmapJson(rawOsu: String): String = missingNativeCore()

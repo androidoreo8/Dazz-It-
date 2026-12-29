@@ -293,3 +293,281 @@ fn sources_valid_rejects_oversized_and_out_of_range_inputs() {
     };
     assert!(!sources_valid(&[bad_ts]));
 }
+
+// Simple deterministic PRNG for reproducible broadband drum/snare test fixtures.
+fn next_noise(state: &mut u32) -> f32 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    (x as f32 / u32::MAX as f32) * 2.0 - 1.0
+}
+
+#[test]
+fn drums_and_bass_drops_do_not_register_as_vocals() {
+    let mut scan = Scanner::new();
+    let mut pcm = [0f32; 640];
+    let mut rng = 0x1234_5678u32;
+    for t in 0..150 {
+        for (i, pair) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let phase = std::f32::consts::TAU * i as f32 / 320.0;
+            // Loud centered sub-bass drop (75 Hz + 150 Hz) alternating with broadband drums.
+            let sample = if t % 12 < 6 {
+                0.7 * (phase * 3.0).sin() + 0.35 * (phase * 6.0).sin()
+            } else {
+                0.45 * next_noise(&mut rng)
+            };
+            pair[0] = sample;
+            pair[1] = sample;
+        }
+        assert!(scan.push(8000, 2, &pcm));
+    }
+    assert!(scan.finish().is_none());
+}
+
+#[test]
+fn ten_second_instrumental_intro_holds_line_one_until_vocals() {
+    let mut scan = Scanner::new();
+    let mut pcm = [0f32; 640];
+    let mut rng = 0xCAFE_BABEu32;
+    // 0..250 frames (10 s): wide stereo synth + drums + mono bass drop (zero center vocal).
+    // 250..450 frames (8 s): centered vocal phrases (two 4 s lines).
+    let vocal_bursts = [
+        (250, 22, 9),
+        (275, 22, 10),
+        (300, 22, 11),
+        (325, 22, 9),
+        (350, 22, 10),
+        (375, 22, 12),
+        (400, 22, 11),
+        (425, 22, 9),
+    ];
+    for t in 0..450 {
+        let pitch = vocal_bursts
+            .iter()
+            .find(|&&(start, len, _)| (start..start + len).contains(&t))
+            .map(|b| b.2)
+            .unwrap_or(0);
+        for (i, pair) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let phase = std::f32::consts::TAU * i as f32 / 320.0;
+            if t < 250 {
+                // Wide opposite-phase synth chord + periodic drum burst + sub-bass.
+                let wide = 0.35 * (phase * 11.0).sin()
+                    + 0.25 * (phase * 22.0).sin()
+                    + 0.15 * (phase * 33.0).sin();
+                let bass = 0.30 * (phase * 2.5).sin();
+                let drum = if t % 10 < 2 {
+                    0.35 * next_noise(&mut rng)
+                } else {
+                    0.0
+                };
+                pair[0] = bass + drum + wide;
+                pair[1] = bass + drum - wide;
+            } else {
+                let p = phase * pitch as f32;
+                let voice = if pitch > 0 {
+                    0.50 * p.sin() + 0.24 * (2.0 * p).sin() + 0.18 * (3.0 * p).sin()
+                } else {
+                    0.0
+                };
+                let backing = 0.08 * (phase * 15.0).sin();
+                pair[0] = voice + backing;
+                pair[1] = voice - backing;
+            }
+        }
+        assert!(scan.push(8000, 2, &pcm));
+    }
+    let a = scan.finish().unwrap();
+    let spans = detect_vocal_spans(&a);
+    assert!(!spans.is_empty());
+    assert!(
+        spans[0].0 >= 10_000,
+        "expected vocals to start at/after 10000 ms, got {:?}",
+        spans
+    );
+
+    let plain = vec![
+        "hold on to the night".to_string(),
+        "sing into the light".to_string(),
+    ];
+    let aligned = align_plain_lyrics_audio_aware(&a, &plain).unwrap();
+    assert_eq!(aligned.len(), 2);
+    assert!(
+        aligned[0].start_ms >= 10_000,
+        "line 1 drifted into intro: {}",
+        aligned[0].start_ms
+    );
+    assert!(aligned[0].end_ms <= aligned[1].start_ms);
+    for l in &aligned {
+        assert!((0.0..=1.0).contains(&l.confidence));
+        assert!(!l.words.is_empty());
+        assert!(l.words.iter().all(|w| (0.0..=1.0).contains(&w.confidence)));
+        assert!(l
+            .words
+            .windows(2)
+            .all(|w| w[0].start_ms < w[1].start_ms && w[0].end_ms <= w[1].start_ms));
+    }
+}
+
+#[test]
+fn mid_song_wide_guitar_solo_creates_clean_break() {
+    let mut scan = Scanner::new();
+    let mut pcm = [0f32; 640];
+    // 0..100 (0..4 s): wide stereo intro
+    // 100..250 (4..10 s): Verse 1 (2 lines)
+    // 250..500 (10..20 s): loud wide-panned stereo guitar solo
+    // 500..650 (20..26 s): Chorus (2 lines)
+    // 650..750 (26..30 s): outro
+    let verse_and_chorus = [
+        // Verse 1
+        (100, 32, 9),
+        (136, 32, 10),
+        (175, 32, 11),
+        (211, 32, 9),
+        // Chorus
+        (500, 32, 12),
+        (536, 32, 10),
+        (575, 32, 12),
+        (611, 32, 9),
+    ];
+    for t in 0..750 {
+        let pitch = verse_and_chorus
+            .iter()
+            .find(|&&(start, len, _)| (start..start + len).contains(&t))
+            .map(|b| b.2)
+            .unwrap_or(0);
+        for (i, pair) in pcm.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+            let phase = std::f32::consts::TAU * i as f32 / 320.0;
+            if (250..500).contains(&t) {
+                // Hard-panned stereo guitar solo (uncorrelated L/R harmonic lead).
+                let left_p = phase * (13 + (t / 15) % 5) as f32;
+                let right_p = phase * (17 + (t / 20) % 4) as f32;
+                pair[0] = 0.45 * left_p.sin() + 0.25 * (2.0 * left_p).sin();
+                pair[1] = 0.45 * right_p.sin() + 0.25 * (2.0 * right_p).sin();
+            } else if !(100..650).contains(&t) {
+                let wide = 0.28 * (phase * 14.0).sin() + 0.18 * (phase * 28.0).sin();
+                pair[0] = wide;
+                pair[1] = -wide;
+            } else {
+                let p = phase * pitch as f32;
+                let voice = if pitch > 0 {
+                    0.50 * p.sin() + 0.22 * (2.0 * p).sin() + 0.16 * (3.0 * p).sin()
+                } else {
+                    0.0
+                };
+                let backing = 0.06 * (phase * 13.0).sin();
+                pair[0] = voice + backing;
+                pair[1] = voice - backing;
+            }
+        }
+        assert!(scan.push(8000, 2, &pcm));
+    }
+    let a = scan.finish().unwrap();
+    let spans = detect_vocal_spans(&a);
+    assert_eq!(
+        spans,
+        vec![
+            (4_000, 6_720),
+            (7_000, 9_720),
+            (20_000, 22_720),
+            (23_000, 25_720)
+        ],
+        "expected verse & chorus spans with zero intro/solo/outro hits, got {:?}",
+        spans
+    );
+    // Confirm the entire 10 s wide-panned guitar solo produced zero vocal spans.
+    assert!(spans.iter().all(|&(s, e)| e <= 10_000 || s >= 20_000));
+
+    let plain = vec![
+        "[Verse 1]".to_string(),
+        "first line of the verse".to_string(),
+        "second line of the verse".to_string(),
+        "".to_string(),
+        "[Chorus]".to_string(),
+        "chorus starts after solo".to_string(),
+        "echoes till the end".to_string(),
+    ];
+    let aligned = align_plain_lyrics_audio_aware(&a, &plain).unwrap();
+    assert_eq!(aligned.len(), 4);
+    assert_eq!(aligned[0].index, 1);
+    assert_eq!(aligned[2].index, 5);
+    assert!(
+        aligned[1].end_ms <= 10_000,
+        "verse 1 leaked into solo: {}",
+        aligned[1].end_ms
+    );
+    assert!(
+        aligned[2].start_ms >= 20_000,
+        "chorus started inside solo: {}",
+        aligned[2].start_ms
+    );
+    assert!(aligned
+        .windows(2)
+        .all(|w| w[0].end_ms <= w[1].start_ms && w[0].start_ms < w[1].start_ms));
+}
+
+#[test]
+fn word_alignment_english_and_cjk_snaps_and_holds_pauses() {
+    // 4 distinct bursts with a mid-line breath gap between word 2 and word 3.
+    let a = song(
+        200,
+        &[(25, 10, 8), (38, 10, 9), (60, 12, 10), (75, 18, 8)],
+        true,
+    )
+    .unwrap();
+    let expected_starts = [1000u64, 1520, 2400, 3000];
+    for text in ["hold the light tonight", "きょう東京", "你好世界"] {
+        let words = align_words_in_line(&a, text, 1000, 4000);
+        assert_eq!(
+            words.len(),
+            4,
+            "unexpected tokenization for {text}: {words:?}"
+        );
+        for (idx, (w, &exp)) in words.iter().zip(&expected_starts).enumerate() {
+            assert!(
+                w.start_ms.abs_diff(exp) <= MS as u64,
+                "{text} word {idx} ({}) expected near {exp}, got {}",
+                w.word,
+                w.start_ms
+            );
+            assert!(w.start_ms >= 1000 && w.end_ms <= 4000);
+            assert!(w.start_ms < w.end_ms);
+            assert!((0.0..=1.0).contains(&w.confidence));
+        }
+        // Mid-line pause between bursts 2 (ends at 1920 ms) and 3 (starts at 2400 ms).
+        assert!(words[1].end_ms <= 1920);
+        assert!(words[2].start_ms >= 2400);
+        assert!(words
+            .windows(2)
+            .all(|w| w[0].start_ms < w[1].start_ms && w[0].end_ms <= w[1].start_ms));
+    }
+
+    // Korean Hangul eojeol clusters across 3 bursts.
+    let ko = song(180, &[(25, 12, 9), (42, 12, 10), (60, 18, 11)], false).unwrap();
+    let ko_words = align_words_in_line(&ko, "안녕 오늘 밤", 1000, 3500);
+    assert_eq!(ko_words.len(), 3);
+    assert_eq!(ko_words[0].word, "안녕");
+    assert_eq!(ko_words[1].word, "오늘");
+    assert_eq!(ko_words[2].word, "밤");
+    assert!(ko_words[0].start_ms.abs_diff(1000) <= MS as u64);
+    assert!(ko_words[1].start_ms.abs_diff(1680) <= MS as u64);
+    assert!(ko_words[2].start_ms.abs_diff(2400) <= MS as u64);
+    assert!(ko_words
+        .windows(2)
+        .all(|w| w[0].start_ms < w[1].start_ms && w[0].end_ms <= w[1].start_ms));
+    assert!(ko_words.iter().all(|w| (0.0..=1.0).contains(&w.confidence)));
+
+    // Edge cases: empty text, inverted bounds, single word, and silent region fallback.
+    assert!(align_words_in_line(&a, "   ", 1000, 2000).is_empty());
+    assert!(align_words_in_line(&a, "hello world", 2000, 2000).is_empty());
+    let single = align_words_in_line(&a, "solo", 1000, 1600);
+    assert_eq!(single.len(), 1);
+    assert!(single[0].start_ms >= 1000 && single[0].end_ms <= 1600);
+    let silent = align_words_in_line(&a, "quiet words here", 5000, 6500);
+    assert_eq!(silent.len(), 3);
+    assert!(silent.iter().all(|w| w.confidence <= 0.35));
+    assert!(silent
+        .windows(2)
+        .all(|w| w[0].start_ms < w[1].start_ms && w[0].end_ms <= w[1].start_ms));
+}
