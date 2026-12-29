@@ -264,7 +264,7 @@ fn scanner_rejects_non_finite_and_rebases_rate_changes() {
         assert!(mixed.push(24000, 1, &[0.; 3]));
     }
     let analysis = mixed.finish().unwrap();
-    assert_eq!(analysis.gaps, [25..100]);
+    assert_eq!(analysis.gaps.as_slice(), std::slice::from_ref(&(25..100)));
 }
 
 #[test]
