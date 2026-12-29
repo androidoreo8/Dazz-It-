@@ -201,7 +201,7 @@ private class FacePainter(
 
     private fun DrawScope.player(outline: Path, soft: ImageBitmap?) {
         val lines = extraLines()
-        val shape = widgetShape(size.width, size.height)
+        val shape = widgetShape(wide.toInt(), high.toInt())
         val buttonOnly = (wide < 96f && high < 72f) || (kind == WidgetKind.HOME && wide < 140f && high < 72f)
         val plan = planPlayer(
             PlayerNeeds(
