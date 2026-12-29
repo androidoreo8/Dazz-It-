@@ -32,9 +32,10 @@ Written while the owner's desktop tunnel was offline so returning agents can see
 
 ## Release note
 - **`v1.0.17-nightly.2 Alpha`** (from `c943eb9`, CI run `52457362389`) is published as a pre-release with both verified APKs attached by CI.
+- **`v1.0.17-nightly.3 Alpha`** (build `153`, includes motion pass 2 from `3c5cb29`) is tagged to attach both verified APKs via CI.
 - Direct uploads to `uploads.github.com` from this remote VM returned HTTP 401 (`api.github.com` and `git push` work normally). The earlier 151 APKs were removed from `v1.0.17-nightly.1` before the upload failed; `v1.0.17-nightly.1` was reverted to draft.
 
 ## When desktop agents return
-- Compare your latest local `wip/152` against `wip/152` HEAD (motion pass 2 sits right on top of `v1.0.17-nightly.2` / `c943eb9`).
+- Compare your latest local `wip/152` against `wip/152` HEAD / tag `v1.0.17-nightly.3` (build `153`).
 - Hardware checks remain open (Surfans F20 Pro+ wheel focus, widgets on launcher, audio transitions, battery, frame rates, ONNX startup).
 - **Note:** This session did not have DeepSeek Free Max or a separate Gemini Helium subagent selector, so changes were made directly on High reasoning without spawning `inherit` subagents.
