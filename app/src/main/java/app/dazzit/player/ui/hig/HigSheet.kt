@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.hig
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -76,6 +78,9 @@ fun HigSheet(
         dragHandle = if (glass) null else ({ HigGrabber() }),
         content = {
             app.dazzit.player.dap.BindDapWindow(onDismissRequest)
+            // Material's Back only half-closes a tall sheet, which the wheel would open again.
+            // Back handlers inside [content] still come first.
+            BackHandler(enabled = app.dazzit.player.dap.usingDapKeys(), onBack = onDismissRequest)
             if (app.dazzit.player.dap.usingDapKeys()) {
                 LaunchedEffect(sheetState, sheetState.currentValue) {
                     if (sheetState.currentValue == SheetValue.PartiallyExpanded) sheetState.expand()
@@ -88,8 +93,12 @@ fun HigSheet(
                 PopupGlass(Modifier.fillMaxWidth().then(motionModifier), shape) {
                     Column(Modifier.fillMaxWidth()) {
                         val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
+                        // Reverse closes the sheet, so the wheel can start on its content.
+                        val wheel = app.dazzit.player.dap.usingDapKeys()
                         HigGrabber(
-                            Modifier.align(Alignment.CenterHorizontally).clickable(
+                            Modifier.align(Alignment.CenterHorizontally).focusProperties {
+                                if (wheel) canFocus = false
+                            }.clickable(
                                 onClickLabel = if (expand) "Expand sheet" else "Dismiss sheet",
                             ) {
                                 scope.launch {

@@ -22,6 +22,51 @@ class DapControlsTest {
         }
     }
 
+    @Test fun oldPresetMigratesOnceAndPersonalMappingsStay() {
+        val ctx = RuntimeEnvironment.getApplication()
+        val preset = mapOf(Button.UP to Action.UP, Button.DOWN to Action.DOWN, Button.CENTER to Action.SELECT,
+            Button.PREVIOUS to Action.BACK, Button.NEXT to Action.APPS, Button.PLAY to Action.PLAY)
+        fun store(values: Map<Button, Action>) = ctx.dapPrefs().edit().apply {
+            values.forEach { (key, action) -> putString(key.name, action.name) }
+        }.commit()
+
+        ctx.dapPrefs().edit().clear().commit()
+        store(preset)
+        assertTrue(DapControls(ctx).isNavMode())
+        assertTrue(Button.entries.all { ctx.mapping(it) == Action.MODE })
+
+        // The same choices made later, or with navigation switched off, are left alone.
+        store(preset)
+        ctx.dapPrefs().edit().putBoolean(F20, false).commit()
+        assertFalse(DapControls(ctx).enabled())
+        assertEquals(preset, Button.entries.associateWith { ctx.mapping(it) })
+
+        ctx.dapPrefs().edit().clear().commit()
+        val own = preset + (Button.NEXT to Action.LIKE)
+        store(own)
+        assertFalse(DapControls(ctx).enabled())
+        assertEquals(own, Button.entries.associateWith { ctx.mapping(it) })
+
+        // A first run in this build must not claim a preset chosen by hand afterwards.
+        ctx.dapPrefs().edit().clear().commit()
+        DapControls(ctx)
+        store(preset)
+        assertFalse(DapControls(ctx).enabled())
+        assertEquals(preset, Button.entries.associateWith { ctx.mapping(it) })
+    }
+
+    @Test fun canceledPressNeverActs() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        fun send(kind: Int, flags: Int = 0) = controls.dispatch(
+            KeyEvent(100L, 150L, kind, KeyEvent.KEYCODE_CAMERA, 0, 0, 0, 0, flags),
+            { error("unexpected") }, { error("unexpected") })
+        assertTrue(send(KeyEvent.ACTION_DOWN))
+        assertTrue(send(KeyEvent.ACTION_UP, KeyEvent.FLAG_CANCELED))
+    }
+
     @Test fun remapStaysPairedAndDoesNotRepeatTransport() {
         val ctx = RuntimeEnvironment.getApplication()
         ctx.dapPrefs().edit().clear().putString(Button.UP.name, Action.DOWN.name).commit()

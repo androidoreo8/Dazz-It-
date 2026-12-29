@@ -389,6 +389,8 @@ fun LibraryScreen(
         }
     }
 
+    app.dazzit.player.dap.DapPlace(activeDrillDownId, restore = activeDrillDownId == null)
+
     val currentTheme = uiState.settings.libraryTheme
     val scrollMode = uiState.settings.libraryScrollMode
     val autoPlayOnSelect = uiState.settings.autoPlayOnLibrarySelect

@@ -43,6 +43,15 @@ class DapNavigationTest {
         assertEquals(0f, revealDelta(-10f, 130f, 112f), 0f)
     }
 
+    @Test fun focusedRowClearsTheBarsWhenItFitsBetweenThem() {
+        assertEquals(0f, revealDelta(100f, 150f, 400f, 50f, 120f), 0f)
+        assertEquals(30f, revealDelta(260f, 310f, 400f, 50f, 120f), 0f)
+        assertEquals(-20f, revealDelta(30f, 80f, 400f, 50f, 120f), 0f)
+        // Too tall to fit between the bars, so only the real edges count.
+        assertEquals(0f, revealDelta(40f, 390f, 400f, 50f, 120f), 0f)
+        assertEquals(20f, revealDelta(40f, 420f, 400f, 50f, 120f), 0f)
+    }
+
     @Test fun sliderFinishesOnlyOnceOnCenterOrBack() {
         val slider = SliderAdjustment()
         var value = 0

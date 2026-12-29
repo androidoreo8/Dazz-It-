@@ -1286,6 +1286,7 @@ fun StitchMiniplayerCard(
                                 CustomAccessibilityAction("Dismiss mini player") { latestDismiss(); true },
                             )
                         }
+                        .dapButton { latestOpen() }
                         .pointerInput(Unit) {
                             detectTapGestures(onTap = { latestOpen() })
                         }

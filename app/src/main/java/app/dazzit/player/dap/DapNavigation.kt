@@ -65,9 +65,15 @@ internal class SliderAdjustment {
     }
 }
 
-internal fun revealDelta(start: Float, end: Float, viewport: Float): Float = when {
-    viewport <= 0f || (start <= 0f && end >= viewport) -> 0f
-    start < 0f -> start
-    end > viewport -> end - viewport
-    else -> 0f
+/** [before] and [after] are covered by bars. They are ignored when the row would not fit between them. */
+internal fun revealDelta(start: Float, end: Float, viewport: Float, before: Float = 0f, after: Float = 0f): Float {
+    val fits = end - start <= viewport - before - after
+    val top = if (fits) before else 0f
+    val bottom = if (fits) viewport - after else viewport
+    return when {
+        viewport <= 0f || (start <= top && end >= bottom) -> 0f
+        start < top -> start - top
+        end > bottom -> end - bottom
+        else -> 0f
+    }
 }

@@ -267,20 +267,32 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val surface = mainDapWindow
-        if (surface != null && hasWindowFocus() && routeDap(surface, event)) return true
-        return super.dispatchKeyEvent(event)
+        // Without DAP keys the volume keys work even before the first page is ready.
+        val handled = if (surface != null && hasWindowFocus()) routeDap(surface, event) else volumeKey(event)
+        return handled || super.dispatchKeyEvent(event)
+    }
+
+    /** Reverse steps back. On a top page it goes to the tab bar, then leaves unless this is Home. */
+    private fun dapBack(surface: DapWindow) {
+        if (dapControls.enabled() && !onBackPressedDispatcher.hasEnabledCallbacks()) {
+            if (surface.toLast()) return
+            val home = packageManager.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+            if (home == packageName) return
+        }
+        onBackPressedDispatcher.onBackPressed()
     }
 
     internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
         if (dapControls.dispatch(event, surface.menu, { key ->
                 dapKeys.value = true
-                surface.enter()
-                surface.forward(key)
+                // The first press only shows where focus is.
+                if (surface.enter()) surface.forward(key) else true
             }) { action ->
                 when (action) {
                     DapAction.BACK, DapAction.SELECT, DapAction.EARLIER, DapAction.LATER -> {
                         dapKeys.value = true
-                        surface.navigate(action) { onBackPressedDispatcher.onBackPressed() }
+                        surface.navigate(action) { dapBack(surface) }
                         surface.view.invalidate()
                     }
                     DapAction.RADIAL_MENU -> {
@@ -300,7 +312,12 @@ class MainActivity : ComponentActivity() {
                     else -> player.dapPlayback(action)
                 }
             }) return true
-        if (surface !== mainDapWindow && !dapControls.enabled()) return false
+        // The volume HUD is drawn in the main window, so dialogs keep the system one.
+        if (surface !== mainDapWindow) return dapControls.enabled() && speakerVolumeKey(event)
+        return volumeKey(event)
+    }
+
+    private fun volumeKey(event: android.view.KeyEvent): Boolean {
         if (speakerVolumeKey(event)) return true
         if (
             (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
@@ -952,7 +969,14 @@ class MainActivity : ComponentActivity() {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 app.dazzit.player.ui.components.ShortcutPlaylistSheetHost(uiState, vm)
                 SharedTransitionLayout {
-                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                // Stop at the end instead of jumping to the top on a fast spin.
+                // Turning back from the first control still reaches the tab bar.
+                val wheelEdge = if (dapKeys.value) Modifier.focusProperties {
+                    onExit = {
+                        if (requestedFocusDirection == androidx.compose.ui.focus.FocusDirection.Next) cancelFocusChange()
+                    }
+                }.focusGroup() else Modifier
+                BoxWithConstraints(modifier = Modifier.fillMaxSize().then(wheelEdge)) {
                     val maxHeightPx = with(LocalDensity.current) { maxHeight.toPx() }.coerceAtLeast(1f)
                     val splashContentAlpha by animateFloatAsState(
                         targetValue = if (splashContentRevealed) 1f else 0f,
@@ -1129,18 +1153,14 @@ class MainActivity : ComponentActivity() {
                         ),
                     ) {
                     val deckFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-                    val pageFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                     val wheel = dapKeys.value
-                    LaunchedEffect(wheel, isPlayerExpanded) {
-                        if (wheel && !isPlayerExpanded) pageFocus.restoreFocusedChild()
-                    }
+                    app.dazzit.player.dap.DapPlace(backStackEntry?.id to isPlayerExpanded, restore = !isPlayerExpanded)
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(if (wheel) Modifier.focusRequester(pageFocus).focusProperties {
-                                onEnter = {
-                                    if (isPlayerExpanded && (!playerSettled.value || !deckFocus.requestFocus())) cancelFocusChange()
-                                }
+                            // Nothing behind an open player may take focus.
+                            .then(if (wheel) Modifier.focusProperties {
+                                onEnter = { if (isPlayerExpanded) cancelFocusChange() }
                             }.focusGroup() else Modifier)
                             // Only the foreground player moves. Never scale the destination.
                             // A fully open player hides everything here, so the screen behind it costs nothing.
@@ -1687,9 +1707,10 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.fillMaxSize(),
                     ) {
                         LaunchedEffect(wheel, isPlayerExpanded) {
-                            if (wheel && isPlayerExpanded) {
-                                pageFocus.saveFocusedChild()
-                                deckFocus.requestFocus()
+                            // A deck can need a few frames before its buttons take focus.
+                            if (wheel && isPlayerExpanded) repeat(60) {
+                                if (deckFocus.requestFocus()) return@LaunchedEffect
+                                androidx.compose.runtime.withFrameNanos { }
                             }
                         }
                         // Keep the dragged position until the outgoing surface is disposed.

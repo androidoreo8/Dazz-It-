@@ -5,13 +5,18 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.view.KeyEvent
+import android.view.KeyboardShortcutGroup
+import android.view.Menu
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.view.Window
 import androidx.activity.compose.LocalActivity
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.onFocusedBoundsChanged
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -28,11 +33,21 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.node.RootForTest
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.SoftwareKeyboardController
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getAllSemanticsNodes
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import app.dazzit.player.MainActivity
+import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** A window owns its focus and any control currently consuming wheel turns. */
@@ -40,6 +55,7 @@ internal class DapWindow(
     val view: View,
     private val input: InputModeManager,
     private val focus: FocusManager,
+    private val keyboard: SoftwareKeyboardController?,
     private val dismiss: (() -> Unit)?,
     val menu: Boolean,
 ) {
@@ -57,11 +73,21 @@ internal class DapWindow(
         LayerDrawable(arrayOf(outline(Color.BLACK, 4f), outline(Color.WHITE, 2f)))
     }
     private var showing = false
+    private var turns = 0
+
+    /** Where the ring was last drawn, before any clipping to the screen. */
+    var place: Rect? = null
+        private set
 
     // AndroidComposeView reports the focused Compose node in view coordinates.
     // A single overlay follows even clipped, scrolling or transformed controls.
     fun updateRing(keys: Boolean) {
-        val visible = keys && view.hasWindowFocus() && !view.isInTouchMode && hasTarget()
+        var visible = keys && view.hasWindowFocus() && !view.isInTouchMode && hasTarget()
+        if (visible) {
+            if (place != rect) place = Rect(rect)
+            // Keep all four sides on screen when a control hangs over the edge.
+            visible = rect.intersect(0, 0, view.width, view.height)
+        }
         if (visible) {
             rect.inset(1, 1)
             if (ring.bounds != rect) ring.bounds = rect
@@ -77,9 +103,67 @@ internal class DapWindow(
         return !rect.isEmpty && (rect.width() < view.width || rect.height() < view.height)
     }
 
-    fun enter() {
+    /** True when something was already visibly focused, so a key may act on it. */
+    fun enter(first: FocusDirection = FocusDirection.Next): Boolean {
+        val ready = !view.isInTouchMode && hasTarget()
         input.requestInputMode(InputMode.Keyboard)
-        if (!hasTarget()) focus.moveFocus(FocusDirection.Next)
+        // Entering keyboard mode may itself focus the first item.
+        if (!hasTarget()) {
+            focus.moveFocus(first)
+            hushKeyboard()
+        }
+        return ready
+    }
+
+    /** Passing over a text field must not open the keyboard. Center does. */
+    private fun hushKeyboard() {
+        if (view.onCheckIsTextEditor()) keyboard?.hide()
+    }
+
+    /** Jumps to the last control in the window, which is the tab bar on the main pages. */
+    fun toLast(): Boolean {
+        input.requestInputMode(InputMode.Keyboard)
+        val from = if (hasTarget()) Rect(rect) else null
+        // Without this Android hands focus straight back to the first control.
+        val parent = view.parent as? ViewGroup
+        val rule = parent?.descendantFocusability
+        parent?.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        focus.clearFocus(true)
+        if (parent != null && rule != null) parent.descendantFocusability = rule
+        focus.moveFocus(FocusDirection.Previous)
+        hushKeyboard()
+        return hasTarget() && rect != from
+    }
+
+    /** How far two controls differ in position and size, in dp. */
+    private fun gap(a: Rect, left: Float, top: Float, width: Int, height: Int): Float =
+        (abs(a.left - left) + abs(a.top - top) + abs(a.width() - width) + abs(a.height() - height)) / density
+
+    private fun focusAt(spot: Rect): Boolean {
+        val owner = (view as? RootForTest)?.semanticsOwner ?: return false
+        val match = owner.getAllSemanticsNodes(mergingEnabled = false)
+            .map { node ->
+                val at = node.positionInRoot
+                node to gap(spot, at.x, at.y, node.size.width, node.size.height)
+            }
+            .filter { (node, gap) -> gap < 32f && SemanticsActions.RequestFocus in node.config }
+            .minByOrNull { it.second }?.first ?: return false
+        if (match.config.getOrNull(SemanticsActions.RequestFocus)?.action?.invoke() != true) return false
+        hushKeyboard()
+        view.invalidate()
+        return true
+    }
+
+    /** Puts focus back on [spot] once the page that held [leaving] is gone. Any key press wins. */
+    suspend fun returnTo(spot: Rect, leaving: Rect?) {
+        val started = turns
+        repeat(20) {
+            delay(50L)
+            if (turns != started || view.isInTouchMode) return
+            val settled = hasTarget() && (rect == leaving ||
+                gap(spot, rect.left.toFloat(), rect.top.toFloat(), rect.width(), rect.height()) < 32f)
+            if (!settled) focusAt(spot)
+        }
     }
 
     fun forward(event: KeyEvent): Boolean {
@@ -88,22 +172,28 @@ internal class DapWindow(
     }
 
     fun navigate(action: Action, back: () -> Unit) {
+        turns++
         if (action == Action.BACK) {
-            if (target?.invoke(action) != true) (dismiss ?: back)()
+            if (target?.invoke(action) == true) return
+            val typing = view.onCheckIsTextEditor() && ViewCompat.getRootWindowInsets(view)
+                ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+            if (typing) keyboard?.hide() else (dismiss ?: back)()
             return
         }
-        val initial = view.isInTouchMode || !hasTarget()
-        input.requestInputMode(InputMode.Keyboard)
-        if (initial) {
-            if (!hasTarget()) focus.moveFocus(FocusDirection.Next)
-            // Entering keyboard mode may itself focus the first item.
-            if (action != Action.SELECT) return
+        val first = if (action == Action.EARLIER) FocusDirection.Previous else FocusDirection.Next
+        // The first press only shows where focus is. Center must never press something unseen,
+        // except a control that fills the window and so has no ring.
+        if (!enter(first) && (action != Action.SELECT || hasTarget())) {
+            hushKeyboard()
+            return
         }
         if (target?.invoke(action) == true) return
         when (action) {
-            Action.EARLIER -> focus.moveFocus(FocusDirection.Previous)
-            Action.LATER -> focus.moveFocus(FocusDirection.Next)
-            Action.SELECT -> {
+            Action.EARLIER, Action.LATER -> {
+                focus.moveFocus(first)
+                hushKeyboard()
+            }
+            Action.SELECT -> if (view.onCheckIsTextEditor()) keyboard?.show() else {
                 forward(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_CENTER))
                 forward(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_CENTER))
             }
@@ -125,9 +215,14 @@ internal fun BindDapWindow(
     val view = LocalView.current
     val input = LocalInputModeManager.current
     val focus = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val latestDismiss by rememberUpdatedState(dismiss)
     val surface = remember(view, menu) {
-        DapWindow(view, input, focus, if (dismiss == null) null else ({ latestDismiss?.invoke() }), menu)
+        DapWindow(view, input, focus, keyboard, if (dismiss == null) null else ({
+            // The dialog's own Back steps through pages inside a sheet and respects its rules.
+            val owner = if (popup) null else view.findViewTreeOnBackPressedDispatcherOwner()
+            if (owner != null) owner.onBackPressedDispatcher.onBackPressed() else latestDismiss?.invoke()
+        }), menu)
     }
     val main = dismiss == null
     DisposableEffect(surface) {
@@ -139,6 +234,14 @@ internal fun BindDapWindow(
             object : Window.Callback by delegate {
                 override fun dispatchKeyEvent(event: KeyEvent): Boolean =
                     activity.routeDap(surface, event) || delegate.dispatchKeyEvent(event)
+
+                // Kotlin delegation skips Java default methods.
+                override fun onProvideKeyboardShortcuts(
+                    data: MutableList<KeyboardShortcutGroup>?, menu: Menu?, deviceId: Int,
+                ) = delegate.onProvideKeyboardShortcuts(data, menu, deviceId)
+
+                override fun onPointerCaptureChanged(hasCapture: Boolean) =
+                    delegate.onPointerCaptureChanged(hasCapture)
             }
         }
         if (wrapper != null) window?.callback = wrapper
@@ -193,6 +296,27 @@ internal fun BindDapWindow(
     }
 }
 
+/** Remembers the focused control of each [page] and returns to it when [restore] is set. */
+@Composable
+internal fun DapPlace(page: Any?, restore: Boolean) {
+    if (!usingDapKeys()) return
+    val activity = LocalActivity.current as? MainActivity ?: return
+    val view = LocalView.current
+    val places = remember(view) { mutableMapOf<Any?, Rect>() }
+    val last = remember(view) { arrayOfNulls<Rect>(1) }
+    DisposableEffect(view, page) {
+        onDispose {
+            // Runs before the new page is drawn, so the ring is still where the key was pressed.
+            last[0] = activity.dapWindows[view]?.place
+            last[0]?.let { places[page] = it }
+        }
+    }
+    LaunchedEffect(view, page) {
+        val spot = places[page]
+        if (restore && spot != null) activity.dapWindows[view]?.returnTo(spot, last[0])
+    }
+}
+
 @Composable
 internal fun usingDapKeys(): Boolean =
     (LocalActivity.current as? MainActivity)?.dapKeys?.value == true
@@ -232,10 +356,12 @@ internal fun Modifier.dapCollection(
     val focus = LocalFocusManager.current
     // Detents may arrive several times before Compose presents the next index.
     var cursor by remember(count, index) { mutableIntStateOf(index) }
+    val focused = remember { booleanArrayOf(false) }
     dapTarget { action ->
         when (action) {
             Action.SELECT -> { onOpen(cursor); true }
-            Action.BACK -> { focus.moveFocus(FocusDirection.Next); true }
+            // With nothing else to move to, Reverse leaves the page as usual.
+            Action.BACK -> focus.moveFocus(FocusDirection.Next) && !focused[0]
             Action.EARLIER, Action.LATER -> {
                 val next = nextTarget(cursor, if (action == Action.LATER) 1 else -1, count)
                 if (next != null) {
@@ -246,11 +372,11 @@ internal fun Modifier.dapCollection(
             }
             else -> false
         }
-    }.focusable().focusProperties { canFocus = false }
+    }.onFocusChanged { focused[0] = it.isFocused }.focusable().focusProperties { canFocus = false }
 }
 
-/** Coalesce scrolling, never key events. Snap the last focused row into view
- * once per composition, including space reserved for floating controls. */
+/** Coalesce scrolling, never key events. Snap the last focused row into view,
+ * including space reserved for floating controls. */
 internal fun Modifier.dapScroll(
     state: ScrollableState,
     bottom: Dp = 0.dp,
@@ -263,11 +389,19 @@ internal fun Modifier.dapScroll(
     LaunchedEffect(state, viewport, child, inset) {
         val parent = viewport ?: return@LaunchedEffect
         val item = child ?: return@LaunchedEffect
-        if (!parent.isAttached || !item.isAttached) return@LaunchedEffect
-        val bounds = parent.localBoundingBoxOf(item, clipBounds = false)
-        val delta = if (horizontal) revealDelta(bounds.left, bounds.right, parent.size.width.toFloat())
-            else revealDelta(bounds.top, bounds.bottom, parent.size.height - inset)
-        if (delta != 0f) state.scrollBy(delta)
+        // After a fast spin the focused row sits just past the last visible one until the
+        // rows between them exist, so one jump is not enough.
+        repeat(30) {
+            if (!parent.isAttached || !item.isAttached) return@LaunchedEffect
+            val bounds = parent.localBoundingBoxOf(item, clipBounds = false)
+            val list = (state as? LazyListState)?.layoutInfo
+            val before = list?.beforeContentPadding?.toFloat() ?: 0f
+            val after = maxOf(inset, list?.afterContentPadding?.toFloat() ?: 0f)
+            val delta = if (horizontal) revealDelta(bounds.left, bounds.right, parent.size.width.toFloat())
+                else revealDelta(bounds.top, bounds.bottom, parent.size.height.toFloat(), before, after)
+            if (abs(delta) < 1f || state.scrollBy(delta) == 0f) return@LaunchedEffect
+            withFrameNanos { }
+        }
     }
     onGloballyPositioned { viewport = it }.onFocusedBoundsChanged { child = it }
 }

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.progressSemantics
@@ -13,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -24,6 +26,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.offset
 import app.dazzit.player.core.AudioUiEnhancementPrefs
+import app.dazzit.player.dap.Action
+import app.dazzit.player.dap.SliderAdjustment
+import app.dazzit.player.dap.dapTarget
+import app.dazzit.player.dap.usingDapKeys
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -124,7 +130,29 @@ internal fun Modifier.seekGesture(
     val step by rememberUpdatedState(onStep)
     val stepEnd by rememberUpdatedState(onStepEnd)
 
+    // Center picks up the bar, the wheel moves it, and Center or Reverse plays from there.
+    val dial = remember(scrub) { SliderAdjustment() }
+    val finishDial = {
+        scrub.held = false
+        scrub.target?.let { seek((it * duration).toLong()) }
+        Unit
+    }
+    val wheel = usingDapKeys()
+    if (!wheel && dial.active) LaunchedEffect(dial) { dial.handle(Action.BACK, {}, finishDial) }
+    val keys = if (!wheel) Modifier else Modifier
+        .dapTarget { action ->
+            val handled = duration > 0L && dial.handle(action, { direction ->
+                val stride = maxOf(5_000f / duration, 0.02f)
+                scrub.target = (scrub.shown(live) + direction * stride).coerceIn(0f, 1f)
+            }, finishDial)
+            scrub.held = dial.active
+            handled
+        }
+        .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, finishDial) }
+        .focusable()
+
     return this
+        .then(keys)
         .semantics {
             contentDescription = "Seek bar"
             setProgress { wanted ->

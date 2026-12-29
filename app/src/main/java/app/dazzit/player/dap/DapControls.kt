@@ -32,6 +32,7 @@ internal fun Context.dapPrefs() = getSharedPreferences("dap_keys", Context.MODE_
 
 internal const val F20 = "f20"
 internal const val NAV = "surfi_nav_mode"
+internal const val MIGRATED = "mapping_v2"
 
 internal fun Context.mapping(button: Button): Action {
     val stored = dapPrefs().getString(button.name, null)
@@ -49,20 +50,22 @@ internal class DapControls(private val context: Context) {
     private val held = mutableMapOf<Long, Press>()
 
     init {
-        // Older builds wrote six literal overrides when the user chose the preset.
-        if (!prefs.contains(F20)) {
+        // Older builds wrote six literal overrides when the user chose the preset. Look once:
+        // the same six choices made in this build are the person's own.
+        if (!prefs.getBoolean(MIGRATED, false)) {
             val old = Button.entries.associateWith { context.mapping(it) }
             val preset = legacyPreset(old)
             // Reset buttons used to write SYSTEM for every button.
-            if (preset || old.values.all { it == Action.SYSTEM }) {
-                prefs.edit().apply {
+            prefs.edit().apply {
+                if (!prefs.contains(F20) && (preset || old.values.all { it == Action.SYSTEM })) {
                     Button.entries.forEach { remove(it.name) }
                     if (preset) {
                         putBoolean(F20, true)
                         putBoolean(NAV, true)
                     }
-                }.apply()
-            }
+                }
+                putBoolean(MIGRATED, true)
+            }.apply()
         }
     }
 
