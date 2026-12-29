@@ -30,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -60,27 +61,28 @@ fun HigSheet(
     val sheetContainerColor = remember(colors.isDark, policy) {
         resolveHigSurfaceColor(HigMaterial.Regular, colors.isDark, policy)
     }
-    val scrimColor = if (policy.solidSurface) {
-        Color.Black.copy(alpha = 0.42f)
-    } else {
-        Color.Black.copy(alpha = 0.34f)
+    val customSurface = popupCustomSurfaceActive()
+    val glassBackdrop = popupGlassActive()
+    val scrimColor = when {
+        glassBackdrop -> Color.Black.copy(alpha = if (colors.isDark) 0.26f else 0.22f)
+        policy.solidSurface -> Color.Black.copy(alpha = 0.42f)
+        else -> Color.Black.copy(alpha = 0.34f)
     }
     val shape = remember { ContinuousRoundedShape(HigRadius.sheet, topOnly = true) }
 
-    val glass = popupGlassActive()
     val scope = rememberCoroutineScope()
-    val motionState = if (glass && policy.animateMotion && !policy.skipBlur) {
+    val motionState = if (liquidSurfaceActive() && policy.animateMotion && !policy.skipBlur) {
         remember { LiquidGlassMotionState() }
     } else null
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         modifier = modifier,
         sheetState = sheetState,
-        shape = shape,
-        containerColor = if (glass) Color.Transparent else sheetContainerColor,
+        shape = if (customSurface) androidx.compose.ui.graphics.RectangleShape else shape,
+        containerColor = if (customSurface) Color.Transparent else sheetContainerColor,
         contentColor = MaterialTheme.colorScheme.onSurface,
         scrimColor = scrimColor,
-        dragHandle = if (glass) null else ({ HigGrabber() }),
+        dragHandle = if (customSurface) null else ({ HigGrabber() }),
         content = {
             app.dazzit.player.dap.BindDapWindow(onDismissRequest)
             // Material's Back only half-closes a tall sheet, which the wheel would open again.
@@ -91,11 +93,15 @@ fun HigSheet(
                     if (sheetState.currentValue == SheetValue.PartiallyExpanded) sheetState.expand()
                 }
             }
-            if (glass) {
+            if (customSurface) {
                 val motionModifier = if (motionState != null) {
                     Modifier.observeLiquidGlassMotion(motionState, applyTranslation = false)
                 } else Modifier
-                PopupGlass(Modifier.fillMaxWidth().then(motionModifier).dapFocusBoundary(), shape) {
+                PopupGlass(
+                    modifier = Modifier.fillMaxWidth().then(motionModifier).dapFocusBoundary(),
+                    shape = shape,
+                    lightVelocity = motionState?.lightVelocity ?: { Offset.Zero },
+                ) {
                     Column(Modifier.fillMaxWidth()) {
                         val expand = sheetState.currentValue == SheetValue.PartiallyExpanded
                         // Reverse closes the sheet, so the wheel can start on its content.

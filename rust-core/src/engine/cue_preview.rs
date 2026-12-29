@@ -405,7 +405,11 @@ impl ProducerContext {
                 continue;
             }
 
-            match self.track.session.read_f32_into(&mut self.decode_buf[..needed]) {
+            match self
+                .track
+                .session
+                .read_f32_into(&mut self.decode_buf[..needed])
+            {
                 Ok(0) => {
                     self.decoder_eof = true;
                     ring.set_eof(true);
@@ -467,7 +471,9 @@ impl ProducerContext {
                 self.seek_base_ms = pos_ms;
                 self.base_sink_frame = self.sink.frames_played();
                 self.shared.position_ms.store(pos_ms, Ordering::Release);
-                self.shared.is_eof.store(self.decoder_eof, Ordering::Release);
+                self.shared
+                    .is_eof
+                    .store(self.decoder_eof, Ordering::Release);
             });
 
         let mut mb = lock_unpoison(&self.shared.mailbox);
@@ -477,10 +483,14 @@ impl ProducerContext {
     }
 
     fn update_stats(&self) {
-        let played_since_seek = self.sink.frames_played().saturating_sub(self.base_sink_frame);
-        let raw_pos = self
-            .seek_base_ms
-            .saturating_add(frames_to_ms(played_since_seek, self.track.format.sample_rate));
+        let played_since_seek = self
+            .sink
+            .frames_played()
+            .saturating_sub(self.base_sink_frame);
+        let raw_pos = self.seek_base_ms.saturating_add(frames_to_ms(
+            played_since_seek,
+            self.track.format.sample_rate,
+        ));
         let pos = if self.track.duration_ms > 0 {
             raw_pos.min(self.track.duration_ms)
         } else {
@@ -530,9 +540,7 @@ impl CuePreviewEngine {
         Arc::new(|route, cfg| match route {
             CueRouteTarget::Aaudio { .. } => open_best_output(cfg),
             CueRouteTarget::DirectUsb { bus, address, .. } => Err(PlayerError::UsbHardware {
-                msg: format!(
-                    "DirectUSB cue sink not configured for bus={bus} address={address}"
-                ),
+                msg: format!("DirectUSB cue sink not configured for bus={bus} address={address}"),
             }),
         })
     }
@@ -722,11 +730,7 @@ impl CuePreviewEngine {
                     msg: "cue preview stopped during seek".into(),
                 });
             }
-            mb = self
-                .shared
-                .cv
-                .wait(mb)
-                .unwrap_or_else(|e| e.into_inner());
+            mb = self.shared.cv.wait(mb).unwrap_or_else(|e| e.into_inner());
         }
     }
 
@@ -956,7 +960,10 @@ mod tests {
         assert_eq!(combo, CueRouteCombo::DirectUsbMainAndAaudioCue);
         let st = engine.status();
         assert_eq!(st.state, CuePlaybackState::Stopped);
-        assert_eq!(st.route_combo, Some(CueRouteCombo::DirectUsbMainAndAaudioCue));
+        assert_eq!(
+            st.route_combo,
+            Some(CueRouteCombo::DirectUsbMainAndAaudioCue)
+        );
         assert_eq!(st.main_route, Some(main_route));
         assert_eq!(st.cue_route, Some(cue_route));
         assert!(st.duration_ms >= 990);
@@ -1037,7 +1044,9 @@ mod tests {
 
         let err = engine.play().unwrap_err();
         assert!(matches!(err, CuePreviewError::OutputOpenFailed { .. }));
-        assert!(err.to_string().contains("firmware blocks simultaneous output"));
+        assert!(err
+            .to_string()
+            .contains("firmware blocks simultaneous output"));
 
         let st = engine.status();
         assert_eq!(st.state, CuePlaybackState::Stopped);
@@ -1052,9 +1061,7 @@ mod tests {
     fn load_rejects_same_device_before_opening_file() {
         let engine = CuePreviewEngine::new_mock();
         let same = CueRouteTarget::Aaudio { device_id: 3 };
-        let err = engine
-            .load("/nonexistent/cue.wav", same, same)
-            .unwrap_err();
+        let err = engine.load("/nonexistent/cue.wav", same, same).unwrap_err();
         assert!(matches!(err, CuePreviewError::SameDevice { .. }));
         assert_eq!(engine.status().state, CuePlaybackState::Stopped);
     }

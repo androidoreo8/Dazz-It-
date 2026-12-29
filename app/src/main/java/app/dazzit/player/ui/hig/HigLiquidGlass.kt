@@ -441,6 +441,17 @@ object LiquidGlassAgsl {
 @Volatile
 private var lensCompilationFailed = false
 
+@RequiresApi(33)
+internal fun createLiquidLensShader(): RuntimeShader? {
+    if (Build.VERSION.SDK_INT < 33 || lensCompilationFailed) return null
+    return runCatching {
+        RuntimeShader(LiquidGlassAgsl.SHADER_SRC)
+    }.onFailure {
+        lensCompilationFailed = true
+        android.util.Log.w("DazzGlass", "Lens unavailable, using fallback", it)
+    }.getOrNull()
+}
+
 @Volatile
 private var cachedIconShadowEffect: androidx.compose.ui.graphics.RenderEffect? = null
 
@@ -836,14 +847,7 @@ private fun GlassBackdrop(
     val overlay = style == LiquidGlassStyle.Overlay
     val transparency = LocalGlassTransparency.current.coerceIn(0.2f, 1.0f)
     // Compile once per plate. The mutable uniforms must never be shared across windows.
-    val lens = if (Build.VERSION.SDK_INT >= 33) remember {
-        if (lensCompilationFailed) null else runCatching {
-            RuntimeShader(LiquidGlassAgsl.SHADER_SRC)
-        }.onFailure {
-            lensCompilationFailed = true
-            android.util.Log.w("DazzGlass", "Lens unavailable, using fallback", it)
-        }.getOrNull()
-    } else null
+    val lens = if (Build.VERSION.SDK_INT >= 33) remember { createLiquidLensShader() } else null
     val layer = when {
         Build.VERSION.SDK_INT >= 33 && lens != null ->
             modifier.refract(lens, shape, corner, colors.isDark, transparency, lightVelocity)
@@ -876,7 +880,7 @@ private fun GlassBackdrop(
 
 @RequiresApi(31)
 @Composable
-private fun Modifier.vibrantBackdrop(): Modifier {
+internal fun Modifier.vibrantBackdrop(): Modifier {
     val saturation = remember {
         val matrix = android.graphics.ColorMatrix().apply { setSaturation(GlassSaturation) }
         android.graphics.RenderEffect.createColorFilterEffect(
@@ -888,7 +892,7 @@ private fun Modifier.vibrantBackdrop(): Modifier {
 
 @RequiresApi(33)
 @Composable
-private fun Modifier.refract(
+internal fun Modifier.refract(
     shader: RuntimeShader,
     shape: Shape,
     corner: Dp?,

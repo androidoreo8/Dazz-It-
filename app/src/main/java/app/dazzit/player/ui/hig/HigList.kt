@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.hig
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,6 +51,7 @@ fun HigListSection(
 ) {
     val colors = rememberHigColors()
     val groupShape = remember { ContinuousRoundedShape(HigRadius.group) }
+    val (cardBg, cardBorder) = rememberPopupCardSurface(fallback = colors.secondaryGroupedBackground)
 
     Column(
         modifier = modifier
@@ -68,7 +70,8 @@ fun HigListSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(groupShape)
-                .background(color = colors.secondaryGroupedBackground, shape = groupShape),
+                .background(color = cardBg, shape = groupShape)
+                .then(if (cardBorder != null) Modifier.border(higHairline(), cardBorder, groupShape) else Modifier),
             content = content,
         )
         if (!footer.isNullOrBlank()) {

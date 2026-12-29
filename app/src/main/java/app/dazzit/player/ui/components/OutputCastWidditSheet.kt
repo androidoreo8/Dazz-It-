@@ -4,6 +4,7 @@ import app.dazzit.player.ui.hig.HigSlider
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -95,6 +96,7 @@ import app.dazzit.player.integrations.widdit.attemptWidditAutoSignIn
 import app.dazzit.player.integrations.widdit.onWidditGoogleSignInClicked
 import app.dazzit.player.integrations.widdit.signOutWiddit
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.rememberPopupCardSurface
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -225,11 +227,19 @@ fun OutputCastWidditSheet(
 
             // 3-Tab Switcher
             val tinyOutputHub = LocalDazzitAdaptive.current.isTinyScreen
+            val (tabStripBg, tabStripBorder) = rememberPopupCardSurface(
+                fallback = MaterialTheme.colorScheme.surfaceContainerHigh,
+            )
+            val tabStripShape = RoundedCornerShape(14.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .clip(tabStripShape)
+                    .background(tabStripBg)
+                    .then(
+                        if (tabStripBorder != null) Modifier.border(0.75.dp, tabStripBorder, tabStripShape)
+                        else Modifier,
+                    )
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
@@ -414,9 +424,13 @@ private fun AudioOutputSection(
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Active Rust Fidelity Readout
+        val (activePathBg, activePathBorder) = rememberPopupCardSurface(
+            fallback = MaterialTheme.colorScheme.surfaceContainerLow,
+        )
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = activePathBg,
+            border = activePathBorder?.let { BorderStroke(0.75.dp, it) },
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -456,9 +470,12 @@ private fun AudioOutputSection(
                 WiredRouteMatchState.SPEAKER_OVERRIDE -> "Speaker" to MaterialTheme.colorScheme.primary
                 WiredRouteMatchState.SYSTEM_AUTO -> "Auto" to MaterialTheme.colorScheme.onSurfaceVariant
             }
+            val (truthCardBg, _) = rememberPopupCardSurface(
+                fallback = MaterialTheme.colorScheme.surfaceContainerLow,
+            )
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = truthCardBg,
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
@@ -555,9 +572,13 @@ private fun AudioOutputSection(
         }
 
         if (endpoints.isEmpty()) {
+            val (emptyCardBg, emptyCardBorder) = rememberPopupCardSurface(
+                fallback = MaterialTheme.colorScheme.surfaceContainerLow,
+            )
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                color = emptyCardBg,
+                border = emptyCardBorder?.let { BorderStroke(0.75.dp, it) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -584,21 +605,27 @@ private fun AudioOutputSection(
                         String.format("%.1f kHz max", maxKhz)
                     } ?: ep.kind.label
 
+                val fallbackEpBg = if (ep.isActive) {
+                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                }
+                val (epBg, epBorder) = rememberPopupCardSurface(
+                    selected = ep.isActive,
+                    fallback = fallbackEpBg,
+                )
+                val fallbackEpBorder = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (ep.isActive) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
+                    color = epBg,
                     modifier = Modifier
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(14.dp))
                         .border(
-                            width = 1.dp,
-                            color = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
-                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                            width = if (ep.isActive) 1.dp else if (epBorder != null) 0.75.dp else 1.dp,
+                            color = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else (epBorder ?: fallbackEpBorder),
                             shape = RoundedCornerShape(14.dp),
                         )
                         .clickable { onSelectEndpoint(ep) }
