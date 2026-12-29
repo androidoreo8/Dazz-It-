@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import app.dazzit.player.ui.LibraryTrack
 import androidx.compose.foundation.rememberScrollState
 import app.dazzit.player.ui.theme.MonoSmStyle
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibrarySortOptionsSheet(
     sortBy: app.dazzit.player.data.LibrarySortBy,
@@ -126,6 +128,7 @@ internal fun LibrarySortOptionsSheet(
         }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryPlaylistPickerSheet(
     track: LibraryTrack,
@@ -215,6 +218,7 @@ internal fun LibraryPlaylistPickerSheet(
         }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryDeletePlaylistSheet(
     isFilterActive: Boolean,
