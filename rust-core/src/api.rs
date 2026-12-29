@@ -2013,3 +2013,94 @@ pub fn analyze_mix_edges(fd: i32) -> Option<crate::mix_cues::MixEdges> {
 pub fn analyze_stream_intro(bytes: Vec<u8>) -> Option<u64> {
     crate::mix_cues::stream_intro(bytes)
 }
+
+// Separate, read-only analysis. Times are media times, before display offsets.
+#[derive(uniffi::Record)]
+pub struct TimingSourceLine {
+    pub text: String,
+    pub start_ms: Option<i64>,
+    pub end_ms: Option<i64>,
+    pub word_starts: Vec<i64>,
+}
+
+#[derive(uniffi::Record)]
+pub struct TimingSource {
+    pub lines: Vec<TimingSourceLine>,
+    pub online: bool,
+}
+
+#[derive(uniffi::Record, Debug)]
+pub struct EstimatedWord {
+    pub text: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+#[derive(uniffi::Record, Debug)]
+pub struct LineEstimate {
+    pub index: i32,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub confidence: f32,
+    pub words: Vec<EstimatedWord>,
+    pub word_confidence: f32,
+}
+
+#[derive(uniffi::Record, Debug, Default)]
+pub struct SongTiming {
+    pub candidate: i32,
+    pub lines: Vec<LineEstimate>,
+    pub offset_ms: i32,
+    pub drift_ppm: i32,
+    pub suggest_only: bool,
+    pub wrong_version: bool,
+}
+
+#[uniffi::export(callback_interface)]
+pub trait TimingBudget: Send + Sync {
+    fn can_continue(&self) -> bool;
+}
+
+/// Consumes the detached descriptor even on early exit.
+#[uniffi::export]
+pub fn analyze_lyric_timing(
+    fd: i32,
+    sources: Vec<TimingSource>,
+    budget: Box<dyn TimingBudget>,
+) -> Option<SongTiming> {
+    crate::lyric_sync::timing::analyze(fd, &sources, budget.as_ref())
+}
+
+/// Analysis-only stream for Android's software codecs. Holds feature frames,
+/// never the entire decoded song. Dropping an unfinished scan discards it.
+#[derive(uniffi::Object)]
+pub struct LyricPcmScan {
+    sources: Vec<TimingSource>,
+    inner: Mutex<Option<crate::lyric_sync::timing::Scanner>>,
+}
+
+#[uniffi::export]
+impl LyricPcmScan {
+    #[uniffi::constructor]
+    pub fn new(sources: Vec<TimingSource>) -> Self {
+        Self {
+            sources,
+            inner: Mutex::new(Some(crate::lyric_sync::timing::Scanner::new())),
+        }
+    }
+
+    /// Interleaved stereo S16LE, 8 kHz. Reject partial frames and oversized blocks.
+    pub fn push_pcm(&self, pcm: Vec<u8>) -> bool {
+        let mut inner = self.inner.lock().unwrap();
+        if inner.as_mut().is_some_and(|s| s.push_stereo_bytes(&pcm)) {
+            return true;
+        }
+        *inner = None;
+        false
+    }
+
+    pub fn finish(&self, budget: Box<dyn TimingBudget>) -> Option<SongTiming> {
+        let scanner = self.inner.lock().unwrap().take()?;
+        crate::lyric_sync::timing::finish(scanner, &self.sources, budget.as_ref())
+    }
+}

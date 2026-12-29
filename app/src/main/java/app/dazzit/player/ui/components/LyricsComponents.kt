@@ -134,6 +134,7 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.collectLatest
 import java.util.Locale
 import kotlin.math.PI
@@ -496,6 +497,16 @@ fun CanvasLyricsStage(
         }
     }
 
+    val lyricsListState = key(track?.id) { rememberLazyListState() }
+    // Freeze the displayed document through drag and fling. The existing
+    // follow timer and animated list scroll then resume from the live position.
+    val incoming = lyrics
+    var displayed by remember(track?.id) { mutableStateOf(incoming) }
+    LaunchedEffect(incoming, lyricsListState) {
+        snapshotFlow { lyricsListState.isScrollInProgress }.first { !it }
+        displayed = incoming
+    }
+    val lyrics = displayed
     val perTrackOffsetMs = LocalPerTrackLyricsOffsetMs.current
     val combinedOffsetMs = lyricsOffsetMs + (perTrackOffsetMs ?: 0)
     val effectivePosMs = (positionMs + combinedOffsetMs).coerceAtLeast(0L)
@@ -535,7 +546,6 @@ fun CanvasLyricsStage(
         }
     }
 
-    val lyricsListState = key(track?.id) { rememberLazyListState() }
     var posterRequest by remember { mutableStateOf<app.dazzit.player.ui.poster.LyricPosterRequest?>(null) }
     val openPoster: (Int) -> Unit = { focus ->
         if (track != null && lyrics != null && lyrics.lines.isNotEmpty()) {
@@ -549,7 +559,7 @@ fun CanvasLyricsStage(
             )
         }
     }
-    val isSmartSynced = lyrics?.sourceLabel?.startsWith("Smart Sync", ignoreCase = true) == true
+    val isSmartSynced = lyrics?.originalTiming?.isSynced == false || lyrics?.sourceLabel?.startsWith("Smart Sync", ignoreCase = true) == true
     var autoScrollLockedOff by remember(track?.id) { mutableStateOf(false) }
     var autoScrollFollowing by remember(track?.id) { mutableStateOf(true) }
     var dragging by remember(track?.id) { mutableStateOf(false) }
@@ -2246,7 +2256,7 @@ private fun LyricsBottomActionBar(
             ) {
                 Text(
                     text = if (showWhyLyricsDetail) "Why these lyrics? (hide)" else "Why these lyrics? · ${lyrics.sourceLabel}" +
-                        (if (lyrics.isWordSynced) " · Word by word" else if (lyrics.isSynced) " · Synced" else ""),
+                        (if (lyrics.isWordSynced) " · Word by word" else if (lyrics.isSynced && lyrics.originalTiming?.isSynced != false) " · Synced" else ""),
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -2858,7 +2868,9 @@ internal fun LyricWordText(
     modifier: Modifier = Modifier,
     pending: Color = ink.copy(alpha = 0.44f),
 ) {
-    if (effect == null || line.timeMs == null || text.isBlank()) {
+    if (effect == null || line.timeMs == null || text.isBlank() ||
+        (line.wordConfidence != null && line.words.isEmpty())
+    ) {
         Text(text, modifier, color = ink, style = style)
         return
     }

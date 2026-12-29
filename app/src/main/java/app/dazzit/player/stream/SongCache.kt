@@ -70,6 +70,12 @@ class SongCache(
 
     fun saved() = entries().mapNotNull { runCatching { read(it) }.getOrNull() }
 
+    /** Complete published entries only. Never resolve, fetch or start a range reader. */
+    internal fun cachedAudioUri(videoId: String): Uri? {
+        if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return null
+        return runCatching { read(File(root, videoId)).uri }.getOrNull()
+    }
+
     internal fun checkMatch(videoId: String, options: StreamSettings, session: InnerTubeSession?) {
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         if (runCatching { read(File(root, videoId)) }.isSuccess) return
