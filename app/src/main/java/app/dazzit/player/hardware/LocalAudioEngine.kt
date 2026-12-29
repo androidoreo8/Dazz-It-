@@ -107,9 +107,8 @@ class LocalAudioEngine(
     private val context: Context,
     private val audioManager: AudioManager,
 ) {
-    private val isPlayingFlag = AtomicBoolean(false)
+    private val activeRequest = AtomicReference<PlayRequest?>(null)
     private val isPausedFlag = app.dazzit.player.core.PlaybackPause()
-    private val stopRequested = AtomicBoolean(false)
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
     private val ditherModeRef = AtomicReference(DitherMode.OFF)
     private val ditherSettingsRef = AtomicReference(DitherSettings())
@@ -124,7 +123,6 @@ class LocalAudioEngine(
     private val manualMix = ManualMixGate()
     internal fun requestManualMix(from: String, to: String) = manualMix.request(from, to)
 
-    private val seekRequestMs = AtomicReference<Long?>(null)
     private var playbackThread: Thread? = null
 
     // Hold only an idle claim. Never close an fd while native URBs are in flight.
@@ -387,7 +385,7 @@ class LocalAudioEngine(
     }
 
     /** Lets sound that was already written be heard before its output closes. */
-    private fun letFinish(out: AudioTrack, writtenFrames: Long) {
+    private fun PlayRequest.letFinish(out: AudioTrack, writtenFrames: Long) {
         if (out.playState != AudioTrack.PLAYSTATE_PLAYING) return
         val rate = out.playbackRate.coerceAtLeast(1)
         fun left() = writtenFrames - (out.playbackHeadPosition.toLong() and 0xFFFFFFFFL)
@@ -419,7 +417,7 @@ class LocalAudioEngine(
     }
 
     fun seekTo(positionMs: Long) {
-        seekRequestMs.set(positionMs.coerceAtLeast(0L))
+        activeRequest.get()?.seekRequestMs?.set(positionMs.coerceAtLeast(0L))
     }
 
     fun pause() {
@@ -434,11 +432,9 @@ class LocalAudioEngine(
     }
 
     fun stop() {
-        stopRequested.set(true)
+        activeRequest.getAndSet(null)?.stopRequested?.set(true)
         manualMix.clear()
-        seekRequestMs.set(null)
         isPausedFlag.set(false)
-        isPlayingFlag.set(false)
         LiveAudioTelemetryBus.markIdle()
         playbackThread?.join(500)
         playbackThread = null
@@ -574,7 +570,10 @@ class LocalAudioEngine(
         val onCompleted: () -> Unit,
         val onError: (String) -> Unit,
     ) {
-        // Used by the playback thread only. Each play call has its own, since an old thread can outlive stop().
+        // A blocked decoder can outlive stop's bounded join. Starting another song must never
+        // clear the old stop flag or let the old decoder consume the new song's seek.
+        val stopRequested = AtomicBoolean(false)
+        val seekRequestMs = AtomicReference<Long?>(null)
         val pcmReader = PcmFloatReader()
         val mixRates = MixRateMemo()
     }
@@ -617,10 +616,8 @@ class LocalAudioEngine(
         if (!directDsd || !sourceCodec.isDsd()) releaseIdleUsb()
         releaseRequested = false
         focusLost = false
-        stopRequested.set(false)
         pausedAt = if (startPaused) SystemClock.elapsedRealtime() else 0L
         isPausedFlag.set(startPaused)
-        isPlayingFlag.set(true)
 
         val request = PlayRequest(
             uri = uri,
@@ -656,7 +653,14 @@ class LocalAudioEngine(
             onCompleted = onCompleted,
             onError = onError,
         )
-        playbackThread = Thread { request.play() }.apply { start() }
+        activeRequest.set(request)
+        playbackThread = Thread {
+            try {
+                request.play()
+            } finally {
+                activeRequest.compareAndSet(request, null)
+            }
+        }.apply { start() }
     }
 
     private fun PlayRequest.play() {
@@ -1330,6 +1334,7 @@ class LocalAudioEngine(
                         val handedBpm = activeMixConfig?.song2Bpm
                         val handedKey = automixBridge?.getKeyPairLabels(activeTrackId, ready.candidate.trackId)?.second
                         if (!stopMixProducer() || mixFailed.get()) break
+                        if (stopRequested.get()) break
                         if (seekRequestMs.get() != null) continue
 
                         if (gaplessBridge?.peekNextCandidate(activeTrackId) != ready.candidate) break
@@ -1542,6 +1547,7 @@ class LocalAudioEngine(
                 }
 
                 val outIdx = mc.dequeueOutputBuffer(bufferInfo, 10_000)
+                if (stopRequested.get()) break
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         val outFmt = mc.outputFormat
@@ -2037,7 +2043,6 @@ class LocalAudioEngine(
                 automixBridge.onStatus(app.dazzit.player.core.AutomixStatus(enabled = automixBridge.isEnabled()))
             }
             activeStream?.close()
-            isPlayingFlag.set(false)
             usbRoute.close()
             preloaded?.releaseQuietly()
             try {
@@ -2057,7 +2062,7 @@ class LocalAudioEngine(
         }
     }
 
-    private fun tryPlayViaRustDecoder(
+    private fun PlayRequest.tryPlayViaRustDecoder(
         uri: Uri,
         sourceCodec: LocalCodec,
         startPositionMs: Long,
@@ -2157,7 +2162,7 @@ class LocalAudioEngine(
                     if (!started) return false
                     throw java.io.IOException("Could not continue decoding this track.", it)
                 }
-                if (chunk.isEmpty()) break
+                if (stopRequested.get() || chunk.isEmpty()) break
 
                 val floatSamples = pcmReader.read(
                     ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN), chunk.size, AndroidFormat.ENCODING_PCM_FLOAT,
@@ -2225,7 +2230,7 @@ class LocalAudioEngine(
         }
     }
 
-    private fun playDsdStream(
+    private fun PlayRequest.playDsdStream(
         remotePcm: ((Int, Int, Int, ByteArray) -> Unit)?,
         remoteStartMs: Long,
         uri: Uri,
@@ -2385,6 +2390,7 @@ class LocalAudioEngine(
                 }
 
                 val (chBytes, bytesPerCh) = reader.readNextMsbBlock() ?: break
+                if (stopRequested.get()) break
                 if (strict) {
                     check(duckGainTargetRef.get() == 1f) { "Native DSD interrupted by audio focus." }
                 } else if (tryDirect && !unchanged()) {
@@ -2603,7 +2609,6 @@ class LocalAudioEngine(
             filter?.close()
             runCatching { releaseDirect(false) }
             if (usbPolicy.release != UsbRelease.NEVER || releaseRequested) idleUsb.getAndSet(null)?.close()
-            isPlayingFlag.set(false)
             usbDirectSink?.closeQuietly()
             runCatching { stream?.close() }
             runCatching {
