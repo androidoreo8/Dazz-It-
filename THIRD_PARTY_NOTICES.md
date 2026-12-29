@@ -73,7 +73,7 @@ Proprietary components are governed by the linked terms and are not open source.
 
 ## Full licence texts
 
-Included once in `app/src/main/assets/licenses/third-party.txt`: Apache License 2.0, MIT License, BSD 3-Clause License, ISC License, Mozilla Public License 2.0, GNU General Public License v3.0, SIL Open Font License 1.1, Ubuntu Font Licence 1.0, The Unlicense, plus the Kuromoji / MeCab IPADIC notice. The Opus notice is also kept in `app/src/main/assets/licenses/opus.txt`.
+Included once in `app/src/main/assets/licenses/third-party.txt`: Apache License 2.0, MIT License, BSD 3-Clause License, ISC License, Mozilla Public License 2.0, SIL Open Font License 1.1, Ubuntu Font Licence 1.0, The Unlicense, plus the Kuromoji / MeCab IPADIC notice. The Opus notice is also kept in `app/src/main/assets/licenses/opus.txt`.
 
 ## Items to verify
 

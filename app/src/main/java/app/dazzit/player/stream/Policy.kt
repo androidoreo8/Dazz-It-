@@ -4,7 +4,7 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.coroutines.cancellation.CancellationException
 
-enum class Resolver { InnerTube, NewPipeExtractor }
+enum class Resolver { InnerTube, InnerTubeAlt }
 
 const val DEFAULT_STREAM_BUFFER_SECONDS = 15
 const val MIN_STREAM_BUFFER_SECONDS = 5

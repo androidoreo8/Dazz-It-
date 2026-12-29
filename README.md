@@ -98,6 +98,14 @@ Open **Settings → Advanced & Diagnostics → Playback & Crash Log** to view, c
 
 ---
 
+## License (Source-Available)
+
+Future versions of **Dazz It!** (starting after the license migration commit) are **source-available** under the [PolyForm Noncommercial License 1.0.0](LICENSE) — **not** OSI-approved open source. Noncommercial use, modification, redistribution, and public or private forks are permitted with required notices. Genuine voluntary donations with no paid or exclusive benefits are permitted; commercial use requires prior written permission. See [COMMERCIAL_LICENSE.md](COMMERCIAL_LICENSE.md) for commercial licensing and donation terms, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party licenses.
+
+Earlier releases (through `v1.0.17-nightly.3`) remain under the MIT License for copies obtained under MIT (see [LICENSE-MIT-HISTORICAL](LICENSE-MIT-HISTORICAL)).
+
+---
+
 ## Docs, Credits & Contact
 
 - Contributing & AI Credits: [CONTRIBUTING.md](CONTRIBUTING.md)

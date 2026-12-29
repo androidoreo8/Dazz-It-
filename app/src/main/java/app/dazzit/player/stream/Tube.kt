@@ -565,7 +565,7 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
         if (cached.expiresAtMs > now) return cached.stream
         resolvedStreamCache.remove(cacheKey)
     }
-    val formats = if (resolver == Resolver.NewPipeExtractor) {
+    val formats = if (resolver == Resolver.InnerTubeAlt) {
         InnerTubeMedia.formats(id, deviceSupportsOpus)
     } else {
         val response = request("player", JSONObject().put("videoId", id), session)

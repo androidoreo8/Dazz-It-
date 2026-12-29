@@ -24,7 +24,10 @@ class SongCache(
     private var intro: StreamIntro? = null
     @Volatile private var epoch = 0L
     @Volatile var settings = StreamSettings(
-        preferred = Resolver.entries.find { it.name == prefs.getString("resolver", "") } ?: Resolver.InnerTube,
+        preferred = prefs.getString("resolver", "").let { saved ->
+            if (saved == "NewPipeExtractor") Resolver.InnerTubeAlt
+            else Resolver.entries.find { it.name == saved } ?: Resolver.InnerTube
+        },
         fallback = prefs.getBoolean("fallback", true),
         preferLocal = prefs.getBoolean("local", true),
         mixed = prefs.getBoolean("mixed", false),
