@@ -61,6 +61,10 @@ internal data class CastUiState(
     val message: String? = null,
 )
 
+/** The cast Wi-Fi lock is only held while an open session is actively playing or loading. */
+internal fun castWifiLockNeeded(sessionOpen: Boolean, closed: Boolean, wantPlaying: Boolean): Boolean =
+    sessionOpen && !closed && wantPlaying
+
 /**
  * Plays the app's queue on a UPnP or Google Cast receiver. Call on the main thread.
  * Blocking UPnP commands run on a single background lane.
@@ -222,7 +226,6 @@ internal class CastController(
             return
         }
         session = next
-        holdWifi()
         mutableState.update { it.copy(target = next.renderer, volume = null, message = null) }
         val track = start.track
         if (track != null) {
@@ -235,6 +238,7 @@ internal class CastController(
                 show(next)
             }
         }
+        syncWifiLock(next)
         if (next.google != null) {
             next.pollJob = scope.launch { pollGoogle(next, next.google) }
             return
@@ -264,6 +268,7 @@ internal class CastController(
         current.sawOwnAddress = false
         current.stoppedPolls = 0
         current.foreignPolls = 0
+        syncWifiLock(current)
         host.castShow(track, positionMs, track.durationMs, autoPlay, autoPlay)
         if (!autoPlay) return silence(current)
         current.loadJob = scope.launch {
@@ -330,6 +335,7 @@ internal class CastController(
             current.loadJob?.cancel()
             current.wantPlaying = false
             current.loaded = false
+            syncWifiLock(current)
             silence(current)
             show(current)
             return
@@ -338,6 +344,7 @@ internal class CastController(
         val play = !current.wantPlaying
         current.wantPlaying = play
         current.quietUntil = SystemClock.elapsedRealtime() + SETTLE_MS
+        syncWifiLock(current)
         show(current)
         current.google?.let { google ->
             val stamp = current.stamp
@@ -434,6 +441,7 @@ internal class CastController(
     /** Ends casting and hands playback back to the phone, paused. */
     fun stop(message: String? = null, stopRenderer: Boolean = true) {
         cancelConnection()
+        releaseWifi()
         val current = session ?: return
         session = null
         close(current, stopRenderer)
@@ -445,6 +453,7 @@ internal class CastController(
     fun release() {
         cancelConnection()
         discovery?.cancel()
+        releaseWifi()
         mutableState.update { it.copy(searching = false) }
         val current = session ?: return
         session = null
@@ -459,7 +468,7 @@ internal class CastController(
         old.seekJob?.cancel()
         old.volumeJob?.cancel()
         old.server?.close()
-        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
+        releaseWifi()
         if (old.google != null) {
             old.google.close(stopRenderer)
             return
@@ -508,12 +517,14 @@ internal class CastController(
         if (session !== current) return
         current.wantPlaying = false
         current.loaded = false
+        syncWifiLock(current)
         show(current)
         mutableState.update { it.copy(message = message) }
         host.castMessage(message)
     }
 
     private fun silence(current: Session) {
+        if (session === current || session == null) releaseWifi()
         current.google?.let { google ->
             current.url?.let { url -> runCatching { google.stopMedia(url) } }
             current.url = null
@@ -533,7 +544,10 @@ internal class CastController(
         } catch (e: RendererRefused) {
             if (session === current) host.castMessage("${current.renderer.name} refused that")
         } catch (e: Exception) {
-            if (session === current) host.castMessage("${current.renderer.name} is not responding")
+            if (session === current) {
+                releaseWifi()
+                host.castMessage("${current.renderer.name} is not responding")
+            }
         }
     }
 
@@ -549,73 +563,85 @@ internal class CastController(
     }
 
     private suspend fun pollGoogle(current: Session, google: GoogleCastLink) {
-        while (session === current) {
-            if (host.localOnly) return stop(LOCAL_MODE)
-            try {
-                val level = google.volume()
-                mutableState.update { it.copy(volume = level) }
-                val url = current.url
-                if (url != null && current.loaded && SystemClock.elapsedRealtime() >= current.quietUntil) {
-                    when (val state = google.playback(url)) {
-                        GooglePlayback.BUFFERING -> show(current, buffering = true)
-                        GooglePlayback.PLAYING, GooglePlayback.PAUSED -> {
-                            current.wantPlaying = state == GooglePlayback.PLAYING
-                            current.positionMs = google.positionMs.coerceAtLeast(0)
-                            if (google.durationMs > 0) current.durationMs = google.durationMs
-                            show(current)
-                        }
-                        GooglePlayback.REPLACED ->
-                            return stop("Another app took over ${current.renderer.name}", stopRenderer = false)
-                        GooglePlayback.FAILED, GooglePlayback.STOPPED, GooglePlayback.FINISHED -> {
-                            current.loaded = false
-                            current.wantPlaying = false
-                            silence(current)
-                            when (state) {
-                                GooglePlayback.FINISHED -> {
-                                    current.positionMs = 0
-                                    host.castTrackEnded()
+        try {
+            while (session === current) {
+                if (host.localOnly) return stop(LOCAL_MODE)
+                try {
+                    val level = google.volume()
+                    mutableState.update { it.copy(volume = level) }
+                    val url = current.url
+                    if (url != null && current.loaded && SystemClock.elapsedRealtime() >= current.quietUntil) {
+                        when (val state = google.playback(url)) {
+                            GooglePlayback.BUFFERING -> show(current, buffering = true)
+                            GooglePlayback.PLAYING, GooglePlayback.PAUSED -> {
+                                current.wantPlaying = state == GooglePlayback.PLAYING
+                                current.positionMs = google.positionMs.coerceAtLeast(0)
+                                if (google.durationMs > 0) current.durationMs = google.durationMs
+                                show(current)
+                            }
+                            GooglePlayback.REPLACED ->
+                                return stop("Another app took over ${current.renderer.name}", stopRenderer = false)
+                            GooglePlayback.FAILED, GooglePlayback.STOPPED, GooglePlayback.FINISHED -> {
+                                current.loaded = false
+                                current.wantPlaying = false
+                                silence(current)
+                                when (state) {
+                                    GooglePlayback.FINISHED -> {
+                                        current.positionMs = 0
+                                        host.castTrackEnded()
+                                    }
+                                    GooglePlayback.FAILED -> giveUp(current, "${current.renderer.name} can't play this track")
+                                    else -> show(current)
                                 }
-                                GooglePlayback.FAILED -> giveUp(current, "${current.renderer.name} can't play this track")
-                                else -> show(current)
                             }
                         }
                     }
+                } catch (_: IllegalStateException) {
+                    return stop("Lost ${current.renderer.name}", stopRenderer = false)
                 }
-            } catch (_: IllegalStateException) {
-                return stop("Lost ${current.renderer.name}", stopRenderer = false)
+                syncWifiLock(current)
+                delay(750)
             }
-            delay(750)
+        } finally {
+            val active = session
+            if (active === current || active == null) releaseWifi()
         }
     }
 
     private suspend fun poll(current: Session) {
-        while (session === current) {
-            delay(1_000)
-            if (session !== current) return
-            if (host.localOnly) return stop(LOCAL_MODE)
-            if (current.loadJob?.isActive == true) continue
-            val stamp = current.stamp
-            val loaded = current.loaded
-            val reading = try {
-                withContext(commands) {
-                    val transport = current.control.state()
-                    val position = if (loaded && !current.closed) runCatching { current.control.position() }.getOrNull() else null
-                    val level = if (current.closed) null else runCatching { current.control.volume() }.getOrNull()
-                    Triple(transport, position, level)
+        try {
+            while (session === current) {
+                delay(1_000)
+                if (session !== current) return
+                if (host.localOnly) return stop(LOCAL_MODE)
+                syncWifiLock(current)
+                if (current.loadJob?.isActive == true) continue
+                val stamp = current.stamp
+                val loaded = current.loaded
+                val reading = try {
+                    withContext(commands) {
+                        val transport = current.control.state()
+                        val position = if (loaded && !current.closed) runCatching { current.control.position() }.getOrNull() else null
+                        val level = if (current.closed) null else runCatching { current.control.volume() }.getOrNull()
+                        Triple(transport, position, level)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (++current.failures >= MAX_FAILURES) {
+                        return stop("Lost ${current.renderer.name}", stopRenderer = false)
+                    }
+                    continue
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (++current.failures >= MAX_FAILURES) {
-                    return stop("Lost ${current.renderer.name}", stopRenderer = false)
-                }
-                continue
+                current.failures = 0
+                if (session === current && reading.third != null) mutableState.update { it.copy(volume = reading.third) }
+                if (!loaded || stamp != current.stamp || session !== current) continue
+                if (SystemClock.elapsedRealtime() < current.quietUntil) continue
+                follow(current, reading.first, reading.second)
             }
-            current.failures = 0
-            if (session === current && reading.third != null) mutableState.update { it.copy(volume = reading.third) }
-            if (!loaded || stamp != current.stamp || session !== current) continue
-            if (SystemClock.elapsedRealtime() < current.quietUntil) continue
-            follow(current, reading.first, reading.second)
+        } finally {
+            val active = session
+            if (active === current || active == null) releaseWifi()
         }
     }
 
@@ -649,6 +675,7 @@ internal class CastController(
                     if (current.wantPlaying && ++current.stoppedPolls >= 8) {
                         giveUp(current, "${current.renderer.name} can't play this track")
                     }
+                    syncWifiLock(current)
                     return
                 }
                 val ended = current.wantPlaying && (!current.sawPosition || current.durationMs <= 0 ||
@@ -664,6 +691,7 @@ internal class CastController(
                 }
             }
         }
+        syncWifiLock(current)
     }
 
     private fun readPosition(current: Session, position: RendererPosition?) {
@@ -676,6 +704,15 @@ internal class CastController(
         current.positionMs = if (current.durationMs > 0) at.coerceAtMost(current.durationMs) else at
     }
 
+    private fun syncWifiLock(current: Session) {
+        if (session !== current || current.closed) return
+        if (castWifiLockNeeded(sessionOpen = true, closed = current.closed, wantPlaying = current.wantPlaying)) {
+            holdWifi()
+        } else {
+            releaseWifi()
+        }
+    }
+
     @Suppress("DEPRECATION")
     private fun holdWifi() {
         // Keeps Wi-Fi awake with the screen off while the renderer pulls the song.
@@ -684,8 +721,12 @@ internal class CastController(
                 ?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "dazzit_cast")
                 ?.apply { setReferenceCounted(false) }
                 ?.also { wifiLock = it }
-            lock?.acquire()
+            if (lock != null && !lock.isHeld) lock.acquire(WIFI_LOCK_TIMEOUT_MS)
         }
+    }
+
+    private fun releaseWifi() {
+        runCatching { wifiLock?.takeIf { it.isHeld }?.release() }
     }
 
     private companion object {
@@ -693,5 +734,6 @@ internal class CastController(
         const val SETTLE_MS = 1_500L
         const val END_WINDOW_MS = 4_000L
         const val MAX_FAILURES = 5
+        const val WIFI_LOCK_TIMEOUT_MS = 10L * 60L * 1000L
     }
 }

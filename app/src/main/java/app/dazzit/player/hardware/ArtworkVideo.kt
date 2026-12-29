@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.os.PowerManager
+import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.net.openHttp
 import app.dazzit.player.stream.youtubeMusicVideoUrl
 import app.dazzit.player.ui.LibraryTrack
@@ -31,6 +33,33 @@ internal fun videoAllowed(network: VideoNetwork, onMobile: Boolean, onMeteredWif
     VideoNetwork.METERED_WIFI -> onMeteredWifi
     VideoNetwork.MOBILE -> onMobile
 }
+
+/** Shared gate for moving artwork on screen, in the foreground, and on weak chipsets. */
+internal fun animatedArtworkAllowed(
+    enabled: Boolean,
+    screenInteractive: Boolean,
+    weakChipset: Boolean,
+    explicitOptIn: Boolean,
+): Boolean = enabled && screenInteractive && (!weakChipset || explicitOptIn)
+
+internal fun artworkVideoPlaybackAllowed(
+    enabled: Boolean,
+    isPlaying: Boolean,
+    screenInteractive: Boolean,
+    lifecycleStarted: Boolean,
+    weakChipset: Boolean,
+    explicitOptIn: Boolean,
+): Boolean = enabled && isPlaying && lifecycleStarted &&
+    animatedArtworkAllowed(true, screenInteractive, weakChipset, explicitOptIn)
+
+internal fun artworkVideoFetchAllowed(
+    enabled: Boolean,
+    mayDownload: Boolean,
+    screenInteractive: Boolean,
+    weakChipset: Boolean,
+    explicitOptIn: Boolean,
+): Boolean = mayDownload &&
+    animatedArtworkAllowed(enabled, screenInteractive, weakChipset, explicitOptIn)
 
 /**
  * Finds a silent moving picture for a song: a Spotify Canvas already resolved by the caller,
@@ -64,19 +93,37 @@ object ArtworkVideo {
             saved.setLastModified(System.currentTimeMillis())
             return@withContext Uri.fromFile(saved).toString()
         }
-        if (!mayDownload()) return@withContext null
+        val allowed = runCatching { mayDownload() }.getOrDefault(false)
+        if (!allowed) return@withContext null
+        // Reaching find with download allowed means Track Artwork Video was explicitly enabled.
+        if (!artworkVideoFetchAllowed(
+                enabled = true,
+                mayDownload = allowed,
+                screenInteractive = screenInteractive(context),
+                weakChipset = LowEndChipsetProfile.detect(context).isWeakChipset,
+                explicitOptIn = true,
+            )
+        ) return@withContext null
+        ensureActive()
+        val stillAllowed = {
+            screenInteractive(context) && runCatching { mayDownload() }.getOrDefault(false)
+        }
         val clip = canvasUrl ?: applePreview(track)
         if (clip != null) {
-            download(context, clip, saved, mayDownload)?.let { return@withContext it }
+            download(context, clip, saved, stillAllowed)?.let { return@withContext it }
         }
         ensureActive()
-        if (!mayDownload()) return@withContext null
+        if (!stillAllowed()) return@withContext null
         // A full video is streamed once per song. It is too long to keep.
-        runCatching { youtubeMusicVideoUrl(track.title, track.artist) }.getOrNull()?.takeIf { mayDownload() }
+        runCatching { youtubeMusicVideoUrl(track.title, track.artist) }.getOrNull()?.takeIf { stillAllowed() }
     }
+
+    private fun screenInteractive(context: Context): Boolean =
+        context.getSystemService(PowerManager::class.java)?.isInteractive ?: true
 
     /** Returns once the connection is no longer one that [mayDownload] accepts. */
     suspend fun untilBlocked(context: Context, mayDownload: () -> Boolean) {
+        if (!runCatching { mayDownload() }.getOrDefault(false)) return
         val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
         val blocked = CompletableDeferred<Unit>()
         val watcher = object : ConnectivityManager.NetworkCallback() {

@@ -1,5 +1,7 @@
 package app.dazzit.player.dap
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
@@ -30,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -38,6 +41,21 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+private const val WALL_CLOCK_MINUTE_MS = 60_000L
+
+/** Delay until the next whole wall-clock minute, always in 1..60_000 ms. */
+internal fun millisUntilNextMinute(nowMillis: Long): Long {
+    val remainder = ((nowMillis % WALL_CLOCK_MINUTE_MS) + WALL_CLOCK_MINUTE_MS) % WALL_CLOCK_MINUTE_MS
+    return if (remainder == 0L) WALL_CLOCK_MINUTE_MS else WALL_CLOCK_MINUTE_MS - remainder
+}
+
+private fun batteryPercentFromIntent(intent: Intent?): Int {
+    if (intent == null) return -1
+    val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+    return if (level >= 0) (level * 100 / scale).coerceIn(0, 100) else -1
+}
 
 /**
  * Minimal, zero-blur utility status strip shown when DAP Home Screen Launcher Mode is enabled.
@@ -52,18 +70,59 @@ fun DapLauncherStatusStrip(
     var batteryPct by remember { mutableIntStateOf(-1) }
 
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(lifecycle) {
+    LaunchedEffect(lifecycle, ctx) {
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+        val appCtx = ctx.applicationContext
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            while (true) {
+            fun refreshClock() {
                 clock = fmt.format(Date())
-                val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-                if (intent != null) {
-                    val lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-                    batteryPct = if (lvl >= 0) (lvl * 100 / scale) else -1
+            }
+            fun refreshBattery(intent: Intent?) {
+                batteryPct = batteryPercentFromIntent(intent)
+            }
+
+            refreshClock()
+            refreshBattery(
+                runCatching {
+                    ContextCompat.registerReceiver(
+                        appCtx,
+                        null,
+                        IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                        ContextCompat.RECEIVER_EXPORTED,
+                    )
+                }.getOrNull()
+            )
+
+            val batteryReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    refreshBattery(intent)
                 }
-                delay(30_000L)
+            }
+            val timeReceiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    refreshClock()
+                }
+            }
+            val batteryFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            val timeFilter = IntentFilter().apply {
+                addAction(Intent.ACTION_TIME_TICK)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            val batteryRegistered = runCatching {
+                ContextCompat.registerReceiver(appCtx, batteryReceiver, batteryFilter, ContextCompat.RECEIVER_EXPORTED)
+            }.isSuccess
+            val timeRegistered = runCatching {
+                ContextCompat.registerReceiver(appCtx, timeReceiver, timeFilter, ContextCompat.RECEIVER_EXPORTED)
+            }.isSuccess
+            try {
+                while (true) {
+                    delay(millisUntilNextMinute(System.currentTimeMillis()))
+                    refreshClock()
+                }
+            } finally {
+                if (batteryRegistered) runCatching { appCtx.unregisterReceiver(batteryReceiver) }
+                if (timeRegistered) runCatching { appCtx.unregisterReceiver(timeReceiver) }
             }
         }
     }
