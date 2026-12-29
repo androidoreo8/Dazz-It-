@@ -271,7 +271,7 @@ internal fun DiscordRichPresenceCard(vm: DazzitViewModel) {
                         } else {
                             config.applicationId
                         }
-                        val state = java.util.UUID.randomUUID().toString()
+                        val state = app.dazzit.player.integrations.DiscordPresenceConfig.newOAuthState()
                         val url = app.dazzit.player.integrations.DiscordPresenceConfig.buildOAuth2AuthorizeUrl(appId, state)
                         val uri = android.net.Uri.parse(url)
                         val appUri = android.net.Uri.parse(

@@ -3,12 +3,13 @@ package app.dazzit.player.stream
 import android.net.Uri
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
+import app.dazzit.player.stream.cast.LanHttp
+import app.dazzit.player.stream.cast.UpnpProtocol
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.DatagramPacket
 import java.net.DatagramSocket
-import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -67,6 +68,9 @@ object UpnpDlnaClient {
     private const val SSDP_ADDR = "239.255.255.250"
     private const val SSDP_PORT = 1900
     private const val CONTENT_DIR_SERVICE = "urn:schemas-upnp-org:service:ContentDirectory:1"
+    private const val MAX_RESPONSE_BYTES = 256 * 1024
+    private const val MAX_LOCATIONS = 48
+    private const val MAX_PROBED_LOCATIONS = 24
 
     suspend fun discoverMediaServers(timeoutMs: Int = 2_400): List<UpnpMediaServer> = withContext(Dispatchers.IO) {
         val locations = LinkedHashMap<String, String>() // location -> usn
@@ -85,60 +89,41 @@ object UpnpDlnaClient {
                 socket.send(packet)
                 val deadline = System.currentTimeMillis() + timeoutMs
                 val buf = ByteArray(4096)
-                while (System.currentTimeMillis() < deadline) {
+                while (System.currentTimeMillis() < deadline && locations.size < MAX_LOCATIONS) {
                     try {
                         val resp = DatagramPacket(buf, buf.size)
                         socket.receive(resp)
                         val text = String(resp.data, 0, resp.length, Charsets.UTF_8)
-                        var loc: String? = null
-                        var usn: String? = null
-                        text.lineSequence().forEach { line ->
-                            if (line.startsWith("LOCATION:", ignoreCase = true)) {
-                                loc = line.substringAfter(':').trim()
-                            } else if (line.startsWith("USN:", ignoreCase = true)) {
-                                usn = line.substringAfter(':').trim()
-                            }
-                        }
-                        if (!loc.isNullOrBlank()) {
-                            locations.putIfAbsent(loc!!, usn ?: loc!!)
-                        }
+                        val loc = UpnpProtocol.ssdpLocation(text) ?: continue
+                        if (!isAllowedSsdpLocation(loc, resp.address)) continue
+                        val usn = text.lineSequence()
+                            .firstOrNull { it.trimStart().startsWith("USN:", ignoreCase = true) }
+                            ?.substringAfter(':')?.trim()
+                        locations.putIfAbsent(loc, usn ?: loc)
                     } catch (_: SocketTimeoutException) {
                     }
                 }
             }
         }
 
-        locations.entries.mapNotNull { (location, usn) ->
+        locations.entries.take(MAX_PROBED_LOCATIONS).mapNotNull { (location, usn) ->
             runCatching { fetchDeviceDescription(location, usn) }.getOrNull()
         }
     }
 
     private fun fetchDeviceDescription(locationUrl: String, usn: String): UpnpMediaServer? {
-        val conn = app.dazzit.player.net.openHttp(URL(locationUrl)).apply {
-            requestMethod = "GET"
-            connectTimeout = 4_000
-            readTimeout = 4_000
-        }
-        val xml = try {
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            conn.disconnect()
-        }
-        val friendlyName = extractTag(xml, "friendlyName") ?: "DLNA Media Server"
-        val manufacturer = extractTag(xml, "manufacturer") ?: "UPnP"
-        val serviceBlock = Regex(
-            """<service>.*?ContentDirectory:1.*?</service>""",
-            setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE),
-        ).find(xml)?.value ?: return null
-        val relControl = extractTag(serviceBlock, "controlURL") ?: return null
-        val controlUrl = URL(URL(locationUrl), relControl).toString()
+        val locUrl = URL(locationUrl)
+        val reply = LanHttp.get(locUrl, timeoutMs = 4_000, maxBody = MAX_RESPONSE_BYTES)
+        if (reply.status !in 200..299) return null
+        val desc = UpnpProtocol.parseMediaServerDescription(reply.body, locUrl) ?: return null
+        val locHost = InetAddress.getByName(locUrl.host.removePrefix("[").removeSuffix("]"))
+        if (!isAllowedSsdpLocation(desc.controlUrl.toString(), locHost)) return null
         return UpnpMediaServer(
             usn = usn,
             locationUrl = locationUrl,
-            friendlyName = friendlyName,
-            manufacturer = manufacturer,
-            contentDirectoryControlUrl = controlUrl,
+            friendlyName = desc.friendlyName,
+            manufacturer = desc.manufacturer,
+            contentDirectoryControlUrl = desc.controlUrl.toString(),
         )
     }
 
@@ -165,23 +150,18 @@ object UpnpDlnaClient {
                 </s:Envelope>
             """.trimIndent()
 
-            val conn = app.dazzit.player.net.openHttp(URL(server.contentDirectoryControlUrl)).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 6_000
-                readTimeout = 8_000
-                setRequestProperty("Content-Type", "text/xml; charset=\"utf-8\"")
-                setRequestProperty("SOAPACTION", "\"$CONTENT_DIR_SERVICE#Browse\"")
-            }
-            val xml = try {
-                conn.outputStream.use { it.write(soapBody.toByteArray(Charsets.UTF_8)) }
-                if (conn.responseCode !in 200..299) error("SOAP HTTP ${conn.responseCode}")
-                conn.inputStream.bufferedReader().use { it.readText() }
-            } finally {
-                conn.disconnect()
-            }
-            val rawResult = extractTag(xml, "Result").orEmpty()
-            val didl = unescapeXml(rawResult)
+            val reply = LanHttp.post(
+                url = URL(server.contentDirectoryControlUrl),
+                headers = mapOf(
+                    "Content-Type" to "text/xml; charset=\"utf-8\"",
+                    "SOAPACTION" to "\"$CONTENT_DIR_SERVICE#Browse\"",
+                ),
+                body = soapBody.toByteArray(Charsets.UTF_8),
+                timeoutMs = 8_000,
+                maxBody = MAX_RESPONSE_BYTES,
+            )
+            if (reply.status !in 200..299) error("SOAP HTTP ${reply.status}")
+            val didl = UpnpProtocol.soapValue(reply.body, "Result").orEmpty()
             parseDidlLite(didl)
         }
     }
@@ -190,6 +170,9 @@ object UpnpDlnaClient {
      * Parses UPnP DIDL-Lite XML containing `<container>` folders and `<item>` audio tracks.
      */
     fun parseDidlLite(didlXml: String): List<UpnpBrowseNode> {
+        if (didlXml.length > MAX_RESPONSE_BYTES || containsForbiddenXmlDecl(didlXml)) {
+            return emptyList()
+        }
         val nodes = mutableListOf<UpnpBrowseNode>()
 
         val containerRe = Regex("""<container\b([^>]*)>(.*?)</container>""", setOf(RegexOption.DOT_MATCHES_ALL, RegexOption.IGNORE_CASE))

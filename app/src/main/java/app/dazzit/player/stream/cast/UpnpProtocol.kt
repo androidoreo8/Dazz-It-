@@ -174,9 +174,35 @@ object UpnpProtocol {
                 ?: "application/octet-stream"
         }
 
-    private fun parseXml(xml: String): Element? {
+    internal data class MediaServerDescription(
+        val friendlyName: String,
+        val manufacturer: String,
+        val controlUrl: URL,
+    )
+
+    internal fun parseMediaServerDescription(xml: String, location: URL): MediaServerDescription? {
+        val root = parseXml(xml) ?: return null
+        val contentDirPrefix = "urn:schemas-upnp-org:service:ContentDirectory:"
+        for (device in root.descendants("device")) {
+            val services = device.child("serviceList")?.children("service").orEmpty()
+            val control = services.firstNotNullOfOrNull { entry ->
+                val type = entry.child("serviceType")?.text().orEmpty()
+                val rawControl = entry.child("controlURL")?.text().orEmpty()
+                if (!type.startsWith(contentDirPrefix) || rawControl.isBlank()) return@firstNotNullOfOrNull null
+                runCatching { URL(location, rawControl) }.getOrNull()
+            } ?: continue
+            return MediaServerDescription(
+                friendlyName = device.child("friendlyName")?.text()?.takeIf { it.isNotBlank() } ?: "DLNA Media Server",
+                manufacturer = device.child("manufacturer")?.text()?.takeIf { it.isNotBlank() } ?: "UPnP",
+                controlUrl = control,
+            )
+        }
+        return null
+    }
+
+    internal fun parseXml(xml: String): Element? {
         // Refusing DOCTYPE rules out entity expansion and external references.
-        if (xml.length > MAX_XML_CHARS || xml.contains("<!DOCTYPE", ignoreCase = true)) return null
+        if (xml.length > MAX_XML_CHARS || app.dazzit.player.stream.containsForbiddenXmlDecl(xml)) return null
         return runCatching {
             DocumentBuilderFactory.newInstance().newDocumentBuilder()
                 .parse(ByteArrayInputStream(xml.trim().toByteArray(Charsets.UTF_8)))
