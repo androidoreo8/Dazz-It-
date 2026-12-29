@@ -1,5 +1,12 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.stream.ReadAhead
+import app.dazzit.player.stream.StreamDeck
+import app.dazzit.player.stream.streamCueDue
+import app.dazzit.player.stream.dacit.CMD_NEXT
+import app.dazzit.player.stream.dacit.CMD_PAUSE
+import app.dazzit.player.stream.dacit.CMD_PLAY
+import app.dazzit.player.stream.dacit.CMD_PREV
 import app.dazzit.player.core.AppPowerPolicy
 import android.app.Application
 import androidx.lifecycle.viewModelScope
@@ -161,7 +168,7 @@ internal fun DazzitViewModel.skipPreviousImpl(bypassMechanicalGate: Boolean) {
         return
     }
     if (!state.localOnly && state.activeTrack?.videoId != null && !state.streaming.mixed && playHistory.isEmpty()) return
-    val target = resolvePreviousTrack(
+    val target = DazzitViewModel.resolvePreviousTrack(
         activeTrack = state.activeTrack,
         queue = state.playableLibrary(),
         playbackMode = state.playbackMode,
@@ -296,7 +303,7 @@ internal fun DazzitViewModel.setSpotifyUnofficialEnabledImpl(enabled: Boolean) {
         spotify.hydrateIfEnabled()
         _uiState.update { it.copy(spotifyPlaylists = spotify.playlists) }
     }
-    viewModelScope.launch { settingsRepo.setSpotifyUnofficialEnabled(enabled) }
+    viewModelScope.launch { settingsStore.setSpotifyUnofficialEnabled(enabled) }
 }
 
 internal fun DazzitViewModel.setWebModulesEnabledImpl(enabled: Boolean) {
@@ -308,7 +315,7 @@ internal fun DazzitViewModel.setWebModulesEnabledImpl(enabled: Boolean) {
     }
     if (!enabled) _uiState.value.settings.addonSources.sources
         .filter { it.id.startsWith("catalog_") }.forEach { dropCatalog(it.id) }
-    viewModelScope.launch { settingsRepo.setWebModulesEnabled(enabled) }
+    viewModelScope.launch { settingsStore.setWebModulesEnabled(enabled) }
 }
 
 internal fun DazzitViewModel.saveMusicServerImpl(kind: ServerKind, json: String) {
@@ -316,14 +323,14 @@ internal fun DazzitViewModel.saveMusicServerImpl(kind: ServerKind, json: String)
     if (_uiState.value.activeTrack?.id?.startsWith("${kind.prefix}:") == true) stopAndReset()
     saveSignIn {
         when (kind) {
-            ServerKind.SUBSONIC -> settingsRepo.setSubsonicServersJson(json)
-            ServerKind.JELLYFIN -> settingsRepo.setJellyfinServersJson(json)
+            ServerKind.SUBSONIC -> settingsStore.setSubsonicServersJson(json)
+            ServerKind.JELLYFIN -> settingsStore.setJellyfinServersJson(json)
         }
     }
 }
 
 internal fun DazzitViewModel.saveNetworkSharesJsonImpl(json: String) {
-    saveSignIn { settingsRepo.setNetworkSharesJson(json) }
+    saveSignIn { settingsStore.setNetworkSharesJson(json) }
 }
 
 internal fun DazzitViewModel.saveSignIn(save: suspend () -> Unit) {
@@ -348,27 +355,27 @@ internal fun DazzitViewModel.playNetworkStreamTrackImpl(track: LibraryTrack) {
 
 internal fun DazzitViewModel.setSurfaceFinishImpl(finish: app.dazzit.player.data.SurfaceFinish) {
     _uiState.update { it.copy(settings = it.settings.copy(surfaceFinish = finish)) }
-    viewModelScope.launch { settingsRepo.setSurfaceFinish(finish) }
+    viewModelScope.launch { settingsStore.setSurfaceFinish(finish) }
 }
 
 internal fun DazzitViewModel.setWoodSpeciesImpl(species: app.dazzit.player.data.WoodSpecies) {
     _uiState.update { it.copy(settings = it.settings.copy(woodSpecies = species)) }
-    viewModelScope.launch { settingsRepo.setWoodSpecies(species) }
+    viewModelScope.launch { settingsStore.setWoodSpecies(species) }
 }
 
 internal fun DazzitViewModel.setWoodGrainImpl(grain: app.dazzit.player.data.WoodGrain) {
     _uiState.update { it.copy(settings = it.settings.copy(woodGrain = grain)) }
-    viewModelScope.launch { settingsRepo.setWoodGrain(grain) }
+    viewModelScope.launch { settingsStore.setWoodGrain(grain) }
 }
 
 internal fun DazzitViewModel.setWoodTintImpl(tint: app.dazzit.player.data.WoodTint) {
     _uiState.update { it.copy(settings = it.settings.copy(woodTint = tint)) }
-    viewModelScope.launch { settingsRepo.setWoodTint(tint) }
+    viewModelScope.launch { settingsStore.setWoodTint(tint) }
 }
 
 internal fun DazzitViewModel.setLiquidGlassEnabledImpl(enabled: Boolean) {
     viewModelScope.launch {
-        settingsRepo.setLiquidGlassEnabled(enabled)
+        settingsStore.setLiquidGlassEnabled(enabled)
         _uiState.update {
             it.copy(transientStatus = if (enabled) "Surface effects on" else "Surface effects off")
         }
@@ -378,18 +385,18 @@ internal fun DazzitViewModel.setLiquidGlassEnabledImpl(enabled: Boolean) {
 internal fun DazzitViewModel.setCardTransparencyImpl(value: Float) {
     val clamped = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY)
     _uiState.update { it.copy(settings = it.settings.copy(cardTransparency = clamped)) }
-    viewModelScope.launch { settingsRepo.setCardTransparency(clamped) }
+    viewModelScope.launch { settingsStore.setCardTransparency(clamped) }
 }
 
 internal fun DazzitViewModel.setGlassTransparencyImpl(value: Float) {
     val clamped = value.coerceIn(0.2f, 1.0f)
     _uiState.update { it.copy(settings = it.settings.copy(glassTransparency = clamped)) }
-    viewModelScope.launch { settingsRepo.setGlassTransparency(clamped) }
+    viewModelScope.launch { settingsStore.setGlassTransparency(clamped) }
 }
 
 internal fun DazzitViewModel.setDeepPerformanceModeImpl(enabled: Boolean) {
     viewModelScope.launch {
-        settingsRepo.setDeepPerformanceMode(enabled)
+        settingsStore.setDeepPerformanceMode(enabled)
         _uiState.update {
             it.copy(
                 transientStatus = if (enabled) {
@@ -404,7 +411,7 @@ internal fun DazzitViewModel.setDeepPerformanceModeImpl(enabled: Boolean) {
 
 internal fun DazzitViewModel.setSeamlessQualityUpgradeEnabledImpl(enabled: Boolean) {
     viewModelScope.launch {
-        settingsRepo.setSeamlessQualityUpgradeEnabled(enabled)
+        settingsStore.setSeamlessQualityUpgradeEnabled(enabled)
         if (enabled) {
             triggerPidazzIt()
         }
@@ -413,7 +420,7 @@ internal fun DazzitViewModel.setSeamlessQualityUpgradeEnabledImpl(enabled: Boole
 
 internal fun DazzitViewModel.setDirectSourceStreamEnabledImpl(enabled: Boolean) {
     viewModelScope.launch {
-        settingsRepo.setDirectSourceStreamEnabled(enabled)
+        settingsStore.setDirectSourceStreamEnabled(enabled)
     }
 }
 
@@ -493,16 +500,16 @@ internal fun DazzitViewModel.triggerPidazzItImpl() {
 }
 
 internal fun DazzitViewModel.setGithubUpdaterRepoSlugImpl(slug: String) {
-    viewModelScope.launch { settingsRepo.setGithubUpdaterRepoSlug(slug) }
+    viewModelScope.launch { settingsStore.setGithubUpdaterRepoSlug(slug) }
 }
 
 internal fun DazzitViewModel.neverRemindUpdateVersionImpl(version: String) {
-    viewModelScope.launch { settingsRepo.setUpdaterNeverRemindVersion(version) }
+    viewModelScope.launch { settingsStore.setUpdaterNeverRemindVersion(version) }
 }
 
 internal fun DazzitViewModel.snoozeUpdateLaterImpl(hours: Long) {
     viewModelScope.launch {
-        settingsRepo.setUpdaterSnoozedUntilMs(System.currentTimeMillis() + hours * 3_600_000L)
+        settingsStore.setUpdaterSnoozedUntilMs(System.currentTimeMillis() + hours * 3_600_000L)
     }
 }
 
@@ -512,7 +519,7 @@ internal fun DazzitViewModel.persistPlaybackCheckpointImpl(force: Boolean) {
 
 internal fun DazzitViewModel.restoreLastPlaybackCheckpointIfNeeded() {
     if (_uiState.value.activeTrack != null) return
-    val saved = settingsRepo.readPlaybackCheckpointSync() ?: return
+    val saved = settingsStore.readPlaybackCheckpointSync() ?: return
     val (restoredTrack, restoredPos) = checkpoints.restore(saved) ?: return
     if (!_uiState.value.allowsPlayback(restoredTrack)) return
     restoredCheckpointPendingStartMs = restoredPos
@@ -587,7 +594,7 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
 internal fun DazzitViewModel.setPlayerDockButtonScaleImpl(scale: Float) {
     val clamped = scale.coerceIn(0.75f, 1.40f)
     _uiState.update { st -> st.copy(settings = st.settings.copy(playerDockButtonScale = clamped)) }
-    viewModelScope.launch { settingsRepo.setPlayerDockButtonScale(clamped) }
+    viewModelScope.launch { settingsStore.setPlayerDockButtonScale(clamped) }
 }
 
 internal fun DazzitViewModel.setPlayerDockActionIdsImpl(ids: List<String>) {
@@ -598,12 +605,12 @@ internal fun DazzitViewModel.setPlayerDockActionIdsImpl(ids: List<String>) {
             xmbDockIndex = st.xmbDockIndex.coerceIn(0, (normalized.size - 1).coerceAtLeast(0)),
         )
     }
-    viewModelScope.launch { settingsRepo.setPlayerDockActionIds(normalized) }
+    viewModelScope.launch { settingsStore.setPlayerDockActionIds(normalized) }
 }
 
 internal fun DazzitViewModel.setQueueAutoContinueEnabledImpl(enabled: Boolean) {
     _uiState.update { it.copy(settings = it.settings.copy(queueAutoContinueEnabled = enabled)) }
-    viewModelScope.launch { settingsRepo.setQueueAutoContinueEnabled(enabled) }
+    viewModelScope.launch { settingsStore.setQueueAutoContinueEnabled(enabled) }
 }
 
 internal fun DazzitViewModel.addRecentSearchImpl(query: String) {
@@ -611,12 +618,12 @@ internal fun DazzitViewModel.addRecentSearchImpl(query: String) {
     if (cleaned.isBlank()) return
     val next = (listOf(cleaned) + _uiState.value.settings.recentSearches.filterNot { it.equals(cleaned, ignoreCase = true) }).take(12)
     _uiState.update { it.copy(settings = it.settings.copy(recentSearches = next)) }
-    viewModelScope.launch { settingsRepo.setRecentSearches(next) }
+    viewModelScope.launch { settingsStore.setRecentSearches(next) }
 }
 
 internal fun DazzitViewModel.clearRecentSearchesImpl() {
     _uiState.update { it.copy(settings = it.settings.copy(recentSearches = emptyList())) }
-    viewModelScope.launch { settingsRepo.setRecentSearches(emptyList()) }
+    viewModelScope.launch { settingsStore.setRecentSearches(emptyList()) }
 }
 
 internal fun DazzitViewModel.shareTrackImpl(track: LibraryTrack?) {

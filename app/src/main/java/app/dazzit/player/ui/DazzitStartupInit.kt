@@ -174,7 +174,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         }
         val modules = withContext(Dispatchers.IO) { moduleSecurityRepo }
         var previousSettings: UserSettings? = null
-        settingsRepo.settingsFlow.collect { settings ->
+        settingsStore.settingsFlow.collect { settings ->
             val enableBindings = !settingsReady || !_uiState.value.settings.autoSwitchEqByDevice
             PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
             if (previousSettings?.customLrcUris != settings.customLrcUris) {

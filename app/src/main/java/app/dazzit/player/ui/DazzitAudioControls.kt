@@ -1,5 +1,7 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.stream.dacit.absoluteSeek
+import app.dazzit.player.stream.dacit.encodeSeekStepCmd
 import app.dazzit.player.core.AppPowerPolicy
 import android.app.Application
 import android.media.AudioManager
@@ -260,7 +262,7 @@ internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
     }
     _uiState.update { it.copy(settings = it.settings.copy(tierBUsbExclusiveEnabled = enabled)) }
     syncDspChain()
-    viewModelScope.launch { settingsRepo.setTierBUsbExclusiveEnabled(enabled) }
+    viewModelScope.launch { settingsStore.setTierBUsbExclusiveEnabled(enabled) }
 }
 
 internal fun DazzitViewModel.setDacAppVolumeImpl(enabled: Boolean) {
@@ -281,7 +283,7 @@ internal fun DazzitViewModel.setDsdOutputModeImpl(mode: DsdOutputMode) {
     awaitingPermission = false
     pendingNative = null
     _uiState.update { it.copy(nativePrompt = false, settings = it.settings.copy(dsdOutputMode = mode)) }
-    viewModelScope.launch { settingsRepo.setDsdOutputMode(mode) }
+    viewModelScope.launch { settingsStore.setDsdOutputMode(mode) }
     val active = _uiState.value.activeTrack
     if (active?.codec?.isDsd() == true && _uiState.value.playbackState is PlaybackState.Paused) stopAndReset()
     if (active != null && active.codec.isDsd() && _uiState.value.isPlaying) {
@@ -298,7 +300,7 @@ internal fun DazzitViewModel.pinCurrentEqToActiveDeviceImpl() {
         enabled = st.eqEnabled,
     )
     viewModelScope.launch {
-        settingsRepo.saveDeviceEqBinding(deviceKey, binding)
+        settingsStore.saveDeviceEqBinding(deviceKey, binding)
         _uiState.update {
             it.copy(transientStatus = "Pinned ${st.eqPreset.name} to ${st.activeOutputDeviceName}")
         }
@@ -309,7 +311,7 @@ internal fun DazzitViewModel.unpinEqForActiveDeviceImpl() {
     val st = _uiState.value
     val deviceKey = st.activeOutputDeviceType.name
     viewModelScope.launch {
-        settingsRepo.removeDeviceEqBinding(deviceKey)
+        settingsStore.removeDeviceEqBinding(deviceKey)
         _uiState.update {
             it.copy(transientStatus = "Cleared EQ pin for ${st.activeOutputDeviceName}")
         }
@@ -351,7 +353,7 @@ internal fun DazzitViewModel.applyDeviceEqBindingIfPresent(deviceType: OutputDev
     }.getOrNull() ?: return
     val nextSettings = if (binding.enabled) settings.copy(graphicEqEnabled = false) else settings
     if (binding.enabled) {
-        viewModelScope.launch { settingsRepo.setGraphicEqEnabled(false) }
+        viewModelScope.launch { settingsStore.setGraphicEqEnabled(false) }
     }
     _uiState.update {
         it.copy(
@@ -413,7 +415,7 @@ internal fun DazzitViewModel.setGaplessPlaybackEnabledImpl(enabled: Boolean) {
             transientStatus = if (enabled) "True gapless pre-buffering enabled" else "Gapless pre-buffering off",
         )
     }
-    viewModelScope.launch { settingsRepo.setGaplessPlaybackEnabled(enabled) }
+    viewModelScope.launch { settingsStore.setGaplessPlaybackEnabled(enabled) }
 }
 
 internal fun DazzitViewModel.setReplayGainSettingsImpl(mode: String, preampDb: Float, fallbackDb: Float, preventClipping: Boolean) {
@@ -431,7 +433,7 @@ internal fun DazzitViewModel.setReplayGainSettingsImpl(mode: String, preampDb: F
         )
     }
     viewModelScope.launch {
-        settingsRepo.setReplayGain(mode, clampedPreamp, clampedFallback, preventClipping)
+        settingsStore.setReplayGain(mode, clampedPreamp, clampedFallback, preventClipping)
     }
     syncReplayGainAndReevaluateFidelity()
 }
