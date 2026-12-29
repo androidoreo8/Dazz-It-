@@ -1,5 +1,7 @@
 package app.dazzit.player.widget
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -79,9 +81,12 @@ internal fun DrawScope.deck(face: WidgetFace, moment: DeckMoment, at: Rect, outl
     }
 }
 
-/** Radius for an artwork of this size in the shape the person chose. */
+/** Radius for an artwork of this size in the shape the person chose, concentric with the widget corner. */
 internal fun DrawScope.artRadius(config: WidgetConfig, side: Float): Float = when (config.artShape) {
-    WidgetArtShape.ROUNDED -> min(side * 0.14f, 18.dp.toPx())
+    WidgetArtShape.ROUNDED -> {
+        val concentric = (config.cornerDp - config.paddingDp).coerceAtLeast(6).dp.toPx()
+        min(side * 0.16f, concentric)
+    }
     WidgetArtShape.SQUARE -> 2.dp.toPx()
     WidgetArtShape.CIRCLE -> side / 2f
 }
@@ -102,9 +107,13 @@ private fun square(center: Offset, side: Float) = Rect(center.x - side / 2f, cen
 /** The song in the middle of the app's arc, with the songs around it falling away. */
 private fun DrawScope.wheel(m: DeckMoment, at: Rect) {
     val wide = at.width > at.height * 1.25f
-    val main = min(if (wide) at.width * 0.5f else at.width * 0.78f, at.height * if (wide) 0.94f else 0.62f)
-    val near = main * 0.66f
-    val center = if (wide) at.center else Offset(at.left + main / 2f + at.width * 0.02f, at.center.y)
+    val compactBar = at.height <= 56.dp.toPx()
+    val main = min(
+        if (wide) at.width * 0.5f else at.width * (if (compactBar) 0.72f else 0.78f),
+        at.height * if (wide) 0.94f else if (compactBar) 0.76f else 0.62f,
+    )
+    val near = main * if (compactBar) 0.56f else 0.66f
+    val center = if (wide) at.center else Offset(at.left + main / 2f + at.width * 0.04f, at.center.y)
     clipPath(Path().apply { addRect(at) }) {
         val arc = Path().apply {
             if (wide) {
@@ -119,7 +128,7 @@ private fun DrawScope.wheel(m: DeckMoment, at: Rect) {
         translate(if (wide) 0f else 6.dp.toPx(), if (wide) 6.dp.toPx() else 0f) {
             drawPath(arc, m.look.second.copy(alpha = 0.26f), style = Stroke(0.75.dp.toPx()))
         }
-        val step = if (wide) main * 0.5f + near * 0.42f else main * 0.5f + near * 0.30f
+        val step = if (wide) main * 0.5f + near * 0.42f else main * 0.5f + near * if (compactBar) 0.14f else 0.30f
         fun side(image: ImageBitmap?, neighbour: WidgetNeighbour, way: Int) {
             if (neighbour.isEmpty) return
             val spot = if (wide) center + Offset(step * way, main * 0.12f) else center + Offset(-main * 0.08f, step * way)
@@ -148,22 +157,88 @@ private fun DrawScope.dazzle(m: DeckMoment, at: Rect) {
     framedCover(m.config, m.art, spot, m.blank)
 }
 
-/** The cover runs off the edges and melts into its own colours. */
+/** The cover runs off the edges and melts into its own colours without a seam. */
 private fun DrawScope.dazzleFlow(m: DeckMoment, at: Rect, outline: Path) {
     val bar = at.width < size.width * 0.9f
     val canvas = drawContext.canvas
     clipPath(outline) {
-        val art = if (bar) at else Rect(at.left, at.top, at.right, at.top + min(at.height * 0.78f, at.width * 1.1f))
-        canvas.saveLayer(art, Paint())
-        cover(m.art, art, m.blank)
-        val fade = if (bar) {
-            Brush.horizontalGradient(0f to Color.Black, 0.5f to Color.Black, 1f to Color.Transparent, startX = art.left, endX = art.right)
-        } else {
-            Brush.verticalGradient(0f to Color.Black, 0.52f to Color.Black, 1f to Color.Transparent, startY = art.top, endY = art.bottom)
+        if (bar) {
+            if (m.art == null) {
+                val side = min(at.width, at.height) - 12.dp.toPx()
+                framedCover(m.config, null, square(Offset(at.left + 6.dp.toPx() + side / 2f, at.center.y), side), m.blank)
+                return@clipPath
+            }
+            canvas.saveLayer(at, Paint())
+            cover(m.art, at, m.blank, showPlaceholder = false)
+            drawRect(
+                Brush.horizontalGradient(
+                    0f to Color.Black,
+                    0.46f to Color.Black,
+                    0.82f to Color.Black.copy(alpha = 0.28f),
+                    1f to Color.Transparent,
+                    startX = at.left,
+                    endX = at.right,
+                ),
+                at.topLeft,
+                at.size,
+                blendMode = BlendMode.DstIn,
+            )
+            canvas.restore()
+            return@clipPath
         }
-        drawRect(fade, art.topLeft, art.size, blendMode = BlendMode.DstIn)
-        canvas.restore()
-        if (!bar) footShade(m.look, at, 0.42f)
+        val base = if (m.look.dark) {
+            lerp(m.look.palette.deepAmbient, Color(0xFF0E1015), 0.45f)
+        } else {
+            lerp(m.look.palette.dominant, Color(0xFFF3F4F7), 0.86f)
+        }
+        drawRect(base, at.topLeft, at.size)
+        val artBottom = at.top + min(at.height * 0.82f, at.width * 1.15f)
+        val artRect = Rect(at.left, at.top, at.right, artBottom)
+        if (m.art != null) {
+            canvas.saveLayer(artRect, Paint())
+            cover(m.art, artRect, m.blank, showPlaceholder = false)
+            drawRect(
+                Brush.verticalGradient(
+                    0f to Color.Black,
+                    0.44f to Color.Black,
+                    0.78f to Color.Black.copy(alpha = 0.30f),
+                    1f to Color.Transparent,
+                    startY = artRect.top,
+                    endY = artRect.bottom,
+                ),
+                artRect.topLeft,
+                artRect.size,
+                blendMode = BlendMode.DstIn,
+            )
+            canvas.restore()
+        } else {
+            drawRect(
+                Brush.verticalGradient(
+                    listOf(lerp(m.blank, Color.White, 0.14f), base),
+                    startY = at.top,
+                    endY = artBottom,
+                ),
+                artRect.topLeft,
+                artRect.size,
+            )
+            val noteCenter = Offset(at.center.x, at.top + at.height * 0.34f)
+            val noteSize = min(at.width, at.height) * 0.24f
+            icon(Icons.Rounded.MusicNote, noteCenter, noteSize, m.look.ink.copy(alpha = 0.50f))
+        }
+        val shade = if (m.look.dark) Color.Black else Color.White
+        val scrim = adaptiveScrimAlpha(m.art, m.look, if (m.look.dark) 0.48f else 0.62f, regionTopFrac = 0.45f, shadeColor = shade)
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.35f to shade.copy(alpha = scrim * 0.45f),
+                0.65f to shade.copy(alpha = scrim),
+                1f to shade.copy(alpha = (scrim + 0.16f).coerceAtMost(0.92f)),
+                startY = at.top,
+                endY = at.bottom,
+            ),
+            at.topLeft,
+            at.size,
+        )
     }
 }
 
@@ -171,19 +246,30 @@ private fun DrawScope.dazzleFlow(m: DeckMoment, at: Rect, outline: Path) {
 private fun DrawScope.card(m: DeckMoment, at: Rect, outline: Path) {
     val bar = at.width < size.width * 0.9f
     if (bar) {
-        val side = min(at.width, at.height) - 16.dp.toPx()
-        framedCover(m.config, m.art, square(Offset(at.left + 8.dp.toPx() + side / 2f, at.center.y), side), m.blank)
+        val side = min(at.width, at.height) - 12.dp.toPx()
+        framedCover(m.config, m.art, square(Offset(at.left + 6.dp.toPx() + side / 2f, at.center.y), side), m.blank)
         return
     }
     clipPath(outline) {
-        cover(m.art, at, m.blank)
-        val foot = if (m.look.dark) m.look.palette.deepAmbient else lerp(m.look.palette.dominant, Color.White, 0.86f)
+        cover(m.art, at, m.blank, showPlaceholder = false)
+        if (m.art == null) {
+            val noteCenter = Offset(at.center.x, at.top + at.height * 0.34f)
+            val noteSize = min(at.width, at.height) * 0.24f
+            icon(Icons.Rounded.MusicNote, noteCenter, noteSize, Color.White.copy(alpha = 0.68f))
+        }
+        val foot = if (m.look.dark) {
+            lerp(m.look.palette.deepAmbient, Color.Black, 0.55f)
+        } else {
+            lerp(m.look.palette.dominant, Color.White, 0.88f)
+        }
+        val lowerScrim = adaptiveScrimAlpha(m.art, m.look, 0.82f, regionTopFrac = 0.45f, shadeColor = foot)
+        val upperScrim = adaptiveScrimAlpha(m.art, m.look, 0.14f, regionTopFrac = 0f, shadeColor = foot).coerceAtMost(0.55f)
         drawRect(
             Brush.verticalGradient(
-                0f to foot.copy(alpha = 0.10f),
-                0.34f to foot.copy(alpha = 0.18f),
-                0.68f to foot.copy(alpha = 0.80f),
-                1f to foot.copy(alpha = 0.96f),
+                0f to foot.copy(alpha = upperScrim),
+                0.32f to foot.copy(alpha = maxOf(upperScrim, 0.24f)),
+                0.60f to foot.copy(alpha = lowerScrim),
+                1f to foot.copy(alpha = (lowerScrim + 0.12f).coerceAtMost(0.96f)),
                 startY = at.top,
                 endY = at.bottom,
             ),
@@ -192,15 +278,6 @@ private fun DrawScope.card(m: DeckMoment, at: Rect, outline: Path) {
         )
     }
     drawPath(outline, Color.White.copy(alpha = 0.18f), style = Stroke(1.dp.toPx()))
-}
-
-private fun DrawScope.footShade(look: WidgetLook, at: Rect, strength: Float) {
-    val shade = if (look.dark) Color.Black else Color.White
-    drawRect(
-        Brush.verticalGradient(0.3f to Color.Transparent, 1f to shade.copy(alpha = strength), startY = at.top, endY = at.bottom),
-        at.topLeft,
-        at.size,
-    )
 }
 
 // ---- Discs --------------------------------------------------------------------------------
@@ -221,7 +298,7 @@ private fun DrawScope.flowRecord(m: DeckMoment, image: ImageBitmap?, base: Color
             grooveSheenIntensity = 0f,
         )
         val label = square(center, radius * 2f * FLOW_DISC_LABEL)
-        cover(image, label, m.blank, Path().apply { addOval(label) })
+        cover(image, label, m.blank, Path().apply { addOval(label) }, showPlaceholder = false)
         FlowDiscSheen(size, density, !m.look.dark).draw(this, null)
     }
     if (alpha < 1f) canvas.restore()
@@ -276,7 +353,7 @@ private fun DrawScope.turntable(m: DeckMoment) {
     )
     val sticker = square(middle, label * 2f)
     rotate(deckAngle(m.state.positionMs, 0.35f), middle) {
-        cover(m.art, sticker, m.blank, Path().apply { addOval(sticker) })
+        cover(m.art, sticker, m.blank, Path().apply { addOval(sticker) }, showPlaceholder = false)
     }
     drawCircle(Color.Black.copy(alpha = 0.5f), label, middle, style = Stroke(1.5f * u))
     drawCircle(Color(0xFFD7DEE2), 6f * u, middle)
@@ -316,7 +393,7 @@ private fun DrawScope.compactDisc(m: DeckMoment, at: Rect) {
         rotate(deckAngle(m.state.positionMs, 0.35f), center) {
             drawCompactDiscOptics(m.look.accent, m.look.second, m.look.third, DeckLight(m.look.accent), false, 1f)
             val label = square(center, radius * 2f * 124f / 236f)
-            cover(m.art, label, m.blank, Path().apply { addOval(label) })
+            cover(m.art, label, m.blank, Path().apply { addOval(label) }, showPlaceholder = false)
         }
         val line = Stroke(1.dp.toPx())
         drawCircle(Color.Black.copy(alpha = 0.35f), radius * 124f / 236f, center, style = line)
@@ -354,8 +431,13 @@ private fun DrawScope.cassette(m: DeckMoment) {
     drawPath(card, Color.Black.copy(alpha = 0.30f), style = Stroke(1.dp.toPx()))
     val pad = 12.dp.toPx()
     val stripe = Rect(label.left + pad, label.top + 32.dp.toPx(), label.right - pad, label.top + 36.dp.toPx())
-    drawRect(m.look.palette.vibrant, stripe.topLeft, Size(stripe.width * 2f / 3f, stripe.height))
-    drawRect(m.look.palette.secondary, Offset(stripe.left + stripe.width * 2f / 3f, stripe.top), Size(stripe.width / 3f, stripe.height))
+    if (m.state.hasTrack) {
+        drawRect(m.look.palette.vibrant, stripe.topLeft, Size(stripe.width * 2f / 3f, stripe.height))
+        drawRect(m.look.palette.secondary, Offset(stripe.left + stripe.width * 2f / 3f, stripe.top), Size(stripe.width / 3f, stripe.height))
+    } else {
+        // Solid neutral stripe when idle so it cannot be mistaken for a tape progress bar.
+        drawRect(Color(0xFFB5B9BF), stripe.topLeft, stripe.size)
+    }
     m.pen.line(
         this, m.title, Rect(stripe.left, label.top + 4.dp.toPx(), stripe.right - 18.dp.toPx(), stripe.top),
         18.dp.toPx(), Color(0xFF1B1D21), WidgetPen.BOLD,
@@ -371,18 +453,26 @@ private fun DrawScope.cassette(m: DeckMoment) {
     val glass = cornered(window, 6.dp.toPx())
     drawPath(glass, Color(0xFF0B0D10))
     clipPath(glass) {
-        cover(m.art, Rect(window.center.x - window.width * 0.23f, window.top, window.center.x + window.width * 0.23f, window.bottom), m.blank, null, 0.42f)
-        scene(window, window.width / density) {
-            drawCassetteTapeWindow(
-                config = WidgetTape,
-                progress = m.progress,
-                leftAngle = deckAngle(m.state.positionMs, 1f),
-                rightAngle = deckAngle(m.state.positionMs, 1f),
-                accent = m.look.palette.vibrant,
-                outline = Color(0xFF8B929B),
-                outlineVariant = Color(0xFF4A5058),
-                textured = true,
-            )
+        if (m.art != null) {
+            cover(m.art, Rect(window.center.x - window.width * 0.23f, window.top, window.center.x + window.width * 0.23f, window.bottom), m.blank, null, 0.42f, showPlaceholder = false)
+        }
+        if (m.state.hasTrack) {
+            scene(window, window.width / density) {
+                drawCassetteTapeWindow(
+                    config = WidgetTape,
+                    progress = m.progress,
+                    leftAngle = deckAngle(m.state.positionMs, 1f),
+                    rightAngle = deckAngle(m.state.positionMs, 1f),
+                    accent = m.look.palette.vibrant,
+                    outline = Color(0xFF8B929B),
+                    outlineVariant = Color(0xFF4A5058),
+                    textured = true,
+                )
+            }
+        } else {
+            scene(window, window.width / density) {
+                drawEmptyCassetteWindow(Color(0xFF8B929B), Color(0xFF4A5058))
+            }
         }
     }
     drawPath(glass, Color.Black.copy(alpha = 0.55f), style = Stroke(1.5.dp.toPx()))
@@ -453,7 +543,7 @@ private fun DrawScope.portable(m: DeckMoment) {
         this, m.title, Rect(label.left + 9.dp.toPx(), label.top, label.right - 9.dp.toPx(), label.bottom - 6.dp.toPx()),
         17.dp.toPx(), Color(0xFF1B1D21), WidgetPen.BOLD,
     )
-    val pack = computeRealisticTapePackState(m.progress)
+    val pack = if (m.state.hasTrack) computeRealisticTapePackState(m.progress) else null
     val hubs = Rect(window.left, label.bottom, window.right, window.bottom)
     clipPath(glass) {
         clipPath(Path().apply { addRect(hubs) }) {
@@ -475,8 +565,13 @@ private fun DrawScope.portable(m: DeckMoment) {
                 leaderBlend = blend,
                 textureEnabled = true,
             )
-            hub(window.left + window.width * 0.28f, pack.supplyPackFraction, pack.supplyLeaderOnly, pack.supplyLeaderBlend)
-            hub(window.left + window.width * 0.72f, pack.takeUpPackFraction, pack.takeUpLeaderOnly, pack.takeUpLeaderBlend)
+            if (pack != null) {
+                hub(window.left + window.width * 0.28f, pack.supplyPackFraction, pack.supplyLeaderOnly, pack.supplyLeaderBlend)
+                hub(window.left + window.width * 0.72f, pack.takeUpPackFraction, pack.takeUpLeaderOnly, pack.takeUpLeaderBlend)
+            } else {
+                hub(window.left + window.width * 0.28f, 0f, true, 1f)
+                hub(window.left + window.width * 0.72f, 0f, true, 1f)
+            }
         }
         drawRect(
             Brush.linearGradient(
@@ -563,8 +658,47 @@ private fun DrawScope.openReel(m: DeckMoment) {
         )
     }
     val hub = square(left, reel * 0.68f)
-    cover(m.art, hub, m.blank, Path().apply { addOval(hub) })
+    cover(m.art, hub, m.blank, Path().apply { addOval(hub) }, showPlaceholder = false)
     drawCircle(Color.Black.copy(alpha = 0.55f), hub.width / 2f, left, style = Stroke(1.5.dp.toPx()))
+}
+
+/** Empty cassette window with bare hubs and neutral scale ticks so idle state shows no progress. */
+private fun DrawScope.drawEmptyCassetteWindow(outline: Color, outlineVariant: Color) {
+    val w = size.width
+    val h = size.height
+    val hubR = (h * 0.21f).coerceIn(11.dp.toPx(), 17.dp.toPx())
+    val maxSpoolR = (h * 0.45f).coerceAtLeast(hubR + 10.dp.toPx())
+    for (x in listOf(w * 0.22f, w * 0.78f)) {
+        drawCustomizedTapeSpoolAndHexHub(
+            textureEnabled = true,
+            center = Offset(x, h * 0.50f),
+            hubR = hubR,
+            maxSpoolR = maxSpoolR,
+            packFraction = 0f,
+            leaderOnly = true,
+            angleDeg = 0f,
+            reelFinish = WidgetTape.reelFinish,
+            reelColorMode = WidgetTape.reelColorMode,
+            customReelColorArgb = WidgetTape.customReelColorArgb,
+            albumAccent = outlineVariant,
+            tapeColor = WidgetTape.tapeColor,
+            outlineColor = outline,
+            leaderBlend = 1f,
+        )
+    }
+    val tickWidth = 3.5.dp.toPx()
+    val tickGap = 5.dp.toPx()
+    val startX = (w - (5 * tickWidth + 4 * tickGap)) * 0.5f
+    val heights = listOf(8.dp.toPx(), 12.dp.toPx(), 8.dp.toPx(), 12.dp.toPx(), 8.dp.toPx())
+    heights.forEachIndexed { idx, th ->
+        val tx = startX + idx * (tickWidth + tickGap)
+        drawRoundRect(
+            color = outlineVariant,
+            topLeft = Offset(tx, (h - th) * 0.5f),
+            size = Size(tickWidth, th),
+            cornerRadius = CornerRadius(tickWidth * 0.5f, tickWidth * 0.5f),
+        )
+    }
 }
 
 // ---- Bars ---------------------------------------------------------------------------------

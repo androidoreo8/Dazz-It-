@@ -3,13 +3,20 @@ package app.dazzit.player.widget
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color as AndroidColor
 import android.view.View
 import android.widget.FrameLayout
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.test.core.app.ApplicationProvider
 import app.dazzit.player.R
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.data.WoodSpecies
+import app.dazzit.player.ui.theme.XmbColorTheme
+import app.dazzit.player.ui.theme.extractArtworkPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -34,18 +41,52 @@ class WidgetRenderTest {
     private val empty = WidgetContent()
 
     private fun draw(kind: WidgetKind, config: WidgetConfig, size: WidgetSizeDp, content: WidgetContent = full, scale: Float = 1f): WidgetDrawing {
-        val drawing = WidgetRenderer.draw(context, kind, config, size, scale, content)
+        val drawing = WidgetRenderer.draw(context, kind, config, size, scale, content, recordBoxes = true)
         val name = "$kind ${config.face} ${config.library} ${config.finish} ${size.width}x${size.height}"
         assertEquals(name, size.width, drawing.bitmap.width)
         assertEquals(name, size.height, drawing.bitmap.height)
         assertTrue(name, hasInk(drawing.bitmap))
         assertTrue(name, drawing.touches.size in 1..WidgetViews.MAX_TOUCHES)
         assertTrue(name, drawing.touches.all { it.label.isNotBlank() })
+        assertLayoutClean(name + (if (content === empty) " empty" else ""), kind, config, size, drawing)
         keepPicture(name + (if (content === empty) " empty" else "") + " ${config.controls} ${config.stats} ${config.progress} ${config.backdrop} ${config.accent} ${config.woodSpecies}") {
             WidgetRenderer.draw(context, kind, config, size, 2f, content).bitmap
         }
         return drawing
     }
+
+    private fun assertLayoutClean(name: String, kind: WidgetKind, config: WidgetConfig, size: WidgetSizeDp, drawing: WidgetDrawing) {
+        val (padX, padY) = effectivePadding(size.width.toFloat(), size.height.toFloat(), config.paddingDp.toFloat())
+        val allowArtOverlap = kind == WidgetKind.LIBRARY &&
+            config.library in setOf(WidgetLibraryLook.STACK, WidgetLibraryLook.FLOW, WidgetLibraryLook.ARC)
+        drawing.boxes.forEachIndexed { i, box ->
+            val f = box.frame
+            assertTrue("$name empty box ${box.kind}:${box.label} $f", f.width > 0f && f.height > 0f)
+            if (box.bleed) {
+                assertTrue(
+                    "$name bleed out of widget ${box.label} $f",
+                    f.left >= -0.8f && f.top >= -0.8f && f.right <= size.width + 0.8f && f.bottom <= size.height + 0.8f,
+                )
+            } else {
+                assertTrue(
+                    "$name out of padded bounds ${box.kind}:${box.label} $f pad=($padX,$padY)",
+                    f.left >= padX - 0.8f && f.top >= padY - 0.8f &&
+                        f.right <= size.width - padX + 0.8f && f.bottom <= size.height - padY + 0.8f,
+                )
+            }
+            drawing.boxes.drop(i + 1).forEach { other ->
+                if (box.bleed || other.bleed) return@forEach
+                if (allowArtOverlap && box.kind == WidgetBoxKind.ART && other.kind == WidgetBoxKind.ART) return@forEach
+                assertFalse(
+                    "$name overlap ${box.kind}:${box.label} $f vs ${other.kind}:${other.label} ${other.frame}",
+                    overlaps(f, other.frame),
+                )
+            }
+        }
+    }
+
+    private fun overlaps(a: Frame, b: Frame) =
+        minOf(a.right, b.right) - maxOf(a.left, b.left) > 0.6f && minOf(a.bottom, b.bottom) - maxOf(a.top, b.top) > 0.6f
 
     /** With DAZZIT_WIDGET_SHOTS set, every drawing is also saved, so people can look at it. */
     private fun keepPicture(name: String, picture: () -> Bitmap) {
@@ -82,11 +123,35 @@ class WidgetRenderTest {
     @Test
     fun theOtherKindsDraw() {
         for (size in songSizes + WidgetSizeDp(60, 48)) {
-            WidgetControls.entries.forEach { draw(WidgetKind.CONTROLS, WidgetConfigs.default(WidgetKind.CONTROLS).copy(controls = it), size) }
-            WidgetStats.entries.forEach { draw(WidgetKind.STATS, WidgetConfigs.default(WidgetKind.STATS).copy(stats = it), size) }
+            WidgetControls.entries.forEach {
+                draw(WidgetKind.CONTROLS, WidgetConfigs.default(WidgetKind.CONTROLS).copy(controls = it), size)
+                draw(WidgetKind.CONTROLS, WidgetConfigs.default(WidgetKind.CONTROLS).copy(controls = it), size, empty)
+            }
+            WidgetStats.entries.forEach {
+                draw(WidgetKind.STATS, WidgetConfigs.default(WidgetKind.STATS).copy(stats = it), size)
+                draw(WidgetKind.STATS, WidgetConfigs.default(WidgetKind.STATS).copy(stats = it), size, empty)
+            }
             draw(WidgetKind.HOME, WidgetConfigs.default(WidgetKind.HOME), size)
+            draw(WidgetKind.HOME, WidgetConfigs.default(WidgetKind.HOME), size, empty)
             draw(WidgetKind.TRIP, WidgetConfigs.default(WidgetKind.TRIP), size)
+            draw(WidgetKind.TRIP, WidgetConfigs.default(WidgetKind.TRIP), size, empty)
         }
+    }
+
+    @Test
+    fun brightCoverGetsReadableScrim() {
+        val whiteBmp = Bitmap.createBitmap(160, 160, Bitmap.Config.ARGB_8888).apply { eraseColor(AndroidColor.WHITE) }
+        val whiteArt = whiteBmp.asImageBitmap()
+        val palette = extractArtworkPalette(whiteBmp)
+        val look = widgetLook(WidgetConfigs.default(WidgetKind.PLAYER), palette, systemDark = true, XmbColorTheme.DEFAULT)
+        val scrim = adaptiveScrimAlpha(whiteArt, look, baseAlpha = 0.44f)
+        assertTrue(contrastRatio(lerp(Color.White, Color.Black, scrim).luminance(), look.ink.luminance()) >= 4.5f)
+        val brightContent = WidgetSamples.content().let {
+            WidgetContent(it.state, art = whiteArt, before = whiteArt, after = whiteArt, shelf = it.shelf, stats = it.stats, volume = it.volume)
+        }
+        draw(WidgetKind.PLAYER, WidgetConfigs.default(WidgetKind.PLAYER).copy(face = WidgetFace.CARD), WidgetSizeDp(250, 180), brightContent)
+        draw(WidgetKind.PLAYER, WidgetConfigs.default(WidgetKind.PLAYER).copy(face = WidgetFace.DAZZLE_FLOW), WidgetSizeDp(250, 180), brightContent)
+        draw(WidgetKind.PLAYER, WidgetConfigs.default(WidgetKind.PLAYER).copy(face = WidgetFace.DAZZLE, backdrop = WidgetBackdrop.ARTWORK), WidgetSizeDp(250, 180), brightContent)
     }
 
     @Test

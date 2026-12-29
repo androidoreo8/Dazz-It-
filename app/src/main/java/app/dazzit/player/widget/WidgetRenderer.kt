@@ -49,7 +49,12 @@ internal sealed interface WidgetAction {
 
 internal data class WidgetTouch(val frame: Frame, val label: String, val action: WidgetAction)
 
-internal class WidgetDrawing(val bitmap: Bitmap, val size: WidgetSizeDp, val touches: List<WidgetTouch>)
+internal class WidgetDrawing(
+    val bitmap: Bitmap,
+    val size: WidgetSizeDp,
+    val touches: List<WidgetTouch>,
+    val boxes: List<WidgetBox> = emptyList(),
+)
 
 /** One cover on a library widget. [open] names the place in the app it belongs to. */
 internal class ShelfTile(
@@ -91,6 +96,7 @@ internal object WidgetRenderer {
         size: WidgetSizeDp,
         pixelsPerDp: Float,
         content: WidgetContent,
+        recordBoxes: Boolean = false,
     ): WidgetDrawing {
         val width = (size.width * pixelsPerDp).roundToInt().coerceAtLeast(1)
         val height = (size.height * pixelsPerDp).roundToInt().coerceAtLeast(1)
@@ -109,6 +115,7 @@ internal object WidgetRenderer {
             look = look,
             pen = WidgetPen(context, shadow = look.floating),
             textScale = config.textScale * fontScale,
+            recordBoxes = recordBoxes,
         )
         CanvasDrawScope().draw(
             Density(pixelsPerDp, 1f),
@@ -118,7 +125,7 @@ internal object WidgetRenderer {
         ) {
             face.paint(this, lead, soft)
         }
-        return WidgetDrawing(bitmap, size, face.touches)
+        return WidgetDrawing(bitmap, size, face.touches, face.boxes)
     }
 }
 
@@ -130,13 +137,18 @@ private class FacePainter(
     private val look: WidgetLook,
     private val pen: WidgetPen,
     private val textScale: Float,
+    private val recordBoxes: Boolean,
 ) {
     private val state = content.state
     private val wide = size.width.toFloat()
     private val high = size.height.toFloat()
     private val full = Frame(0f, 0f, wide, high)
     private val pad = config.paddingDp.toFloat()
+    private val effPad = effectivePadding(wide, high, pad)
+    private val padX = effPad.first
+    private val padY = effPad.second
     val touches = mutableListOf<WidgetTouch>()
+    val boxes = mutableListOf<WidgetBox>()
 
     fun paint(scope: DrawScope, lead: ImageBitmap?, soft: ImageBitmap?) = with(scope) {
         val all = Rect(Offset.Zero, this.size)
@@ -153,6 +165,10 @@ private class FacePainter(
 
     private fun touch(frame: Frame, label: String, action: WidgetAction) {
         touches += WidgetTouch(frame, label, action)
+    }
+
+    private fun box(kind: WidgetBoxKind, label: String, frame: Frame, bleed: Boolean = false) {
+        if (recordBoxes) boxes += WidgetBox(kind, label, frame, bleed)
     }
 
     // ---- Song ----
@@ -185,6 +201,8 @@ private class FacePainter(
 
     private fun DrawScope.player(outline: Path, soft: ImageBitmap?) {
         val lines = extraLines()
+        val shape = widgetShape(size.width, size.height)
+        val buttonOnly = (wide < 96f && high < 72f) || (kind == WidgetKind.HOME && wide < 140f && high < 72f)
         val plan = planPlayer(
             PlayerNeeds(
                 width = wide,
@@ -198,32 +216,67 @@ private class FacePainter(
                 textScale = textScale,
                 buttonScale = config.buttonScale,
                 artScale = config.artScale,
+                buttonOnly = buttonOnly,
             ),
         )
         touch(full, spokenSong(), WidgetAction.Open())
         val moment = DeckMoment(state, content.art, soft, content.before, content.after, look, config, pen)
-        plan.deck?.let { deck(config.face, moment, px(it), outline) }
-        plan.text?.let { words(px(it), config.showTitle, lines.take(plan.lines)) }
-        plan.progress?.let { progress(px(it), moment.progress) }
+        plan.deck?.let {
+            deck(config.face, moment, px(it), outline)
+            box(WidgetBoxKind.ART, "deck", it, bleed = config.face.isBleed && shape != WidgetShape.MICRO)
+        }
+        plan.text?.let {
+            words(px(it), config.showTitle, lines.take(plan.lines), minimalHero = config.face == WidgetFace.MINIMAL && it.height >= 80f, bar = high < 80f)
+            box(WidgetBoxKind.TEXT, "song", it)
+        }
+        plan.progress?.let {
+            progress(px(it), moment.progress)
+            box(WidgetBoxKind.PROGRESS, "progress", it)
+        }
         plan.buttons.forEach { button(it) }
     }
 
     /** The title and what goes under it, centred on the height they were given. */
-    private fun DrawScope.words(at: Rect, withTitle: Boolean, lines: List<String>) {
-        val titleHeight = if (withTitle) TITLE_LINE_DP * textScale * density else 0f
-        val lineHeight = SMALL_LINE_DP * textScale * density
-        var top = at.center.y - (titleHeight + lineHeight * lines.size) / 2f
-        if (withTitle && titleHeight <= at.height + 1f) {
+    private fun DrawScope.words(
+        at: Rect,
+        withTitle: Boolean,
+        lines: List<String>,
+        minimalHero: Boolean = false,
+        bar: Boolean = false,
+    ) {
+        val baseTitleDp = when {
+            minimalHero && at.width >= 240.dp.toPx() && at.height >= 140.dp.toPx() -> 28f
+            minimalHero -> 22f
+            bar -> 14f
+            else -> TITLE_SIZE
+        }
+        val baseSmallDp = when {
+            minimalHero && baseTitleDp >= 28f -> 17f
+            minimalHero -> 15f
+            else -> SMALL_SIZE
+        }
+        val rawTitleH = if (withTitle) (if (minimalHero) baseTitleDp * 1.28f else TITLE_LINE_DP) * textScale * density else 0f
+        val rawLineH = (if (minimalHero) baseSmallDp * 1.32f else SMALL_LINE_DP) * textScale * density
+        val rawGap = if (minimalHero && withTitle && lines.isNotEmpty()) 4.dp.toPx() else 0f
+        val rawTotal = rawTitleH + rawGap + rawLineH * lines.size
+        val fitScale = if (rawTotal > at.height && rawTotal > 0f) at.height / rawTotal else 1f
+        val titleHeight = rawTitleH * fitScale
+        val lineHeight = rawLineH * fitScale
+        val gap = rawGap * fitScale
+        var top = at.center.y - (titleHeight + gap + lineHeight * lines.size) / 2f
+        if (withTitle && titleHeight >= 8f) {
             pen.line(
                 this, title(), Rect(at.left, top, at.right, top + titleHeight),
-                TITLE_SIZE * textScale * density, look.ink, WidgetPen.STRONG, config.align,
+                baseTitleDp * textScale * fitScale * density, look.ink,
+                if (minimalHero) WidgetPen.BOLD else WidgetPen.STRONG, config.align,
             )
-            top += titleHeight
+            top += titleHeight + gap
         }
-        lines.forEach { text ->
+        lines.forEachIndexed { idx, text ->
+            val sizeDp = if (minimalHero && idx > 0) baseSmallDp - 2f else baseSmallDp
             pen.line(
                 this, text, Rect(at.left, top, at.right, top + lineHeight),
-                SMALL_SIZE * textScale * density, look.softInk, WidgetPen.PLAIN, config.align,
+                sizeDp * textScale * fitScale * density, look.softInk, WidgetPen.PLAIN, config.align,
             )
             top += lineHeight
         }
@@ -232,29 +285,42 @@ private class FacePainter(
     private fun DrawScope.progress(at: Rect, value: Float) {
         val style = config.progress
         when {
-            style.isSlim -> scene(at, at.width / density) {
-                drawSlimSeekbar(style, value, value, look.ink, look.accent, 0f)
+            style.isSlim -> {
+                // drawSlimSeekbar insets both ends by 6.dp; widen the scene by 6.dp so the track aligns flush with `at`.
+                val inset = 6f * density
+                val expanded = Rect(at.left - inset, at.top, at.right + inset, at.bottom)
+                scene(expanded, expanded.width / density) {
+                    drawSlimSeekbar(style, value, value, look.ink, look.accent, 0f)
+                }
             }
             style == SeekbarStyle.CENTERED_WAVE -> {
                 val count = (at.width / 5.dp.toPx()).toInt().coerceIn(8, 72)
                 val bars = songBars(state.uri.ifBlank { state.title }.hashCode(), count)
                 val slot = at.width / count
+                val barW = slot * 0.5f
+                val firstX = at.left + barW / 2f
+                val lastX = at.right - barW / 2f
                 bars.forEachIndexed { i, level ->
-                    val x = at.left + slot * (i + 0.5f)
+                    val x = if (count <= 1) at.center.x else firstX + (lastX - firstX) * i / (count - 1)
                     val half = at.height * 0.42f * level
                     drawLine(
                         if ((i + 0.5f) / count <= value) look.accent else look.faintInk,
                         Offset(x, at.center.y - half),
                         Offset(x, at.center.y + half),
-                        slot * 0.5f,
+                        barW,
                         StrokeCap.Round,
                     )
                 }
             }
             style == SeekbarStyle.CLASSIC_LINEAR -> level(at, value, 6.dp.toPx())
-            // These bars were made for a taller strip, so they are drawn a little smaller here.
-            else -> scene(at, at.width / density * 1.4f) {
-                drawStyledSeekbar(style, value, look.accent, look.faintInk)
+            else -> {
+                // drawStyledSeekbar insets both ends by 6.dp in its scaled coordinate space (width * 1.4f).
+                val scale = 1.4f
+                val inset = (6f / scale) * density
+                val expanded = Rect(at.left - inset, at.top, at.right + inset, at.bottom)
+                scene(expanded, expanded.width / density * scale) {
+                    drawStyledSeekbar(style, value, look.accent, look.faintInk)
+                }
             }
         }
     }
@@ -270,7 +336,9 @@ private class FacePainter(
     private fun DrawScope.button(spot: ButtonSpot) {
         val at = px(spot.frame)
         val button = spot.button
-        val side = min(min(at.width, at.height) - 4.dp.toPx(), 42.dp.toPx() * config.buttonScale)
+        val maxSide = (min(at.width, at.height) - 4.dp.toPx()).coerceAtLeast(1f)
+        val baseSide = (spot.visualDp ?: 42f).dp.toPx() * config.buttonScale
+        val side = min(maxSide, baseSide)
         val active = button == WidgetButton.LIKE && state.liked ||
             button == WidgetButton.MUTE && content.volume.muted
         val main = button == WidgetButton.PLAY
@@ -290,13 +358,15 @@ private class FacePainter(
             drawCircle(look.ink.copy(alpha = if (look.floating) 0.20f else 0.12f), side / 2f, at.center)
             drawCircle(look.ink.copy(alpha = 0.18f), side / 2f, at.center, style = Stroke(0.75.dp.toPx()))
         }
+        val optical = if (main && !state.isPlaying) Offset(side * 0.04f, 0f) else Offset.Zero
         icon(
             button.icon(state),
-            at.center,
-            side * if (main) 0.62f else 0.54f,
+            at.center + optical,
+            side * if (main) 0.60f else 0.52f,
             if (main) look.onAccent else if (active) look.accent else look.ink,
         )
         touch(spot.frame, button.spoken(state), button.action(state.isPlaying))
+        box(WidgetBoxKind.BUTTON, button.id, spot.frame)
     }
 
     // ---- Library ----
@@ -304,28 +374,28 @@ private class FacePainter(
     private fun DrawScope.library() {
         val plan = planShelf(wide, high, pad, config.library, config.showTitle, textScale)
         val tiles = content.shelf.take(plan.tiles.size)
-        touch(full, "Open library", WidgetAction.Open("library:SONGS"))
         val heading = if (config.source == WidgetSource.PLAYLIST && config.playlistName.isNotBlank()) config.playlistName else config.source.title
         plan.header?.let {
             pen.line(this, heading, px(it), 13f * textScale * density, look.softInk, WidgetPen.STRONG, config.align)
+            box(WidgetBoxKind.TEXT, "shelf_header", it)
         }
         if (tiles.isEmpty()) {
-            val at = px(Frame(pad, 0f, wide - pad, high))
-            icon(WidgetButton.LIBRARY.icon(state), at.center - Offset(0f, 14.dp.toPx()), 28.dp.toPx(), look.softInk)
-            pen.line(
-                this, "Nothing here yet", Rect(at.left, at.center.y + 2.dp.toPx(), at.right, at.center.y + 24.dp.toPx()),
-                SMALL_SIZE * textScale * density, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER,
-            )
+            touch(full, "Nothing here yet. Open library", WidgetAction.Open("library:SONGS"))
+            emptyLibrary(plan.header)
             return
         }
+        touch(full, "Open library", WidgetAction.Open("library:SONGS"))
         val pairs = tiles.zip(plan.tiles)
         when (config.library) {
             WidgetLibraryLook.LIST -> pairs.forEach { (tile, frame) -> row(tile, frame) }
-            WidgetLibraryLook.STACK -> stack(pairs, plan.captions)
+            WidgetLibraryLook.STACK -> stack(pairs, plan.captions, plan.header)
             WidgetLibraryLook.FLOW -> coverFlow(pairs, plan.captions)
-            WidgetLibraryLook.ARC -> pairs.asReversed().forEach { (tile, frame) ->
-                val far = pairs.indexOfFirst { it.first === tile }
-                artTile(tile, frame, if (far == 0) 1f else 0.94f - 0.10f * ((far + 1) / 2))
+            WidgetLibraryLook.ARC -> {
+                pairs.asReversed().forEach { (tile, frame) ->
+                    val far = pairs.indexOfFirst { it.first === tile }
+                    artTile(tile, frame, if (far == 0) 1f else 0.94f - 0.10f * ((far + 1) / 2))
+                }
+                plan.centerCaption?.let { centerCaption(pairs.first().first, it) }
             }
             WidgetLibraryLook.COVERS, WidgetLibraryLook.GRID -> pairs.forEach { (tile, frame) ->
                 artTile(tile, frame, 1f)
@@ -334,71 +404,178 @@ private class FacePainter(
         }
     }
 
+    private fun DrawScope.emptyLibrary(header: Frame?) {
+        val top = header?.let { it.bottom + 4f } ?: padY
+        val body = Frame(padX, top, wide - padX, high - padY)
+        if (high < 80f) {
+            if (wide < 150f) {
+                val side = min(24f, min(body.width, body.height) - 2f).coerceAtLeast(14f)
+                icon(WidgetButton.LIBRARY.icon(state), px(body).center, side.dp.toPx(), look.softInk)
+                box(WidgetBoxKind.ART, "empty_icon", Frame.sized(body.centerX - side / 2f, body.centerY - side / 2f, side, side))
+            } else {
+                val side = min(22f, body.height - 4f).coerceAtLeast(14f)
+                val gap = 8f
+                val fontSize = 12.5f * min(textScale, 1.05f) * density
+                val textW = min(pen.width("Nothing here yet", fontSize, WidgetPen.PLAIN) / density, body.width - side - gap)
+                val totalW = side + gap + textW
+                val startX = body.centerX - totalW / 2f
+                val iconFrame = Frame.sized(startX, body.centerY - side / 2f, side, side)
+                icon(WidgetButton.LIBRARY.icon(state), px(iconFrame).center, side.dp.toPx(), look.softInk)
+                box(WidgetBoxKind.ART, "empty_icon", iconFrame)
+                val textFrame = Frame(iconFrame.right + gap, body.centerY - 10f, min(body.right, iconFrame.right + gap + textW + 2f), body.centerY + 10f)
+                pen.line(this, "Nothing here yet", px(textFrame), fontSize, look.softInk, WidgetPen.PLAIN, WidgetAlign.START)
+                box(WidgetBoxKind.TEXT, "empty_text", textFrame)
+            }
+            return
+        }
+        val showAction = body.height >= 78f
+        val lineH = SMALL_LINE_DP * min(textScale, 1.1f)
+        val iconSide = min(28f, (body.height - lineH - (if (showAction) lineH + 4f else 0f) - 8f)).coerceAtLeast(0f)
+        val iconPart = if (iconSide >= 16f) iconSide + 6f else 0f
+        val actionPart = if (showAction) lineH + 4f else 0f
+        var y = body.centerY - (iconPart + lineH + actionPart) / 2f
+        if (iconSide >= 16f) {
+            val iconFrame = Frame.sized(body.centerX - iconSide / 2f, y, iconSide, iconSide)
+            icon(WidgetButton.LIBRARY.icon(state), px(iconFrame).center, iconSide.dp.toPx(), look.softInk)
+            box(WidgetBoxKind.ART, "empty_icon", iconFrame)
+            y += iconSide + 6f
+        }
+        val titleFrame = Frame(body.left, y, body.right, y + lineH)
+        pen.line(
+            this, "Nothing here yet", px(titleFrame),
+            SMALL_SIZE * min(textScale, 1.1f) * density, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER,
+        )
+        box(WidgetBoxKind.TEXT, "empty_text", titleFrame)
+        if (showAction) {
+            val actionFrame = Frame(body.left, titleFrame.bottom + 4f, body.right, min(body.bottom, titleFrame.bottom + 4f + lineH))
+            pen.line(
+                this, "Open library", px(actionFrame),
+                11.5f * min(textScale, 1.1f) * density, look.accent, WidgetPen.STRONG, WidgetAlign.CENTER,
+            )
+            box(WidgetBoxKind.TEXT, "empty_action", actionFrame)
+        }
+    }
+
     private fun DrawScope.artTile(tile: ShelfTile, frame: Frame, alpha: Float) {
-        val box = px(frame)
+        val boxRect = px(frame)
         val inner = if (config.artScale < 1f) {
-            val by = box.width * (1f - config.artScale) / 2f
-            Rect(box.left + by, box.top + by, box.right - by, box.bottom - by)
-        } else box
+            val by = boxRect.width * (1f - config.artScale) / 2f
+            Rect(boxRect.left + by, boxRect.top + by, boxRect.right - by, boxRect.bottom - by)
+        } else boxRect
         framedCover(config, tile.art, inner, blankFor(tile), alpha)
+        box(WidgetBoxKind.ART, tile.key, frame)
         touchTile(tile, frame)
     }
 
     private fun DrawScope.caption(text: String, over: Frame) {
-        val high = SMALL_LINE_DP * textScale
+        val capH = SMALL_LINE_DP * textScale
+        val top = over.bottom + 2f
+        val bottom = min(high - padY, top + capH)
+        if (bottom - top < 8f) return
+        val frame = Frame(over.left, top, over.right, bottom)
         pen.line(
-            this, text, px(Frame(over.left, over.bottom + 2f, over.right, over.bottom + 2f + high)),
-            12f * textScale * density, look.ink, WidgetPen.PLAIN,
+            this, text, px(frame),
+            11f * textScale * density, look.ink, WidgetPen.PLAIN,
             if (config.align == WidgetAlign.START && config.artShape != WidgetArtShape.CIRCLE) WidgetAlign.START else WidgetAlign.CENTER,
         )
+        box(WidgetBoxKind.TEXT, "cap:$text", frame)
+    }
+
+    private fun DrawScope.centerCaption(tile: ShelfTile, area: Frame) {
+        val showTitle = config.showTitle
+        val showSub = config.showArtist && tile.subtitle.isNotBlank()
+        if (!showTitle && !showSub) return
+        val titleH = if (showTitle) TITLE_LINE_DP * textScale else 0f
+        val subH = if (showSub) SMALL_LINE_DP * textScale else 0f
+        val fitScale = if (titleH + subH > area.height && titleH + subH > 0f) area.height / (titleH + subH) else 1f
+        var y = area.centerY - (titleH + subH) * fitScale / 2f
+        if (showTitle) {
+            val frame = Frame(area.left, y, area.right, y + titleH * fitScale)
+            pen.line(this, tile.title, px(frame), 13.5f * textScale * fitScale * density, look.ink, WidgetPen.STRONG, WidgetAlign.CENTER)
+            box(WidgetBoxKind.TEXT, "arc_title", frame)
+            y += titleH * fitScale
+        }
+        if (showSub) {
+            val frame = Frame(area.left, y, area.right, y + subH * fitScale)
+            pen.line(this, tile.subtitle, px(frame), 11.5f * textScale * fitScale * density, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER)
+            box(WidgetBoxKind.TEXT, "arc_sub", frame)
+        }
     }
 
     private fun DrawScope.row(tile: ShelfTile, frame: Frame) {
-        val side = min(frame.height - 8f, 56f) * config.artScale.coerceAtMost(1f)
+        val maxCover = if (wide < 180f) 42f else 56f
+        val side = min(frame.height - (if (high < 64f) 4f else 8f), maxCover) * config.artScale.coerceAtMost(1f)
         val art = Frame.sized(frame.left, frame.centerY - side / 2f, side, side)
         framedCover(config, tile.art, px(art), blankFor(tile))
-        val left = art.right + 10f
-        val title = TITLE_LINE_DP * textScale
-        val small = SMALL_LINE_DP * textScale
-        val two = config.showArtist && tile.subtitle.isNotBlank() && title + small <= frame.height
-        val top = frame.centerY - (title + if (two) small else 0f) / 2f
-        pen.line(this, tile.title, px(Frame(left, top, frame.right, top + title)), 14f * textScale * density, look.ink)
-        if (two) {
-            pen.line(
-                this, tile.subtitle, px(Frame(left, top + title, frame.right, top + title + small)),
-                12f * textScale * density, look.softInk, WidgetPen.PLAIN,
-            )
+        box(WidgetBoxKind.ART, tile.key, art)
+        val left = art.right + (if (wide < 140f) 8f else 10f)
+        if (frame.right - left >= 20f && (config.showTitle || config.showArtist)) {
+            val showTitle = config.showTitle
+            val compactRow = high < 64f
+            val titleH = if (showTitle) (if (compactRow) 16f else TITLE_LINE_DP) * min(textScale, if (compactRow) 1.05f else textScale) else 0f
+            val smallH = SMALL_LINE_DP * textScale
+            val showSub = !compactRow && config.showArtist && tile.subtitle.isNotBlank() && titleH + smallH <= frame.height
+            var y = frame.centerY - (titleH + if (showSub) smallH else 0f) / 2f
+            if (showTitle) {
+                val f = Frame(left, y, frame.right, y + titleH)
+                pen.line(this, tile.title, px(f), (if (compactRow) 12.5f else 13.5f) * min(textScale, if (compactRow) 1.05f else textScale) * density, look.ink)
+                box(WidgetBoxKind.TEXT, "row_t:${tile.key}", f)
+                y += titleH
+            }
+            if (showSub) {
+                val f = Frame(left, y, frame.right, y + smallH)
+                pen.line(this, tile.subtitle, px(f), 11.5f * textScale * density, look.softInk, WidgetPen.PLAIN)
+                box(WidgetBoxKind.TEXT, "row_s:${tile.key}", f)
+            }
         }
         touch(frame, spoken(tile), tileAction(tile))
     }
 
-    private fun DrawScope.stack(pairs: List<Pair<ShelfTile, Frame>>, captions: Boolean) {
-        val turns = listOf(0f, 5f, 10f)
+    private fun DrawScope.stack(pairs: List<Pair<ShelfTile, Frame>>, captions: Boolean, header: Frame?) {
+        val turns = listOf(0f, 3.5f, 7f)
         pairs.withIndex().toList().asReversed().forEach { (i, pair) ->
-            val box = px(pair.second)
-            rotate(turns[i % turns.size], Offset(box.center.x, box.bottom)) {
-                framedCover(config, pair.first.art, box, blankFor(pair.first), 1f - i * 0.14f)
+            val rect = px(pair.second)
+            rotate(turns[i % turns.size], Offset(rect.center.x, rect.bottom)) {
+                framedCover(config, pair.first.art, rect, blankFor(pair.first), 1f - i * 0.14f)
             }
         }
-        val (tile, frame) = pairs.first()
-        touch(frame, spoken(tile), tileAction(tile))
+        val first = pairs.first().second
+        val last = pairs.last().second
+        val fanSwing = last.width * 0.13f
+        val union = Frame(first.left, first.top, min(wide - padX, last.right + fanSwing), last.bottom)
+        box(WidgetBoxKind.ART, "stack_art", union)
+        touch(first, spoken(pairs.first().first), tileAction(pairs.first().first))
         if (!captions) return
-        val left = pairs.last().second.right + 14f
+        val left = last.right + fanSwing + 10f
+        if (wide - padX - left < 36f) return
+        val areaTop = header?.let { it.bottom + 4f } ?: padY
+        val areaBottom = high - padY
+        val areaH = (areaBottom - areaTop).coerceAtLeast(0f)
         val names = pairs.map { it.first }
-        val rowHeight = max(WIDGET_TOUCH_DP, 40f * textScale)
-        val rows = min(names.size, ((high - 2 * min(pad, 8f)) / rowHeight).toInt().coerceAtLeast(1))
-        val top = high / 2f - rows * rowHeight / 2f
+        val rowHeight = max(36f, 40f * textScale)
+        val rows = min(names.size, (areaH / rowHeight).toInt().coerceAtLeast(1))
+        val effectiveRowH = min(rowHeight, areaH / rows)
+        val top = areaTop + (areaH - rows * effectiveRowH) / 2f
         names.take(rows).forEachIndexed { i, item ->
-            val at = Frame.sized(left, top + i * rowHeight, wide - pad - left, rowHeight)
-            val middle = at.centerY
+            val at = Frame.sized(left, top + i * effectiveRowH, wide - padX - left, effectiveRowH)
+            val showSub = config.showArtist && item.subtitle.isNotBlank() && effectiveRowH >= 30f * textScale
+            val titleH = min(18f * textScale, if (showSub) effectiveRowH * 0.56f else effectiveRowH)
+            val subH = if (showSub) min(15f * textScale, effectiveRowH - titleH) else 0f
+            val blockTop = at.centerY - (titleH + subH) / 2f
+            val tf = Frame(at.left, blockTop, at.right, blockTop + titleH)
             pen.line(
-                this, item.title, px(Frame(at.left, middle - 18f * textScale, at.right, middle + 1f)),
-                (if (i == 0) 14.5f else 13f) * textScale * density, if (i == 0) look.ink else look.softInk,
+                this, item.title, px(tf),
+                (if (i == 0) 14f else 12.5f) * textScale * density, if (i == 0) look.ink else look.softInk,
             )
-            pen.line(
-                this, item.subtitle, px(Frame(at.left, middle + 1f, at.right, middle + 16f * textScale)),
-                11.5f * textScale * density, look.softInk, WidgetPen.PLAIN,
-            )
+            box(WidgetBoxKind.TEXT, "stack_t:$i", tf)
+            if (showSub) {
+                val sf = Frame(at.left, tf.bottom, at.right, tf.bottom + subH)
+                pen.line(
+                    this, item.subtitle, px(sf),
+                    11.5f * textScale * density, look.softInk, WidgetPen.PLAIN,
+                )
+                box(WidgetBoxKind.TEXT, "stack_s:$i", sf)
+            }
             touch(at, spoken(item), tileAction(item))
         }
     }
@@ -413,17 +590,25 @@ private class FacePainter(
                 val left = i % 2 == 1
                 leaningCover(tile.art, px(frame), blankFor(tile), nearLeft = left, depth = 0.10f, alpha = 1f - 0.10f * ((i - 1) / 2))
             }
+            box(WidgetBoxKind.ART, tile.key, frame)
             touchTile(tile, frame)
         }
         if (!captions) return
         val (tile, frame) = pairs.first()
-        val title = 18f * textScale
-        val top = frame.bottom + 3f
-        val across = Frame(pad, top, wide - pad, top + title)
+        val areaTop = frame.bottom + 4f
+        val areaBottom = high - padY
+        if (areaBottom - areaTop < 12f) return
+        val showSub = config.showArtist && tile.subtitle.isNotBlank() && areaBottom - areaTop >= 28f * textScale
+        val titleH = min(19f * textScale, if (showSub) (areaBottom - areaTop) * 0.56f else areaBottom - areaTop)
+        val across = Frame(padX, areaTop, wide - padX, areaTop + titleH)
         pen.line(this, tile.title, px(across), 13.5f * textScale * density, look.ink, WidgetPen.STRONG, WidgetAlign.CENTER)
-        val under = Frame(pad, top + title, wide - pad, min(high, top + title + 14f * textScale))
-        if (under.height > 11f) {
-            pen.line(this, tile.subtitle, px(under), 11.5f * textScale * density, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER)
+        box(WidgetBoxKind.TEXT, "flow_title", across)
+        if (showSub) {
+            val under = Frame(padX, across.bottom, wide - padX, min(areaBottom, across.bottom + 15f * textScale))
+            if (under.height > 10f) {
+                pen.line(this, tile.subtitle, px(under), 11.5f * textScale * density, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER)
+                box(WidgetBoxKind.TEXT, "flow_sub", under)
+            }
         }
     }
 
@@ -452,13 +637,17 @@ private class FacePainter(
             lines.isNotEmpty() && high >= 130f -> (TITLE_LINE_DP + SMALL_LINE_DP) * textScale
             else -> TITLE_LINE_DP * textScale
         }
-        if (textHeight > 0f) {
-            words(px(Frame(pad, pad, wide - pad, pad + textHeight)), true, if (textHeight > TITLE_LINE_DP * textScale) lines.take(1) else emptyList())
-        }
-        val top = if (textHeight > 0f) pad + textHeight else 0f
-        planControls(wide, high - top, pad, config.actions()).forEach { spot ->
+        val textBottom = if (textHeight > 0f) {
+            val tf = Frame(padX, padY, wide - padX, padY + textHeight)
+            words(px(tf), true, if (textHeight > TITLE_LINE_DP * textScale) lines.take(1) else emptyList())
+            box(WidgetBoxKind.TEXT, "controls_title", tf)
+            tf.bottom + 4f
+        } else 0f
+        val areaH = high - textBottom
+        planControls(wide, areaH, pad, config.actions()).forEach { spot ->
             val f = spot.frame
-            button(ButtonSpot(spot.button, f.copy(top = f.top + top, bottom = f.bottom + top)))
+            val topOff = textBottom
+            button(ButtonSpot(spot.button, f.copy(top = f.top + topOff, bottom = f.bottom + topOff), spot.visualDp))
         }
     }
 
@@ -467,6 +656,7 @@ private class FacePainter(
         val volume = content.volume
         val shown = if (volume.muted) 0f else volume.percent / 100f
         val text = if (volume.muted || volume.percent == 0) "Muted" else "${volume.percent}%"
+        // grip = 1f makes drawSlimSeekbar draw flush to `at` with zero horizontal inset.
         fun DrawScope.bar(at: Rect) = scene(at, at.width / density) {
             drawSlimSeekbar(SeekbarStyle.DAZZLE, shown, shown, look.accent, look.accent, 1f)
         }
@@ -474,35 +664,71 @@ private class FacePainter(
         val up = WidgetButton.VOLUME_UP
         val mute = WidgetButton.MUTE
         if (high < 104f) {
-            val padX = min(pad, 10f)
-            val row = Frame(padX, high / 2f - 24f, wide - padX, high / 2f + 24f)
-            val withMute = row.width >= 230f
-            button(ButtonSpot(down, row.copy(right = row.left + 48f)))
-            button(ButtonSpot(up, row.copy(left = row.right - 48f)))
-            if (withMute) button(ButtonSpot(mute, Frame(row.right - 96f, row.top, row.right - 48f, row.bottom)))
-            val middle = Frame(row.left + 54f, row.top, row.right - if (withMute) 102f else 54f, row.bottom)
-            if (middle.width >= 40f) {
+            val inner = Frame(padX, padY, wide - padX, high - padY)
+            if (wide < 96f) {
+                val cellW = min(inner.width, 48f)
+                val cellH = min(inner.height, 44f)
+                val visual = min(min(cellW, cellH) - 6f, 34f)
+                button(ButtonSpot(mute, Frame.sized(inner.centerX - cellW / 2f, inner.centerY - cellH / 2f, cellW, cellH), visual))
+                return
+            }
+            if (wide < 190f) {
+                val gap = 4f
+                val cellW = ((inner.width - gap) / 2f).coerceAtLeast(1f)
+                val cellH = min(inner.height, 44f)
+                val visual = min(min(cellW, cellH) - 6f, 34f)
+                val top = inner.centerY - cellH / 2f
+                button(ButtonSpot(down, Frame.sized(inner.left, top, cellW, cellH), visual))
+                button(ButtonSpot(up, Frame.sized(inner.left + cellW + gap, top, cellW, cellH), visual))
+                return
+            }
+            val rowTop = inner.centerY - 22f
+            val rowBot = inner.centerY + 22f
+            val btnW = 44f
+            val withMute = inner.width >= 216f
+            val visual = 36f
+            button(ButtonSpot(down, Frame(inner.left, rowTop, inner.left + btnW, rowBot), visual))
+            button(ButtonSpot(up, Frame(inner.right - btnW, rowTop, inner.right, rowBot), visual))
+            if (withMute) {
+                button(ButtonSpot(mute, Frame(inner.right - btnW * 2f - 4f, rowTop, inner.right - btnW - 4f, rowBot), visual))
+            }
+            val midLeft = inner.left + btnW + 8f
+            val midRight = inner.right - (if (withMute) btnW * 2f + 12f else btnW + 8f)
+            if (midRight - midLeft >= 40f) {
+                val labelFrame = Frame(midLeft, rowTop, midRight, inner.centerY + 1f)
                 pen.line(
-                    this, text, px(middle.copy(bottom = middle.centerY + 2f)),
-                    14f * textScale * density, look.ink, WidgetPen.STRONG, WidgetAlign.CENTER, shrink = true,
+                    this, text, px(labelFrame),
+                    13.5f * min(textScale, 1.05f) * density, look.ink, WidgetPen.STRONG, WidgetAlign.CENTER, shrink = true,
                 )
-                bar(px(middle.copy(top = middle.centerY)))
+                box(WidgetBoxKind.TEXT, "vol_pct", labelFrame)
+                val barFrame = Frame(midLeft, inner.centerY + 3f, midRight, rowBot)
+                bar(px(barFrame))
+                box(WidgetBoxKind.PROGRESS, "vol_bar", barFrame)
             }
             return
         }
-        val rowTop = high - pad - 48f
-        val inner = Frame(pad, pad, wide - pad, rowTop - 4f)
-        val barHeight = 22f
-        val figure = min(inner.height - barHeight, 64f)
-        val top = inner.centerY - (figure + barHeight) / 2f
+        val rowTop = high - padY - 48f
+        val inner = Frame(padX, padY, wide - padX, rowTop - 8f)
+        val barHeight = 16f
+        val figure = min((inner.height - barHeight - 4f).coerceAtLeast(18f), 64f)
+        val top = inner.centerY - (figure + 4f + barHeight) / 2f
+        val pctFrame = Frame(inner.left, top, inner.right, top + figure)
         pen.line(
-            this, text, px(Frame(inner.left, top, inner.right, top + figure)), figure * 0.66f * density,
+            this, text, px(pctFrame), figure * 0.68f * density,
             look.ink, WidgetPen.BOLD, WidgetAlign.CENTER, shrink = true,
         )
-        bar(px(Frame(inner.left, top + figure, inner.right, top + figure + barHeight)))
-        val cell = min((wide - 2 * pad) / 3f, 72f)
-        val left = wide / 2f - cell * 1.5f
-        listOf(down, mute, up).forEachIndexed { i, item -> button(ButtonSpot(item, Frame.sized(left + i * cell, rowTop, cell, 48f))) }
+        box(WidgetBoxKind.TEXT, "vol_pct", pctFrame)
+        val barFrame = Frame(inner.left, pctFrame.bottom + 4f, inner.right, pctFrame.bottom + 4f + barHeight)
+        bar(px(barFrame))
+        box(WidgetBoxKind.PROGRESS, "vol_bar", barFrame)
+        val cell = min((wide - 2 * padX) / 3f, 72f)
+        val shownButtons = if (cell < WIDGET_TOUCH_DP) listOf(down, up) else listOf(down, mute, up)
+        val btnCell = min((wide - 2 * padX) / shownButtons.size, 72f)
+        val left = wide / 2f - btnCell * shownButtons.size / 2f
+        val visual = min(btnCell - 6f, 42f)
+        shownButtons.forEachIndexed { i, item ->
+            button(ButtonSpot(item, Frame.sized(left + i * btnCell, rowTop, btnCell, 48f), visual))
+        }
     }
 
     // ---- Listening ----
@@ -514,8 +740,17 @@ private class FacePainter(
     private fun DrawScope.statGauge() {
         val stats = content.stats
         touch(full, spokenStats(stats), WidgetAction.Open("recap"))
-        val padY = if (high < 104f) min(pad, 8f) else pad
-        val inner = Frame(pad, padY, wide - pad, high - padY)
+        val inner = Frame(padX, padY, wide - padX, high - padY)
+        // Tiny sizes show the number only so nothing overlaps the dial or sibling labels.
+        if ((wide < 150f && high < 72f) || wide < 96f) {
+            val numberSize = min(inner.height * 0.62f, 20f * min(textScale, 1.15f)) * density
+            pen.line(
+                this, formatWrappedDuration(stats.todayMs), px(inner),
+                numberSize, look.ink, WidgetPen.BOLD, WidgetAlign.CENTER, shrink = true,
+            )
+            box(WidgetBoxKind.TEXT, "stats_tiny", inner)
+            return
+        }
         val upright = inner.height > inner.width * 1.2f
         val alone = !upright && inner.width < inner.height * 1.5f
         val side = when {
@@ -529,9 +764,11 @@ private class FacePainter(
             else -> Frame.sized(inner.left, inner.centerY - side / 2f, side, side)
         }
         dial(px(ring), stats)
+        box(WidgetBoxKind.ART, "stats_dial", ring)
         if (alone) return
         val rest = if (upright) Frame(inner.left, ring.bottom + 10f, inner.right, inner.bottom)
         else Frame(ring.right + 14f, inner.top, inner.right, inner.bottom)
+        if (rest.width < 84f || rest.height < 18f) return
         val facts = buildList {
             add("Week" to formatWrappedDuration(stats.weekMs))
             add("Streak" to days(stats.streak))
@@ -539,50 +776,63 @@ private class FacePainter(
             if (stats.topSong.isNotBlank()) add("Song" to stats.topSong)
         }
         val chart = if (rest.height >= 96f) min(rest.height * 0.36f, 64f) else 0f
-        if (chart > 0f) weekBars(px(rest.copy(bottom = rest.top + chart)), stats)
+        if (chart > 0f) {
+            val cf = rest.copy(bottom = rest.top + chart)
+            weekBars(px(cf), stats)
+            box(WidgetBoxKind.ART, "stats_bars", cf)
+        }
         val listTop = rest.top + if (chart > 0f) chart + 8f else 0f
-        val row = 22f * textScale
+        val row = min(22f * textScale, rest.bottom - listTop).coerceAtLeast(16f)
         val shown = facts.take(((rest.bottom - listTop) / row).toInt().coerceIn(1, 4))
         val start = listTop + (rest.bottom - listTop - shown.size * row) / 2f
+        val gapDp = 6f
         shown.forEachIndexed { i, (name, value) ->
-            val at = px(Frame.sized(rest.left, start + i * row, rest.width, row))
-            val size = 12.5f * textScale * density
-            val label = min(pen.width(name, size, WidgetPen.PLAIN) + 8.dp.toPx(), at.width * 0.45f)
-            pen.line(this, name, at.copy(right = at.left + label), size, look.softInk, WidgetPen.PLAIN)
-            pen.line(this, value, at.copy(left = at.left + label), size, look.ink, WidgetPen.STRONG, WidgetAlign.END)
+            val rowF = Frame.sized(rest.left, start + i * row, rest.width, row)
+            val sizePx = 12f * min(textScale, 1.15f) * density
+            val labelW = min(pen.width(name, sizePx, WidgetPen.PLAIN) / density + 2f, (rowF.width - gapDp) * 0.42f)
+            val nameF = rowF.copy(right = rowF.left + labelW)
+            val valF = rowF.copy(left = nameF.right + gapDp)
+            pen.line(this, name, px(nameF), sizePx, look.softInk, WidgetPen.PLAIN)
+            pen.line(this, value, px(valF), sizePx, look.ink, WidgetPen.STRONG, WidgetAlign.END)
+            box(WidgetBoxKind.TEXT, "stat_k:$i", nameF)
+            box(WidgetBoxKind.TEXT, "stat_v:$i", valF)
         }
     }
 
     /** Today against the best day of the last seven. */
     private fun DrawScope.dial(at: Rect, stats: WidgetStatsState) {
         val thick = at.width * 0.085f
-        val box = Rect(at.left + thick, at.top + thick, at.right - thick, at.bottom - thick)
+        val boxRect = Rect(at.left + thick, at.top + thick, at.right - thick, at.bottom - thick)
         val stroke = Stroke(thick, cap = StrokeCap.Round)
-        drawArc(look.faintInk, 140f, 260f, false, box.topLeft, box.size, style = stroke)
+        drawArc(look.faintInk, 140f, 260f, false, boxRect.topLeft, boxRect.size, style = stroke)
         if (stats.todayShare > 0f) {
             drawArc(
-                Brush.linearGradient(listOf(look.third, look.accent), box.bottomLeft, box.topRight),
-                140f, 260f * stats.todayShare, false, box.topLeft, box.size, style = stroke,
+                Brush.linearGradient(listOf(look.third, look.accent), boxRect.bottomLeft, boxRect.topRight),
+                140f, 260f * stats.todayShare, false, boxRect.topLeft, boxRect.size, style = stroke,
             )
         }
-        val text = Rect(box.left + thick, box.top, box.right - thick, box.bottom)
+        val inner = Rect(boxRect.left + thick * 0.8f, boxRect.top + thick * 0.5f, boxRect.right - thick * 0.8f, boxRect.bottom)
+        val showToday = at.height >= 76.dp.toPx()
+        val showPlays = at.height >= 120.dp.toPx()
+        val numberH = if (showToday) inner.height * 0.34f else inner.height * 0.56f
+        val todayH = if (showToday) max(inner.height * 0.16f, 12.dp.toPx()) else 0f
+        val numberTop = if (showToday) at.center.y - (numberH + todayH) * 0.54f else at.center.y - numberH / 2f
+        val numberRect = Rect(inner.left, numberTop, inner.right, numberTop + numberH)
         pen.line(
             this, formatWrappedDuration(stats.todayMs),
-            Rect(text.left, at.center.y - at.height * 0.17f, text.right, at.center.y + at.height * 0.09f),
-            at.height * 0.20f, look.ink, WidgetPen.BOLD, WidgetAlign.CENTER, shrink = true,
+            numberRect,
+            numberH * 0.72f, look.ink, WidgetPen.BOLD, WidgetAlign.CENTER, shrink = true,
         )
-        val small = max(at.height * 0.095f, 11.dp.toPx())
-        pen.line(
-            this, "Today",
-            Rect(text.left, at.center.y + at.height * 0.08f, text.right, at.center.y + at.height * 0.22f),
-            small, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER,
-        )
-        if (at.height >= 110.dp.toPx()) {
-            pen.line(
-                this, plays(stats.todayPlays),
-                Rect(text.left, at.bottom - at.height * 0.20f, text.right, at.bottom - at.height * 0.04f),
-                small, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER,
-            )
+        if (showToday) {
+            val todayRect = Rect(inner.left, numberRect.bottom + 1.dp.toPx(), inner.right, numberRect.bottom + 1.dp.toPx() + todayH)
+            val small = min(todayH * 0.74f, max(at.height * 0.09f, 10.5.dp.toPx()))
+            pen.line(this, "Today", todayRect, small, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER, shrink = true)
+            if (showPlays) {
+                val playsTop = max(todayRect.bottom + 2.dp.toPx(), at.bottom - at.height * 0.19f)
+                val playsBottom = (at.bottom - 2.dp.toPx()).coerceAtLeast(playsTop + 1f)
+                val playsRect = Rect(inner.left, playsTop, inner.right, playsBottom)
+                pen.line(this, plays(stats.todayPlays), playsRect, small, look.softInk, WidgetPen.PLAIN, WidgetAlign.CENTER, shrink = true)
+            }
         }
     }
 
@@ -605,6 +855,23 @@ private class FacePainter(
     private fun DrawScope.statTiles() {
         val stats = content.stats
         touch(full, spokenStats(stats), WidgetAction.Open("recap"))
+        val inner = Frame(padX, padY, wide - padX, high - padY)
+        val tileRadius = max(6f, config.cornerDp - max(padX, padY))
+        // Tiny sizes show a single clean number-only tile.
+        if ((wide < 150f && high < 72f) || wide < 96f) {
+            val at = px(inner)
+            val shape = cornered(at, min(tileRadius.dp.toPx(), at.height / 3f))
+            drawPath(shape, look.accent.copy(alpha = 0.24f))
+            drawPath(shape, look.ink.copy(alpha = 0.10f), style = Stroke(0.75.dp.toPx()))
+            val textF = inner.inset(min(6f, inner.width * 0.10f))
+            val fontSize = min(textF.height * 0.62f, 20f * min(textScale, 1.15f)) * density
+            pen.line(
+                this, formatWrappedDuration(stats.todayMs), px(textF),
+                fontSize, look.ink, WidgetPen.BOLD, WidgetAlign.CENTER, shrink = true,
+            )
+            box(WidgetBoxKind.TEXT, "tile_tiny", textF)
+            return
+        }
         val facts = buildList {
             add("Today" to formatWrappedDuration(stats.todayMs))
             add("Week" to formatWrappedDuration(stats.weekMs))
@@ -613,8 +880,6 @@ private class FacePainter(
             if (stats.topArtist.isNotBlank()) add("Top artist" to stats.topArtist)
             if (stats.topSong.isNotBlank()) add("Top song" to stats.topSong)
         }
-        val padY = if (high < 104f) min(pad, 8f) else pad
-        val inner = Frame(pad, padY, wide - pad, high - padY)
         val gap = 8f
         val columns = when {
             high < 104f -> (inner.width / 84f).toInt().coerceIn(1, 4)
@@ -627,23 +892,30 @@ private class FacePainter(
         shown.chunked(columns).forEachIndexed { r, group ->
             val across = (inner.width - gap * (group.size - 1)) / group.size
             group.forEachIndexed { c, (name, value) ->
-                val at = px(Frame.sized(inner.left + c * (across + gap), inner.top + r * (tall + gap), across, tall))
+                val tileF = Frame.sized(inner.left + c * (across + gap), inner.top + r * (tall + gap), across, tall)
+                val at = px(tileF)
                 val first = r == 0 && c == 0
-                val shape = cornered(at, min(14.dp.toPx(), at.height / 3f))
+                val shape = cornered(at, min(tileRadius.dp.toPx(), at.height / 3f))
                 drawPath(shape, if (first) look.accent.copy(alpha = 0.24f) else look.ink.copy(alpha = 0.08f))
                 drawPath(shape, look.ink.copy(alpha = 0.10f), style = Stroke(0.75.dp.toPx()))
-                val side = min(10.dp.toPx(), at.width * 0.08f)
-                val small = SMALL_LINE_DP * textScale * density
-                val big = min(at.height - small - 8.dp.toPx(), 30f * textScale * density)
-                val top = at.center.y - (small + big) / 2f
+                val sideDp = min(10f, tileF.width * 0.08f)
+                val padV = min(6f, tileF.height * 0.10f)
+                val smallH = min(SMALL_LINE_DP * textScale, (tileF.height - padV * 2f) * 0.38f)
+                val innerGap = 2f
+                val bigH = (tileF.height - padV * 2f - smallH - innerGap).coerceAtLeast(10f)
+                val top = tileF.centerY - (smallH + innerGap + bigH) / 2f
+                val labelF = Frame(tileF.left + sideDp, top, tileF.right - sideDp, top + smallH)
+                val valueF = Frame(tileF.left + sideDp, labelF.bottom + innerGap, tileF.right - sideDp, labelF.bottom + innerGap + bigH)
                 pen.line(
-                    this, name, Rect(at.left + side, top, at.right - side, top + small),
-                    11.5f * textScale * density, look.softInk, WidgetPen.PLAIN,
+                    this, name, px(labelF),
+                    min(11.5f * textScale, smallH * 0.78f) * density, look.softInk, WidgetPen.PLAIN, shrink = true,
                 )
                 pen.line(
-                    this, value, Rect(at.left + side, top + small, at.right - side, top + small + big),
-                    big * 0.72f, look.ink, WidgetPen.BOLD, shrink = true,
+                    this, value, px(valueF),
+                    min(bigH * 0.72f, 24f * textScale) * density, look.ink, WidgetPen.BOLD, shrink = true,
                 )
+                box(WidgetBoxKind.TEXT, "tile_k:$r:$c", labelF)
+                box(WidgetBoxKind.TEXT, "tile_v:$r:$c", valueF)
             }
         }
     }
