@@ -14,6 +14,10 @@ class AnalysisPcmTest {
         assertEquals(1024, analysisLeadFrames(1024, 0, 44_100, false))
         assertEquals(480, analysisLeadFrames(0, -10_000, 48_000, false))
         assertEquals(0, analysisLeadFrames(312, -6_500, 48_000, true))
+        // HE-AAC: container rate 24 kHz, SBR output rate 48 kHz.
+        assertEquals(2048, analysisLeadFrames(1024, 0, 48_000, false, inputRate = 24_000))
+        assertEquals(2048, analysisLeadFrames(1024, -42_667, 48_000, false, inputRate = 24_000))
+        assertEquals(1024, analysisLeadFrames(1024, -21_333, 48_000, false, inputRate = 24_000))
     }
 
     @Test fun irregularPacketsNeverMoveTheClockAndMonoIsDuplicated() {

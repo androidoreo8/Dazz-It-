@@ -15,10 +15,21 @@ import java.nio.ByteOrder
 // supply the same key. Negative preroll PTS and this tag describe overlapping
 // leading frames, so don't add them. Opus handles pre-skip via csd-1/OpusHead.
 // https://developer.android.com/reference/android/media/MediaCodec#CSD
-internal fun analysisLeadFrames(delay: Int, firstUs: Long, rate: Int, opus: Boolean): Int {
+internal fun analysisLeadFrames(
+    delay: Int,
+    firstUs: Long,
+    rate: Int,
+    opus: Boolean,
+    inputRate: Int = rate,
+): Int {
     if (opus) return 0
-    val preroll = (-firstUs.coerceIn(-2_000_000L, 0L) * rate + 500_000L) / 1_000_000L
-    return maxOf(delay, preroll.toInt())
+    val preroll = ((-firstUs.coerceIn(-2_000_000L, 0L) * rate + 500_000L) / 1_000_000L).toInt()
+    val effectiveDelay = if (inputRate in 8_000..192_000 && inputRate != rate) {
+        val scaled = ((delay.toLong() * rate + inputRate / 2) / inputRate).toInt()
+        // HE-AAC muxers may report delay at either core or SBR output rate; let negative preroll disambiguate.
+        if (preroll > 0 && kotlin.math.abs(preroll - delay) < kotlin.math.abs(preroll - scaled)) delay else scaled
+    } else delay
+    return maxOf(effectiveDelay, preroll)
 }
 
 private fun softwareDecoder(mime: String): MediaCodec? {
@@ -72,7 +83,10 @@ internal fun decodeAnalysisAudio(
         if (startUs > 0) extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
         if (!canContinue() || extractor.drmInitData != null) return false
         val opus = mime == MediaFormat.MIMETYPE_AUDIO_OPUS
-        val delay = if (format.containsKey("encoder-delay")) {
+        val inputRate = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+            format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        } else 0
+        val delay = if (startUs == 0L && format.containsKey("encoder-delay")) {
             val frames = format.getInteger("encoder-delay")
             // Own this trim exactly once. Preserve decoder-specific Opus data.
             format.setInteger("encoder-delay", 0)
@@ -130,7 +144,7 @@ internal fun decodeAnalysisAudio(
                     val stride = fmt.width * fmt.channels
                     if (info.size % stride != 0) return false
                     if (skip < 0) {
-                        skip = if (startUs > 0) 0 else analysisLeadFrames(delay, info.presentationTimeUs, fmt.rate, opus)
+                        skip = if (startUs > 0) 0 else analysisLeadFrames(delay, info.presentationTimeUs, fmt.rate, opus, inputRate)
                     }
                     val drop = minOf(skip, info.size / stride)
                     skip -= drop

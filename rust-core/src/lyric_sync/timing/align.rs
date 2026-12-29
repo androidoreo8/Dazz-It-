@@ -116,7 +116,13 @@ struct Node {
 
 // Banded shortest path in singing time. Removing gaps from this clock
 // prevents the duration prior from assigning lines to intros and solos.
-fn path(a: &Analysis, sung: &[usize], parts: &[Part], words: bool, alive: &dyn Fn() -> bool) -> Option<Vec<usize>> {
+fn path(
+    a: &Analysis,
+    sung: &[usize],
+    parts: &[Part],
+    words: bool,
+    alive: &dyn Fn() -> bool,
+) -> Option<Vec<usize>> {
     let min = if words { 2 } else { 6 };
     if parts.is_empty() || sung.len() < parts.len() * min {
         return None;
@@ -127,7 +133,9 @@ fn path(a: &Analysis, sung: &[usize], parts: &[Part], words: bool, alive: &dyn F
     let mut rows: Vec<Vec<Node>> = Vec::new();
     let mut target = 0.;
     for (i, p) in parts.iter().enumerate() {
-        if !words && i.is_multiple_of(8) && !alive() {return None;}
+        if !words && i.is_multiple_of(8) && !alive() {
+            return None;
+        }
         let center = target as usize;
         let lo = center.saturating_sub(band).max(min * i);
         let hi = (center + band).min(sung.len() - min * (parts.len() - i));
@@ -220,7 +228,11 @@ fn path(a: &Analysis, sung: &[usize], parts: &[Part], words: bool, alive: &dyn F
     Some(answer)
 }
 
-pub(super) fn plain(a: &Analysis, lines: &[TimingSourceLine], alive: &dyn Fn() -> bool) -> Option<Vec<LineEstimate>> {
+pub(super) fn plain(
+    a: &Analysis,
+    lines: &[TimingSourceLine],
+    alive: &dyn Fn() -> bool,
+) -> Option<Vec<LineEstimate>> {
     let parts = parts(lines);
     let speed = parts.iter().map(|p| p.weight).sum::<usize>() as f32 * 25. / a.sung.len() as f32;
     if !(0.55..=12.).contains(&speed) || !a.gaps.iter().any(|g| g.len() >= 12) {

@@ -220,7 +220,7 @@ fn unsupported_pacing_keeps_the_original_estimate() {
 #[test]
 fn streamed_stereo_s16_keeps_packet_timing_and_rejects_partial_frames() {
     let mut scan = Scanner::new();
-    assert!(!scan.push_stereo_bytes(&[1,2,3]));
+    assert!(!scan.push_stereo_bytes(&[1, 2, 3]));
     assert!(!scan.push_stereo_bytes(&[0; 8196]));
     let mut bytes = Vec::new();
     for t in 0..100 {
@@ -228,12 +228,68 @@ fn streamed_stereo_s16_keeps_packet_timing_and_rejects_partial_frames() {
             let p = std::f32::consts::TAU * i as f32 / 40.;
             let sample = if (25..55).contains(&t) {
                 (16000. * p.sin() + 7000. * (2. * p).sin()) as i16
-            } else {0};
+            } else {
+                0
+            };
             bytes.extend(sample.to_le_bytes());
             bytes.extend(sample.to_le_bytes());
         }
     }
-    for chunk in bytes.chunks(4096) {assert!(scan.push_stereo_bytes(chunk));}
+    for chunk in bytes.chunks(4096) {
+        assert!(scan.push_stereo_bytes(chunk));
+    }
     let analysis = scan.finish().unwrap();
-    assert_eq!(analysis.gaps,[0..25,55..100]);
+    assert_eq!(analysis.gaps, [0..25, 55..100]);
+}
+
+#[test]
+fn scanner_rejects_non_finite_and_rebases_rate_changes() {
+    let mut scan = Scanner::new();
+    assert!(!scan.push(8000, 1, &[f32::NAN]));
+    assert!(!scan.push(8000, 1, &[f32::INFINITY]));
+    assert!(!scan.push(8000, 1, &[f32::MAX]));
+
+    let mut mixed = Scanner::new();
+    let voice_48k: Vec<_> = (0..48000)
+        .map(|i| {
+            let p = std::f32::consts::TAU * i as f32 / 240.;
+            0.5 * p.sin() + 0.22 * (2. * p).sin()
+        })
+        .collect();
+    assert!(mixed.push(48000, 1, &voice_48k));
+    // Every pair of (3 @ 48 kHz, 3 @ 24 kHz) integrates to 1.5 output samples
+    // when fractional phase is rebased (2.0 without rebasing).
+    for _ in 0..16000 {
+        assert!(mixed.push(48000, 1, &[0.; 3]));
+        assert!(mixed.push(24000, 1, &[0.; 3]));
+    }
+    let analysis = mixed.finish().unwrap();
+    assert_eq!(analysis.gaps, [25..100]);
+}
+
+#[test]
+fn trailing_line_past_audio_end_keeps_end_at_or_after_start() {
+    let a = song(250, &[(25, 16, 8)], false).unwrap();
+    let s = TimingSource {
+        online: false,
+        lines: vec![line("after end", Some(12_000))],
+    };
+    let result = estimate(&a, &s).unwrap();
+    assert_eq!(result.lines[0].start_ms, 12_000);
+    assert_eq!(result.lines[0].end_ms, 12_000);
+}
+
+#[test]
+fn sources_valid_rejects_oversized_and_out_of_range_inputs() {
+    assert!(!sources_valid(&[]));
+    let too_long = TimingSource {
+        online: false,
+        lines: vec![line(&"a".repeat(2049), Some(0))],
+    };
+    assert!(!sources_valid(&[too_long]));
+    let bad_ts = TimingSource {
+        online: false,
+        lines: vec![line("hi", Some(3_600_001))],
+    };
+    assert!(!sources_valid(&[bad_ts]));
 }

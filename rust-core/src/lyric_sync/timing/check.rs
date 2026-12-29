@@ -14,7 +14,11 @@ pub(super) fn check(a: &Analysis, lines: &[TimingSourceLine]) -> Fit {
     check_while(a, lines, &|| true)
 }
 
-pub(super) fn check_while(a: &Analysis, lines: &[TimingSourceLine], alive: &dyn Fn() -> bool) -> Fit {
+pub(super) fn check_while(
+    a: &Analysis,
+    lines: &[TimingSourceLine],
+    alive: &dyn Fn() -> bool,
+) -> Fit {
     let mut anchors: Vec<_> = lines
         .iter()
         .filter(|l| l.text.chars().any(char::is_alphanumeric))
@@ -65,8 +69,13 @@ pub(super) fn check_while(a: &Analysis, lines: &[TimingSourceLine], alive: &dyn 
             0.72 * s + 0.28 * score(&words, shift, ppm)
         }
     };
-    let offsets = || (-5000..=5000).step_by(MS as usize).enumerate()
-        .take_while(|(i,_)| !i.is_multiple_of(16) || alive()).map(|(_,d)| d);
+    let offsets = || {
+        (-5000..=5000)
+            .step_by(MS as usize)
+            .enumerate()
+            .take_while(|(i, _)| !i.is_multiple_of(16) || alive())
+            .map(|(_, d)| d)
+    };
     let peaks = |times: &[i64]| {
         offsets()
             .map(|d| (d, score(times, d, 0)))

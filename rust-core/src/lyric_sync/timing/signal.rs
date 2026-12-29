@@ -26,6 +26,7 @@ pub(crate) struct Scanner {
     mid: [Complex32; N],
     side: [Complex32; N],
     previous: [f32; 120],
+    rate: usize,
     phase: usize,
     count: usize,
     sum: [f32; 2],
@@ -48,6 +49,7 @@ impl Scanner {
             mid: [Complex32::default(); N],
             side: [Complex32::default(); N],
             previous: [0.; 120],
+            rate: 0,
             phase: 0,
             count: 0,
             sum: [0.; 2],
@@ -66,7 +68,9 @@ impl Scanner {
             for (dst, src) in block.iter_mut().zip(bytes.as_chunks::<2>().0) {
                 *dst = i16::from_le_bytes(*src) as f32 / 32768.;
             }
-            if !self.push(8000, 2, block) {return false;}
+            if !self.push(8000, 2, block) {
+                return false;
+            }
         }
         true
     }
@@ -76,7 +80,16 @@ impl Scanner {
         if !(1..=2).contains(&channels) || !(8000..=192000).contains(&rate) {
             return false;
         }
+        if self.rate != rate {
+            if self.rate > 0 {
+                self.phase = (self.phase as u64 * rate as u64 / self.rate as u64) as usize;
+            }
+            self.rate = rate;
+        }
         for sample in pcm.chunks_exact(channels) {
+            if sample.iter().any(|v| !v.is_finite() || v.abs() > 16.0) {
+                return false;
+            }
             self.sum[0] += sample[0];
             self.sum[1] += sample[channels - 1];
             self.count += 1;
@@ -269,7 +282,9 @@ fn repeats(frames: &mut [Frame], alive: &dyn Fn() -> bool) -> Option<()> {
             .sum::<f32>()
     };
     for i in 0..blocks.len().saturating_sub(3) {
-        if i.is_multiple_of(8) && !alive() {return None;}
+        if i.is_multiple_of(8) && !alive() {
+            return None;
+        }
         if (1..4).all(|k| dot(i, i + k) > 0.985) {
             continue;
         }

@@ -598,7 +598,7 @@ object AutomixBpmAnalyzer {
         val chroma = DoubleArray(12)
         val pitchFreqs = DoubleArray(12) { pc -> 130.8128 * 2.0.pow(pc / 12.0) } // C3..B3
 
-        decodeAnalysisAudio(context, uri, startUs = startMs * 1000L, canContinue = canContinue) { pcm, frames, sr, ch ->
+        val ok = decodeAnalysisAudio(context, uri, startUs = startMs * 1000L, canContinue = canContinue) { pcm, frames, sr, ch ->
             val hopFrames = sr / 100
             for (f in 0 until frames) {
                 val s = pcm[f * ch]
@@ -627,7 +627,7 @@ object AutomixBpmAnalyzer {
             }
             hopIdx < maxHops
         }
-        if (!canContinue()) return null
+        if (!canContinue() || (!ok && hopIdx < maxHops)) return null
         if (hopIdx < 300) return null
 
         val rms = sqrt((totalSq / totalSamples.coerceAtLeast(1)).coerceAtLeast(1e-8))

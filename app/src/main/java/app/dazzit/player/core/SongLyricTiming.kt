@@ -97,12 +97,12 @@ internal object SongLyricTiming {
         context: Context, uri: Uri, track: LibraryTrack, inputs: List<TimingSource>, budget: TimingBudget,
     ): SongTiming? {
         if (!budget.canContinue()) return null
+        if (track.codec.isDsd()) return null
         if (track.videoId == null && track.codec.isLossless()) {
             return context.contentResolver.openFileDescriptor(uri, "r")?.use { fd ->
                 analyzeLyricTiming(fd.detachFd(), inputs, budget)
             }
         }
-        if (track.codec.isDsd()) return null
         val scan = LyricPcmScan(inputs)
         try {
             val blocks = LyricPcmBlocks(scan::pushPcm)
@@ -162,7 +162,13 @@ internal object SongLyricTiming {
                 ))) return@withLock null
             val candidates = listOf(original) + original.alternatives.take(2)
             if (candidates.any { it.lines.size !in 1..512 || it.lines.sumOf { l -> l.text.length } > 32_768 ||
-                    it.lines.sumOf { l -> l.words.size } > 4096 }) return@withLock null
+                    it.lines.sumOf { l -> l.words.size } > 4096 ||
+                    it.lines.any { l ->
+                        l.text.toByteArray(Charsets.UTF_8).size > 2048 || l.words.size > 128 ||
+                            (l.timeMs != null && l.timeMs !in 0..3_600_000L) ||
+                            (l.endMs != null && l.endMs !in 0..3_600_000L) ||
+                            l.words.any { w -> w.timeMs !in 0..3_600_000L }
+                    } }) return@withLock null
             val revision = if (uri.scheme == "file") uri.path?.let { File(it).lastModified() } else {
                 runCatching {
                     context.contentResolver.query(uri, arrayOf("date_modified", "_size"), null, null, null)?.use {
