@@ -91,6 +91,8 @@ internal fun isMatchingFolderArtFileName(name: String): Boolean =
  */
 object ArtworkLoader {
 
+    private val requests = SingleFlight<Pair<Uri, Int>, DecodedArtwork?>()
+    private val preparations = SingleFlight<Uri, Unit>()
     private val decodeDispatcher = Dispatchers.IO.limitedParallelism(
         when (Runtime.getRuntime().availableProcessors()) { in 0..5 -> 2; in 6..7 -> 3; else -> 4 },
     )
@@ -121,8 +123,9 @@ object ArtworkLoader {
     }
 
     private fun fileArtwork(file: File, limit: Int): DecodedArtwork? {
-        if (!file.isFile || file.length() == 0L) return null
-        val key = ThumbKey(file.path, file.lastModified(), file.length(), limit)
+        val bytes = file.length()
+        if (bytes == 0L || !file.isFile) return null
+        val key = ThumbKey(file.path, file.lastModified(), bytes, limit)
         thumbnails.get(key)?.takeUnless { it.bitmap.isRecycled }?.let { return it }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
@@ -166,42 +169,43 @@ object ArtworkLoader {
         context: Context,
         uri: Uri,
         maxDimPx: Int = 0,
-    ): DecodedArtwork? = withContext(decodeDispatcher) {
+    ): DecodedArtwork? = requests.load(uri to maxDimPx) {
+        withContext(decodeDispatcher) { decodeArtwork(context, uri, maxDimPx) }
+    }
+
+    private fun decodeArtwork(context: Context, uri: Uri, maxDimPx: Int): DecodedArtwork? {
         if (uri.scheme == "file") {
             val path = uri.path.orEmpty()
-            if (!isPathVolumeAvailable(path)) return@withContext null
+            if (!isPathVolumeAvailable(path)) return null
             val cover = File(path)
-            if (cover.parentFile == File(context.cacheDir, "peer_art")) return@withContext fileArtwork(cover, maxDimPx)
+            if (cover.parentFile == File(context.cacheDir, "peer_art")) return fileArtwork(cover, maxDimPx)
         }
         val startNs = System.nanoTime()
         if (uri.scheme == "file" && uri.lastPathSegment == "audio" && uri.path?.startsWith(context.cacheDir.path + "/songs/") == true) {
-            val cover = resolveSongCacheCoverFile(context.cacheDir, uri.path) ?: return@withContext null
-            return@withContext fileArtwork(cover, maxDimPx)
+            val cover = resolveSongCacheCoverFile(context.cacheDir, uri.path) ?: return null
+            return fileArtwork(cover, maxDimPx)
         }
 
         // 1. User-approved / repaired artwork override takes priority over older thumbnails
         val overrideFile = MetadataAndArtResolver.artworkOverrideFile(context, uri)
-        if (overrideFile.exists() && overrideFile.length() > 0L) {
-            fileArtwork(overrideFile, maxDimPx)?.let { return@withContext it }
-        }
+        fileArtwork(overrideFile, maxDimPx)?.let { return it }
 
-        val diskFile = diskCacheFile(context, uri, maxDimPx)
-        if (diskFile.exists() && diskFile.length() > 0L) {
-            fileArtwork(diskFile, maxDimPx)?.let { return@withContext it }
-        }
+        val prefix = uriHashPrefix(uri)
+        val diskFile = diskCacheFile(context, prefix, maxDimPx)
+        fileArtwork(diskFile, maxDimPx)?.let { return it }
 
         // A larger copy made earlier is far quicker to shrink than the song file is to open.
         if (maxDimPx > 0) for (size in SPATIAL_SIZES) {
             if (size <= maxDimPx) continue
-            val larger = diskCacheFile(context, uri, size)
-            if (larger.length() > 0L) fileArtwork(larger, maxDimPx)?.let { return@withContext it }
+            val larger = File(diskFile.parentFile, "${prefix}_$size.jpg")
+            fileArtwork(larger, maxDimPx)?.let { return it }
         }
 
         val autoOnlineFile = MetadataAndArtResolver.artworkAutoCacheFile(context, uri)
         val decoded = decodeFirstValid(context, uri, maxDimPx)
-            ?: return@withContext fileArtwork(autoOnlineFile, maxDimPx)
+            ?: return fileArtwork(autoOnlineFile, maxDimPx)
         val accent = sampleBitmapAccent(decoded)
-        if (maxDimPx == 0 || maxDimPx > SMALL) saveSmallCopy(context, uri, decoded)
+        if (maxDimPx == 0 || maxDimPx > SMALL) saveSmallCopy(context, prefix, decoded)
 
         runCatching {
             val temp = File.createTempFile("cover-", ".tmp", diskFile.parentFile)
@@ -217,24 +221,26 @@ object ArtworkLoader {
 
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000f
         PerformanceTelemetry.recordOperation("Artwork Decode (${maxDimPx}px)", elapsedMs)
-        DecodedArtwork(decoded, accent)
+        return DecodedArtwork(decoded, accent)
     }
 
     /** Makes the small disk copy used while covers fly past. Returns at once when one already exists. */
-    suspend fun prepareThumbnail(context: Context, uri: Uri) {
-        val rawUri = uri.toString()
-        if (withoutArt.isFreshMiss(rawUri)) return
-        if (uri.scheme.equals("file", ignoreCase = true) && !isPathVolumeAvailable(uri.path)) return
-        if (SPATIAL_SIZES.any { it >= SMALL && diskCacheFile(context, uri, it).length() > 0L }) return
-        if (uri.scheme == "file" && uri.path?.startsWith(context.cacheDir.path) == true) return
+    suspend fun prepareThumbnail(context: Context, uri: Uri) = preparations.load(uri) {
         withContext(app.dazzit.player.core.QuietWork) {
+            val rawUri = uri.toString()
+            if (withoutArt.isFreshMiss(rawUri)) return@withContext
+            if (uri.scheme.equals("file", ignoreCase = true) && !isPathVolumeAvailable(uri.path)) return@withContext
+            if (uri.scheme == "file" && uri.path?.startsWith(context.cacheDir.path) == true) return@withContext
+            val prefix = uriHashPrefix(uri)
+            val dir = File(context.cacheDir, "artwork_cache")
+            if (SPATIAL_SIZES.any { it >= SMALL && File(dir, "${prefix}_$it.jpg").length() > 0L }) return@withContext
             val decoded = decodeFirstValid(context, uri, SMALL)
-            if (decoded == null) withoutArt.recordMiss(rawUri) else saveSmallCopy(context, uri, decoded)
+            if (decoded == null) withoutArt.recordMiss(rawUri) else saveSmallCopy(context, prefix, decoded)
         }
     }
 
-    private fun saveSmallCopy(context: Context, uri: Uri, source: Bitmap) {
-        val target = diskCacheFile(context, uri, SMALL)
+    private fun saveSmallCopy(context: Context, prefix: String, source: Bitmap) {
+        val target = diskCacheFile(context, prefix, SMALL)
         if (target.length() > 0L) return
         runCatching {
             val scale = SMALL.toFloat() / maxOf(source.width, source.height)
@@ -580,10 +586,10 @@ object ArtworkLoader {
             }
     }
 
-    private fun diskCacheFile(context: Context, uri: Uri, maxDimPx: Int): File {
+    private fun diskCacheFile(context: Context, prefix: String, maxDimPx: Int): File {
         val dir = File(context.cacheDir, "artwork_cache")
         if (!dir.exists()) dir.mkdirs()
-        return File(dir, "${uriHashPrefix(uri)}_$maxDimPx.jpg")
+        return File(dir, "${prefix}_$maxDimPx.jpg")
     }
 
     fun sampleBitmapAccent(bitmap: Bitmap): Color? {

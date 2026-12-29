@@ -89,14 +89,25 @@ fun RemoteArtworkPreview(
     artworkUrl: String?,
     contentDescription: String,
     modifier: Modifier = Modifier,
+    maxDimPx: Int = 512,
 ) {
-    var img by remember(artworkUrl) { mutableStateOf<ImageBitmap?>(null) }
-    LaunchedEffect(artworkUrl) {
+    var img by remember(artworkUrl, maxDimPx) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(artworkUrl, maxDimPx) {
         if (!artworkUrl.isNullOrBlank()) {
             val bytes = MetadataAndArtResolver.downloadArtworkBytes(artworkUrl)
             if (bytes != null) {
                 img = withContext(Dispatchers.Default) {
-                    runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap() }.getOrNull()
+                    runCatching {
+                        val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                        val longest = maxOf(opts.outWidth, opts.outHeight)
+                        var sample = 1
+                        if (maxDimPx > 0 && longest > 0) {
+                            while (longest / (sample * 2) >= maxDimPx) sample *= 2
+                        }
+                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)?.asImageBitmap()
+                    }.getOrNull()
                 }
             }
         }

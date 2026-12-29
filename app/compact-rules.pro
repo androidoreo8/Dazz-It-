@@ -11,10 +11,9 @@
 # Kuromoji resolves resources relative to the tokenizer and constructs tokens reflectively.
 -keep class com.atilika.kuromoji.** { *; }
 -keep class app.dazzit.player.**$$serializer { *; }
+# This includes the Companion field. Serialization also ships conditional
+# rules for companion serializers, including named companions.
 -keep @kotlinx.serialization.Serializable class app.dazzit.player.** { *; }
--keepclassmembers class app.dazzit.player.** {
-    public static ** Companion;
-}
 -keepclassmembers class app.dazzit.player.**$Companion {
     kotlinx.serialization.KSerializer serializer(...);
 }

@@ -109,7 +109,7 @@ fun IzDazzItSplashOverlay(
             onFinished()
             return@LaunchedEffect
         }
-        // Play bundled studio hyperspeed warp SFX (res/raw/iz_dazz_it_warp.wav, 2000ms).
+        // Play bundled studio hyperspeed warp SFX (res/raw/iz_dazz_it_warp.ogg, 2000ms).
         runCatching {
             val mp = MediaPlayer.create(context, R.raw.iz_dazz_it_warp)
             activePlayer = mp

@@ -1015,9 +1015,6 @@ class MainActivity : ComponentActivity() {
                     applyPreferredRefreshRate(this@MainActivity, uiState.settings.displayRefreshRateTarget)
                 }
 
-                val widditState by vm.widditController.state.collectAsStateWithLifecycle()
-                
-
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 app.dazzit.player.ui.components.ShortcutPlaylistSheetHost(uiState, vm)
@@ -2194,6 +2191,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     if (showOutputHubSheet) {
+                        val widditState by vm.widditController.state.collectAsStateWithLifecycle()
                         OutputCastWidditSheet(
                     offlineActive = uiState.offlineRoom != null,
                     streamBusy = uiState.offlineRoom == null && (uiState.dacItStatus != null ||

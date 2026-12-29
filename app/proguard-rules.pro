@@ -13,17 +13,10 @@
 -keep class * implements com.sun.jna.Callback { *; }
 
 # --- kotlinx.serialization (including Navigation Compose type-safe routes) ---
--keepclassmembers class * {
-    *** Companion;
-}
--keepclasseswithmembers class * {
-    kotlinx.serialization.KSerializer serializer(...);
-}
+# Serialization ships conditional companion rules. Keep the app's serialized
+# models, including their Companion fields, without retaining unrelated classes.
 -keep,includedescriptorclasses class app.dazzit.player.**$$serializer { *; }
 -keep @kotlinx.serialization.Serializable class app.dazzit.player.** { *; }
--keepclassmembers class app.dazzit.player.** {
-    public static ** Companion;
-}
 -keepclassmembers class app.dazzit.player.**$Companion {
     kotlinx.serialization.KSerializer serializer(...);
 }

@@ -8,8 +8,17 @@ edition = "2021"
 license = "PolyForm-Noncommercial-1.0.0"
 
 [profile.release]
+# Keep the decoder, FFT and DSP dependencies optimized for throughput.
 opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "unwind"
 debug = false
+strip = "symbols"
+
+# UniFFI 0.28 reads ELF .symtab from the engine before Android packaging.
+# Let the Android Gradle plugin strip this library after binding generation.
+[profile.release.package.dazzit-core]
 strip = "debuginfo"
 
 # Keep real-time DSD filtering optimized in Android debug builds.

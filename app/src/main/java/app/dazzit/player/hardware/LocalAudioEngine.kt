@@ -8,10 +8,8 @@ import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
-import android.provider.OpenableColumns
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.GaplessPolicy
@@ -222,200 +220,7 @@ class LocalAudioEngine(
         uri: Uri,
         knownDisplayName: String? = null,
         knownMimeType: String? = null,
-    ): LoadedTrackInfo {
-        val fileName = knownDisplayName?.takeIf { it.isNotBlank() } ?: queryFileName(uri)
-        val mime = knownMimeType?.takeIf { it.isNotBlank() } ?: runCatching {
-            context.contentResolver.getType(uri)
-        }.getOrNull()
-
-        var title = fileName?.substringBeforeLast('.')?.takeIf { it.isNotBlank() } ?: "Local Track"
-        var artist = "Unknown Artist"
-        var album = "Local Storage"
-        var albumArtist = ""
-        var genre: String? = null
-        var releaseDate = ""
-        var durationMs = 0L
-        var bitrateKbps = 0
-        var audioDetected = false
-        var codec = LocalCodec.fromMimeOrExtension(mime, fileName)
-        var sampleRate = 44100
-        var channels = 2
-        var bitDepth = 16
-
-        if (codec.isDsd()) {
-            val dsd = runCatching {
-                DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
-            }.getOrNull()
-            if (dsd != null) {
-                return LoadedTrackInfo(
-                    uri = uri,
-                    title = dsd.title?.takeIf { it.isNotBlank() } ?: title,
-                    artist = dsd.artist?.takeIf { it.isNotBlank() } ?: artist,
-                    album = dsd.album?.takeIf { it.isNotBlank() } ?: album,
-                    albumArtist = albumArtist,
-                    codec = dsd.codec,
-                    format = dsd.toAudioFormat(),
-                    durationMs = dsd.durationMs,
-                    bitrateKbps = dsd.bitrateKbps,
-                    audioDetected = true,
-                )
-            }
-        }
-
-        // Fast path: parse binary container headers directly in pure Kotlin (avoids MediaMetadataRetriever/MediaExtractor IPC).
-        val fastHeader = runCatching {
-            AudioHeaderReader.read(
-                context = context,
-                uri = uri,
-                displayNameHint = fileName,
-            )
-        }.getOrNull()
-        if (fastHeader != null && fastHeader.sampleRate > 0 && fastHeader.durationMs > 0L) {
-            return LoadedTrackInfo(
-                uri = uri,
-                title = fastHeader.title?.takeIf { it.isNotBlank() } ?: title,
-                artist = fastHeader.artist?.takeIf { it.isNotBlank() } ?: artist,
-                album = fastHeader.album?.takeIf { it.isNotBlank() } ?: album,
-                albumArtist = fastHeader.albumArtist?.takeIf { it.isNotBlank() } ?: albumArtist,
-                codec = fastHeader.codec,
-                format = AudioFormat(fastHeader.sampleRate, fastHeader.bitDepth, fastHeader.channels),
-                durationMs = fastHeader.durationMs,
-                bitrateKbps = fastHeader.bitrateKbps,
-                audioDetected = true,
-            )
-        }
-
-        val lowerExt = fileName?.substringAfterLast('.', "")?.lowercase().orEmpty()
-        val isLosslessHiResCandidate = codec == LocalCodec.FLAC ||
-            codec == LocalCodec.WAV ||
-            codec == LocalCodec.ALAC ||
-            lowerExt == "aif" ||
-            lowerExt == "aiff" ||
-            lowerExt == "wv"
-
-        // Open underlying ParcelFileDescriptor ONCE and reuse for both MMR and MediaExtractor.
-        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull()
-        if (pfd != null) {
-            pfd.use { descriptor ->
-                val fd = descriptor.fileDescriptor
-                val mmr = MediaMetadataRetriever()
-                try {
-                    mmr.setDataSource(fd)
-                    audioDetected = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
-                    mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
-                    genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
-                    releaseDate = readReleaseDate(mmr)
-                    durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                    bitrateKbps = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0) / 1000
-                } catch (_: Exception) {
-                } finally {
-                    try {
-                        mmr.release()
-                    } catch (_: Exception) {
-                    }
-                }
-
-                // Skip MediaExtractor completely for lossy formats when MMR already succeeded.
-                val needsExtractor = isLosslessHiResCandidate || !audioDetected || durationMs <= 0L
-                if (needsExtractor) {
-                    val extractor = MediaExtractor()
-                    try {
-                        extractor.setDataSource(fd)
-                        for (i in 0 until extractor.trackCount) {
-                            val fmt = extractor.getTrackFormat(i)
-                            val trackMime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
-                            if (trackMime.startsWith("audio/")) {
-                                audioDetected = true
-                                codec = LocalCodec.fromMimeOrExtension(trackMime, fileName)
-                                if (fmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
-                                    sampleRate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                                }
-                                if (fmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
-                                    channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                                }
-                                if (Build.VERSION.SDK_INT >= 30 && fmt.containsKey("bits-per-sample")) {
-                                    bitDepth = fmt.getInteger("bits-per-sample")
-                                } else if (fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
-                                    bitDepth = when (fmt.getInteger(MediaFormat.KEY_PCM_ENCODING)) {
-                                        AndroidFormat.ENCODING_PCM_FLOAT, AndroidFormat.ENCODING_PCM_32BIT -> 32
-                                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 24
-                                        else -> 16
-                                    }
-                                } else if (codec == LocalCodec.FLAC && sampleRate >= 88200) {
-                                    bitDepth = 24
-                                }
-                                if (durationMs <= 0L && fmt.containsKey(MediaFormat.KEY_DURATION)) {
-                                    durationMs = fmt.getLong(MediaFormat.KEY_DURATION) / 1000L
-                                }
-                                break
-                            }
-                        }
-                    } catch (_: Exception) {
-                    } finally {
-                        extractor.release()
-                    }
-                }
-            }
-        } else {
-            // Fallback for virtual document providers that do not expose a raw FileDescriptor
-            val mmr = MediaMetadataRetriever()
-            try {
-                mmr.setDataSource(context, uri)
-                audioDetected = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
-                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }?.let { title = it }
-                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }?.let { artist = it }
-                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }?.let { album = it }
-                mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.takeIf { it.isNotBlank() }?.let { albumArtist = it }
-                genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE)
-                releaseDate = readReleaseDate(mmr)
-                durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-                bitrateKbps = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull() ?: 0) / 1000
-            } catch (_: Exception) {
-            } finally {
-                try {
-                    mmr.release()
-                } catch (_: Exception) {
-                }
-            }
-        }
-
-        val finalInfo = LoadedTrackInfo(
-            genre = genre,
-            releaseDate = releaseDate,
-            uri = uri,
-            title = title,
-            artist = artist,
-            album = album,
-            albumArtist = albumArtist,
-            codec = codec,
-            format = AudioFormat(sampleRate = sampleRate, bitDepth = bitDepth, channels = channels),
-            durationMs = durationMs,
-            bitrateKbps = bitrateKbps,
-            audioDetected = audioDetected,
-        )
-        // Fallback header inspection if extension was hidden behind a SAF document provider URI
-        if (durationMs <= 0L && bitDepth == 16 && sampleRate == 44100) {
-            val probeDsd = runCatching {
-                DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
-            }.getOrNull()
-            if (probeDsd != null) {
-                return finalInfo.copy(
-                    title = probeDsd.title?.takeIf { it.isNotBlank() } ?: title,
-                    artist = probeDsd.artist?.takeIf { it.isNotBlank() } ?: artist,
-                    album = probeDsd.album?.takeIf { it.isNotBlank() } ?: album,
-                    codec = probeDsd.codec,
-                    format = probeDsd.toAudioFormat(),
-                    durationMs = probeDsd.durationMs,
-                    bitrateKbps = probeDsd.bitrateKbps,
-                    audioDetected = true,
-                )
-            }
-        }
-        return finalInfo
-    }
+    ): LoadedTrackInfo = inspectLocalTrack(context, uri, knownDisplayName, knownMimeType)
 
     fun setEqPreset(preset: PeqPreset?) {
         eqPresetRef.set(preset)
@@ -547,122 +352,14 @@ class LocalAudioEngine(
         return managedBufferBytes(rate, channels, width, minimum)
     }
 
-    private class MixProducerState {
-        val deck = AtomicReference<MixDeck?>()
-        val failed = AtomicBoolean()
-        val stop = AtomicBoolean()
-        var inputEos = false
-        var outputEos = false
-        var skipped = 0L
-        @Volatile var finished = false
-
-        fun requestStop(thread: Thread?) {
-            if (thread != null && stop.compareAndSet(false, true)) {
-                java.util.concurrent.locks.LockSupport.unpark(thread)
-            }
-        }
-
-        // Release the decoder while A's last buffers are still playing. Leave room for
-        // tempo stretch, resampler lookahead and a final codec block in the ring.
-        fun prepareHandoff(thread: Thread?, remainingMs: Long, complete: Boolean) {
-            if (stop.get() || (!complete && remainingMs > 120L)) return
-            val incoming = deck.get() ?: return
-            if (complete || incoming.queuedFrames >= incoming.sourceRate * 3 / 10) requestStop(thread)
-        }
-    }
-
-    private data class PreloadedSource(
-        val candidate: GaplessTrackCandidate,
-        val source: android.media.MediaDataSource?,
-        val extractor: MediaExtractor,
-        val codec: MediaCodec,
-        val durationMs: Long,
-        val introMs: Long?,
-        @Volatile var sampleRate: Int,
-        @Volatile var channels: Int,
-        @Volatile var pcmEncoding: Int,
-    ) {
-        fun releaseQuietly(closeSource: Boolean = true) {
-            if (closeSource) runCatching { source?.close() }
-            runCatching {
-                codec.stop()
-                codec.release()
-            }
-            runCatching {
-                extractor.release()
-            }
-        }
-    }
-
     private fun prepareDeck(
         candidate: GaplessTrackCandidate,
         source: android.media.MediaDataSource?,
         introMs: Long?,
-    ): PreloadedSource? {
-        val opened = openDecoderForUri(candidate.uri, source)
-        if (opened == null) {
-            source?.close()
-            return null
-        }
-        val (ext, codec, fmt) = opened
-        return try {
-            val duration = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) / 1000L else 0L
-            val start = candidate.cueStartMs
-            val length = when {
-                candidate.cueEndMs > start -> candidate.cueEndMs - start
-                duration > start -> duration - start
-                else -> candidate.durationMs
-            }
-            val intro = introMs?.coerceIn(0L, (length - 2_000L).coerceAtLeast(0L))
-            val seek = start + (intro ?: 0L)
-            if (seek > 0L) ext.seekTo(seek * 1000L, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            val sr = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            val ch = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-            require(sr >= 8000 && ch in 1..2)
-            val enc = if (fmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) fmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
-                else AndroidFormat.ENCODING_PCM_16BIT
-            PreloadedSource(candidate, source, ext, codec, length, intro, sr, ch, enc)
-        } catch (_: Exception) {
-            runCatching { codec.stop() }
-            runCatching { codec.release() }
-            runCatching { ext.release() }
-            runCatching { source?.close() }
-            null
-        }
-    }
+    ) = prepareDeck(context, candidate, source, introMs)
 
-    private fun openDecoderForUri(targetUri: Uri, source: android.media.MediaDataSource? = null): Triple<MediaExtractor, MediaCodec, MediaFormat>? {
-        val ext = MediaExtractor()
-        var mc: MediaCodec? = null
-        return try {
-            if (source == null) ext.setDataSource(context, targetUri, null) else ext.setDataSource(source)
-            var audioTrackIndex = -1
-            var inputFormat: MediaFormat? = null
-            for (i in 0 until ext.trackCount) {
-                val fmt = ext.getTrackFormat(i)
-                val mime = fmt.getString(MediaFormat.KEY_MIME) ?: continue
-                if (mime.startsWith("audio/")) {
-                    audioTrackIndex = i
-                    inputFormat = fmt
-                    break
-                }
-            }
-            if (audioTrackIndex < 0 || inputFormat == null) {
-                ext.release()
-                return null
-            }
-            ext.selectTrack(audioTrackIndex)
-            val mime = inputFormat.getString(MediaFormat.KEY_MIME)!!
-            mc = MediaCodec.createDecoderByType(mime)
-            mc.configure(inputFormat, null, null, 0)
-            mc.start()
-            Triple(ext, mc, inputFormat)
-        } catch (_: Exception) {
-            runCatching { mc?.stop(); mc?.release() }
-            runCatching { ext.release() }
-            null
-        }
-    }
+    private fun openDecoderForUri(targetUri: Uri, source: android.media.MediaDataSource? = null) =
+        openDecoderForUri(context, targetUri, source)
 
     /**
      * One play call. The playback loop reads these from here on purpose: passed one by one they push it past 256
@@ -2709,23 +2406,4 @@ class LocalAudioEngine(
         return works
     }
 
-    private fun queryFileName(uri: Uri): String? {
-        return try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            }
-        } catch (_: Exception) {
-            uri.lastPathSegment
-        }
-    }
-
-    /** Full tag date when present, else the year. MP4 reports dates as `yyyymmddT…`. */
-    private fun readReleaseDate(mmr: MediaMetadataRetriever): String {
-        val date = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DATE).orEmpty().trim()
-        val compact = Regex("""^(\d{4})(\d{2})(\d{2})""").find(date)?.destructured
-        val parsed = compact?.let { (y, m, d) -> "$y-$m-$d" } ?: date.take(10)
-        // Android fills unknown MP4 dates with the 1904 container epoch.
-        if (app.dazzit.player.core.ReleaseDateSort.parseSortKey(parsed) != null && !parsed.startsWith("1904")) return parsed
-        return mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR).orEmpty().trim()
-    }
 }

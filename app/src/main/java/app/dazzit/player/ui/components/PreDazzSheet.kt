@@ -830,7 +830,8 @@ fun PreDazzSheet(
             withContext(io) {
                 controller.refreshRoutes(context)
                 while (true) {
-                    delay(300L)
+                    val waitMs = if (controller.status.state != "Stopped") 300L else 1_500L
+                    delay(waitMs)
                     controller.refreshRoutes(context)
                 }
             }

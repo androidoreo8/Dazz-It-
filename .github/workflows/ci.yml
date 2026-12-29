@@ -131,6 +131,33 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assemblePlayer --max-workers=2 -Dorg.gradle.jvmargs="-Xmx5g -Dfile.encoding=UTF-8"
 
+      - name: Report Compact APK size and 20 largest entries
+        run: |
+          python3 - <<'PY'
+          import os, re, zipfile
+          from pathlib import Path
+
+          path = Path("app/build/outputs/apk/compact/app-compact.apk")
+          size = path.stat().st_size
+          print(f"{os.environ['DAZZIT_ABI']} APK: {size:,} bytes ({size / 1_000_000:.3f} MB)")
+          with zipfile.ZipFile(path) as apk:
+              entries = apk.infolist()
+          totals = dict.fromkeys(("lib/", "classes*.dex", "res/", "assets/", "other"), 0)
+          for entry in entries:
+              name = entry.filename
+              group = name.partition("/")[0] + "/"
+              if re.fullmatch(r"classes\d*\.dex", name):
+                  group = "classes*.dex"
+              totals[group if group in totals else "other"] += entry.compress_size
+          print("Packed bytes by group (excluding ZIP and signing overhead)")
+          for group, count in totals.items():
+              print(f"{count:12,}  {group}")
+          print(f"{size - sum(totals.values()):12,}  ZIP and signing overhead")
+          print("Largest entries by packed bytes")
+          for entry in sorted(entries, key=lambda e: e.compress_size, reverse=True)[:20]:
+              print(f"{entry.compress_size:12,}  {entry.filename}")
+          PY
+
       - name: Verify APK native libraries
         run: |
           python3 - <<'PY'
@@ -149,6 +176,21 @@ jobs:
                   assert (header[4], int.from_bytes(header[18:20], "little")) == {
                       "arm64-v8a": (2, 183), "armeabi-v7a": (1, 40)
                   }[abi]
+              if abi == "arm64-v8a":
+                  import struct
+                  for lib_path in sorted(libs):
+                      data = apk.read(lib_path)
+                      e_phoff = struct.unpack_from("<Q", data, 32)[0]
+                      e_phentsize, e_phnum = struct.unpack_from("<HH", data, 54)
+                      loads = 0
+                      for i in range(e_phnum):
+                          off = e_phoff + i * e_phentsize
+                          p_type = struct.unpack_from("<I", data, off)[0]
+                          if p_type == 1:
+                              loads += 1
+                              p_align = struct.unpack_from("<Q", data, off + 48)[0]
+                              assert p_align >= 16384 and p_align % 16384 == 0, f"{lib_path} invalid PT_LOAD alignment: {p_align}"
+                      assert loads > 0, lib_path
           PY
 
       # R8 mixes up values in a method that needs more than 256 registers. In playback that broke preloading.

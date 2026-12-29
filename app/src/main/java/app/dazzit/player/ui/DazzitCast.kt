@@ -1,0 +1,141 @@
+package app.dazzit.player.ui
+
+import android.net.Uri
+import app.dazzit.player.core.OutputStatus
+import app.dazzit.player.core.PlaybackState
+import app.dazzit.player.stream.server.ServerLinks
+import app.dazzit.player.stream.server.resolveServer
+import kotlinx.coroutines.flow.update
+
+internal fun DazzitViewModel.applyWidditRoomSync(room: app.dazzit.player.integrations.widdit.WidditRoom) {
+    val targetPos = app.dazzit.player.integrations.widdit.WidditProtocol.computeExpectedPositionMs(
+        basePositionMs = room.positionMs,
+        playbackEpochMs = room.playbackEpochMs,
+        playing = room.playing,
+        durationMs = room.trackDurationMs,
+    )
+    val cur = _uiState.value
+    val trackChanged = room.trackId.isNotBlank() && cur.activeTrack?.id != room.trackId
+    if (trackChanged) {
+        val match = (cur.queue + cur.upNextQueue + cur.savedTracks).firstOrNull {
+            it.id == room.trackId || (it.title.equals(room.trackTitle, ignoreCase = true) && it.artist.equals(room.trackArtist, ignoreCase = true))
+        }
+        if (match != null) {
+            selectTrackAndPlay(match)
+        }
+    }
+    if (app.dazzit.player.integrations.widdit.WidditProtocol.shouldResyncPosition(cur.positionMs, targetPos) && cur.activeTrack != null) {
+        seekTo(targetPos)
+    }
+    if (room.playing != cur.isPlaying && cur.activeTrack != null) {
+        togglePlayPause()
+    }
+}
+
+internal fun DazzitViewModel.castTrack(track: LibraryTrack, history: Boolean, switching: Boolean) {
+    streamJob?.cancel()
+    cancelMechanicalGate()
+    restoredCheckpointPendingStartMs = null
+    resumeSource = null
+    listening.flush()
+    val before = _uiState.value
+    val previous = before.activeTrack
+    if (previous != null && previous.id != track.id) {
+        if (history) recordPlayHistoryTrack(previous)
+        maybeRememberCassetteSimulationPosition(previous, before.positionMs, before.durationMs)
+    }
+    cast.load(track, if (switching) before.positionMs else 0L, true)
+}
+
+internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast.CastController.Host {
+    override val localOnly: Boolean get() = _uiState.value.localOnly
+
+    override fun resolveCastTrack(track: LibraryTrack): LibraryTrack {
+        if (!ServerLinks.isServerTrack(track.id)) return track
+        val ref = ServerLinks.parse(track.id)
+        val server = ref?.let { _uiState.value.settings.resolveServer(it) }
+        val url = if (ref == null || server == null) null else
+            runCatching { server.relayUrl(ref.songId) }.getOrNull()
+        if (url == null || localOnly) throw java.io.IOException("Music server unavailable")
+        return track.copy(uri = Uri.parse(url), coverUrl = "", videoId = null)
+    }
+
+    override fun castBegin(): app.dazzit.player.stream.cast.CastController.Start? {
+        val before = _uiState.value
+        if (dacItRx.get() != null || outgoing.get() != null || before.receiverSnapshot.listening) {
+            setTransientStatus("Disconnect DAC It! first")
+            return null
+        }
+        streamJob?.cancel()
+        renegotiationJob?.cancel()
+        if (corePlayer.currentPlaybackState() is PlaybackState.RenegotiatingHardware) {
+            corePlayer.abortRenegotiation()
+        }
+        cancelMechanicalGate()
+        abandonRecapPreview()
+        cancelStreamDeck()
+        permissionGeneration++
+        awaitingPermission = false
+        pendingNative = null
+        listening.flush()
+        smartDjVoice.stopSpeaking()
+        pcmReceiverOutput.stop()
+        songReader?.close()
+        songReader = null
+        localEngine.stop()
+        corePlayer.clearSource()
+        resumeSource = null
+        restoredCheckpointPendingStartMs = null
+        _uiState.update { it.copy(nativePrompt = false) }
+        return app.dazzit.player.stream.cast.CastController.Start(
+            track = before.activeTrack?.takeUnless { it.id.startsWith("peer:") },
+            positionMs = before.positionMs,
+            playing = before.isPlaying,
+        )
+    }
+
+    override fun localCopy(track: LibraryTrack): LibraryTrack? = localMatch(track)
+
+    override fun castShow(
+        track: LibraryTrack,
+        positionMs: Long,
+        durationMs: Long,
+        playing: Boolean,
+        buffering: Boolean,
+    ) {
+        val playback = when {
+            buffering -> PlaybackState.Buffering
+            playing -> PlaybackState.Playing(positionMs, durationMs)
+            else -> PlaybackState.Paused(positionMs)
+        }
+        val changed = _uiState.value.let { it.isPlaying != playing || it.activeTrack?.id != track.id }
+        corePlayer.updatePlaybackState(playback)
+        _uiState.update { it.copy(
+            activeTrack = track, durationMs = durationMs, positionMs = positionMs,
+            isPlaying = playing, playbackState = playback, isMiniplayerVisible = true,
+            outputStatus = OutputStatus.IDLE, outputFacts = null,
+        ) }
+        persistPlaybackCheckpoint(force = changed)
+        if (changed) discordClient.onPlaybackChanged(track, playing = playing, posMs = positionMs, durMs = durationMs)
+        syncMediaSession(force = changed)
+    }
+
+    override fun castTrackEnded() = onTrackFinished()
+
+    override fun castEnd(track: LibraryTrack?, positionMs: Long, message: String?) {
+        message?.let { setTransientStatus(it) }
+        if (track == null) return syncMediaSession(force = true)
+        // Not loaded locally yet: the next Play starts from here.
+        restoredCheckpointPendingStartMs = positionMs
+        listening.begin(track, positionMs)
+        val paused = PlaybackState.Paused(positionMs)
+        corePlayer.updatePlaybackState(paused)
+        _uiState.update { it.copy(
+            activeTrack = track, positionMs = positionMs, isPlaying = false, playbackState = paused,
+        ) }
+        syncMediaSession(force = true)
+        persistPlaybackCheckpoint(force = true)
+    }
+
+    override fun castMessage(message: String) = setTransientStatus(message)
+}

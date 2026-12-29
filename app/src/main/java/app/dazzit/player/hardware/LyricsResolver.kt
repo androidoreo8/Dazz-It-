@@ -560,17 +560,17 @@ object LyricsResolver {
         // 3. Cached online lyrics (only when not forcing a fresh live refresh)
         var bestOnlinePlain: TrackLyrics? = null
         if (!forceOnlineOnly) {
-            readCachedOnline(context, track)?.let { cached ->
+            readCachedOnline(context, track)?.let { (parsed, _) ->
+                val cached = parsed.copy(online = true)
                 if (cached.isSynced) return@withContext cached
                 bestOnlinePlain = cached
             }
         }
 
         // 4. Live free online lyrics waterfall honoring enabled providers & strict metadata matching
-        val onlineCandidate = fetchBestOnlineLyrics(track, providers)
+        val onlineCandidate = fetchBestOnlineLyrics(context, track, providers)
         if (onlineCandidate != null) {
-            val (parsed, rawText, tier) = onlineCandidate
-            writeCachedOnline(context, track, rawText, parsed.sourceLabel, tier, parsed.matchExplanation)
+            val parsed = onlineCandidate.parsed
             if (parsed.isSynced) return@withContext parsed.copy(online = true)
             if (bestOnlinePlain == null) bestOnlinePlain = parsed.copy(online = true)
         }
@@ -622,7 +622,7 @@ object LyricsResolver {
             return@withContext candidate.parsed.copy(online = true, alternatives = listOf(current.copy(alternatives = emptyList())))
         }
         if (entry != null) runCatching {
-            cacheFile.writeText(RelaxedJson.encodeToString(entry.copy(wordCheckedAtMs = now)))
+            cacheFile.publishLyrics(entry.copy(wordCheckedAtMs = now))
         }
         null
     }
@@ -671,8 +671,7 @@ object LyricsResolver {
             album = albumOverride.trim(),
             needsTagFix = false,
         )
-        val candidate = fetchBestOnlineLyrics(queryTrack, providers) ?: return@withContext null
-        writeCachedOnline(context, track, candidate.rawText, candidate.parsed.sourceLabel, candidate.tier, candidate.parsed.matchExplanation)
+        val candidate = fetchBestOnlineLyrics(context, track, providers, queryTrack) ?: return@withContext null
         candidate.parsed.copy(online = true)
     }
 
@@ -723,36 +722,22 @@ object LyricsResolver {
 
         var bestOnlinePlain: ResolvedLyricsPayload? = null
         if (!forceOnlineOnly) {
-            readCachedOnlineRawAndParsed(context, track)?.let { cached ->
-                if (cached.parsed.isSynced) return@withContext cached
+            readCachedOnline(context, track)?.let { (parsed, raw) ->
+                val cached = ResolvedLyricsPayload(parsed, formatTrackLyricsAsLrc(parsed, raw))
+                if (parsed.isSynced) return@withContext cached
                 bestOnlinePlain = cached
             }
         }
 
-        val onlineCandidate = fetchBestOnlineLyrics(track, providers)
+        val onlineCandidate = fetchBestOnlineLyrics(context, track, providers)
         if (onlineCandidate != null) {
-            val (parsed, rawText, tier) = onlineCandidate
-            writeCachedOnline(context, track, rawText, parsed.sourceLabel, tier, parsed.matchExplanation)
+            val (parsed, rawText) = onlineCandidate
             val formatted = formatTrackLyricsAsLrc(parsed, rawText)
             if (parsed.isSynced) return@withContext ResolvedLyricsPayload(parsed, formatted)
             if (bestOnlinePlain == null) bestOnlinePlain = ResolvedLyricsPayload(parsed, formatted)
         }
 
         bestOnlinePlain
-    }
-
-    private fun readCachedOnlineRawAndParsed(context: Context, track: LibraryTrack): ResolvedLyricsPayload? {
-        val file = cacheFileFor(context, track)
-        if (!file.exists()) return null
-        return try {
-            val cached = RelaxedJson.decodeFromString<CachedLyricsEntry>(file.readText())
-            if (!cached.matchesRecording(track)) return null
-            val parsed = parseLyricsText(cached.rawText, cached.sourceLabel)
-                ?.copy(matchExplanation = cached.matchExplanation) ?: return null
-            ResolvedLyricsPayload(parsed, formatTrackLyricsAsLrc(parsed, cached.rawText))
-        } catch (_: Exception) {
-            null
-        }
     }
 
     fun formatTrackLyricsAsLrc(parsed: TrackLyrics, rawHint: String? = null): String {
@@ -1225,9 +1210,24 @@ object LyricsResolver {
         }
     }
 
-    private fun fetchBestOnlineLyrics(
+    // Display and export share the provider search, keeping their local-first rules separate.
+    private data class Search(val track: LibraryTrack, val providers: LyricsProvidersConfig, val target: LibraryTrack)
+    private val searches = SingleFlight<Search, OnlineFetchCandidate?>()
+
+    private suspend fun fetchBestOnlineLyrics(
+        context: Context,
+        target: LibraryTrack,
+        providers: LyricsProvidersConfig,
+        query: LibraryTrack = target,
+    ): OnlineFetchCandidate? = searches.load(Search(query, providers, target)) {
+        queryProviders(query, providers)?.also { (parsed, raw, tier) ->
+            writeCachedOnline(context, target, raw, parsed.sourceLabel, tier, parsed.matchExplanation)
+        }
+    }
+
+    private fun queryProviders(
         track: LibraryTrack,
-        providers: LyricsProvidersConfig = LyricsProvidersConfig(),
+        providers: LyricsProvidersConfig,
     ): OnlineFetchCandidate? {
         if (track.needsTagFix) return null
         val cleanTitle = cleanTrackMetadata(track.title)
@@ -1794,14 +1794,16 @@ object LyricsResolver {
             versions(cleanTrackMetadata(track.title)) == versions(match.matchedTitle)
     }
 
-    private fun readCachedOnline(context: Context, track: LibraryTrack): TrackLyrics? {
-        return try {
+    private val cacheReads = SingleFlight<LibraryTrack, Pair<TrackLyrics, String>?>()
+
+    private suspend fun readCachedOnline(context: Context, track: LibraryTrack) = cacheReads.load(track) {
+        try {
             val file = cacheFileFor(context, track)
-            if (!file.exists()) return null
+            if (!file.exists()) return@load null
             val entry = RelaxedJson.decodeFromString<CachedLyricsEntry>(file.readText())
-            if (!entry.matchesRecording(track)) return null
-            parseLyricsText(entry.rawText, entry.sourceLabel)
-                ?.copy(matchExplanation = entry.matchExplanation, online = true)
+            if (!entry.matchesRecording(track)) return@load null
+            val parsed = parseLyricsText(entry.rawText, entry.sourceLabel) ?: return@load null
+            parsed.copy(matchExplanation = entry.matchExplanation) to entry.rawText
         } catch (_: Exception) {
             null
         }
@@ -1816,13 +1818,19 @@ object LyricsResolver {
         matchExplanation: LyricsMatchExplanation? = null,
     ) {
         try {
-            val file = cacheFileFor(context, track)
-            file.writeText(
-                RelaxedJson.encodeToString(
-                    CachedLyricsEntry(rawText, sourceLabel, tier, matchExplanation),
-                ),
-            )
+            cacheFileFor(context, track).publishLyrics(CachedLyricsEntry(rawText, sourceLabel, tier, matchExplanation))
         } catch (_: Exception) {
+        }
+    }
+
+    // Readers can race a background export. Publish a complete cache entry in one rename.
+    private fun File.publishLyrics(entry: CachedLyricsEntry) {
+        val temp = File.createTempFile("lyrics-", ".tmp", parentFile)
+        try {
+            temp.writeText(RelaxedJson.encodeToString(entry))
+            temp.renameTo(this)
+        } finally {
+            temp.delete()
         }
     }
 

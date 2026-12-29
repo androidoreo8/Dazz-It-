@@ -37,6 +37,14 @@ android {
     )
     namespace = "app.dazzit.player"
     compileSdk = 36
+    // Match CI so AGP can strip native symbols after UniFFI reads the engine.
+    ndkVersion = "27.2.12479018"
+
+    androidResources {
+        // App strings are English in values/. values-v31 only overrides themes.
+        // Add new app translations here when introducing localized resources.
+        localeFilters += listOf("en")
+    }
 
     defaultConfig {
         applicationId = "app.dazzit.player"
@@ -51,8 +59,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 155
-        versionName = "1.0.17-nightly.5"
+        versionCode = 156
+        versionName = "1.0.17-nightly.6"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -112,11 +120,16 @@ android {
             excludes += "META-INF/LICENSE.md"
             excludes += "META-INF/INDEX.LIST"
             excludes += "META-INF/DEPENDENCIES"
+            excludes += "META-INF/*.version"
+            excludes += "DebugProbesKt.bin"
             excludes += "**/*.proto"
             // Fetched on first need by JapaneseDictionary. Unit tests still read them from the jar.
             excludes += "com/atilika/kuromoji/ipadic/*.bin"
         }
         jniLibs {
+            // Smaller downloads in exchange for an extracted copy at install time.
+            // ARM64 ELF segments still need 16 KiB alignment on 16 KiB devices.
+            useLegacyPackaging = true
             // 18 MB that only optional models use. OnnxRuntimePack downloads them when needed.
             excludes += "**/libonnxruntime.so"
             excludes += "**/libonnxruntime4j_jni.so"
@@ -142,7 +155,6 @@ dependencies {
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("net.crizin:korean-romanizer:2.0.1")
     implementation("io.github.biezhi:TinyPinyin:2.0.3.RELEASE")
-    implementation("com.google.android.gms:play-services-auth:21.3.0")
     // Cast 23 requires compileSdk 37 through MediaRouter.
     implementation("com.google.android.gms:play-services-cast-framework:22.3.1")
     implementation("androidx.mediarouter:mediarouter:1.8.1")

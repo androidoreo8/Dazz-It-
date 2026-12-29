@@ -226,7 +226,7 @@ private fun releaseAudioTrack(track: AudioTrack) {
 
 /**
  * Clean-room procedural SFX player backed by Android [SoundPool].
- * Plays freshly synthesized PCM WAV files in `res/raw/sfx_iz_*.wav`.
+ * Plays freshly synthesized SFX files in `res/raw/sfx_iz_*` (WAV/Ogg Vorbis).
  */
 internal class IzSfxPlayer(context: Context, initialMuted: Boolean) {
     @Volatile

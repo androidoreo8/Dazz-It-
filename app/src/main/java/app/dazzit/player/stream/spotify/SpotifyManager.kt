@@ -80,6 +80,19 @@ internal class SpotifyManager(
         playlists = loadCachedPlaylists()
     }
 
+    /** Loads persisted session & cached playlists off the main thread when the unofficial toggle is ON. */
+    suspend fun hydrateIfEnabledAsync() {
+        if (!isEnabled() || hydratedFromDisk) return
+        val gen = generation
+        val (loadedSession, loadedPlaylists) = withContext(Dispatchers.IO) {
+            store.loadSession() to loadCachedPlaylists()
+        }
+        if (!isEnabled() || generation != gen || hydratedFromDisk) return
+        hydratedFromDisk = true
+        session = loadedSession
+        playlists = loadedPlaylists
+    }
+
     /** Stops in-flight activity and clears in-memory state when toggled OFF. */
     fun onDisabled() {
         generation++
