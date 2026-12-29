@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.core.FileNaming
 import app.dazzit.player.core.TagField
 import app.dazzit.player.ui.TagEditorSession
@@ -97,10 +98,12 @@ private fun TagEditorSheet(state: TagEditorState, session: TagEditorSession, onl
     }
     val editable = !state.loading && !state.saving && state.recoveryPath == null
     HigSheet(onDismissRequest = session::close) {
+        val tagScroll = rememberScrollState()
         Column(
             Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .dapScroll(tagScroll)
+                .verticalScroll(tagScroll)
                 .imePadding()
                 .navigationBarsPadding()
                 .padding(bottom = HigSpacing.x3)

@@ -1,5 +1,10 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import app.dazzit.player.dap.dapFocusBoundary
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.dap.usingDapKeys
 import app.dazzit.player.ui.hig.cardVeil
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -468,6 +473,13 @@ fun SpotlightContextMenuHost(
     }
     val showOverlay = activeTarget != null && (visibleState || progress > 0.01f)
     val blurDp = (22f * progress.coerceIn(0f, 1f)).dp
+    val keysActive = usingDapKeys()
+    val firstActionFocus = remember { FocusRequester() }
+    LaunchedEffect(target, showOverlay, keysActive) {
+        if (target != null && showOverlay && keysActive) {
+            runCatching { firstActionFocus.requestFocus() }
+        }
+    }
 
     var hostHeightPx by remember { mutableIntStateOf(0) }
     var hostWidthPx by remember { mutableIntStateOf(0) }
@@ -681,12 +693,15 @@ fun SpotlightContextMenuHost(
                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
                             RoundedCornerShape(18.dp),
                         )
+                        .dapFocusBoundary()
                         .testTag("spotlight_actions_card"),
                 ) {
+                    val menuScroll = rememberScrollState()
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState()),
+                            .dapScroll(menuScroll)
+                            .verticalScroll(menuScroll),
                     ) {
                         activeTarget.actions.forEachIndexed { idx, action ->
                             val tint = if (action.isDestructive) {
@@ -698,6 +713,7 @@ fun SpotlightContextMenuHost(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp)
+                                    .then(if (idx == 0) Modifier.focusRequester(firstActionFocus) else Modifier)
                                     .clickable {
                                         onDismiss()
                                         action.onClick()

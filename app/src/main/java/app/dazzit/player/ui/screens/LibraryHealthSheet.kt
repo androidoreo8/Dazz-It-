@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.ExperimentalMaterial3Api
+import app.dazzit.player.dap.dapScroll
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -79,8 +81,10 @@ private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthS
     val colors = rememberHigColors()
     val editTags = LocalPlayerExtraActions.current.onEditTags
     val side = Modifier.padding(horizontal = HigSpacing.x2)
+    val listState = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxWidth().navigationBarsPadding().testTag("library_health_sheet"),
+        Modifier.fillMaxWidth().dapScroll(listState).navigationBarsPadding().testTag("library_health_sheet"),
+        state = listState,
         contentPadding = PaddingValues(vertical = HigSpacing.x2),
     ) {
         item(key = "top") {

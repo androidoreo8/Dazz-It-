@@ -158,6 +158,8 @@ import app.dazzit.player.ui.components.formatDurationMs
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import app.dazzit.player.dap.dapCollection
+import app.dazzit.player.dap.dapTarget
+import app.dazzit.player.dap.usingDapKeys
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
 import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
 import app.dazzit.player.ui.components.searchReveal
@@ -400,13 +402,50 @@ fun LibraryScreen(
         selectedCategory == LibraryCategory.SAVED ||
         selectedCategory == LibraryCategory.LIKED
 
+    val wheelNavActive = usingDapKeys()
+    var pendingAutoPlayTrackId by remember { mutableStateOf<String?>(null) }
+    var pendingAutoPlayNonce by remember { mutableIntStateOf(0) }
+    val latestActiveTrackId by rememberUpdatedState(uiState.activeTrack?.id)
+    val latestOnSelectTrack by rememberUpdatedState(onSelectTrack)
+    LaunchedEffect(
+        pendingAutoPlayNonce,
+        autoPlayOnSelect,
+        isSingleTrackCategory,
+        wheelNavActive,
+        activeDrillDownId,
+        selectedCategory,
+    ) {
+        val trackId = pendingAutoPlayTrackId ?: return@LaunchedEffect
+        if (!wheelNavActive || !autoPlayOnSelect || !isSingleTrackCategory || activeDrillDownId != null) {
+            pendingAutoPlayTrackId = null
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(app.dazzit.player.dap.AUTO_PLAY_REST_MS)
+        val target = latestItems.firstOrNull { it.primaryTrack.id == trackId }?.primaryTrack
+        pendingAutoPlayTrackId = null
+        if (target != null && app.dazzit.player.dap.shouldTriggerAutoPlay(
+                settledTrackId = target.id,
+                activeTrackId = latestActiveTrackId,
+                autoPlayEnabled = autoPlayOnSelect,
+                isSingleTrackCategory = isSingleTrackCategory,
+            )
+        ) {
+            latestOnSelectTrack(target)
+        }
+    }
+
     val handleSelectionChanged: (Int) -> Unit = { newIdx ->
         if (items.isNotEmpty()) {
             val wrapped = ((newIdx % items.size) + items.size) % items.size
             if (wrapped != activeIndex) {
                 activeIndex = wrapped
                 if (autoPlayOnSelect && isSingleTrackCategory) {
-                    onSelectTrack(items[wrapped].primaryTrack)
+                    if (wheelNavActive) {
+                        pendingAutoPlayTrackId = items[wrapped].primaryTrack.id
+                        pendingAutoPlayNonce++
+                    } else {
+                        onSelectTrack(items[wrapped].primaryTrack)
+                    }
                 }
             }
         }
@@ -969,6 +1008,8 @@ fun LibraryScreen(
                                     mutableFloatStateOf(safeIdx.toFloat())
                                 }
                                 val wheel = app.dazzit.player.dap.usingDapKeys()
+                                val itemLetters = remember(catItems) { catItems.map { it.letter } }
+                                val latestCatItems by rememberUpdatedState(catItems)
                                 Row(
                                     modifier = Modifier.fillMaxSize(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -984,7 +1025,13 @@ fun LibraryScreen(
                                                     handleSelectionChanged(idx)
                                                     if (currentTheme == LibraryTheme.WALL_3D) wallJumpNonce++
                                                 },
-                                                onOpen = { handleItemActivated(catItems[it]) },
+                                                onOpen = { latestCatItems.getOrNull(it)?.let(handleItemActivated) },
+                                                onMenu = { latestCatItems.getOrNull(it)?.let(openSpotlightForItem) },
+                                                onFastStep = if (app.dazzit.player.dap.shouldUseLetterJumpBurst(catItems.size)) {
+                                                    { cur, dir -> app.dazzit.player.dap.nextLetterJumpIndex(itemLetters, cur, dir) }
+                                                } else {
+                                                    null
+                                                },
                                             ),
                                     ) {
                                         val prewarmDim = when (currentTheme) {
@@ -1067,7 +1114,7 @@ fun LibraryScreen(
                                             LibraryTheme.WALL_3D -> Wall3DLibraryStage(
                                                 scrollMode = scrollMode,
                                                 config = uiState.settings.wall3DConfig,
-                                                autoPlayOnSelect = autoPlayOnSelect && isSingleTrackCategory,
+                                                autoPlayOnSelect = autoPlayOnSelect && isSingleTrackCategory && !wheel,
                                                 firstTapInstaPlay = firstTapInstaPlay,
                                                 items = catItems,
                                                 onActiveIndexChange = handleSelectionChanged,
@@ -1558,7 +1605,26 @@ fun LibraryScreen(
                                         tint = MaterialTheme.colorScheme.primary,
                                     )
                                 }
-                            } else if (isSingleTrackCategory && items.isNotEmpty()) {
+                                if (wheelNavActive && items.isNotEmpty()) {
+                                    val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
+                                    if (focusedItem != null) {
+                                        IconButton(
+                                            onClick = { openSpotlightForItem(focusedItem) },
+                                            modifier = Modifier
+                                                .size(48.dp)
+                                                .applePressScale(0.92f)
+                                                .clip(CircleShape)
+                                                .testTag("library_active_more_button"),
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.MoreHoriz,
+                                                contentDescription = "Playlist actions",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            } else if (items.isNotEmpty()) {
                                 val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
                                 if (focusedItem != null) {
                                     IconButton(
@@ -1571,7 +1637,7 @@ fun LibraryScreen(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Outlined.MoreHoriz,
-                                            contentDescription = "Track actions",
+                                            contentDescription = if (isSingleTrackCategory) "Track actions" else "Item actions",
                                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
@@ -1603,8 +1669,13 @@ fun LibraryScreen(
         app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showSortOptionsDialog = false },
         ) {
+            val sortScroll = rememberScrollState()
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dapScroll(sortScroll)
+                    .verticalScroll(sortScroll)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Sort Library By", style = MaterialTheme.typography.titleMedium)
@@ -1683,8 +1754,13 @@ fun LibraryScreen(
         app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { playlistPickerTrack = null },
         ) {
+            val pickerScroll = rememberScrollState()
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dapScroll(pickerScroll)
+                    .verticalScroll(pickerScroll)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("Add to Playlist", style = MaterialTheme.typography.titleMedium)
@@ -2150,6 +2226,7 @@ private fun LibraryDrillDownOverlay(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .dapScroll(drillListState)
                         .nestedScroll(collapseState.nestedScrollConnection),
                     contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -2173,6 +2250,12 @@ private fun LibraryDrillDownOverlay(
                                     color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                                     shape = RoundedCornerShape(12.dp),
                                 )
+                                .dapTarget { action ->
+                                    if (action == app.dazzit.player.dap.Action.RADIAL_MENU) {
+                                        onMoreTrack(track)
+                                        true
+                                    } else false
+                                }
                                 .combinedClickable(
                                     onClick = {
                                         if (canRetry && recovery != null) recovery.matchTarget.value = track
@@ -2265,14 +2348,38 @@ private fun LiveScrollRail(
     onToggleSort: () -> Unit,
     onLongPressSort: () -> Unit,
 ) {
-    VerticalAzRail(
-        items = items,
-        activeIndex = activeIndex,
-        scrollPos = scrollPos(),
-        onSelectIndex = onSelectIndex,
-        onToggleSort = onToggleSort,
-        onLongPressSort = onLongPressSort,
-    )
+    val wheel = usingDapKeys()
+    var showLetterPicker by remember { mutableStateOf(false) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (wheel && items.size > 1) {
+            KeyLetterJumpButton(onClick = { showLetterPicker = true })
+        }
+        Box(Modifier.weight(1f)) {
+            VerticalAzRail(
+                items = items,
+                activeIndex = activeIndex,
+                scrollPos = scrollPos(),
+                onSelectIndex = onSelectIndex,
+                onToggleSort = onToggleSort,
+                onLongPressSort = onLongPressSort,
+            )
+        }
+    }
+    if (showLetterPicker) {
+        KeyLetterPickerSheet(
+            items = items,
+            activeIndex = activeIndex,
+            onSelectIndex = { idx ->
+                showLetterPicker = false
+                onSelectIndex(idx)
+            },
+            onOpenSort = {
+                showLetterPicker = false
+                onLongPressSort()
+            },
+            onDismiss = { showLetterPicker = false },
+        )
+    }
 }
 
 /** The same for an opened album, artist or playlist. */
@@ -2283,6 +2390,8 @@ private fun DrillScrollRail(
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
 ) {
+    val wheel = usingDapKeys()
+    var showLetterPicker by remember { mutableStateOf(false) }
     val scrollPos by remember(listState, items.size) {
         derivedStateOf {
             val info = listState.layoutInfo
@@ -2294,13 +2403,119 @@ private fun DrillScrollRail(
             ((firstIdx + itemFraction) / span.toFloat()).coerceIn(0f, 1f) * (items.size - 1)
         }
     }
-    VerticalAzRail(
-        items = items,
-        activeIndex = listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex),
-        scrollPos = scrollPos,
-        onSelectIndex = onSelectIndex,
-        onToggleSort = onToggleSort,
-    )
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (wheel && items.size > 1) {
+            KeyLetterJumpButton(onClick = { showLetterPicker = true })
+        }
+        Box(Modifier.weight(1f)) {
+            VerticalAzRail(
+                items = items,
+                activeIndex = listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex),
+                scrollPos = scrollPos,
+                onSelectIndex = onSelectIndex,
+                onToggleSort = onToggleSort,
+            )
+        }
+    }
+    if (showLetterPicker) {
+        KeyLetterPickerSheet(
+            items = items,
+            activeIndex = listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex),
+            onSelectIndex = { idx ->
+                showLetterPicker = false
+                onSelectIndex(idx)
+            },
+            onOpenSort = null,
+            onDismiss = { showLetterPicker = false },
+        )
+    }
+}
+
+@Composable
+private fun KeyLetterJumpButton(onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
+            .clickable(onClickLabel = "Jump to letter", onClick = onClick)
+            .testTag("az_jump_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "A-Z",
+            style = MonoSmStyle,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun KeyLetterPickerSheet(
+    items: List<LibraryBrowserItem>,
+    activeIndex: Int,
+    onSelectIndex: (Int) -> Unit,
+    onOpenSort: (() -> Unit)?,
+    onDismiss: () -> Unit,
+) {
+    val itemLetters = remember(items) { items.map { it.letter } }
+    val letters = remember(itemLetters) { app.dazzit.player.dap.distinctLetters(itemLetters) }
+    val currentLetter = itemLetters.getOrNull(activeIndex.coerceIn(0, (itemLetters.size - 1).coerceAtLeast(0)))
+    val scroll = rememberScrollState()
+    HigSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .dapScroll(scroll)
+                .verticalScroll(scroll)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text("Jump to letter", style = MaterialTheme.typography.titleMedium)
+            if (onOpenSort != null) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Sort options",
+                    onClick = onOpenSort,
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    modifier = Modifier.fillMaxWidth().testTag("az_picker_sort_button"),
+                )
+            }
+            letters.chunked(4).forEach { rowLetters ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    rowLetters.forEach { letter ->
+                        app.dazzit.player.ui.hig.HigButton(
+                            text = letter.toString(),
+                            onClick = {
+                                app.dazzit.player.dap.jumpToLetterIndex(itemLetters, letter)?.let(onSelectIndex)
+                                    ?: onDismiss()
+                            },
+                            style = if (letter == currentLetter) {
+                                app.dazzit.player.ui.hig.HigButtonStyle.Filled
+                            } else {
+                                app.dazzit.player.ui.hig.HigButtonStyle.Gray
+                            },
+                            size = app.dazzit.player.ui.hig.HigButtonSize.Medium,
+                            modifier = Modifier.weight(1f).testTag("az_picker_letter_$letter"),
+                        )
+                    }
+                    repeat(4 - rowLetters.size) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+            app.dazzit.player.ui.hig.HigButton(
+                text = "Close",
+                onClick = onDismiss,
+                style = app.dazzit.player.ui.hig.HigButtonStyle.Gray,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
 }
 
 @Composable
