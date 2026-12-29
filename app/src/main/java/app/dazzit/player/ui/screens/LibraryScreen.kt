@@ -2452,6 +2452,7 @@ private fun KeyLetterJumpButton(onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun KeyLetterPickerSheet(
     items: List<LibraryBrowserItem>,

@@ -367,9 +367,9 @@ internal fun Modifier.dapCollection(
     count: Int,
     index: Int,
     onMove: (Int) -> Unit,
-    onOpen: (Int) -> Unit,
     onMenu: ((Int) -> Unit)? = null,
     onFastStep: ((Int, Int) -> Int?)? = null,
+    onOpen: (Int) -> Unit,
 ): Modifier = composed {
     if (!usingDapKeys() || count <= 0) return@composed this
     val focus = LocalFocusManager.current
