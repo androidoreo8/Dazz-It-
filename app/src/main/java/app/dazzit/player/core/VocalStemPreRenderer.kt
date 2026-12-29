@@ -80,12 +80,15 @@ object VocalStemPreRenderer {
             if (outFile.isFile && outFile.length() > 0L) return@runCatching outFile
             val modelFile = VocalStemPackStore.modelFile(context)
             val modelMeta = if (modelFile.isFile && modelFile.length() > 0L) {
-                LocalOnnxRuntime.inspectModel(modelFile).getOrNull()
+                LocalOnnxRuntime.inspectModel(context, modelFile)
+                    .onFailure { VocalStemPackStore.noticeLostEngine(context) }
+                    .getOrNull()
             } else null
 
             val pcm = decodeTrailingStereoFloat(context, uri, durationMs, OUTRO_SECONDS * 1000L)
                 ?: error("Could not decode trailing audio window.")
             val processed = applyVocalRemovalFrames(
+                context = context,
                 stereo = pcm.samples,
                 sampleRate = pcm.sampleRate,
                 modelFile = if (modelMeta != null) modelFile else null,
@@ -195,6 +198,7 @@ object VocalStemPreRenderer {
     }
 
     private fun applyVocalRemovalFrames(
+        context: Context,
         stereo: FloatArray,
         sampleRate: Int,
         modelFile: File?,
@@ -299,7 +303,7 @@ object VocalStemPreRenderer {
         }
 
         if (modelFile != null) {
-            val ran = LocalOnnxRuntime.withSession(modelFile) { ortEnv, session ->
+            val ran = LocalOnnxRuntime.withSession(context, modelFile) { ortEnv, session ->
                 processAllFrames(ortEnv, session)
             }
             if (ran.isFailure) processAllFrames(null, null)

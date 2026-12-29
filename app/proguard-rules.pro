@@ -72,3 +72,7 @@
 # --- Android Framework & App Callbacks ---
 -keep class * extends android.media.session.MediaSession$Callback { *; }
 -keep class * implements app.dazzit.player.hardware.PlaybackSessionTransport { *; }
+
+# ONNX Runtime: native code looks up these classes and constructors by name, and OnnxRuntimePack
+# starts the package-private loader through reflection.
+-keep class ai.onnxruntime.** { *; }

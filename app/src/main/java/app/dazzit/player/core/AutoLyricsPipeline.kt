@@ -63,7 +63,7 @@ object AutoLyricsPipeline {
         val tokens = if (isOnnx) loadVocabTokens(modelFile) else emptyList()
         val body = buildString {
             if (isOnnx && tokens.isNotEmpty()) {
-                val ran = LocalOnnxRuntime.withSession(modelFile) { ortEnv, session ->
+                val ran = LocalOnnxRuntime.withSession(context, modelFile) { ortEnv, session ->
                     for (seg in segments.take(120)) {
                         val lineText = transcribeSegmentCtc(ortEnv, session, tokens, decoded, seg) ?: "♪"
                         appendLine("${SmartLyricSyncCatalog.formatLrcTimestamp(seg.startMs)}$lineText")

@@ -42,6 +42,7 @@ Open-source notices: added `app/src/main/assets/licenses/third-party.txt` (compo
 ## Smaller APK: Japanese dictionary download
 
 The Kuromoji dictionary (13.3 MB of the APK) is no longer packaged. It downloads once from Maven Central, pinned by SHA-256, on unmetered Wi-Fi or from the Download button in the lyrics options; Local mode blocks it. Until then kana-only lines romanize by rule and Kanji lines stay as written. The tokenizer is released after 90 seconds idle. Not built or run yet: check APK size, the download, and Japanese romanization in the compact build.
+Smaller APK: the two ONNX Runtime libraries (18.5 MB in the ARMv8 APK, 13.1 MB in ARMv7) are no longer packed. MixxIt! Vocal Clearing downloads them from Maven Central with its model (6.3 MB and 5.8 MB), checks fixed SHA-256 hashes, and removes them with the model. A model saved by an older version fetches them on unmetered Wi-Fi, or from the MixxIt! sheet. Local mode stops these downloads. The hashes and byte ranges were checked against the official 1.20.0 AAR. ONNX Runtime ignores its library path setting on Android, so `OnnxRuntimePack.kt` starts its Java side directly; this is checked by reading its source only. Before release, download a model on both APKs and confirm the sheet says "Model pack ready". The release rules now keep the ONNX classes, as its documentation asks. The lyric models never reached ONNX (their files are saved without the `.onnx` ending the check looks for), so they do not download it.
 
 ## v1.0.16-nightly.9 (150) — published prerelease
 

@@ -1497,6 +1497,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 app.dazzit.player.core.AutomixBpmAnalyzer.analyzeProfile(ctx, curUri, cur.durationMs)
             } else null
             if (curUri != null && app.dazzit.player.data.VocalStemPackStore.ensureLoaded(ctx).enabled) {
+                val unmetered = app.dazzit.player.hardware.ArtworkVideo.network(ctx) ==
+                    app.dazzit.player.hardware.VideoNetwork.WIFI
+                app.dazzit.player.data.VocalStemPackStore.fetchMissingEngine(ctx, unmetered)?.let { message ->
+                    _uiState.update { it.copy(transientStatus = message) }
+                }
                 app.dazzit.player.core.VocalStemPreRenderer.preRenderOutroStem(ctx, curUri, cur.durationMs)
             }
             val nextProf = if (nextUri != null && next != null) {
@@ -5073,6 +5078,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         onlineScope.setEnabled(!local)
         app.dazzit.player.hardware.JapaneseDictionary.setOnline(!local)
+        app.dazzit.player.data.VocalStemPackStore.setOnline(!local)
         runCatching { scrobbleManager.updateConfig(if (local) ScrobbleConfig() else settings.scrobbleConfig) }
         runCatching {
             val config = settings.discordPresenceConfig
