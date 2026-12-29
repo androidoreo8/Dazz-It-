@@ -7,6 +7,8 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -76,6 +78,7 @@ internal fun LibraryHealthSheet(vm: DazzitViewModel, onDismiss: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthSession, online: Boolean) {
     val colors = rememberHigColors()
@@ -103,7 +106,10 @@ private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthS
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }.testTag("library_health_message"),
                 )
                 if (state.busy && state.total > 0) HigProgressBar(state.done.toFloat() / state.total)
-                Row(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                    verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                ) {
                     if (state.scanning || state.searching) {
                         HigButton("Stop", session::stop, Modifier.testTag("library_health_stop"), HigButtonStyle.Gray)
                     } else {

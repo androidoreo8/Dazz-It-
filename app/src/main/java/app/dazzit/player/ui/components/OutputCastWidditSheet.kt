@@ -90,6 +90,7 @@ import app.dazzit.player.integrations.widdit.attemptWidditAutoSignIn
 import app.dazzit.player.integrations.widdit.onWidditGoogleSignInClicked
 import app.dazzit.player.integrations.widdit.signOutWiddit
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import com.google.firebase.Firebase
@@ -188,15 +189,17 @@ fun OutputCastWidditSheet(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(
-                        text = if (widditState.active) {
-                            "Widdit Live · Room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1}/${WidditProtocol.MAX_MEMBERS})"
-                        } else {
-                            "Switch outputs, cast or open Widdit"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                        Text(
+                            text = if (widditState.active) {
+                                "Widdit Live · Room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1}/${WidditProtocol.MAX_MEMBERS})"
+                            } else {
+                                "Switch outputs, cast or open Widdit"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                 }
                 IconButton(
                     onClick = { refreshNonce++ },
@@ -213,6 +216,7 @@ fun OutputCastWidditSheet(
             }
 
             // 3-Tab Switcher
+            val tinyOutputHub = LocalDazzitAdaptive.current.isTinyScreen
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -233,12 +237,12 @@ fun OutputCastWidditSheet(
                         color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier.padding(horizontal = if (tinyOutputHub) 4.dp else 8.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = tab.title,
+                                text = if (tinyOutputHub && tab == OutputHubTab.OUTPUT) "Output" else tab.title,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = if (active) MaterialTheme.colorScheme.onPrimaryContainer
                                 else MaterialTheme.colorScheme.onSurfaceVariant,

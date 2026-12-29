@@ -12,8 +12,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +52,7 @@ import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.rememberHigColors
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.MonoSmStyle
 
 /**
@@ -81,6 +86,7 @@ fun AbCompareSheet(
     if (!visible) return
     val colors = rememberHigColors()
     val haptics = LocalHapticFeedback.current
+    val compactLabels = LocalDazzitAdaptive.current.isTinyScreen || LocalDensity.current.fontScale >= 1.25f
     val cardShape = ContinuousRoundedShape(HigRadius.group)
     val rowShape = ContinuousRoundedShape(HigRadius.control)
 
@@ -90,6 +96,8 @@ fun AbCompareSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1)
                 .testTag("ab_compare_sheet"),
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x2),
@@ -259,7 +267,9 @@ fun AbCompareSheet(
             Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
                 Text("TEST LENGTH", style = HigType.footnote, color = colors.secondaryLabel)
                 HigSegmentedControl(
-                    options = AbTestLength.entries.map { it.label },
+                    options = AbTestLength.entries.map {
+                        if (compactLabels) "${it.trials}" else it.label
+                    },
                     selectedIndex = state.testLength.ordinal,
                     onSelect = { idx -> onSelectTestLength(AbTestLength.entries[idx]) },
                     modifier = Modifier.fillMaxWidth().testTag("ab_length_control"),
@@ -384,7 +394,17 @@ fun AbCompareSheet(
             Column(verticalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
                 Text("DUAL-DAC OUTPUT", style = HigType.footnote, color = colors.secondaryLabel)
                 HigSegmentedControl(
-                    options = DualDacMode.entries.map { it.label },
+                    options = DualDacMode.entries.map { mode ->
+                        if (compactLabels) {
+                            when (mode) {
+                                DualDacMode.OFF -> "Single"
+                                DualDacMode.AB_SWITCH -> "A/B"
+                                DualDacMode.SIMULTANEOUS -> "Mirror"
+                            }
+                        } else {
+                            mode.label
+                        }
+                    },
                     selectedIndex = state.dualDacMode.ordinal,
                     onSelect = { idx -> onSelectDualDacMode(DualDacMode.entries[idx]) },
                     modifier = Modifier.fillMaxWidth().testTag("ab_dual_dac_control"),
@@ -405,9 +425,16 @@ fun AbCompareSheet(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
                 ) {
-                    Text("OUTPUT ROUTE A/B", style = HigType.footnote, color = colors.secondaryLabel)
+                    Text(
+                        "OUTPUT ROUTE A/B",
+                        style = HigType.footnote,
+                        color = colors.secondaryLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                     Box(
                         modifier = Modifier
                             .clip(CircleShape)
@@ -427,6 +454,8 @@ fun AbCompareSheet(
                             text = "Active: ${state.activeRouteSlot.name} ($currentLabel)",
                             style = MonoSmStyle,
                             color = colors.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -437,16 +466,28 @@ fun AbCompareSheet(
                         color = colors.secondaryLabel,
                     )
                 } else {
+                    val routeLabels = AbRouteTarget.entries.map { target ->
+                        if (compactLabels) {
+                            when (target) {
+                                AbRouteTarget.WIRED -> "Wired"
+                                AbRouteTarget.USB_DAC -> "USB"
+                                AbRouteTarget.BLUETOOTH -> "BT"
+                                AbRouteTarget.WIFI_CAST -> "Cast"
+                            }
+                        } else {
+                            target.label
+                        }
+                    }
                     Text("Route A", style = HigType.caption1, color = colors.tertiaryLabel)
                     HigSegmentedControl(
-                        options = AbRouteTarget.entries.map { it.label },
+                        options = routeLabels,
                         selectedIndex = state.routeA.ordinal,
                         onSelect = { idx -> onSelectRouteA(AbRouteTarget.entries[idx]) },
                         modifier = Modifier.fillMaxWidth().testTag("ab_route_a_control"),
                     )
                     Text("Route B", style = HigType.caption1, color = colors.tertiaryLabel)
                     HigSegmentedControl(
-                        options = AbRouteTarget.entries.map { it.label },
+                        options = routeLabels,
                         selectedIndex = state.routeB.ordinal,
                         onSelect = { idx -> onSelectRouteB(AbRouteTarget.entries[idx]) },
                         modifier = Modifier.fillMaxWidth().testTag("ab_route_b_control"),

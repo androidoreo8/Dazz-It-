@@ -268,14 +268,18 @@ private fun JapaneseDictionaryNote(localOnly: Boolean) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LyricDisplayButton(romanized: Boolean, onRomanize: () -> Unit) {
+internal fun LyricDisplayButton(
+    romanized: Boolean,
+    onRomanize: () -> Unit,
+    buttonSize: androidx.compose.ui.unit.Dp = HigSpacing.x6,
+) {
     val vm = LocalAudioTools.current ?: return
     val state by vm.uiState.collectAsState()
     val settings = state.settings
     var open by remember { mutableStateOf(false) }
     val active = settings.translateLyrics || romanized
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(HigSpacing.x6).background(if (active) colors.primary else colors.surfaceContainerHigh, CircleShape)
+    Box(Modifier.size(buttonSize).background(if (active) colors.primary else colors.surfaceContainerHigh, CircleShape)
         .higPressable(onClick = { open = true }).testTag("lyrics_romanize_toggle"),
         contentAlignment = Alignment.Center) {
         Icon(Icons.Outlined.Translate, "Lyrics language and style", tint = if (active) colors.onPrimary else colors.onSurface)

@@ -43,6 +43,7 @@ import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.DazzitMotionConfig
 import app.dazzit.player.ui.theme.DazzitTheme
 import app.dazzit.player.ui.theme.ProvideDazzitAdaptive
+import app.dazzit.player.ui.theme.isShortScreenHeight
 import kotlinx.coroutines.delay
 
 /** What a launcher opens to set up a widget. It never starts the player. */
@@ -115,8 +116,11 @@ class WidgetConfigActivity : ComponentActivity() {
 
 /** Keeps the preview in sight without crowding out the options on a small screen. */
 @Composable
-internal fun widgetPreviewHeight(size: WidgetSizeDp): Dp =
-    (size.height.dp + 24.dp).coerceAtMost((LocalConfiguration.current.screenHeightDp * 0.38f).dp)
+internal fun widgetPreviewHeight(size: WidgetSizeDp): Dp {
+    val screenH = LocalConfiguration.current.screenHeightDp
+    val ratio = if (isShortScreenHeight(screenH.dp)) 0.26f else 0.38f
+    return (size.height.dp + 24.dp).coerceAtMost((screenH * ratio).dp.coerceAtLeast(88.dp))
+}
 
 /** Preview and options of a widget that is on the home screen. Changes show there a moment later. */
 @Composable

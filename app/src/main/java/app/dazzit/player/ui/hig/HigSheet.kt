@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -198,6 +200,7 @@ fun HigOverlayDialog(
  * Apple HIG dialog surface using continuous squircle corners, Thick frosted material,
  * spring scale/opacity materialization, and dark audiophile legibility.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HigAlertDialog(
     onDismissRequest: () -> Unit,
@@ -227,12 +230,12 @@ fun HigAlertDialog(
             if (text != null) {
                 text()
             }
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 dismissButton?.invoke()
                 confirmButton()

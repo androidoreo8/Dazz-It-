@@ -1397,12 +1397,14 @@ internal fun VerticalAzRail(
             contentAlignment = Alignment.TopCenter,
         ) {
             val trackHeightDp = maxHeight
+            val shortRail = trackHeightDp < 220.dp
             val verticalInsetDp = 6.dp
-            val pillHeightDp = 13.dp
+            val pillHeightDp = if (shortRail) 14.dp else 13.dp
             val innerHeightPx = with(density) { (trackHeightDp - verticalInsetDp * 2).toPx() }.coerceAtLeast(1f)
             val pillHeightPx = with(density) { pillHeightDp.toPx() }
-            // Allow fewer letters on short DAP screens (e.g. 480x640) so labels never overflow the rail.
-            val maxVisibleLetters = ((trackHeightDp.value - 12f) / 13.2f).toInt().coerceIn(2, 26)
+            // Allow fewer letters on short DAP screens (e.g. 480x640) so labels never overflow or touch the thumb.
+            val letterStepDp = if (shortRail) (16f * density.fontScale.coerceAtLeast(1f)) else 13.2f
+            val maxVisibleLetters = ((trackHeightDp.value - 12f) / letterStepDp).toInt().coerceIn(2, 26)
             val visibleLetters = remember(rawLetters, maxVisibleLetters) {
                 sampleAlphabetLetters(rawLetters, maxVisibleLetters)
             }
@@ -1435,7 +1437,7 @@ internal fun VerticalAzRail(
                 label = "rightRailThumbFraction",
             )
 
-            val thumbHeightDp = 20.dp
+            val thumbHeightDp = if (shortRail) 15.dp else 20.dp
             val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
             val travelPx = (innerHeightPx - thumbHeightPx).coerceAtLeast(1f)
             val thumbOffsetPx = (thumbFraction * travelPx).roundToInt()
