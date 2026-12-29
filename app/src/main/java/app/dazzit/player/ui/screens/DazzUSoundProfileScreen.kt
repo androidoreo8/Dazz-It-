@@ -8,15 +8,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -26,10 +27,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,482 +45,463 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PreferenceAxis
 import app.dazzit.player.core.dsp.PreferenceChoice
+import app.dazzit.player.core.dsp.PreferenceTest
 import app.dazzit.player.core.dsp.PreferenceTestDepth
 import app.dazzit.player.core.dsp.SavedTargetGraph
 import app.dazzit.player.core.dsp.SoundProfilePreferenceEngine
+import app.dazzit.player.core.dsp.SquigAutoEq
+import app.dazzit.player.core.dsp.SquigAutoEqParams
+import app.dazzit.player.core.dsp.SquigFrCurve
+import app.dazzit.player.core.dsp.SquigLinkCrawler
+import app.dazzit.player.core.dsp.SquigPhoneEntry
 import app.dazzit.player.core.dsp.TargetGraphReference
-import app.dazzit.player.ui.components.AppUiShell
-import app.dazzit.player.ui.components.LocalAppUiShell
+import app.dazzit.player.ui.localOnly
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
-import app.dazzit.player.ui.hig.HigCheckmark
+import app.dazzit.player.ui.hig.HigListRow
+import app.dazzit.player.ui.hig.HigListSection
 import app.dazzit.player.ui.hig.HigProgressBar
 import app.dazzit.player.ui.hig.HigProgressTone
+import app.dazzit.player.ui.hig.HigRadius
 import app.dazzit.player.ui.hig.HigSegmentedControl
+import app.dazzit.player.ui.hig.HigSelectRow
+import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
-import app.dazzit.player.ui.theme.MonoSmStyle
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.pow
+import kotlin.math.roundToInt
 
 private const val TARGET_GRAPH_PREFS = "dazzu_target_graphs"
-private const val TARGET_GRAPH_KEY = "saved_graphs_v1"
+private const val OLD_GRAPHS = "saved_graphs_v1"
+private const val SAVED_GRAPHS = "saved_graphs_v2"
 
 /**
- * DazzU — "Find My Target Graph":
- * Pick a starting FR reference graph (or saved personal target), run an adaptive
- * equal-loudness blind A/B preference test relative to it, and save a reusable
- * personal Target Graph + clipping-free PEQ profile.
- * Accessible across both `Daxx` and `Obby` inside the EQ page.
+ * DazzU. First the headphone is corrected from its measured graph, then a blind A/B test
+ * at equal loudness finds what this listener likes on top of that.
  */
 @Composable
 fun DazzUSoundProfileScreen(
     onBack: () -> Unit,
-    onPreviewApo: (String) -> Unit = {},
     onApplyProfile: (name: String, apoText: String) -> Unit,
 ) {
     val context = LocalContext.current
-    val prefs = remember(context) { context.getSharedPreferences(TARGET_GRAPH_PREFS, Context.MODE_PRIVATE) }
+    val vm = LocalAudioTools.current ?: playerModel()
+    val state by vm.uiState.collectAsState()
     val colors = rememberHigColors()
     val haptic = LocalHapticFeedback.current
-    val isObby = LocalAppUiShell.current == AppUiShell.OBBY
-    val baseBg = if (isObby) app.dazzit.player.ui.hig.rememberHigColors().groupedBackground else MaterialTheme.colorScheme.surface
-
-    var savedGraphs by remember {
-        mutableStateOf(SoundProfilePreferenceEngine.decodeSavedGraphs(prefs.getString(TARGET_GRAPH_KEY, null)))
+    val prefs = remember(context) { context.getSharedPreferences(TARGET_GRAPH_PREFS, Context.MODE_PRIVATE) }
+    var saved by remember {
+        mutableStateOf(
+            prefs.getString(SAVED_GRAPHS, null)?.let(SoundProfilePreferenceEngine::decodeSavedGraphs)
+                ?: SoundProfilePreferenceEngine.decodeOldGraphs(prefs.getString(OLD_GRAPHS, null)),
+        )
     }
-    var selectedRef by remember { mutableStateOf<TargetGraphReference?>(null) }
-    var targetNameInput by remember { mutableStateOf("My Target Graph") }
-    var savedBanner by remember { mutableStateOf(false) }
 
+    var headphone by remember { mutableStateOf<SquigFrCurve?>(null) }
+    var target by remember { mutableStateOf(SquigLinkCrawler.builtInTargets.first()) }
+    var reference by remember { mutableStateOf(TargetGraphReference.BUILT_IN.first()) }
     var depth by remember { mutableStateOf(PreferenceTestDepth.STANDARD) }
-    var roundIdx by remember { mutableIntStateOf(0) }
-    var gains by remember { mutableStateOf<Map<PreferenceAxis, Float>>(emptyMap()) }
-    var axisHits by remember { mutableStateOf<Map<PreferenceAxis, Int>>(emptyMap()) }
-    var activeAudition by remember { mutableStateOf<PreferenceChoice?>(null) }
-    var started by remember { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(false) }
+    var base by remember { mutableStateOf<PeqPreset?>(null) }
+    var test by remember { mutableStateOf<PreferenceTest?>(null) }
+    var heard by remember { mutableStateOf(emptySet<PreferenceChoice>()) }
+    var playing by remember { mutableStateOf<PreferenceChoice?>(null) }
+    val scope = rememberCoroutineScope()
 
-    val finished = started && roundIdx >= depth.totalRounds
-    val currentRound = remember(depth, roundIdx, gains, axisHits, started, finished) {
-        if (started && !finished) {
-            SoundProfilePreferenceEngine.buildNextRound(depth, roundIdx, gains, axisHits)
-        } else null
-    }
-    val finalProfile = remember(gains, selectedRef, finished) {
-        if (finished) SoundProfilePreferenceEngine.buildProfile(gains, selectedRef) else null
-    }
+    // Leaving at any point brings the saved sound back.
+    DisposableEffect(vm) { onDispose { vm.auditionEq(null) } }
 
-    fun previewCandidate(choice: PreferenceChoice) {
-        val round = currentRound ?: return
-        activeAudition = choice
-        val tempGains = gains.toMutableMap().apply {
-            val g = if (choice == PreferenceChoice.A) round.candidateAGainDb else round.candidateBGainDb
-            put(round.axis, g)
+    val tasteReference = reference.takeIf { headphone == null }
+    fun sound(gains: Map<PreferenceAxis, Float>) = SoundProfilePreferenceEngine.preset("DazzU", gains, tasteReference, base)
+
+    val now = test
+    val round = now?.round
+    val sides = remember(now, base) {
+        if (now == null || round == null) null else {
+            SoundProfilePreferenceEngine.matched(
+                sound(now.gains + (round.axis to round.candidateAGainDb)),
+                sound(now.gains + (round.axis to round.candidateBGainDb)),
+                sound(emptyMap()),
+            )
         }
-        onPreviewApo(SoundProfilePreferenceEngine.buildProfile(tempGains, selectedRef).apoText)
+    }
+    val result = remember(now, base) { if (now?.finished == true) sound(now.settled) else null }
+    LaunchedEffect(result) { if (result != null) vm.auditionEq(result) }
+
+    fun listen(choice: PreferenceChoice) {
+        val pair = sides ?: return
+        playing = choice
+        heard = heard + choice
+        vm.auditionEq(if (choice == PreferenceChoice.A) pair.first else pair.second)
     }
 
-    fun commitChoice(choice: PreferenceChoice) {
-        val round = currentRound ?: return
+    fun answer(choice: PreferenceChoice) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        gains = SoundProfilePreferenceEngine.applyChoice(round, choice, gains)
-        axisHits = axisHits.toMutableMap().apply { put(round.axis, (get(round.axis) ?: 0) + 1) }
-        activeAudition = null
-        roundIdx += 1
+        test = test?.answer(choice)
+        heard = emptySet()
+        playing = null
+    }
+
+    fun restart() {
+        vm.auditionEq(null)
+        test = null
+        heard = emptySet()
+        playing = null
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(baseBg)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 12.dp)
-            .verticalScroll(rememberScrollState())
-            .testTag("dazzu_sound_profile_screen"),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        Modifier.fillMaxSize().background(colors.groupedBackground).statusBarsPadding().navigationBarsPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(bottom = HigSpacing.x3).testTag("dazzu_sound_profile_screen"),
+        verticalArrangement = Arrangement.spacedBy(HigSpacing.x2),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = HigSpacing.half), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("dazzu_back")) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
-                    tint = colors.label,
-                )
+                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = colors.label)
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text("DazzU · Target Graph", style = HigType.title2, color = colors.label)
-                Text(
-                    text = "Pick a reference FR curve, then A/B to find yours",
-                    style = HigType.footnote,
-                    color = colors.secondaryLabel,
-                )
-            }
+            Text("DazzU", style = HigType.title2, color = colors.label)
         }
 
-        if (!started) {
-            // Step 1: Required FR Reference Graph selector
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.secondaryGroupedBackground)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text("1. Choose Reference FR Graph", style = HigType.headline, color = colors.label)
-                Text(
-                    text = "Select your starting IEM or headphone target curve before running the adaptive test.",
-                    style = HigType.caption1,
-                    color = colors.secondaryLabel,
-                )
-                TargetGraphReference.BUILT_IN.forEach { ref ->
-                    val isSelected = selectedRef?.id == ref.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                if (isSelected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                else colors.tertiaryGroupedBackground,
+        when {
+            now == null -> {
+                HeadphonePicker(headphone, online = !state.localOnly) { headphone = it }
+                if (headphone == null) {
+                    HigListSection(header = "Starting sound", footer = "Without your IEM, this result only fits the pair you test with.") {
+                        TargetGraphReference.BUILT_IN.forEachIndexed { index, option ->
+                            HigSelectRow(
+                                option.name, selected = option == reference, onClick = { reference = option },
+                                subtitle = option.description, showDivider = index < TargetGraphReference.BUILT_IN.lastIndex,
+                                modifier = Modifier.testTag("dazzu_ref_${option.id}"),
                             )
-                            .border(
-                                width = if (isSelected) 1.5.dp else 0.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                shape = RoundedCornerShape(14.dp),
-                            )
-                            .higPressable(onClick = { selectedRef = ref }, pressedScale = 0.98f)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("dazzu_ref_${ref.id}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(ref.name, style = HigType.subheadline.copy(fontWeight = FontWeight.SemiBold), color = colors.label)
-                            Text(ref.description, style = HigType.caption2, color = colors.secondaryLabel)
                         }
-                        if (isSelected) {
-                            HigCheckmark(visible = true)
+                    }
+                } else {
+                    val targets = SquigLinkCrawler.builtInTargets.filterNot { it.id == "flat_0db" }
+                    HigListSection(header = "Correct it to", footer = "The A/B test then adjusts this to your taste.") {
+                        targets.forEachIndexed { index, option ->
+                            HigSelectRow(
+                                option.name, selected = option.id == target.id, onClick = { target = option },
+                                showDivider = index < targets.lastIndex, modifier = Modifier.testTag("dazzu_target_${option.id}"),
+                            )
                         }
                     }
                 }
+                Column(Modifier.padding(horizontal = HigSpacing.x2), verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                    HigSegmentedControl(
+                        options = PreferenceTestDepth.entries.map { "${it.label} (${it.totalRounds})" },
+                        selectedIndex = depth.ordinal,
+                        onSelect = { depth = PreferenceTestDepth.entries[it] },
+                        modifier = Modifier.fillMaxWidth().testTag("dazzu_depth_control"),
+                    )
+                    Text(
+                        "Use a song you know well. It gets a little quieter so both sides can match.",
+                        style = HigType.footnote, color = colors.secondaryLabel,
+                    )
+                    HigButton(
+                        if (preparing) "Preparing…" else "Start",
+                        enabled = !preparing, size = HigButtonSize.Large,
+                        modifier = Modifier.fillMaxWidth().testTag("dazzu_start"),
+                        onClick = {
+                            preparing = true
+                            val curve = headphone
+                            val goal = target
+                            scope.launch {
+                                base = if (curve == null) null else withContext(Dispatchers.Default) {
+                                    // Graphs are least reliable at the very top, so the correction stops at 8 kHz.
+                                    SquigAutoEq.solveAutoEq(curve, goal, SquigAutoEqParams(maxFreqHz = 8_000f, maxGainDb = 9f))
+                                }
+                                test = PreferenceTest(depth, seed = System.nanoTime())
+                                preparing = false
+                            }
+                        },
+                    )
+                }
+                if (saved.isNotEmpty()) SavedProfiles(saved, onApplyProfile)
             }
 
-            // Step 2: Saved Personal Target Graphs (if any)
-            if (savedGraphs.isNotEmpty()) {
+            round != null -> {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(colors.secondaryGroupedBackground)
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = HigSpacing.x2),
+                    verticalArrangement = Arrangement.spacedBy(HigSpacing.x2),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text("Saved Target Graphs", style = HigType.headline, color = colors.label)
-                    savedGraphs.forEach { graph ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(colors.tertiaryGroupedBackground)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(graph.name, style = HigType.subheadline.copy(fontWeight = FontWeight.SemiBold), color = colors.label)
-                                Text("Base: ${graph.referenceName}", style = HigType.caption2, color = colors.secondaryLabel)
+                    HigProgressBar(
+                        progress = (round.number - 1f) / round.totalRounds, height = 6.dp, tone = HigProgressTone.Accent,
+                    )
+                    Text("Round ${round.number} of ${round.totalRounds}", style = HigType.footnote, color = colors.secondaryLabel)
+                    Text(round.axis.title, style = HigType.title3, color = colors.label, textAlign = TextAlign.Center)
+                    Text(round.axis.description, style = HigType.footnote, color = colors.secondaryLabel, textAlign = TextAlign.Center)
+                    if (!state.isPlaying) {
+                        HigButton(
+                            if (state.activeTrack == null) "Play a song first" else "Play",
+                            onClick = { vm.togglePlayPause() }, enabled = state.activeTrack != null, style = HigButtonStyle.Tinted,
+                            modifier = Modifier.testTag("dazzu_play"),
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                        for (choice in listOf(PreferenceChoice.A, PreferenceChoice.B)) {
+                            SideCard(choice.name, playing == choice, Modifier.weight(1f).testTag("dazzu_audition_${choice.name.lowercase(Locale.US)}")) {
+                                listen(choice)
                             }
-                            HigButton(
-                                text = "Apply",
-                                onClick = {
-                                    onApplyProfile(graph.name, graph.apoText)
-                                    onBack()
-                                },
-                                style = HigButtonStyle.Gray,
-                                size = HigButtonSize.Small,
-                            )
                         }
                     }
-                }
-            }
-
-            // Step 3: Test Depth & Start
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(colors.secondaryGroupedBackground)
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("2. Test Depth", style = HigType.headline, color = colors.label)
-                HigSegmentedControl(
-                    options = PreferenceTestDepth.entries.map { "${it.label} (${it.totalRounds})" },
-                    selectedIndex = depth.ordinal,
-                    onSelect = { idx -> depth = PreferenceTestDepth.entries[idx] },
-                    modifier = Modifier.fillMaxWidth().testTag("dazzu_depth_control"),
-                )
-                Text(
-                    text = if (selectedRef == null) {
-                        "Pick a reference graph above to unlock the adaptive test."
-                    } else {
-                        "Testing relative to ${selectedRef!!.name} across ${if (depth == PreferenceTestDepth.QUICK) 4 else if (depth == PreferenceTestDepth.STANDARD) 6 else 7} equal-loudness bands."
-                    },
-                    style = HigType.subheadline,
-                    color = colors.secondaryLabel,
-                )
-                HigButton(
-                    text = if (selectedRef == null) "Select Reference Graph First" else "Find My Target Graph",
-                    onClick = {
-                        if (selectedRef != null) {
-                            gains = emptyMap()
-                            axisHits = emptyMap()
-                            roundIdx = 0
-                            activeAudition = null
-                            savedBanner = false
-                            started = true
-                        }
-                    },
-                    enabled = selectedRef != null,
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Large,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                )
-            }
-        } else if (!finished && currentRound != null) {
-            val frac = (roundIdx.toFloat() / depth.totalRounds.toFloat()).coerceIn(0f, 1f)
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    val ready = state.isPlaying && heard.size == 2
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                        HigButton("A", { answer(PreferenceChoice.A) }, Modifier.weight(1f).testTag("dazzu_pick_a"), enabled = ready)
+                        HigButton("Same", { answer(PreferenceChoice.SAME) }, Modifier.weight(1f).testTag("dazzu_pick_same"), HigButtonStyle.Gray, enabled = ready)
+                        HigButton("B", { answer(PreferenceChoice.B) }, Modifier.weight(1f).testTag("dazzu_pick_b"), enabled = ready)
+                    }
                     Text(
-                        "ROUND ${roundIdx + 1} / ${depth.totalRounds} · ${selectedRef?.name.orEmpty().uppercase(Locale.US)}",
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
+                        if (ready) "Which do you like more?" else "Listen to both sides, then choose.",
+                        style = HigType.footnote, color = colors.secondaryLabel,
                     )
-                    Text("${(frac * 100).toInt()}%", style = MonoSmStyle, color = colors.secondaryLabel)
+                    HigButton("Start over", ::restart, style = HigButtonStyle.Plain)
                 }
-                HigProgressBar(progress = frac, height = 6.dp, tone = HigProgressTone.Accent)
             }
 
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(colors.secondaryGroupedBackground)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(currentRound.axis.title, style = HigType.title3, color = colors.label, textAlign = TextAlign.Center)
-                Text(currentRound.axis.description, style = HigType.footnote, color = colors.secondaryLabel, textAlign = TextAlign.Center)
-
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    listOf(PreferenceChoice.A to "A", PreferenceChoice.B to "B").forEach { (choice, label) ->
-                        val active = activeAudition == choice
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(86.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(
-                                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f)
-                                    else colors.tertiaryGroupedBackground,
-                                )
-                                .border(
-                                    width = if (active) 2.dp else 1.dp,
-                                    color = if (active) MaterialTheme.colorScheme.primary else colors.separator,
-                                    shape = RoundedCornerShape(18.dp),
-                                )
-                                .higPressable(
-                                    onClick = { previewCandidate(choice) },
-                                    pressedScale = 0.96f,
-                                )
-                                .testTag("dazzu_audition_${label.lowercase()}"),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(label, style = HigType.largeTitle, color = colors.label)
+            result != null -> {
+                var name by remember { mutableStateOf(headphone?.let { "${it.name} · DazzU" }?.take(48) ?: "My sound") }
+                val tasteText = now.settled
+                Column(Modifier.padding(horizontal = HigSpacing.x2), verticalArrangement = Arrangement.spacedBy(HigSpacing.x2)) {
+                    Text("Your sound", style = HigType.title3, color = colors.label)
+                    EqCurve(result, Modifier.fillMaxWidth().height(120.dp))
+                    Text(consistencyText(now), style = HigType.subheadline, color = colors.secondaryLabel, modifier = Modifier.testTag("dazzu_consistency"))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                        val heardNow = state.eqAudition
+                        HigButton(
+                            "Mine", { vm.auditionEq(result) }, Modifier.weight(1f).testTag("dazzu_hear_mine"),
+                            if (heardNow == result) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                        )
+                        // No EQ, at the same loudness as the result, so the comparison is fair.
+                        val plain = remember(result) {
+                            PeqPreset("No EQ", (SoundProfilePreferenceEngine.loudnessDb(result) + result.preampDb).coerceAtMost(0f), emptyList())
+                        }
+                        HigButton(
+                            "No EQ", { vm.auditionEq(plain) },
+                            Modifier.weight(1f).testTag("dazzu_hear_plain"),
+                            if (heardNow != null && heardNow != result) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                        )
+                    }
+                }
+                HigListSection(header = "Your taste") {
+                    val rows = depth.axes
+                    rows.forEachIndexed { index, axis ->
+                        HigListRow(
+                            axis.title, showDivider = index < rows.lastIndex,
+                            trailing = {
                                 Text(
-                                    text = if (active) "Listening" else "Tap to hear",
-                                    style = HigType.caption2,
-                                    color = if (active) MaterialTheme.colorScheme.primary else colors.secondaryLabel,
+                                    String.format(Locale.US, "%+.1f dB", tasteText[axis] ?: 0f),
+                                    style = HigType.body, color = colors.secondaryLabel,
                                 )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(4.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    HigButton(
-                        text = "Prefer A",
-                        onClick = { commitChoice(PreferenceChoice.A) },
-                        style = HigButtonStyle.Filled,
-                        size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(1f).height(44.dp),
-                    )
-                    HigButton(
-                        text = "Same",
-                        onClick = { commitChoice(PreferenceChoice.SAME) },
-                        style = HigButtonStyle.Gray,
-                        size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(0.85f).height(44.dp),
-                    )
-                    HigButton(
-                        text = "Prefer B",
-                        onClick = { commitChoice(PreferenceChoice.B) },
-                        style = HigButtonStyle.Filled,
-                        size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(1f).height(44.dp),
-                    )
-                }
-            }
-        } else if (finalProfile != null) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(colors.secondaryGroupedBackground)
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Text("Your Personal Target Graph", style = HigType.title3, color = colors.label)
-                Text(
-                    text = String.format(Locale.US, "Base: %s · Auto-Preamp: %.1f dB", finalProfile.referenceName, finalProfile.preampDb),
-                    style = MonoSmStyle,
-                    color = Color(0xFF30D158),
-                )
-
-                // Clean mini FR curve preview
-                TargetCurvePreview(
-                    gainsDb = finalProfile.axisGainsDb,
-                    accent = MaterialTheme.colorScheme.primary,
-                    gridColor = colors.separator.copy(alpha = 0.35f),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(104.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.tertiaryGroupedBackground)
-                        .padding(10.dp),
-                )
-
-                PreferenceAxis.entries.forEach { axis ->
-                    val g = finalProfile.axisGainsDb[axis] ?: 0f
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(axis.title, style = HigType.subheadline, color = colors.label)
-                        Text(
-                            text = String.format(Locale.US, "%+.1f dB", g),
-                            style = MonoSmStyle.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.primary,
+                            },
                         )
                     }
                 }
-
-                OutlinedTextField(
-                    value = targetNameInput,
-                    onValueChange = { targetNameInput = it.take(32) },
-                    label = { Text("Save Target Graph as") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                if (savedBanner) {
-                    Text(
-                        text = "Saved to your Target Graphs!",
-                        style = HigType.caption1,
-                        color = Color(0xFF30D158),
+                Column(Modifier.padding(horizontal = HigSpacing.x2), verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                    OutlinedTextField(
+                        value = name, onValueChange = { name = it.take(48) }, label = { Text("Name") }, singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("dazzu_name"),
                     )
+                    HigButton(
+                        "Save and use", size = HigButtonSize.Large, modifier = Modifier.fillMaxWidth().testTag("dazzu_save"),
+                        onClick = {
+                            val title = name.trim().ifBlank { "My sound" }
+                            val entry = SavedTargetGraph(
+                                id = UUID.randomUUID().toString(), name = title,
+                                referenceName = if (headphone == null) reference.name else target.name,
+                                apoText = PeqEngine.toText(result), headphone = headphone?.name.orEmpty(),
+                                createdAtMs = System.currentTimeMillis(),
+                            )
+                            saved = (listOf(entry) + saved).take(12)
+                            prefs.edit().putString(SAVED_GRAPHS, SoundProfilePreferenceEngine.encodeSavedGraphs(saved)).apply()
+                            vm.auditionEq(null)
+                            onApplyProfile(title, entry.apoText)
+                        },
+                    )
+                    HigButton("Start over", ::restart, Modifier.fillMaxWidth(), HigButtonStyle.Plain)
                 }
-
-                HigButton(
-                    text = "Save Target Graph",
-                    onClick = {
-                        val name = targetNameInput.trim().ifBlank { "My Target Graph" }
-                        val entry = SavedTargetGraph(
-                            id = UUID.randomUUID().toString(),
-                            name = name,
-                            referenceName = finalProfile.referenceName,
-                            axisGainsDb = finalProfile.axisGainsDb,
-                            preampDb = finalProfile.preampDb,
-                            apoText = finalProfile.apoText,
-                        )
-                        val updated = (listOf(entry) + savedGraphs).take(12)
-                        savedGraphs = updated
-                        prefs.edit().putString(TARGET_GRAPH_KEY, SoundProfilePreferenceEngine.encodeSavedGraphs(updated)).apply()
-                        savedBanner = true
-                    },
-                    style = HigButtonStyle.Gray,
-                    size = HigButtonSize.Medium,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                )
-
-                HigButton(
-                    text = "Dazzit! Apply to PEQ",
-                    onClick = {
-                        onApplyProfile(targetNameInput.trim().ifBlank { "DazzU Target Graph" }, finalProfile.apoText)
-                        onBack()
-                    },
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Large,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                )
-                HigButton(
-                    text = "Retake Test",
-                    onClick = {
-                        gains = emptyMap()
-                        axisHits = emptyMap()
-                        roundIdx = 0
-                        activeAudition = null
-                        savedBanner = false
-                        started = false
-                    },
-                    style = HigButtonStyle.Gray,
-                    size = HigButtonSize.Medium,
-                    modifier = Modifier.fillMaxWidth().height(44.dp),
-                )
             }
         }
     }
 }
 
-@Composable
-private fun TargetCurvePreview(
-    gainsDb: Map<PreferenceAxis, Float>,
-    accent: Color,
-    gridColor: Color,
-    modifier: Modifier = Modifier,
-) {
-    val axes = PreferenceAxis.entries
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val midY = h * 0.5f
-        // Center 0 dB hairline + +/-4 dB guides
-        drawLine(gridColor, Offset(0f, midY), Offset(w, midY), strokeWidth = 1.5f)
-        drawLine(gridColor.copy(alpha = 0.25f), Offset(0f, h * 0.22f), Offset(w, h * 0.22f), strokeWidth = 1f)
-        drawLine(gridColor.copy(alpha = 0.25f), Offset(0f, h * 0.78f), Offset(w, h * 0.78f), strokeWidth = 1f)
+private fun consistencyText(test: PreferenceTest): String {
+    val score = test.consistency
+        ?: return if (test.settled.values.all { it == 0f }) "You chose Same every time, so your taste changed nothing."
+        else "There was nothing to repeat, so this is a rough result."
+    val percent = (score * 100).roundToInt()
+    return when {
+        score >= 0.75f -> "Your answers held up in $percent% of the hidden repeats."
+        else -> "Your answers held up in $percent% of the hidden repeats, so the changes were kept smaller."
+    }
+}
 
-        val path = Path()
-        axes.forEachIndexed { idx, axis ->
-            val x = if (axes.size <= 1) w / 2f else (idx.toFloat() / (axes.size - 1)) * w
-            val db = (gainsDb[axis] ?: 0f).coerceIn(-9f, 9f)
-            val y = midY - (db / 9f) * (h * 0.44f)
-            if (idx == 0) path.moveTo(x, y) else path.lineTo(x, y)
-            drawCircle(accent, radius = 4f, center = Offset(x, y))
+@Composable
+private fun HeadphonePicker(chosen: SquigFrCurve?, online: Boolean, onChoose: (SquigFrCurve?) -> Unit) {
+    val colors = rememberHigColors()
+    val focus = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    var query by remember { mutableStateOf("") }
+    var results by remember { mutableStateOf<List<SquigPhoneEntry>>(emptyList()) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var job by remember { mutableStateOf<Job?>(null) }
+
+    if (chosen != null) {
+        HigListSection(header = "Your IEM or headphones") {
+            HigListRow(
+                chosen.name, subtitle = chosen.sourceLabel, showDivider = false,
+                trailing = {
+                    HigButton("Change", { onChoose(null) }, style = HigButtonStyle.Tinted, size = HigButtonSize.Small)
+                },
+            )
         }
-        drawPath(path, color = accent, style = Stroke(width = 3.5f, cap = StrokeCap.Round))
+        return
+    }
+
+    fun search() {
+        val text = query.trim()
+        if (text.length < 2 || !online) return
+        focus.clearFocus()
+        job?.cancel()
+        results = emptyList()
+        status = "Searching…"
+        job = scope.launch {
+            try {
+                results = SquigLinkCrawler.crawlAndSearch(
+                    query = text,
+                    sites = SquigLinkCrawler.officialIndexedSeedSites + SquigLinkCrawler.unindexedCommunitySites,
+                    includeLinked = false,
+                    progress = { hits, _, _ -> results = hits.take(12) },
+                ).take(12)
+                status = if (results.isEmpty()) "Nothing found. Try a shorter name." else null
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                status = "Couldn't search right now."
+            }
+        }
+    }
+
+    Column(Modifier.padding(horizontal = HigSpacing.x2), verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, label = { Text("Your IEM or headphones") }, singleLine = true,
+            enabled = online,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { search() }),
+            modifier = Modifier.fillMaxWidth().testTag("dazzu_iem_search"),
+        )
+        Text(
+            if (!online) "Turn off Local mode to look up graphs." else status ?: "Finds measured graphs on squig.link sites.",
+            style = HigType.footnote, color = colors.secondaryLabel,
+        )
+    }
+    if (results.isNotEmpty()) HigListSection {
+        results.forEachIndexed { index, entry ->
+            HigListRow(
+                entry.displayLabel, subtitle = entry.site.displayName, showDivider = index < results.lastIndex,
+                onClick = {
+                    job?.cancel()
+                    status = "Loading graph…"
+                    job = scope.launch {
+                        val curve = try {
+                            SquigLinkCrawler.fetchMeasurementCurve(entry)
+                        } catch (cancelled: CancellationException) {
+                            throw cancelled
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (curve == null || curve.points.size < 10) status = "That graph couldn't be loaded. Try another one."
+                        else onChoose(curve)
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SideCard(label: String, active: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = rememberHigColors()
+    val shape = remember { ContinuousRoundedShape(HigRadius.group) }
+    val accent = MaterialTheme.colorScheme.primary
+    Box(
+        modifier.height(96.dp).clip(shape)
+            .background(if (active) accent.copy(alpha = 0.24f) else colors.secondaryGroupedBackground)
+            .border(if (active) 2.dp else 1.dp, if (active) accent else colors.separator, shape)
+            .higPressable(onClick = onClick)
+            .semantics { stateDescription = if (active) "Playing" else "Not playing" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(label, style = HigType.largeTitle, color = colors.label)
+            Text(if (active) "Playing" else "Tap to hear", style = HigType.caption2, color = if (active) accent else colors.secondaryLabel)
+        }
+    }
+}
+
+@Composable
+private fun SavedProfiles(saved: List<SavedTargetGraph>, onApply: (String, String) -> Unit) {
+    HigListSection(header = "Saved") {
+        saved.forEachIndexed { index, profile ->
+            HigListRow(
+                profile.name,
+                subtitle = when {
+                    profile.oldTest -> "Old test. The A and B buttons didn't work then, so take it again."
+                    profile.headphone.isNotEmpty() -> "${profile.headphone} to ${profile.referenceName}"
+                    else -> profile.referenceName
+                },
+                showDivider = index < saved.lastIndex,
+                trailing = {
+                    HigButton(
+                        "Use", { onApply(profile.name, profile.apoText) }, style = HigButtonStyle.Tinted, size = HigButtonSize.Small,
+                    )
+                },
+            )
+        }
+    }
+}
+
+/** The finished EQ from 20 Hz to 20 kHz, without the volume cut that keeps it from clipping. */
+@Composable
+private fun EqCurve(preset: PeqPreset, modifier: Modifier) {
+    val accent = MaterialTheme.colorScheme.primary
+    val grid: Color = rememberHigColors().separator
+    val points = remember(preset) {
+        val plain = preset.copy(preampDb = 0f)
+        List(97) { i -> PeqEngine.responseDb(plain, 48_000, 20f * 1000f.pow(i / 96f)) }
+    }
+    Canvas(modifier) {
+        val range = 12f
+        fun y(db: Float) = size.height * (0.5f - db.coerceIn(-range, range) / (2 * range))
+        for (db in listOf(-6f, 0f, 6f)) {
+            drawLine(grid.copy(alpha = if (db == 0f) 0.6f else 0.25f), Offset(0f, y(db)), Offset(size.width, y(db)), strokeWidth = 1.5f)
+        }
+        val path = Path()
+        points.forEachIndexed { i, db ->
+            val x = size.width * i / points.lastIndex
+            if (i == 0) path.moveTo(x, y(db)) else path.lineTo(x, y(db))
+        }
+        drawPath(path, accent, style = Stroke(width = 4f, cap = StrokeCap.Round))
     }
 }

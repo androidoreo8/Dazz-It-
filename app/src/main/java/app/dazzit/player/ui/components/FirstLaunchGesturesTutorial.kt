@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.size
 import app.dazzit.player.ui.hig.pageDepth
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.PlayCircle
@@ -89,7 +91,7 @@ fun FirstLaunchGesturesTutorialDialog(
             TutorialCardData(
                 icon = Icons.Outlined.PlayCircle,
                 title = "Swipe Play / Pause",
-                body = "Tap to play or pause. Swipe Left or Right to skip tracks, and swipe Up or Down for custom shortcuts.",
+                body = "Tap to play or pause. Swipe left for the next song or right for the last one, and swipe Up or Down for custom shortcuts.",
             ),
             TutorialCardData(
                 icon = Icons.AutoMirrored.Outlined.QueueMusic,
@@ -125,13 +127,14 @@ fun FirstLaunchGesturesTutorialDialog(
         ) {
             HorizontalPager(
                 state = pagerState,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
             ) { page ->
                 androidx.compose.foundation.layout.Box(Modifier.pageDepth(pagerState, page)) {
                     val card = cards[page]
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -228,7 +231,10 @@ fun FirstLaunchGesturesTutorialDialog(
                     HigButton(
                         text = "Next",
                         onClick = {
-                            scope.launch { pagerState.animateScrollToPage(pagerState.currentPage + 1) }
+                            scope.launch {
+                                if (motion.enabled) pagerState.animateScrollToPage(pagerState.currentPage + 1)
+                                else pagerState.scrollToPage(pagerState.currentPage + 1)
+                            }
                         },
                         style = HigButtonStyle.Filled,
                         size = HigButtonSize.Medium,

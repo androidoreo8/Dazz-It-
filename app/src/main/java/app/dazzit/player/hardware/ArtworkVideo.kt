@@ -1,0 +1,201 @@
+package app.dazzit.player.hardware
+
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.Uri
+import app.dazzit.player.net.openHttp
+import app.dazzit.player.stream.youtubeMusicVideoUrl
+import app.dazzit.player.ui.LibraryTrack
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.security.MessageDigest
+
+/** The connection a clip would download over. */
+enum class VideoNetwork { NONE, WIFI, METERED_WIFI, MOBILE }
+
+internal fun videoAllowed(network: VideoNetwork, onMobile: Boolean, onMeteredWifi: Boolean): Boolean = when (network) {
+    VideoNetwork.NONE -> false
+    VideoNetwork.WIFI -> true
+    VideoNetwork.METERED_WIFI -> onMeteredWifi
+    VideoNetwork.MOBILE -> onMobile
+}
+
+/**
+ * Finds a silent moving picture for a song: a Spotify Canvas already resolved by the caller,
+ * then Apple's public music video preview, then the artist's own upload on YouTube Music.
+ * Short clips are kept on disk, so looping one does not download it again.
+ */
+object ArtworkVideo {
+    private const val MAX_CLIP_BYTES = 24L * 1024 * 1024
+    private const val MAX_STORE_BYTES = 160L * 1024 * 1024
+    private val downloads = Mutex()
+
+    fun network(context: Context): VideoNetwork {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return VideoNetwork.NONE
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork) ?: return VideoNetwork.NONE
+        return when {
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> VideoNetwork.NONE
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> VideoNetwork.MOBILE
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) -> VideoNetwork.WIFI
+            else -> VideoNetwork.METERED_WIFI
+        }
+    }
+
+    suspend fun find(
+        context: Context,
+        track: LibraryTrack,
+        canvasUrl: String?,
+        mayDownload: () -> Boolean,
+    ): String? = withContext(Dispatchers.IO) {
+        val saved = File(store(context), songKey(track) + ".mp4")
+        if (saved.length() > 0L) {
+            saved.setLastModified(System.currentTimeMillis())
+            return@withContext Uri.fromFile(saved).toString()
+        }
+        if (!mayDownload()) return@withContext null
+        val clip = canvasUrl ?: applePreview(track)
+        if (clip != null) {
+            download(context, clip, saved, mayDownload)?.let { return@withContext it }
+        }
+        ensureActive()
+        if (!mayDownload()) return@withContext null
+        // A full video is streamed once per song. It is too long to keep.
+        runCatching { youtubeMusicVideoUrl(track.title, track.artist) }.getOrNull()?.takeIf { mayDownload() }
+    }
+
+    /** Returns once the connection is no longer one that [mayDownload] accepts. */
+    suspend fun untilBlocked(context: Context, mayDownload: () -> Boolean) {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val blocked = CompletableDeferred<Unit>()
+        val watcher = object : ConnectivityManager.NetworkCallback() {
+            private fun check() {
+                if (!mayDownload()) blocked.complete(Unit)
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = check()
+            override fun onLost(network: Network) = check()
+        }
+        if (runCatching { manager.registerDefaultNetworkCallback(watcher) }.isFailure) return
+        try {
+            blocked.await()
+        } finally {
+            runCatching { manager.unregisterNetworkCallback(watcher) }
+        }
+    }
+
+    fun isAppleClip(url: String): Boolean = runCatching {
+        val parsed = URL(url)
+        parsed.protocol == "https" && (parsed.host == "video-ssl.itunes.apple.com" || parsed.host.endsWith(".mzstatic.com"))
+    }.getOrDefault(false)
+
+    private fun applePreview(track: LibraryTrack): String? {
+        val term = URLEncoder.encode("${track.artist} ${track.title}", "UTF-8")
+        val connection = openHttp(URL("https://itunes.apple.com/search?term=$term&entity=musicVideo&limit=10"))
+        return try {
+            connection.connectTimeout = 4_000
+            connection.readTimeout = 6_000
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
+            pickPreview(connection.inputStream.bufferedReader().use { it.readText() }, track.title, track.artist)
+        } catch (_: IOException) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    internal fun pickPreview(body: String, title: String, artist: String): String? {
+        val results = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return null
+        return (0 until results.length()).firstNotNullOfOrNull { index ->
+            val item = results.optJSONObject(index) ?: return@firstNotNullOfOrNull null
+            val name = item.optString("trackName")
+            item.optString("previewUrl").takeIf {
+                isAppleClip(it) && sameVersion(title, name) && LyricsResolver.evaluateMetadataMatch(
+                    expectedTitle = plainVideoTitle(title),
+                    expectedArtist = artist,
+                    expectedDurationSec = null,
+                    candidateTitle = plainVideoTitle(name),
+                    candidateArtist = item.optString("artistName"),
+                    candidateDurationSec = null,
+                ).matched
+            }
+        }
+    }
+
+    private suspend fun download(context: Context, url: String, target: File, mayDownload: () -> Boolean): String? =
+        downloads.withLock {
+            val part = File(target.path + ".part")
+            val connection = try { openHttp(URL(url)) } catch (_: IOException) { return@withLock null }
+            try {
+                connection.connectTimeout = 5_000
+                connection.readTimeout = 10_000
+                if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.contentLengthLong > MAX_CLIP_BYTES) return@withLock null
+                var total = 0L
+                connection.inputStream.use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        while (true) {
+                            kotlin.coroutines.coroutineContext.ensureActive()
+                            if (!mayDownload()) return@withLock null
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > MAX_CLIP_BYTES) return@withLock null
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                if (total == 0L || !part.renameTo(target)) return@withLock null
+                trim(store(context), keep = target)
+                Uri.fromFile(target).toString()
+            } catch (_: IOException) {
+                null
+            } finally {
+                part.delete()
+                connection.disconnect()
+            }
+        }
+
+    private fun store(context: Context) = File(context.cacheDir, "artwork_video").apply { mkdirs() }
+
+    private fun trim(folder: File, keep: File) {
+        val files = folder.listFiles { file -> file.name.endsWith(".mp4") }.orEmpty().sortedByDescending { it.lastModified() }
+        var total = 0L
+        files.forEach { file ->
+            total += file.length()
+            if (total > MAX_STORE_BYTES && file != keep) file.delete()
+        }
+    }
+
+    private fun songKey(track: LibraryTrack): String =
+        MessageDigest.getInstance("SHA-256").digest("${track.artist}\n${track.title}".lowercase().toByteArray())
+            .take(12).joinToString("") { "%02x".format(it) }
+}
+
+private val VIDEO_NOISE = Regex(
+    """\s*[(\[](?:official|music|video|hd|4k|remaster(?:ed)?|feat\.?|ft\.?|with|explicit|clean)[^)\]]*[)\]]""",
+    RegexOption.IGNORE_CASE,
+)
+private val VERSION_WORDS = Regex(
+    """\b(live|lyrics?|audio|cover|karaoke|remix|instrumental|visuali[sz]er|slowed|sped|reverb|acoustic|reaction|teaser|trailer|behind|making)\b""",
+    RegexOption.IGNORE_CASE,
+)
+
+internal fun plainVideoTitle(title: String): String = VIDEO_NOISE.replace(title, "").trim()
+
+/** A live, lyric or remix video is wrong for the studio song, and the other way round. */
+internal fun sameVersion(song: String, video: String): Boolean {
+    fun words(text: String) = VERSION_WORDS.findAll(text).map { it.value.lowercase() }.toSet()
+    return words(video) == words(song)
+}

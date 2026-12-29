@@ -119,7 +119,6 @@ fun LibraryUiStudioScreen(
     onSetLibraryUiSoundChannel: (UiSoundOutputChannel) -> Unit,
     onSetUiSoundPreset: (UiSoundPreset) -> Unit,
     onSetMuteUiSoundsWhilePlaying: (Boolean) -> Unit,
-    onSetInterfaceSoundsEnabled: (Boolean) -> Unit = {},
 ) {
     val settings = uiState.settings
     val activeTheme = settings.libraryTheme
@@ -355,13 +354,6 @@ fun LibraryUiStudioScreen(
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(start = 2.dp),
-                        )
-                        SettingsSwitchRow(
-                            icon = Icons.Outlined.VolumeUp,
-                            title = "Soft control sounds",
-                            checked = settings.interfaceSoundsEnabled,
-                            tag = "library_studio_interface_sounds_toggle",
-                            onToggle = onSetInterfaceSoundsEnabled,
                         )
                         SettingsSwitchRow(
                             icon = Icons.Outlined.VolumeUp,

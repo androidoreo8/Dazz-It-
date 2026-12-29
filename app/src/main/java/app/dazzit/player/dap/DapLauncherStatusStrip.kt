@@ -30,6 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.ui.theme.MonoSmStyle
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -49,17 +52,20 @@ fun DapLauncherStatusStrip(
     var clock by remember { mutableStateOf("") }
     var batteryPct by remember { mutableIntStateOf(-1) }
 
-    LaunchedEffect(Unit) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
         val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-        while (true) {
-            clock = fmt.format(Date())
-            val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            if (intent != null) {
-                val lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-                val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
-                batteryPct = if (lvl >= 0) (lvl * 100 / scale) else -1
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                clock = fmt.format(Date())
+                val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                if (intent != null) {
+                    val lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                    val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                    batteryPct = if (lvl >= 0) (lvl * 100 / scale) else -1
+                }
+                delay(30_000L)
             }
-            delay(30_000L)
         }
     }
 

@@ -1760,8 +1760,10 @@ impl RustDecoder {
         }
     }
 
-    pub fn read_f32(&self, max_frames: u32) -> Result<Vec<f32>, PlayerError> {
-        self.inner.lock().unwrap().read_f32(max_frames as usize)
+    /// Interleaved little-endian `f32`. A list of floats would reach Kotlin as one object per sample.
+    pub fn read_f32_bytes(&self, max_frames: u32) -> Result<Vec<u8>, PlayerError> {
+        let samples = self.inner.lock().unwrap().read_f32(max_frames as usize)?;
+        Ok(samples.into_iter().flat_map(f32::to_le_bytes).collect())
     }
 
     pub fn seek_ms(&self, position_ms: u64) -> Result<u64, PlayerError> {

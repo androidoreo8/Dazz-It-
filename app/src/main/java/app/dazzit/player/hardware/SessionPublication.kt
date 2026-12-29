@@ -8,7 +8,24 @@ internal class SessionPublication {
     private var last: MediaSessionSnapshot? = null
     private var lastCover: Any? = null
 
+    private var postedState = -1
+    private var postedTrack: String? = null
+    private var postedPosition = 0L
+    private var postedAt = 0L
+
+    /** Android moves the position on by itself. It only needs telling when that no longer matches. */
+    fun stateChanged(state: Int, track: String, position: Long, playing: Boolean, now: Long): Boolean {
+        val expected = postedPosition + if (playing) now - postedAt else 0L
+        if (state == postedState && track == postedTrack && kotlin.math.abs(expected - position) < 1_000L) return false
+        postedState = state
+        postedTrack = track
+        postedPosition = position
+        postedAt = now
+        return true
+    }
+
     fun reset() {
+        postedState = -1
         last = null
         lastCover = null
     }

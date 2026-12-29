@@ -5,11 +5,14 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.dsp.PeqProfiles
@@ -19,14 +22,19 @@ import app.dazzit.player.ui.hig.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 internal val LocalAudioTools = staticCompositionLocalOf<DazzitViewModel?> { null }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
-internal fun AudioToolRow(title: String, detail: String, panel: @Composable () -> Unit) {
+internal fun AudioToolRow(title: String, detail: String, icon: ImageVector? = null, panel: @Composable () -> Unit) {
     var open by remember { mutableStateOf(false) }
-    HigNavigationRow(title = title, subtitle = detail, onClick = { open = true })
+    if (icon != null && LocalGroupedRows.current) {
+        SettingsNavRow(icon, title, detail, { open = true }, title.lowercase(Locale.US).replace(' ', '_') + "_row")
+    } else {
+        HigNavigationRow(title = title, subtitle = detail, onClick = { open = true })
+    }
     if (open) HigSheet(onDismissRequest = { open = false }) {
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(HigSpacing.x2),
@@ -43,6 +51,7 @@ internal fun AudioToolRow(title: String, detail: String, panel: @Composable () -
 internal fun PlayerAudioTools(openEditor: () -> Unit) {
     val vm = LocalAudioTools.current ?: return
     val state by vm.uiState.collectAsState()
+    PureModeRow()
     AudioToolRow("Equalizer", if (state.eqEnabled) state.eqPreset.name else "Off") {
         HigNavigationRow("Open equalizer", openEditor)
         HigToggleRow("Parametric EQ", state.eqEnabled, vm::toggleEqEnabled)
@@ -51,6 +60,7 @@ internal fun PlayerAudioTools(openEditor: () -> Unit) {
     AudioToolRow("Speed & Pitch", state.settings.tuning432.summaryLabel) {
         SpeedPitchPanel(state.settings.tuning432, vm::setTuning432)
     }
+    CrossfeedRow()
 }
 
 @Composable
@@ -58,7 +68,7 @@ internal fun SavedProfiles() {
     val vm = LocalAudioTools.current ?: return
     val state by vm.uiState.collectAsState()
     val profiles by vm.peqLibrary.profiles.collectAsState()
-    AudioToolRow("Saved profiles", "${profiles.size} saved") {
+    AudioToolRow("Saved profiles", "${profiles.size} saved", Icons.Outlined.LibraryMusic) {
         ProfilePicker(vm, state.eqPreset, state.eqEnabled, quick = false)
     }
 }

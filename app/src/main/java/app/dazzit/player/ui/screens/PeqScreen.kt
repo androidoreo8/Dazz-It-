@@ -40,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.FileDownload
+import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.UploadFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -85,6 +87,7 @@ import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.audible
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.NumericReadout
 import app.dazzit.player.ui.components.rememberSliderDetent
@@ -183,30 +186,33 @@ fun PeqScreen(
     val linkedProfile = LocalAudioTools.current?.peqLibrary?.assigned?.collectAsState()?.value
     val pinnedForDevice = uiState.settings.deviceEqBindings[uiState.activeOutputDeviceType.name]
     val dspExtras = uiState.dspExtras()
-    val effectiveCurvePreset = remember(uiState.eqEnabled, uiState.eqPreset, dspExtras) {
+    val heard = uiState.audible()
+    val effectiveCurvePreset = remember(heard.eqEnabled, uiState.eqPreset, dspExtras) {
         DspChainComposer.composeEffectivePreset(
-            peqEnabled = uiState.eqEnabled,
+            peqEnabled = heard.eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = dspExtras,
         ) ?: PeqPreset(name = "Flat", preampDb = 0f, bands = emptyList())
     }
-    val anyDspChangesAudio = remember(uiState.eqEnabled, uiState.eqPreset, dspExtras) {
+    val anyDspChangesAudio = remember(heard.eqEnabled, uiState.eqPreset, dspExtras) {
         DspChainComposer.changesAudio(
-            peqEnabled = uiState.eqEnabled,
+            peqEnabled = heard.eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = dspExtras,
         )
     }
 
-    val peqActive = uiState.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)
-    val geqActive = uiState.settings.graphicEqEnabled && uiState.settings.graphicEqBandsDb.any { kotlin.math.abs(it) > 0.01f }
-    val toneActive = uiState.settings.toneEnabled && (kotlin.math.abs(uiState.settings.bassDb) > 0.01f || kotlin.math.abs(uiState.settings.trebleDb) > 0.01f)
+    val peqActive = heard.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)
+    val geqActive = heard.settings.graphicEqEnabled && uiState.settings.graphicEqBandsDb.any { kotlin.math.abs(it) > 0.01f }
+    val toneActive = heard.settings.toneEnabled && (kotlin.math.abs(uiState.settings.bassDb) > 0.01f || kotlin.math.abs(uiState.settings.trebleDb) > 0.01f)
     val eqActiveInChain = peqActive || geqActive || toneActive
     val otherDspModules = buildList {
-        if (uiState.settings.tuning432.enabled) add(uiState.settings.tuning432.summaryLabel)
-        if (uiState.settings.tubeAmp.isAudiblyChanging()) add("Tube Amp")
-        if (uiState.settings.r2rDac.isAudiblyChanging()) add("R2R DAC")
-        if (uiState.settings.ditherSettings.enabled) add("Dither")
+        if (dspExtras.tuning432.enabled) add(dspExtras.tuning432.summaryLabel)
+        if (dspExtras.tubeAmp.isAudiblyChanging()) add("Tube Amp")
+        if (dspExtras.r2rDac.isAudiblyChanging()) add("R2R DAC")
+        if (dspExtras.ditherSettings.enabled) add("Dither")
+        if (dspExtras.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) add("Crossfeed")
+        if (dspExtras.impulseActive) add("Correction")
     }
     val allActiveDspModules = buildList {
         if (peqActive) add("PEQ")
@@ -217,6 +223,8 @@ fun PeqScreen(
     val otherDspSummary = otherDspModules.joinToString(" · ")
     val topBarSubtitle = if (allActiveDspModules.isNotEmpty()) {
         "Active · ${allActiveDspModules.joinToString(" + ")}"
+    } else if (uiState.settings.pureMode) {
+        "Pure Mode · Effects off"
     } else {
         "${uiState.eqPreset.name} · Bypassed"
     }
@@ -328,14 +336,8 @@ fun PeqScreen(
                     }
                 }
 
-                item(key = "profile_import") {
-                    app.dazzit.player.ui.hig.HigNavigationRow(
-                        title = "Import PEQ",
-                        subtitle = "AutoEQ, Peace or Squiglink \u00b7 TXT or JSON",
-                        onClick = { showImportDialog = true },
-                        modifier = Modifier.testTag("eq_import_button"),
-                    )
-                }
+                item(key = "listening_effects") { ListeningEffects() }
+
                 item(key = "earmagination_entry") {
                     val earmag = uiState.earmagination
                     val earmagSubtitle = if (earmag.enabled && earmag.targetModel != null) {
@@ -344,20 +346,19 @@ fun PeqScreen(
                         "Make your IEM or headphone sound like another"
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        app.dazzit.player.ui.hig.HigNavigationRow(
-                            title = "Earmagination",
-                            subtitle = earmagSubtitle,
-                            onClick = onOpenEarmagination,
-                            modifier = Modifier.testTag("eq_earmagination_button"),
-                        )
+                        SettingsGroup("Profiles") {
+                            SettingsNavRow(Icons.Outlined.FileDownload, "Import PEQ", "AutoEQ, Peace or Squiglink",
+                                { showImportDialog = true }, "eq_import_button")
+                            SettingsNavRow(Icons.Outlined.Headphones, "Earmagination", earmagSubtitle,
+                                onOpenEarmagination, "eq_earmagination_button")
+                            SavedProfiles()
+                        }
                         app.dazzit.player.ui.components.EarmaginationPill(
                             state = earmag,
                             onClick = onOpenEarmagination,
                         )
                     }
                 }
-                item(key = "profile_library") { SavedProfiles() }
-
                 item {
                     // Unified Frequency response curve (gesture-locked inline; edit in Fullscreen)
                     PeqResponseCurve(

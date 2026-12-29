@@ -150,7 +150,7 @@ class PlaybackService : Service() {
     internal val systemControls = object : MediaSession.Callback() {
         override fun onPlay() {
             // Outputs that play elsewhere leave the phone's audio focus alone.
-            if (PlaybackSessionBridge.currentSnapshot().route !in REMOTE_OUTPUTS) requestAudioFocusIfNeeded()
+            if (PlaybackSessionBridge.currentSnapshot().route !in REMOTE_OUTPUTS && waitingForCall()) return
             commandTarget().onPlayFromSession()
         }
         override fun onPause() {
@@ -196,6 +196,7 @@ class PlaybackService : Service() {
     private var playbackWakeLock: android.os.PowerManager.WakeLock? = null
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    private var focusDelayed = false
     private var resumeOnFocusGain = false
     private var noisyRegistered = false
     private var isForegroundStarted = false
@@ -219,13 +220,14 @@ class PlaybackService : Service() {
     }
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        hasAudioFocus = focusAfterChange(hasAudioFocus, focusChange)
+        if (focusChange != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) focusDelayed = false
         val transport = PlaybackSessionBridge.currentTransport() ?: return@OnAudioFocusChangeListener
         if (focusChange == AudioManager.AUDIOFOCUS_LOSS || focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
             transport.onFocusLost()
         }
         when (focusChange) {
             AudioManager.AUDIOFOCUS_GAIN -> {
-                hasAudioFocus = true
                 transport.onAudioFocusDuck(false)
                 transport.onFocusGained()
                 val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(this)
@@ -250,7 +252,6 @@ class PlaybackService : Service() {
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 PlaybackDiagnosticsLog.record("AUDIOFOCUS_LOSS", "Permanent audio focus loss")
-                hasAudioFocus = false
                 resumeOnFocusGain = false
                 transport.onPauseFromSession()
             }
@@ -383,11 +384,13 @@ class PlaybackService : Service() {
         val track = snapshot.track
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             clearArtwork()
+            releasePlaybackWakeLock()
             publishSessionAndNotification(snapshot)
             return
         }
         if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
             clearArtwork()
+            releasePlaybackWakeLock()
             publication.reset()
             if (isForegroundStarted) stopPlaybackForeground()
             return
@@ -412,7 +415,9 @@ class PlaybackService : Service() {
         publishSessionAndNotification(snapshot)
         if (snapshot.isPlaying) {
             acquirePlaybackWakeLock()
-            if (snapshot.route !in REMOTE_OUTPUTS) requestAudioFocusIfNeeded()
+            if (snapshot.route !in REMOTE_OUTPUTS) {
+                if (waitingForCall()) commandTarget().onPauseFromSession()
+            }
             else if (snapshot.route == "Casting") abandonAudioFocus()
         } else {
             releasePlaybackWakeLock()
@@ -455,6 +460,7 @@ class PlaybackService : Service() {
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             if (!publication.changed(snapshot, null)) return
             waiting = true
+            publication.stateChanged(AndroidPlaybackState.STATE_STOPPED, "", 0L, false, SystemClock.elapsedRealtime())
             mediaSession.setMetadata(null)
             mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
                 .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
@@ -483,7 +489,8 @@ class PlaybackService : Service() {
             AndroidPlaybackState.ACTION_SEEK_TO or
             AndroidPlaybackState.ACTION_STOP
 
-        mediaSession.setPlaybackState(
+        val position = snapshot.positionMs.coerceAtLeast(0L)
+        if (publication.stateChanged(stateCode, track.id, position, snapshot.isPlaying, SystemClock.elapsedRealtime())) mediaSession.setPlaybackState(
             AndroidPlaybackState.Builder()
                 .setActions(actions)
                 .apply {
@@ -495,7 +502,7 @@ class PlaybackService : Service() {
                 }
                 .setState(
                     stateCode,
-                    snapshot.positionMs.coerceAtLeast(0L),
+                    position,
                     if (snapshot.isPlaying) 1.0f else 0f,
                     SystemClock.elapsedRealtime(),
                 )
@@ -593,6 +600,13 @@ class PlaybackService : Service() {
         notificationManager.createNotificationChannel(channel)
     }
 
+    private fun waitingForCall(): Boolean {
+        requestAudioFocusIfNeeded()
+        if (hasAudioFocus || playAlongsideOtherApps || !inCall()) return false
+        resumeOnFocusGain = focusDelayed
+        return true
+    }
+
     private fun requestAudioFocusIfNeeded() {
         if (playAlongsideOtherApps) {
             if (hasAudioFocus) abandonAudioFocus()
@@ -612,7 +626,11 @@ class PlaybackService : Service() {
             .also { focusRequest = it }
         val res = audioManager.requestAudioFocus(req)
         hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        focusDelayed = (res == AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
     }
+
+    private fun inCall() = audioManager.mode in
+        setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)
 
     private fun acquirePlaybackWakeLock() {
         val wl = playbackWakeLock ?: return
@@ -632,5 +650,12 @@ class PlaybackService : Service() {
         val req = focusRequest ?: return
         runCatching { audioManager.abandonAudioFocusRequest(req) }
         hasAudioFocus = false
+        focusDelayed = false
     }
+}
+
+internal fun focusAfterChange(held: Boolean, change: Int): Boolean = when (change) {
+    AudioManager.AUDIOFOCUS_GAIN -> true
+    AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> false
+    else -> held
 }

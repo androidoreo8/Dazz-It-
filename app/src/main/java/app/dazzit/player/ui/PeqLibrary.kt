@@ -6,8 +6,11 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.BackupEqualizerSnapshot
 import app.dazzit.player.core.dsp.PeqProfiles
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -35,6 +38,42 @@ class PeqLibrary internal constructor(
     val profiles: StateFlow<List<PeqPreset>> = entries.asStateFlow()
     val device: StateFlow<String?> = outputName.asStateFlow()
     val assigned: StateFlow<String?> = selection.asStateFlow()
+
+    internal fun bindings(): Map<String, String> = prefs.all.mapNotNull { (key, value) ->
+        if (key.startsWith(BINDING) && value is String) key.removePrefix(BINDING) to value else null
+    }.toMap()
+
+    internal fun current(): Pair<Boolean, PeqPreset>? = runCatching {
+        val text = prefs.getString("current", null) ?: return null
+        prefs.getBoolean("enabled", false) to PeqProfiles.parse("", text)
+    }.getOrNull()
+
+    internal fun updateCurrent(enabled: Boolean, preset: PeqPreset) {
+        if (prefs.contains("current")) {
+            prefs.edit().putBoolean("enabled", enabled).putString("current", PeqProfiles.toJson(preset)).apply()
+        }
+    }
+
+    internal suspend fun restore(snapshot: BackupEqualizerSnapshot): PeqPreset {
+        val active = PeqProfiles.parse("", snapshot.presetJson)
+        val profiles = snapshot.profiles.mapValues { (name, raw) ->
+            require(name.isNotBlank())
+            PeqProfiles.parse(name, raw)
+        }
+        val editor = prefs.edit().putBoolean("enabled", snapshot.enabled).putString("current", PeqProfiles.toJson(active))
+        profiles.forEach { (name, preset) -> editor.putString(PROFILE + name, PeqProfiles.toJson(preset)) }
+        snapshot.bindings.forEach { (key, name) ->
+            require(key.isNotBlank() && name in profiles)
+            editor.putString(BINDING + key, name)
+        }
+        check(editor.commit())
+        withContext(Dispatchers.Main.immediate) {
+            saved.putAll(profiles)
+            entries.value = sortedProfiles()
+            updateSelection()
+        }
+        return active
+    }
 
     fun start() { refresh() }
 

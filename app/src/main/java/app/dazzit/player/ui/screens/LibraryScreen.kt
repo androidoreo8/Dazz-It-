@@ -69,6 +69,7 @@ import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.IosShare
@@ -97,6 +98,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -175,7 +178,11 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -341,16 +348,24 @@ fun LibraryScreen(
         }
     }
 
-    // A playlist pinned on Home. Declared after the guard above, which would clear it.
-    val openRequest by LibraryOpenRequest.itemId.collectAsStateWithLifecycle()
-    LaunchedEffect(openRequest) {
-        val id = openRequest ?: return@LaunchedEffect
-        selectedCategory = LibraryCategory.PLAYLISTS
-        searchQuery = ""
-        searchExpanded = false
-        activeDrillDownId = id
-        activeIndex = 0
-        LibraryOpenRequest.itemId.value = null
+    // A playlist pinned on Home, or the chosen start page. Declared after the guard above, which would clear it.
+    val latestItems by rememberUpdatedState(items)
+    LaunchedEffect(Unit) {
+        LibraryOpenRequest.place.filterNotNull().collectLatest { place ->
+            try {
+                selectedCategory = place.category
+                searchQuery = ""
+                searchExpanded = false
+                activeDrillDownId = place.itemId
+                activeIndex = 0
+                val id = place.itemId ?: return@collectLatest
+                // Playlists from online accounts can arrive a moment later. After that the list stays open.
+                withTimeoutOrNull(5_000L) { snapshotFlow { latestItems.any { it.id == id } }.first { it } } ?: return@collectLatest
+                if (activeDrillDownId == null && selectedCategory == place.category && !searchExpanded) activeDrillDownId = id
+            } finally {
+                LibraryOpenRequest.place.compareAndSet(place, null)
+            }
+        }
     }
 
     LaunchedEffect(items.size) {
@@ -830,6 +845,9 @@ fun LibraryScreen(
                             collapseState = collapseState,
                             onPlayAll = { onPlayTrackList(drillItem.tracks, 0, false) },
                             onShuffleAll = { onPlayTrackList(drillItem.tracks, 0, true) },
+                            onDownloadPlaylist = if (uiState.localOnly) null else {
+                                { vm.downloadCollection(sourceItem.title, "${selectedCategory.name}:${sourceItem.id}", sourceItem.tracks) }
+                            },
                             onExportPlaylist = {
                                 exportingPlaylistPair = drillItem.title to drillItem.tracks
                             },
@@ -1873,6 +1891,7 @@ private fun LibraryDrillDownOverlay(
     collapseState: app.dazzit.player.ui.components.ScrollChromeCollapseState,
     onPlayAll: () -> Unit,
     onShuffleAll: () -> Unit,
+    onDownloadPlaylist: (() -> Unit)?,
     onExportPlaylist: () -> Unit,
     onPlayTrackAt: (Int) -> Unit,
     onMoveTrack: (Int, Int) -> Unit,
@@ -2017,6 +2036,20 @@ private fun LibraryDrillDownOverlay(
                     }
                 }
 
+                // Songs already on this phone have nothing to download.
+                if (showExportButton && onDownloadPlaylist != null && tracks.any { it.uri == null || it.videoId != null }) {
+                    IconButton(
+                        onClick = onDownloadPlaylist,
+                        modifier = Modifier.size(48.dp).testTag("drilldown_download_playlist"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = "Download playlist",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
                 if (showExportButton) {
                     Row(
                         modifier = Modifier

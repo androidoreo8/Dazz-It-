@@ -93,6 +93,7 @@ import androidx.compose.material.icons.outlined.FormatSize
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.LinearScale
 import androidx.compose.material.icons.outlined.Lyrics
@@ -151,6 +152,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.SystemUpdateAlt
+import androidx.compose.material.icons.outlined.Save
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.rotate
@@ -253,6 +258,7 @@ import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
 import app.dazzit.player.ui.components.DixxitMixerSheet
+import app.dazzit.player.ui.components.LicencesSheet
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import app.dazzit.player.ui.theme.formatAnimationSpeed
@@ -331,6 +337,7 @@ fun SettingsScreen(
     onSetShowBottomLyricsCaption: (Boolean) -> Unit = {},
     onSetLyricsCanvasBackdrop: (Boolean) -> Unit = {},
     onSetTrackArtworkVideoEnabled: (Boolean) -> Unit = {},
+    onSetArtworkVideoNetworks: (Boolean, Boolean) -> Unit = { _, _ -> },
     onSetPlayAlongsideOtherApps: (Boolean) -> Unit = {},
     onSetStreamQualityWifi: (app.dazzit.player.data.StreamQuality) -> Unit = {},
     onSetStreamQualityCellular: (app.dazzit.player.data.StreamQuality) -> Unit = {},
@@ -414,10 +421,7 @@ fun SettingsScreen(
     onSetGithubUpdaterRepoSlug: (String) -> Unit = {},
     onNeverRemindUpdate: (String) -> Unit = {},
     onSnoozeUpdateLater: () -> Unit = {},
-    onBuildBackupJson: (Set<app.dazzit.player.core.BackupSection>) -> String = { "{}" },
-    onApplyBackupJson: (String, Set<app.dazzit.player.core.BackupSection>) -> Result<app.dazzit.player.core.BackupRestoreSummary> = { _, _ ->
-        Result.failure(IllegalStateException("Backup restore unavailable"))
-    },
+    backups: app.dazzit.player.ui.BackupActions? = null,
     onImportThemePackJson: (String) -> Boolean = { false },
     smartLyricStates: Map<String, app.dazzit.player.core.SmartLyricDownloadState> = emptyMap(),
     onSetInterfaceSoundsEnabled: (Boolean) -> Unit = {},
@@ -431,11 +435,12 @@ fun SettingsScreen(
     var showDuplicatesSheet by remember { mutableStateOf(false) }
     var showBatchEnrichSheet by remember { mutableStateOf(false) }
     var showDixxitSheet by remember { mutableStateOf(false) }
+    var showLicencesSheet by remember { mutableStateOf(false) }
     val editTags = LocalPlayerExtraActions.current.onEditTags
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
+    var choosingStartPlace by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val activeCategory = uiState.settings.lastSettingsCategory
-    var selectedSubmenuId by rememberSaveable(activeCategory) { mutableStateOf<String?>(null) }
     var expandedSubmenuId by rememberSaveable(activeCategory) { mutableStateOf<String?>(null) }
     val selectedTab = activeCategory.ordinal
     val settings = uiState.settings
@@ -534,6 +539,7 @@ fun SettingsScreen(
                 }
 
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
+                val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen) 6.dp else 14.dp
                 if (normalizedQuery.isNotBlank()) {
                     val rankedResults = remember(normalizedQuery) {
                         SettingsSearchEngine.search(normalizedQuery)
@@ -545,7 +551,7 @@ fun SettingsScreen(
                             .nestedScroll(collapseState.nestedScrollConnection)
                             .observeVerticalScrollForChrome(collapseState)
                             .testTag("settings_search_results"),
-                        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp + dockInset),
+                        contentPadding = PaddingValues(start = settingsGutter, end = settingsGutter, top = 16.dp, bottom = 16.dp + dockInset),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (rankedResults.isEmpty()) {
@@ -583,6 +589,7 @@ fun SettingsScreen(
                                         SettingsSearchAction.OPEN_PLAYER_UI_STUDIO -> Icons.Outlined.Tune
                                         SettingsSearchAction.OPEN_USB_PROBE -> Icons.Outlined.Usb
                                         SettingsSearchAction.OPEN_ADD_AND_SCAN -> Icons.Outlined.ManageSearch
+                                        SettingsSearchAction.OPEN_LICENCES -> Icons.Outlined.MenuBook
                                         SettingsSearchAction.OPEN_CATEGORY -> Icons.Outlined.Search
                                     },
                                     title = entry.title,
@@ -593,6 +600,7 @@ fun SettingsScreen(
                                             SettingsSearchAction.OPEN_PLAYER_UI_STUDIO -> onOpenPlayerUiStudio()
                                             SettingsSearchAction.OPEN_USB_PROBE -> onOpenProbe()
                                             SettingsSearchAction.OPEN_ADD_AND_SCAN -> showIndexingScanSheet = true
+                                            SettingsSearchAction.OPEN_LICENCES -> showLicencesSheet = true
                                             SettingsSearchAction.OPEN_CATEGORY -> {
                                                 searchQuery = ""
                                                 onSelectSettingsCategory(entry.category)
@@ -627,11 +635,7 @@ fun SettingsScreen(
                     label = "settingsCategoryTransition",
                 ) { category ->
                     fun handleSubmenuTap(id: String) {
-                        if (selectedSubmenuId != id) {
-                            selectedSubmenuId = id
-                        } else {
-                            expandedSubmenuId = if (expandedSubmenuId == id) null else id
-                        }
+                        expandedSubmenuId = if (expandedSubmenuId == id) null else id
                     }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -639,8 +643,9 @@ fun SettingsScreen(
                         val oneUiHeaderHeight = if (maxHeight < 280.dp) {
                             (maxHeight * 0.24f).coerceAtLeast(48.dp)
                         } else {
-                            (maxHeight * 0.34f).coerceIn(104.dp, 210.dp)
+                            (maxHeight * 0.2f).coerceIn(80.dp, 132.dp)
                         }
+                        androidx.compose.runtime.CompositionLocalProvider(app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp) {
                         LazyColumn(
                             state = categoryListState,
                             modifier = Modifier
@@ -648,9 +653,9 @@ fun SettingsScreen(
                                 .nestedScroll(collapseState.nestedScrollConnection)
                                 .testTag("settings_category_list_${category.name.lowercase()}"),
                             contentPadding = PaddingValues(
-                                start = adaptive.horizontalPadding,
-                                // Extra right-side gutter gives right-thumbers a clean accidental-tap-free scroll lane.
-                                end = adaptive.horizontalPadding + 28.dp,
+                                // One width for everything, with room at both edges to scroll without touching a row.
+                                start = settingsGutter,
+                                end = settingsGutter,
                                 top = 12.dp,
                                 bottom = dockInset + if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
                             ),
@@ -663,1776 +668,1842 @@ fun SettingsScreen(
                                 )
                             }
                             when (category) {
-                            SettingsCategory.PLAYER_UI -> {
-                                item(key = "btn_player_ui_studio") {
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Tune,
-                                        title = "Player UI Studio",
-                                        value = settings.playerUiStyle.title,
-                                        onClick = onOpenPlayerUiStudio,
-                                        tag = "settings_open_player_ui_studio",
-                                    )
-                                }
-
-                                if (settings.playerUiStyle != PlayerUiStyle.DAZU_OSU && settings.playerUiStyle != PlayerUiStyle.DAZHU_GD) {
-                                    item(key = "btn_edit_player_layout") {
-                                        SettingsNavRow(
-                                            icon = Icons.Outlined.DashboardCustomize,
-                                            title = "Edit Player Layout",
-                                            value = "Drag, Pinch & Snap",
-                                            onClick = onOpenEditPlayerLayout,
-                                            tag = "settings_open_edit_player_layout",
-                                        )
-                                    }
-                                }
-
-                                item(key = "grp_miniplayer_transition") {
-                                    SettingsSubmenuGroupCard(
-                                        title = "Miniplayer Open Transition",
-                                        valueBadge = settings.miniplayerTransitionStyle.title,
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        selected = selectedSubmenuId == "miniplayer_transition",
-                                        expanded = expandedSubmenuId == "miniplayer_transition",
-                                        tag = "settings_group_miniplayer_transition",
-                                        onClick = { handleSubmenuTap("miniplayer_transition") },
-                                    ) {
-                                        MiniplayerTransitionStyle.entries.forEach { trStyle ->
-                                            SelectableOptionCard(
-                                                icon = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) {
-                                                    Icons.Outlined.AutoAwesome
-                                                } else {
-                                                    Icons.Outlined.Tune
-                                                },
-                                                title = trStyle.title,
-                                                badge = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) "~750ms" else "Behind",
-                                                selected = settings.miniplayerTransitionStyle == trStyle,
-                                                tag = "settings_transition_${trStyle.name.lowercase()}",
-                                                onClick = { onSelectMiniplayerTransitionStyle(trStyle) },
+                                SettingsCategory.PLAYER_UI -> {
+                                    item(key = "g_player") {
+                                        SettingsGroup("Player") {
+                                            SettingsNavRow(
+                                                icon = Icons.Outlined.Tune,
+                                                title = "Player UI Studio",
+                                                value = settings.playerUiStyle.title,
+                                                onClick = onOpenPlayerUiStudio,
+                                                tag = "settings_open_player_ui_studio",
                                             )
-                                        }
-                                        val manualToggleVm = playerModel()
-                                        SettingsSwitchRow(
-                                            icon = Icons.Outlined.Swipe,
-                                            title = "Manual Miniplayer Button",
-                                            checked = settings.miniplayerManualToggleEnabled,
-                                            tag = "settings_miniplayer_manual_toggle",
-                                            onToggle = { manualToggleVm.setMiniplayerManualToggleEnabled(it) },
-                                        )
-                                    }
-                                }
-
-                            item(key = "grp_player_ui_sounds") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Player UI Sounds",
-                                    valueBadge = if (settings.playerUiSoundsEnabled) settings.playerUiSoundChannel.badge else "Off",
-                                    icon = Icons.Outlined.VolumeUp,
-                                    selected = selectedSubmenuId == "player_ui_sounds",
-                                    expanded = expandedSubmenuId == "player_ui_sounds",
-                                    tag = "settings_group_player_ui_sounds",
-                                    onClick = { handleSubmenuTap("player_ui_sounds") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.VolumeUp,
-                                        title = "Player UI Sounds",
-                                        checked = settings.playerUiSoundsEnabled,
-                                        tag = "settings_player_ui_sounds_toggle",
-                                        onToggle = onSetPlayerUiSoundsEnabled,
-                                    )
-                                    UiSoundOutputChannelRow(
-                                        title = "Player Sound Output",
-                                        selected = settings.playerUiSoundChannel,
-                                        tagPrefix = "settings_player_ui_sound_channel",
-                                        onSelect = onSetPlayerUiSoundChannel,
-                                    )
-                                    UiSoundVolumeSliderCard(
-                                        enabled = settings.playerUiSoundsEnabled,
-                                        volume = settings.uiSoundVolume,
-                                        onVolumeChange = onSetUiSoundVolume,
-                                    )
-                                }
-                            }
-
-                            item(key = "grp_gestures") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Transport Gestures",
-                                    valueBadge = "4 slots",
-                                    icon = Icons.Outlined.Swipe,
-                                    selected = selectedSubmenuId == "gestures",
-                                    expanded = expandedSubmenuId == "gestures",
-                                    tag = "settings_group_gestures",
-                                    onClick = { handleSubmenuTap("gestures") },
-                                ) {
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ArrowUpward,
-                                        title = "Play · Up",
-                                        value = settings.playSwipeUpAction.title,
-                                        onClick = { editingSlot = GestureSlot.PLAY_UP },
-                                        tag = "settings_play_swipe_up",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ArrowDownward,
-                                        title = "Play · Down",
-                                        value = settings.playSwipeDownAction.title,
-                                        onClick = { editingSlot = GestureSlot.PLAY_DOWN },
-                                        tag = "settings_play_swipe_down",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                        title = "Mode · Left",
-                                        value = settings.modeSwipeLeftAction.title,
-                                        onClick = { editingSlot = GestureSlot.MODE_LEFT },
-                                        tag = "settings_mode_swipe_left",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                        title = "Mode · Right",
-                                        value = settings.modeSwipeRightAction.title,
-                                        onClick = { editingSlot = GestureSlot.MODE_RIGHT },
-                                        tag = "settings_mode_swipe_right",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ArrowUpward,
-                                        title = "Queue · Up",
-                                        value = settings.queueSwipeUpAction.title,
-                                        onClick = { editingSlot = GestureSlot.QUEUE_UP },
-                                        tag = "settings_queue_swipe_up",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ArrowDownward,
-                                        title = "Queue · Down",
-                                        value = settings.queueSwipeDownAction.title,
-                                        onClick = { editingSlot = GestureSlot.QUEUE_DOWN },
-                                        tag = "settings_queue_swipe_down",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                        title = "Queue · Left",
-                                        value = settings.queueSwipeLeftAction.title,
-                                        onClick = { editingSlot = GestureSlot.QUEUE_LEFT },
-                                        tag = "settings_queue_swipe_left",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                        title = "Queue · Right",
-                                        value = settings.queueSwipeRightAction.title,
-                                        onClick = { editingSlot = GestureSlot.QUEUE_RIGHT },
-                                        tag = "settings_queue_swipe_right",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.TouchApp,
-                                        title = "Shuffle · Tap",
-                                        value = settings.shuffleTapAction.title,
-                                        onClick = { editingSlot = GestureSlot.SHUFFLE_TAP },
-                                        tag = "settings_shuffle_tap",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.TouchApp,
-                                        title = "Queue · Tap",
-                                        value = settings.queueTapAction.title,
-                                        onClick = { editingSlot = GestureSlot.QUEUE_TAP },
-                                        tag = "settings_queue_tap",
-                                    )
-                                }
-                            }
-
-                            item(key = "grp_autofade") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Auto-Fade",
-                                    valueBadge = formatFadeSeconds(settings.controlsFadeSeconds),
-                                    icon = Icons.Outlined.Timer,
-                                    selected = selectedSubmenuId == "autofade",
-                                    expanded = expandedSubmenuId == "autofade",
-                                    tag = "settings_group_autofade",
-                                    onClick = { handleSubmenuTap("autofade") },
-                                ) {
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Timer,
-                                        title = "Controls",
-                                        value = formatFadeSeconds(settings.controlsFadeSeconds),
-                                        onClick = { editingFadeSlot = FadeTimerSlot.CONTROLS },
-                                        tag = "settings_controls_fade",
-                                    )
-                                    FlowRow(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        FadeTargetChip(
-                                            label = "Top Buttons",
-                                            checked = settings.fadeTopButtons,
-                                            tag = "settings_fade_top_buttons",
-                                            onToggle = { onSetFadeTopButtons(!settings.fadeTopButtons) },
-                                        )
-                                        FadeTargetChip(
-                                            label = "Action Dock",
-                                            checked = settings.fadeActionDock,
-                                            tag = "settings_fade_action_dock",
-                                            onToggle = { onSetFadeActionDock(!settings.fadeActionDock) },
-                                        )
-                                        FadeTargetChip(
-                                            label = "Seekbar",
-                                            checked = settings.fadeSeekbar,
-                                            tag = "settings_fade_seekbar",
-                                            onToggle = { onSetFadeSeekbar(!settings.fadeSeekbar) },
-                                        )
-                                        FadeTargetChip(
-                                            label = "Bottom Buttons",
-                                            checked = settings.fadeBottomButtons,
-                                            tag = "settings_fade_bottom_buttons",
-                                            onToggle = { onSetFadeBottomButtons(!settings.fadeBottomButtons) },
-                                        )
-                                    }
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Subtitles,
-                                        title = "Track Text",
-                                        value = formatFadeSeconds(settings.textFadeSeconds),
-                                        onClick = { editingFadeSlot = FadeTimerSlot.TEXT },
-                                        tag = "settings_text_fade",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.VisibilityOff,
-                                        title = "Status HUD",
-                                        value = formatFadeSeconds(settings.hudFadeSeconds),
-                                        onClick = { editingFadeSlot = FadeTimerSlot.HUD },
-                                        tag = "settings_hud_fade",
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.BlurOn,
-                                        title = "Ghost Fade",
-                                        checked = settings.fadeGhostOpacity,
-                                        tag = "settings_ghost_fade_toggle",
-                                        onToggle = onSetFadeGhostOpacity,
-                                    )
-                                }
-                            }
-
-                            item(key = "grp_display_chrome") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Display & Chrome",
-                                    valueBadge = formatAnimationSpeed(settings.animationsEnabled, settings.animationSpeed),
-                                    icon = Icons.Outlined.SlowMotionVideo,
-                                    selected = selectedSubmenuId == "display_chrome",
-                                    expanded = expandedSubmenuId == "display_chrome",
-                                    tag = "settings_group_display_chrome",
-                                    onClick = { handleSubmenuTap("display_chrome") },
-                                ) {
-                                    PerformanceSwitch()
-                                    SectionHeader("Auto Pause / Resume", modifier = Modifier.padding(top = 6.dp))
-                                    PlaybackAutoRulesCard()
-                                    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
-                                    var ksoRules by remember(ksoCtx) {
-                                        mutableStateOf(app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx))
-                                    }
-                                    SectionHeader("Keep Screen On", modifier = Modifier.padding(top = 6.dp))
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.LightMode,
-                                        title = "Prevent Sleep in Player UI",
-                                        checked = ksoRules.preventSleepInPlayer,
-                                        tag = "settings_keep_on_player",
-                                        onToggle = { on ->
-                                            val next = ksoRules.copy(preventSleepInPlayer = on)
-                                            ksoRules = next
-                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.LightMode,
-                                        title = "Prevent Sleep in Player Fullscreen",
-                                        checked = ksoRules.preventSleepInPlayerFullscreen,
-                                        tag = "settings_keep_on_player_fs",
-                                        onToggle = { on ->
-                                            val next = ksoRules.copy(preventSleepInPlayerFullscreen = on)
-                                            ksoRules = next
-                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.LightMode,
-                                        title = "Prevent Sleep in Lyrics Fullscreen",
-                                        checked = ksoRules.preventSleepInLyricsFullscreen,
-                                        tag = "settings_keep_on_lyrics_fs",
-                                        onToggle = { on ->
-                                            val next = ksoRules.copy(preventSleepInLyricsFullscreen = on)
-                                            ksoRules = next
-                                            app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
-                                        },
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.SlowMotionVideo,
-                                        title = "Animations",
-                                        checked = settings.animationsEnabled,
-                                        tag = "settings_animations_toggle",
-                                        onToggle = onSetAnimationsEnabled,
-                                    )
-                                    AnimationSpeedSliderCard(
-                                        enabled = settings.animationsEnabled,
-                                        speed = settings.animationSpeed,
-                                        onSpeedChange = onSetAnimationSpeed,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Fullscreen,
-                                        title = "Hide Status Bar",
-                                        checked = settings.hideStatusBar,
-                                        tag = "settings_hide_status_bar_toggle",
-                                        onToggle = onSetHideStatusBar,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.BatteryStd,
-                                        title = "Battery Indicator",
-                                        checked = settings.batteryBarIndicatorEnabled,
-                                        tag = "settings_battery_bar_toggle",
-                                        onToggle = onSetBatteryBarIndicatorEnabled,
-                                    )
-                                    StartupPageRow(
-                                        selected = settings.startupPageMode,
-                                        onSelect = onSetStartupPageMode,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Schedule,
-                                        title = "Remaining Time",
-                                        checked = settings.showRemainingTime,
-                                        tag = "settings_remaining_time_toggle",
-                                        onToggle = onSetShowRemainingTime,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Waves,
-                                        title = "Wave Overlay",
-                                        checked = settings.showArtworkWaveOverlay,
-                                        tag = "settings_wave_overlay_toggle",
-                                        onToggle = onSetShowArtworkWaveOverlay,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Verified,
-                                        title = "Audio Codec Logo",
-                                        checked = settings.showAudioCodecBadge,
-                                        tag = "settings_audio_codec_badge_toggle",
-                                        onToggle = onSetShowAudioCodecBadge,
-                                    )
-                                    app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard()
-                                    app.dazzit.player.ui.components.CustomPlayerBarsSettingsCard()
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
-                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
-                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.HI_RES_GOLD,
-                                                primaryLabel = "Hi-Res",
-                                                secondaryLabel = "24/96k",
-                                                contentDescription = "Hi-Res preview",
-                                            ),
-                                        )
-                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
-                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
-                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.DSD,
-                                                primaryLabel = "DSD",
-                                                secondaryLabel = "128",
-                                                contentDescription = "DSD preview",
-                                            ),
-                                        )
-                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
-                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
-                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.MQA,
-                                                primaryLabel = "MQA",
-                                                secondaryLabel = "96k",
-                                                contentDescription = "MQA preview",
-                                            ),
-                                        )
-                                        app.dazzit.player.ui.components.AudioCodecLogoBadge(
-                                            spec = app.dazzit.player.ui.components.AudioCodecBadgeSpec(
-                                                kind = app.dazzit.player.ui.components.AudioCodecBadgeKind.FLAC,
-                                                primaryLabel = "FLAC",
-                                                secondaryLabel = "16/44.1k",
-                                                contentDescription = "FLAC preview",
-                                            ),
-                                        )
-                                    }
-                                    PlayerNavTargetRow(
-                                        selected = settings.playerNavButtonTarget,
-                                        onSelect = onSetPlayerNavButtonTarget,
-                                    )
-                                }
-                            }
-
-                            item(key = "grp_lyrics") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Lyrics & Romanization",
-                                    valueBadge = "${settings.lyricsWindowStyle.title} · ${if (settings.translateLyrics) settings.lyricLanguage.uppercase() else if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
-                                    icon = Icons.Outlined.Translate,
-                                    selected = selectedSubmenuId == "lyrics",
-                                    expanded = expandedSubmenuId == "lyrics",
-                                    tag = "settings_group_lyrics",
-                                    onClick = { handleSubmenuTap("lyrics") },
-                                ) {
-                                    LyricsCustomizationSection(
-                                        settings = settings,
-                                        tagPrefix = "settings_",
-                                        onSetAutoRomanizeLyrics = onSetAutoRomanizeLyrics,
-                                        onSetSwapRomanizationAsMain = onSetSwapRomanizationAsMain,
-                                        onSetMiniLyricsStyle = onSetMiniLyricsStyle,
-                                        onSetLyricsAnimationStyle = onSetLyricsAnimationStyle,
-                                        onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
-                                        onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
-                onSetTrackArtworkVideoEnabled = onSetTrackArtworkVideoEnabled,
-                onSetPlayAlongsideOtherApps = onSetPlayAlongsideOtherApps,
-                onSetStreamQualityWifi = onSetStreamQualityWifi,
-                onSetStreamQualityCellular = onSetStreamQualityCellular,
-                                        onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
-                                        onMoveLyricProvider = onMoveLyricProvider,
-                                        onToggleLyricProvider = onToggleLyricProvider,
-                                        onAddCustomLyricProvider = onAddCustomLyricProvider,
-                                        onRemoveCustomLyricProvider = onRemoveCustomLyricProvider,
-                                        onSetLyricsWindowStyle = onSetLyricsWindowStyle,
-                                        onSetLyricsBehavior = onSetLyricsBehavior,
-                                        onSetLyricsOffsetMs = onSetLyricsOffsetMs,
-                                        onSetLyricsCenterAligned = onSetLyricsCenterAligned,
-                                        onSetLyricsFontScale = onSetLyricsFontScale,
-                                        onSetLyricsSaveDestination = onSetLyricsSaveDestination,
-                                        onClearLyricsCache = onClearLyricsCache,
-                                    )
-                                }
-                            }
-
-                            item(key = "grp_behavior") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Scroll & Smart DJ",
-                                    valueBadge = settings.libraryScrollMode.title,
-                                    icon = Icons.Outlined.ShowChart,
-                                    selected = selectedSubmenuId == "behavior",
-                                    expanded = expandedSubmenuId == "behavior",
-                                    tag = "settings_group_behavior",
-                                    onClick = { handleSubmenuTap("behavior") },
-                                ) {
-                                    DapSettingsRow()
-                                    SectionHeader("Scroll Physics")
-                                    LibraryScrollMode.entries.forEach { scrollMode ->
-                                        val icon = when (scrollMode) {
-                                            LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
-                                            LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
-                                            LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
-                                            LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
-                                        }
-                                        SelectableOptionCard(
-                                            icon = icon,
-                                            title = scrollMode.title,
-                                            badge = null,
-                                            selected = settings.libraryScrollMode == scrollMode,
-                                            tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
-                                            onClick = { onSetLibraryScrollMode(scrollMode) },
-                                        )
-                                    }
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.PlayCircleOutline,
-                                        title = "Auto-Play Select",
-                                        checked = settings.autoPlayOnLibrarySelect,
-                                        tag = "settings_auto_play_library_toggle",
-                                        onToggle = onSetAutoPlayOnLibrarySelect,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.TouchApp,
-                                        title = "First-Tap Play",
-                                        checked = settings.firstTapInstaPlay,
-                                        tag = "settings_first_tap_insta_play_toggle",
-                                        onToggle = onSetFirstTapInstaPlay,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        title = "Smart Transitions",
-                                        checked = settings.smartTransitions,
-                                        tag = "settings_smart_transitions_toggle",
-                                        onToggle = onSetSmartTransitions,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.RecordVoiceOver,
-                                        title = "Smart DJ Voice",
-                                        checked = settings.smartDjVoice,
-                                        tag = "settings_smart_dj_voice_toggle",
-                                        onToggle = onSetSmartDjVoice,
-                                    )
-                                }
-                            }
-                            item(key = "grp_extra_features") {
-                                ExtraFeatureSettings(vm = playerModel())
-                            }
-                        }
-
-                        SettingsCategory.STREAMING -> {
-                            item {
-                                StreamingSettings(
-                                    options = uiState.streaming,
-                                    report = uiState.opusReport,
-                                    onOpenSpotifyLogin = onOpenSpotifyLogin,
-                                    onOpenModuleDetails = onOpenModuleDetails,
-                                )
-                            }
-                            item(key = "grp_stream_stats") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Listening Stats",
-                                    valueBadge = if (settings.mergeListeningStats) "Merged" else "Local",
-                                    icon = Icons.AutoMirrored.Outlined.CompareArrows,
-                                    selected = selectedSubmenuId == "stream_stats",
-                                    expanded = expandedSubmenuId == "stream_stats",
-                                    tag = "settings_group_stream_stats",
-                                    onClick = { handleSubmenuTap("stream_stats") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.AutoMirrored.Outlined.CompareArrows,
-                                        title = "Merge Stats",
-                                        checked = settings.mergeListeningStats,
-                                        tag = "settings_merge_stats_toggle",
-                                        onToggle = onSetMergeListeningStats,
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Schedule,
-                                        title = "Recently Added Limit",
-                                        value = "${settings.streamingRecentlyAddedLimit} tracks",
-                                        onClick = { editingRecentLimitKind = RecentLimitKind.STREAMING },
-                                        tag = "settings_streaming_recently_added_limit",
-                                    )
-                                }
-                            }
-                            item(key = "grp_secure_dns") {
-                                SecureDnsSettings(vm = playerModel())
-                            }
-                        }
-
-                        SettingsCategory.AUDIO_DAC -> {
-                            item(key = "audio_equalizer") {
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.GraphicEq,
-                                    title = "Equalizer",
-                                    value = if (uiState.eqEnabled) uiState.eqPreset.name else "Import PEQ",
-                                    onClick = onOpenEq,
-                                    tag = "audio_open_eq",
-                                )
-                            }
-                            item(key = "audio_speed_pitch") {
-                                AudioToolRow("Speed & Pitch", settings.tuning432.summaryLabel) {
-                                    app.dazzit.player.ui.components.SpeedPitchPanel(settings.tuning432, onSetTuning432)
-                                }
-                            }
-                            item(key = "audio_quality_upgrade_card") {
-                                app.dazzit.player.ui.components.QualityUpgradeSettingsCard(
-                                    seamlessUpgradeEnabled = settings.seamlessQualityUpgradeEnabled,
-                                    directSourceEnabled = settings.directSourceStreamEnabled,
-                                    onToggleSeamlessUpgrade = onSetSeamlessQualityUpgrade,
-                                    onToggleDirectSource = onSetDirectSourceStream,
-                                )
-                            }
-                            item(key = "audio_smart_lyric_sync_card") {
-                                app.dazzit.player.ui.components.SmartLyricSyncSettingsCard(
-                                    enabled = settings.smartLyricSyncEnabled,
-                                    selectedModelIds = settings.smartLyricEnabledModels,
-                                    downloadStates = smartLyricStates,
-                                    onToggleEnabled = onSetSmartLyricSyncEnabled,
-                                    onToggleModel = { info, checked -> onToggleSmartLyricModel(info.modelId, checked) },
-                                    onDownloadModel = onDownloadSmartLyricModel,
-                                    onImportLocalModel = onImportSmartLyricModel,
-                                    onDeleteModel = { info -> onDeleteSmartLyricModel(info.modelId) },
-                                )
-                            }
-                            item {
-                                val realCount = uiState.queue.count { !it.isReferenceTone }
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.ManageSearch,
-                                    title = "Add & Scan",
-                                    value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
-                                    onClick = { showIndexingScanSheet = true },
-                                    tag = "settings_open_files",
-                                )
-                            }
-                            item {
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.Usb,
-                                    title = "USB DAC Probe",
-                                    value = uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan",
-                                    onClick = onOpenProbe,
-                                    tag = "settings_open_probe",
-                                )
-                            }
-                            item {
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.WifiTethering,
-                                    title = "DAC It!",
-                                    value = if (uiState.receiverSnapshot.listening) {
-                                        uiState.receiverSnapshot.connectedPeerName ?: ":${uiState.receiverSnapshot.controlPort}"
-                                    } else {
-                                        "Off"
-                                    },
-                                    onClick = onOpenStreamReceiver,
-                                    tag = "settings_open_stream_receiver",
-                                )
-                            }
-                            item(key = "mixxit_audio") {
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.GraphicEq,
-                                    title = "MixxIt!",
-                                    value = "Auto & Custom",
-                                    onClick = { showDixxitSheet = true },
-                                    tag = "settings_open_dixxit_button",
-                                )
-                            }
-                            item(key = "card_gapless_replaygain") {
-                                GaplessAndReplayGainCard(vm = playerModel())
-                            }
-                            item(key = "grp_dac_routing") {
-                                val policy = settings.usbPolicy
-                                SettingsSubmenuGroupCard(
-                                    title = "Output & USB",
-                                    valueBadge = if (settings.tierBUsbExclusiveEnabled) "Direct USB" else if (settings.tierABitPerfectEnabled) "Bit-Perfect" else "Default",
-                                    icon = Icons.Outlined.Verified,
-                                    selected = selectedSubmenuId == "dac_routing",
-                                    expanded = expandedSubmenuId == "dac_routing",
-                                    tag = "settings_group_dac_routing",
-                                    onClick = { handleSubmenuTap("dac_routing") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Verified,
-                                        title = "Bit-Perfect Mode",
-                                        checked = settings.tierABitPerfectEnabled,
-                                        tag = "settings_tier_a_toggle",
-                                        onToggle = onSetTierABitPerfectEnabled,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Apps,
-                                        title = "Play Alongside Other Apps",
-                                        checked = settings.playAlongsideOtherApps,
-                                        tag = "settings_audio_play_alongside_other_apps",
-                                        onToggle = onSetPlayAlongsideOtherApps,
-                                    )
-                                    Text(
-                                        text = "Does not work with bit-perfect output.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(start = 42.dp, bottom = 6.dp),
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Usb,
-                                        title = "Direct USB",
-                                        checked = settings.tierBUsbExclusiveEnabled,
-                                        tag = "settings_tier_b_toggle",
-                                        onToggle = onSetTierBUsbExclusiveEnabled,
-                                    )
-                                    if (settings.tierBUsbExclusiveEnabled) DacAppVolumeRow(playerModel())
-                                    val dapCtx = androidx.compose.ui.platform.LocalContext.current
-                                    val dapAudioMgr = remember(dapCtx) {
-                                        dapCtx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
-                                    }
-                                    var dapCfg by remember(dapCtx) {
-                                        mutableStateOf(app.dazzit.player.hardware.DapDirectOutput.loadConfig(dapCtx))
-                                    }
-                                    val dapReport = remember(dapCfg.enabled, dapCfg.vendorHint) {
-                                        app.dazzit.player.hardware.DapDirectOutput.buildReport(dapCtx, dapAudioMgr)
-                                    }
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Usb,
-                                        title = "DAP Direct Output",
-                                        checked = dapCfg.enabled,
-                                        tag = "settings_dap_direct_toggle",
-                                        onToggle = { enabled ->
-                                            val updated = dapCfg.copy(enabled = enabled)
-                                            dapCfg = updated
-                                            app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
-                                        },
-                                    )
-                                    app.dazzit.player.ui.components.AudioPathStatusAndControlsCard(
-                                        tierABitPerfectEnabled = settings.tierABitPerfectEnabled,
-                                        tierBUsbExclusiveEnabled = settings.tierBUsbExclusiveEnabled,
-                                        usbDacConnected = uiState.usbDacName != null,
-                                        dapDirectEnabled = dapCfg.enabled,
-                                        playAlongsideOtherApps = settings.playAlongsideOtherApps,
-                                    )
-                                    app.dazzit.player.ui.components.GamingModeCard()
-                                    if (dapCfg.enabled) {
-                                        FactLine(
-                                            "DAP Status",
-                                            "${dapReport.deviceLabel} · ${dapReport.androidVersionLabel} · ${dapReport.activeWiredOutput}",
-                                        )
-                                        FactLine("Output Truth", dapReport.summary)
-                                        var draftHint by remember(dapCfg.vendorHint) { mutableStateOf(dapCfg.vendorHint) }
-                                        OutlinedTextField(
-                                            value = draftHint,
-                                            onValueChange = { draftHint = it },
-                                            label = { Text("Vendor HAL hint (optional, e.g. key=value)") },
-                                            singleLine = true,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("settings_dap_vendor_hint_input"),
-                                        )
-                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    val updated = dapCfg.copy(vendorHint = draftHint.trim())
-                                                    dapCfg = updated
-                                                    app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
-                                                    app.dazzit.player.hardware.DapDirectOutput.applyVendorDirectHint(dapAudioMgr, updated)
-                                                },
-                                                modifier = Modifier.testTag("settings_dap_vendor_hint_apply"),
+                                            if (settings.playerUiStyle != PlayerUiStyle.DAZU_OSU && settings.playerUiStyle != PlayerUiStyle.DAZHU_GD) {
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.DashboardCustomize,
+                                                    title = "Edit Player Layout",
+                                                    value = "Drag, Pinch & Snap",
+                                                    onClick = onOpenEditPlayerLayout,
+                                                    tag = "settings_open_edit_player_layout",
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Player display",
+                                                valueBadge = if (settings.showRemainingTime) "Remaining time" else "Total time",
+                                                icon = Icons.Outlined.Fullscreen,
+                                                expanded = expandedSubmenuId == "player_display",
+                                                tag = "settings_group_player_display",
+                                                onClick = { handleSubmenuTap("player_display") },
                                             ) {
-                                                Text("Apply Hint")
+                                                ArtworkVideoSettings(settings, onSetTrackArtworkVideoEnabled, onSetArtworkVideoNetworks)
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Fullscreen,
+                                                    title = "Hide Status Bar",
+                                                    checked = settings.hideStatusBar,
+                                                    tag = "settings_hide_status_bar_toggle",
+                                                    onToggle = onSetHideStatusBar,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.BatteryStd,
+                                                    title = "Battery Indicator",
+                                                    checked = settings.batteryBarIndicatorEnabled,
+                                                    tag = "settings_battery_bar_toggle",
+                                                    onToggle = onSetBatteryBarIndicatorEnabled,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Schedule,
+                                                    title = "Remaining Time",
+                                                    checked = settings.showRemainingTime,
+                                                    tag = "settings_remaining_time_toggle",
+                                                    onToggle = onSetShowRemainingTime,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Waves,
+                                                    title = "Wave Overlay",
+                                                    checked = settings.showArtworkWaveOverlay,
+                                                    tag = "settings_wave_overlay_toggle",
+                                                    onToggle = onSetShowArtworkWaveOverlay,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Verified,
+                                                    title = "Audio Codec Logo",
+                                                    checked = settings.showAudioCodecBadge,
+                                                    tag = "settings_audio_codec_badge_toggle",
+                                                    onToggle = onSetShowAudioCodecBadge,
+                                                )
+                                                app.dazzit.player.ui.components.DisplayArtworkAndVolumeTogglesCard()
+                                                app.dazzit.player.ui.components.CustomPlayerBarsSettingsCard()
+                                                PlayerNavTargetRow(
+                                                    selected = settings.playerNavButtonTarget,
+                                                    onSelect = onSetPlayerNavButtonTarget,
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Miniplayer Open Transition",
+                                                valueBadge = settings.miniplayerTransitionStyle.title,
+                                                icon = Icons.Outlined.AutoAwesome,
+                                                expanded = expandedSubmenuId == "miniplayer_transition",
+                                                tag = "settings_group_miniplayer_transition",
+                                                onClick = { handleSubmenuTap("miniplayer_transition") },
+                                            ) {
+                                                MiniplayerTransitionStyle.entries.forEach { trStyle ->
+                                                    SelectableOptionCard(
+                                                        icon = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) {
+                                                            Icons.Outlined.AutoAwesome
+                                                        } else {
+                                                            Icons.Outlined.Tune
+                                                        },
+                                                        title = trStyle.title,
+                                                        badge = if (trStyle == MiniplayerTransitionStyle.PAINT_DROPLET) "~750ms" else "Behind",
+                                                        selected = settings.miniplayerTransitionStyle == trStyle,
+                                                        tag = "settings_transition_${trStyle.name.lowercase()}",
+                                                        onClick = { onSelectMiniplayerTransitionStyle(trStyle) },
+                                                    )
+                                                }
+                                                val manualToggleVm = playerModel()
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Swipe,
+                                                    title = "Manual Miniplayer Button",
+                                                    checked = settings.miniplayerManualToggleEnabled,
+                                                    tag = "settings_miniplayer_manual_toggle",
+                                                    onToggle = { manualToggleVm.setMiniplayerManualToggleEnabled(it) },
+                                                )
                                             }
                                         }
                                     }
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Usb,
-                                        title = "Open Connect",
-                                        checked = policy.autoOpen,
-                                        tag = "usb_auto_open",
-                                        onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
-                                    )
-                                    if (settings.tierBUsbExclusiveEnabled) {
-                                        SectionHeader("USB Permission")
-                                        app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
-                                            SelectableOptionCard(
-                                                icon = Icons.Outlined.Usb,
-                                                title = timing.label,
-                                                badge = null,
-                                                selected = policy.prompt == timing,
-                                                tag = timing.tag,
-                                                onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
-                                            )
-                                        }
-                                        SectionHeader("Release USB")
-                                        UsbRelease.entries.forEach { rule ->
-                                            SelectableOptionCard(
-                                                icon = Icons.Outlined.Usb,
-                                                title = rule.label,
-                                                subtitle = rule.hint,
-                                                badge = null,
-                                                selected = policy.release == rule,
-                                                tag = "usb_release_${rule.name}",
-                                                onClick = { onUsbPolicy(policy.copy(release = rule)) },
-                                            )
-                                        }
-                                        if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
-                                            var seconds by remember(policy.delaySeconds) {
-                                                androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                                    item(key = "g_controls") {
+                                        SettingsGroup("Controls") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "Transport Gestures",
+                                                valueBadge = "4 slots",
+                                                icon = Icons.Outlined.Swipe,
+                                                expanded = expandedSubmenuId == "gestures",
+                                                tag = "settings_group_gestures",
+                                                onClick = { handleSubmenuTap("gestures") },
+                                            ) {
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.ArrowUpward,
+                                                    title = "Play · Up",
+                                                    value = settings.playSwipeUpAction.title,
+                                                    onClick = { editingSlot = GestureSlot.PLAY_UP },
+                                                    tag = "settings_play_swipe_up",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.ArrowDownward,
+                                                    title = "Play · Down",
+                                                    value = settings.playSwipeDownAction.title,
+                                                    onClick = { editingSlot = GestureSlot.PLAY_DOWN },
+                                                    tag = "settings_play_swipe_down",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                                                    title = "Mode · Left",
+                                                    value = settings.modeSwipeLeftAction.title,
+                                                    onClick = { editingSlot = GestureSlot.MODE_LEFT },
+                                                    tag = "settings_mode_swipe_left",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                                                    title = "Mode · Right",
+                                                    value = settings.modeSwipeRightAction.title,
+                                                    onClick = { editingSlot = GestureSlot.MODE_RIGHT },
+                                                    tag = "settings_mode_swipe_right",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.ArrowUpward,
+                                                    title = "Queue · Up",
+                                                    value = settings.queueSwipeUpAction.title,
+                                                    onClick = { editingSlot = GestureSlot.QUEUE_UP },
+                                                    tag = "settings_queue_swipe_up",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.ArrowDownward,
+                                                    title = "Queue · Down",
+                                                    value = settings.queueSwipeDownAction.title,
+                                                    onClick = { editingSlot = GestureSlot.QUEUE_DOWN },
+                                                    tag = "settings_queue_swipe_down",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.AutoMirrored.Outlined.ArrowBack,
+                                                    title = "Queue · Left",
+                                                    value = settings.queueSwipeLeftAction.title,
+                                                    onClick = { editingSlot = GestureSlot.QUEUE_LEFT },
+                                                    tag = "settings_queue_swipe_left",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                                                    title = "Queue · Right",
+                                                    value = settings.queueSwipeRightAction.title,
+                                                    onClick = { editingSlot = GestureSlot.QUEUE_RIGHT },
+                                                    tag = "settings_queue_swipe_right",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.TouchApp,
+                                                    title = "Shuffle · Tap",
+                                                    value = settings.shuffleTapAction.title,
+                                                    onClick = { editingSlot = GestureSlot.SHUFFLE_TAP },
+                                                    tag = "settings_shuffle_tap",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.TouchApp,
+                                                    title = "Queue · Tap",
+                                                    value = settings.queueTapAction.title,
+                                                    onClick = { editingSlot = GestureSlot.QUEUE_TAP },
+                                                    tag = "settings_queue_tap",
+                                                )
                                             }
-                                            Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                            HigSlider(
-                                                value = seconds,
-                                                onValueChange = { seconds = it },
-                                                valueRange = 0f..120f,
-                                                steps = 119,
-                                                onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) },
-                                                modifier = Modifier.fillMaxWidth().padding(end = 36.dp),
-                                            )
-                                        }
-                                        androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) {
-                                            Text("Release USB")
-                                        }
-                                    }
-                                }
-                            }
-                            item(key = "grp_dsd_mode") {
-                                SettingsSubmenuGroupCard(
-                                    title = "DSD Output",
-                                    valueBadge = settings.dsdOutputMode.badge ?: "DSD",
-                                    icon = Icons.Outlined.GraphicEq,
-                                    selected = selectedSubmenuId == "dsd_mode",
-                                    expanded = expandedSubmenuId == "dsd_mode",
-                                    tag = "settings_group_dsd_mode",
-                                    onClick = { handleSubmenuTap("dsd_mode") },
-                                ) {
-                                    DsdOutputMode.entries.forEach { mode ->
-                                        SelectableOptionCard(
-                                            icon = Icons.Outlined.GraphicEq,
-                                            title = mode.title,
-                                            subtitle = mode.subtitle,
-                                            badge = mode.badge,
-                                            selected = settings.dsdOutputMode == mode,
-                                            tag = "settings_dsd_mode_${mode.name.lowercase()}",
-                                            onClick = { onSetDsdOutputMode(mode) },
-                                        )
-                                    }
-                                    val dsdModCtx = androidx.compose.ui.platform.LocalContext.current
-                                    val dsdModPrefs = remember { dsdModCtx.getSharedPreferences("dazzit_dsd_mod", android.content.Context.MODE_PRIVATE) }
-                                    val dsdRatios = listOf(0, 64, 128, 256, 512, 1024)
-                                    val dsdLabels = listOf("Off", "64", "128", "256", "512", "1024")
-                                    var pcmToDsdRatio by remember { mutableIntStateOf(dsdModPrefs.getInt("pcm_to_dsd_ratio", 0)) }
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        Text(
-                                            text = "PCM → DSD Modulator (Processing)",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        app.dazzit.player.ui.hig.HigSegmentedControl(
-                                            options = dsdLabels,
-                                            selectedIndex = dsdRatios.indexOf(pcmToDsdRatio).coerceAtLeast(0),
-                                            onSelect = { idx ->
-                                                val ratio = dsdRatios.getOrNull(idx) ?: 0
-                                                pcmToDsdRatio = ratio
-                                                dsdModPrefs.edit()
-                                                    .putInt("pcm_to_dsd_ratio", ratio)
-                                                    .putBoolean("pcm_to_dsd64", ratio > 0)
-                                                    .apply()
-                                            },
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("settings_pcm_to_dsd_segmented"),
-                                        )
-                                    }
-                                }
-                            }
-                            item(key = "grp_hw_facts") {
-                                val facts = uiState.outputFacts
-                                SettingsSubmenuGroupCard(
-                                    title = "Audio Facts",
-                                    valueBadge = facts?.verification?.name ?: "ASSUMED",
-                                    icon = Icons.Outlined.Analytics,
-                                    selected = selectedSubmenuId == "hw_facts",
-                                    expanded = expandedSubmenuId == "hw_facts",
-                                    tag = "settings_group_hw_facts",
-                                    onClick = { handleSubmenuTap("hw_facts") },
-                                ) {
-                                    FactLine("Device", facts?.deviceType?.name ?: "Unprobed")
-                                    FactLine("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
-                                    FactLine("Format", facts?.actualFormat?.formatted() ?: "—")
-                                    FactLine("Verification", facts?.verification?.name ?: "ASSUMED")
-                                    FactLine("Stream Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
-                                    uiState.usbSelectedAltSummary?.let { alt ->
-                                        FactLine("USB Alt Setting", alt)
-                                    }
-                                }
-                            }
-                            item(key = "grp_cast_speakers") {
-                                app.dazzit.player.ui.components.CastSpeakerSection(vm = playerModel())
-                            }
-                        }
-
-                        SettingsCategory.LIBRARY_UI -> {
-                            item(key = "btn_library_ui_studio") {
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.Tune,
-                                    title = "Library UI Studio",
-                                    value = settings.libraryTheme.title,
-                                    onClick = onOpenLibraryUiStudio,
-                                    tag = "settings_open_library_ui_studio",
-                                )
-                            }
-                            item(key = "grp_ui_sounds") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Library UI Sounds",
-                                    valueBadge = if (settings.libraryUiSoundsEnabled) {
-                                        "${settings.uiSoundPreset.title} · ${settings.libraryUiSoundChannel.badge}"
-                                    } else if (settings.interfaceSoundsEnabled) {
-                                        "Controls only"
-                                    } else {
-                                        "Off"
-                                    },
-                                    icon = Icons.Outlined.VolumeUp,
-                                    selected = selectedSubmenuId == "ui_sounds",
-                                    expanded = expandedSubmenuId == "ui_sounds",
-                                    tag = "settings_group_ui_sounds",
-                                    onClick = { handleSubmenuTap("ui_sounds") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.VolumeUp,
-                                        title = "Soft control sounds",
-                                        checked = settings.interfaceSoundsEnabled,
-                                        tag = "settings_interface_sounds_toggle",
-                                        onToggle = onSetInterfaceSoundsEnabled,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.VolumeUp,
-                                        title = "Library UI Sounds",
-                                        checked = settings.libraryUiSoundsEnabled,
-                                        tag = "settings_ui_sounds_toggle",
-                                        onToggle = onSetUiSoundsEnabled,
-                                    )
-                                    UiSoundOutputChannelRow(
-                                        title = "Library Sound Output",
-                                        selected = settings.libraryUiSoundChannel,
-                                        tagPrefix = "settings_library_ui_sound_channel",
-                                        onSelect = onSetLibraryUiSoundChannel,
-                                    )
-                                    UiSoundPreset.entries.forEach { preset ->
-                                        val badgeText = if (preset == UiSoundPreset.CUSTOM) {
-                                            settings.customUiSoundName
-                                        } else {
-                                            null
-                                        }
-                                        SelectableOptionCard(
-                                            icon = if (preset == UiSoundPreset.CUSTOM) {
-                                                Icons.Outlined.AudioFile
-                                            } else {
-                                                Icons.Outlined.VolumeUp
-                                            },
-                                            title = preset.title,
-                                            badge = badgeText,
-                                            selected = settings.uiSoundPreset == preset,
-                                            tag = "settings_ui_sound_${preset.name.lowercase()}",
-                                            onClick = { onSetUiSoundPreset(preset) },
-                                        )
-                                    }
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.FolderOpen,
-                                        title = "Custom Sound",
-                                        value = settings.customUiSoundName ?: "Pick audio",
-                                        onClick = onPickCustomUiSound,
-                                        tag = "settings_ui_sound_import",
-                                    )
-                                    UiSoundVolumeSliderCard(
-                                        enabled = settings.libraryUiSoundsEnabled || settings.interfaceSoundsEnabled,
-                                        volume = settings.uiSoundVolume,
-                                        onVolumeChange = onSetUiSoundVolume,
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.VolumeOff,
-                                        title = "Mute while music plays",
-                                        checked = settings.muteUiSoundsWhilePlaying,
-                                        tag = "settings_ui_sounds_mute_playing",
-                                        onToggle = onSetMuteUiSoundsWhilePlaying,
-                                    )
-                                }
-                            }
-                            item(key = "grp_indexing") {
-                                val realCount = uiState.queue.count { !it.isReferenceTone }
-                                SettingsSubmenuGroupCard(
-                                    title = "Library Indexing",
-                                    valueBadge = "$realCount tracks",
-                                    icon = Icons.Outlined.ManageSearch,
-                                    selected = selectedSubmenuId == "indexing",
-                                    expanded = expandedSubmenuId == "indexing",
-                                    tag = "settings_group_indexing",
-                                    onClick = { handleSubmenuTap("indexing") },
-                                ) {
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Schedule,
-                                        title = "Auto-Rescan",
-                                        value = formatRescanInterval(
-                                            settings.rescanIntervalValue,
-                                            settings.rescanIntervalUnit,
-                                        ),
-                                        onClick = { editingRescanInterval = true },
-                                        tag = "settings_rescan_interval",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ManageSearch,
-                                        title = "Add & Scan",
-                                        value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
-                                        onClick = { showIndexingScanSheet = true },
-                                        tag = "settings_rescan_now",
-                                    )
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        title = "Auto Online Art & Tags",
-                                        checked = settings.onlineMetadataAndArtEnabled,
-                                        tag = "settings_online_metadata_art_toggle",
-                                        onToggle = onSetOnlineMetadataAndArtEnabled,
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.Schedule,
-                                        title = "Recently Added Limit",
-                                        value = "${settings.localRecentlyAddedLimit} tracks",
-                                        onClick = { editingRecentLimitKind = RecentLimitKind.LOCAL },
-                                        tag = "settings_local_recently_added_limit",
-                                    )
-                                }
-                            }
-                        }
-
-                        SettingsCategory.DSP_PEQ -> {
-                            item {
-                                val modeSummary = when {
-                                    settings.graphicEqEnabled -> "10-Band GEQ"
-                                    uiState.eqEnabled -> uiState.eqPreset.name
-                                    else -> "Bypass"
-                                }
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.GraphicEq,
-                                    title = "Equalizer",
-                                    value = modeSummary,
-                                    onClick = onOpenEq,
-                                    tag = "settings_open_eq",
-                                )
-                            }
-                            item(key = "grp_dsp_432") {
-                                Tuning432Card(
-                                    settings = settings.tuning432,
-                                    onUpdate = onSetTuning432,
-                                )
-                            }
-                            item(key = "grp_dsp_tube") {
-                                TubeAmpSimulatorCard(
-                                    settings = settings.tubeAmp,
-                                    onUpdate = onSetTubeAmp,
-                                )
-                            }
-                            item(key = "grp_dsp_r2r") {
-                                R2rDacSimulatorCard(
-                                    settings = settings.r2rDac,
-                                    onUpdate = onSetR2rDac,
-                                )
-                            }
-                            item(key = "grp_dsp_dither") {
-                                DitherCustomizableCard(
-                                    settings = settings.ditherSettings,
-                                    onUpdate = onSetDitherSettings,
-                                )
-                            }
-                            item(key = "grp_dsp_summary") {
-                                val ditherSummary = if (settings.ditherSettings.enabled) {
-                                    "${settings.ditherSettings.shape.title} · ${settings.ditherSettings.bitDepth.title}"
-                                } else {
-                                    "Off"
-                                }
-                                SettingsSubmenuGroupCard(
-                                    title = "DSP Chain Status",
-                                    valueBadge = listOfNotNull(
-                                        if (settings.tuning432.enabled) settings.tuning432.referenceLabel else null,
-                                        if (settings.tubeAmp.enabled) "Tube" else null,
-                                        if (settings.r2rDac.enabled) "R2R" else null,
-                                        if (settings.ditherSettings.enabled) "Dither" else null,
-                                    ).ifEmpty { listOf("Bit-Perfect") }.joinToString(" · "),
-                                    icon = Icons.Outlined.Tune,
-                                    selected = selectedSubmenuId == "dsp_summary",
-                                    expanded = expandedSubmenuId == "dsp_summary",
-                                    tag = "settings_group_dsp_summary",
-                                    onClick = { handleSubmenuTap("dsp_summary") },
-                                ) {
-                                    FactLine("10-Band GEQ", if (settings.graphicEqEnabled) "Active" else "Off")
-                                    FactLine("Squig / PEQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
-                                    FactLine("Tone", if (settings.toneEnabled) "Active" else "Flat")
-                                    FactLine(
-                                        "Concert Tuning",
-                                        settings.tuning432.summaryLabel,
-                                    )
-                                    FactLine("Tube Amp Sim", if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off")
-                                    FactLine("Dither", ditherSummary)
-                                }
-                            }
-                        }
-
-                        SettingsCategory.ADVANCED -> {
-                            item(key = "grp_appearance_status") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Theme & Status",
-                                    valueBadge = "${settings.xmbColorTheme.title} · ${if (settings.darkTheme) "Dark" else "Light"}",
-                                    icon = Icons.Outlined.DarkMode,
-                                    selected = selectedSubmenuId == "appearance_status",
-                                    expanded = expandedSubmenuId == "appearance_status",
-                                    tag = "settings_group_appearance_status",
-                                    onClick = { handleSubmenuTap("appearance_status") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.DarkMode,
-                                        title = "Dark Surface",
-                                        checked = settings.darkTheme,
-                                        tag = "settings_dark_theme_toggle",
-                                        onToggle = onToggleDarkTheme,
-                                    )
-
-                                    // Theme palette
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Text(
-                                                text = "Theme Colors",
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                            )
-                                            Text(
-                                                text = settings.xmbColorTheme.title,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.primary,
-                                            )
-                                        }
-                                        Text(
-                                            text = settings.xmbColorTheme.subtitle,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        @OptIn(ExperimentalLayoutApi::class)
-                                        FlowRow(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            XmbColorTheme.entries.forEach { colorTheme ->
-                                                val isSelected = settings.xmbColorTheme == colorTheme
-                                                Row(
-                                                    modifier = Modifier
-                                                        .defaultMinSize(minHeight = 48.dp)
-                                                        .clip(RoundedCornerShape(999.dp))
-                                                        .background(
-                                                            if (isSelected) {
-                                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                                                            } else {
-                                                                MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
-                                                            },
-                                                        )
-                                                        .border(
-                                                            width = if (isSelected) 1.5.dp else 1.dp,
-                                                            color = if (isSelected) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                                            },
-                                                            shape = RoundedCornerShape(999.dp),
-                                                        )
-                                                        .clickable { onSelectXmbColorTheme(colorTheme) }
-                                                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                                                        .testTag("xmb_color_swatch_${colorTheme.name.lowercase()}"),
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            DapSettingsRow()
+                                            SettingsSubmenuGroupCard(
+                                                title = "Auto-Fade",
+                                                valueBadge = formatFadeSeconds(settings.controlsFadeSeconds),
+                                                icon = Icons.Outlined.Timer,
+                                                expanded = expandedSubmenuId == "autofade",
+                                                tag = "settings_group_autofade",
+                                                onClick = { handleSubmenuTap("autofade") },
+                                            ) {
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.Timer,
+                                                    title = "Controls",
+                                                    value = formatFadeSeconds(settings.controlsFadeSeconds),
+                                                    onClick = { editingFadeSlot = FadeTimerSlot.CONTROLS },
+                                                    tag = "settings_controls_fade",
+                                                )
+                                                FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                                 ) {
-                                                    Box(
+                                                    FadeTargetChip(
+                                                        label = "Top Buttons",
+                                                        checked = settings.fadeTopButtons,
+                                                        tag = "settings_fade_top_buttons",
+                                                        onToggle = { onSetFadeTopButtons(!settings.fadeTopButtons) },
+                                                    )
+                                                    FadeTargetChip(
+                                                        label = "Action Dock",
+                                                        checked = settings.fadeActionDock,
+                                                        tag = "settings_fade_action_dock",
+                                                        onToggle = { onSetFadeActionDock(!settings.fadeActionDock) },
+                                                    )
+                                                    FadeTargetChip(
+                                                        label = "Seekbar",
+                                                        checked = settings.fadeSeekbar,
+                                                        tag = "settings_fade_seekbar",
+                                                        onToggle = { onSetFadeSeekbar(!settings.fadeSeekbar) },
+                                                    )
+                                                    FadeTargetChip(
+                                                        label = "Bottom Buttons",
+                                                        checked = settings.fadeBottomButtons,
+                                                        tag = "settings_fade_bottom_buttons",
+                                                        onToggle = { onSetFadeBottomButtons(!settings.fadeBottomButtons) },
+                                                    )
+                                                }
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.Subtitles,
+                                                    title = "Track Text",
+                                                    value = formatFadeSeconds(settings.textFadeSeconds),
+                                                    onClick = { editingFadeSlot = FadeTimerSlot.TEXT },
+                                                    tag = "settings_text_fade",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.VisibilityOff,
+                                                    title = "Status HUD",
+                                                    value = formatFadeSeconds(settings.hudFadeSeconds),
+                                                    onClick = { editingFadeSlot = FadeTimerSlot.HUD },
+                                                    tag = "settings_hud_fade",
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.BlurOn,
+                                                    title = "Ghost Fade",
+                                                    checked = settings.fadeGhostOpacity,
+                                                    tag = "settings_ghost_fade_toggle",
+                                                    onToggle = onSetFadeGhostOpacity,
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Player UI Sounds",
+                                                valueBadge = if (settings.playerUiSoundsEnabled) settings.playerUiSoundChannel.badge else "Off",
+                                                icon = Icons.Outlined.VolumeUp,
+                                                expanded = expandedSubmenuId == "player_ui_sounds",
+                                                tag = "settings_group_player_ui_sounds",
+                                                onClick = { handleSubmenuTap("player_ui_sounds") },
+                                            ) {
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.VolumeUp,
+                                                    title = "Player UI Sounds",
+                                                    checked = settings.playerUiSoundsEnabled,
+                                                    tag = "settings_player_ui_sounds_toggle",
+                                                    onToggle = onSetPlayerUiSoundsEnabled,
+                                                )
+                                                UiSoundOutputChannelRow(
+                                                    title = "Player Sound Output",
+                                                    selected = settings.playerUiSoundChannel,
+                                                    tagPrefix = "settings_player_ui_sound_channel",
+                                                    onSelect = onSetPlayerUiSoundChannel,
+                                                )
+                                                UiSoundVolumeSliderCard(
+                                                    enabled = settings.playerUiSoundsEnabled,
+                                                    volume = settings.uiSoundVolume,
+                                                    onVolumeChange = onSetUiSoundVolume,
+                                                )
+                                            }
+                                            SettingsSwitchRow(
+                                                icon = Icons.Outlined.VolumeUp,
+                                                title = "Other UI Sounds",
+                                                checked = settings.interfaceSoundsEnabled,
+                                                tag = "settings_interface_sounds_toggle",
+                                                onToggle = onSetInterfaceSoundsEnabled,
+                                            )
+                                        }
+                                    }
+                                    item(key = "g_lyrics") {
+                                        SettingsGroup("Lyrics") {
+                                                            SettingsSubmenuGroupCard(
+                                                                title = "Lyrics & Romanization",
+                                                                valueBadge = "${settings.lyricsWindowStyle.title} · ${if (settings.translateLyrics) settings.lyricLanguage.uppercase() else if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
+                                                                icon = Icons.Outlined.Translate,
+                                                                expanded = expandedSubmenuId == "lyrics",
+                                                                tag = "settings_group_lyrics",
+                                                                onClick = { handleSubmenuTap("lyrics") },
+                                                            ) {
+                                                                LyricsCustomizationSection(
+                                                                    settings = settings,
+                                                                    tagPrefix = "settings_",
+                                                                    onSetAutoRomanizeLyrics = onSetAutoRomanizeLyrics,
+                                                                    onSetSwapRomanizationAsMain = onSetSwapRomanizationAsMain,
+                                                                    onSetMiniLyricsStyle = onSetMiniLyricsStyle,
+                                                                    onSetLyricsAnimationStyle = onSetLyricsAnimationStyle,
+                                                                    onSetShowBottomLyricsCaption = onSetShowBottomLyricsCaption,
+                                                                    onSetLyricsCanvasBackdrop = onSetLyricsCanvasBackdrop,
+                                                                    onSetOnlineLyricsEnabled = onSetOnlineLyricsEnabled,
+                                                                    onMoveLyricProvider = onMoveLyricProvider,
+                                                                    onToggleLyricProvider = onToggleLyricProvider,
+                                                                    onAddCustomLyricProvider = onAddCustomLyricProvider,
+                                                                    onRemoveCustomLyricProvider = onRemoveCustomLyricProvider,
+                                                                    onSetLyricsWindowStyle = onSetLyricsWindowStyle,
+                                                                    onSetLyricsBehavior = onSetLyricsBehavior,
+                                                                    onSetLyricsOffsetMs = onSetLyricsOffsetMs,
+                                                                    onSetLyricsCenterAligned = onSetLyricsCenterAligned,
+                                                                    onSetLyricsFontScale = onSetLyricsFontScale,
+                                                                    onSetLyricsSaveDestination = onSetLyricsSaveDestination,
+                                                                    onClearLyricsCache = onClearLyricsCache,
+                                                                )
+                                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Smart lyric sync",
+                                                valueBadge = if (settings.smartLyricSyncEnabled) "On" else "Off",
+                                                icon = Icons.Outlined.AutoAwesome,
+                                                expanded = expandedSubmenuId == "smart_lyric_sync",
+                                                tag = "settings_group_smart_lyric_sync",
+                                                onClick = { handleSubmenuTap("smart_lyric_sync") },
+                                            ) {
+                                                app.dazzit.player.ui.components.SmartLyricSyncSettingsCard(
+                                                    enabled = settings.smartLyricSyncEnabled,
+                                                    selectedModelIds = settings.smartLyricEnabledModels,
+                                                    downloadStates = smartLyricStates,
+                                                    onToggleEnabled = onSetSmartLyricSyncEnabled,
+                                                    onToggleModel = { info, checked -> onToggleSmartLyricModel(info.modelId, checked) },
+                                                    onDownloadModel = onDownloadSmartLyricModel,
+                                                    onImportLocalModel = onImportSmartLyricModel,
+                                                    onDeleteModel = { info -> onDeleteSmartLyricModel(info.modelId) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    item(key = "g_behavior") {
+                                        SettingsGroup("Behavior") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "Start page",
+                                                valueBadge = settings.startPlace?.title?.takeIf { settings.startupPageMode == StartupPageMode.LIBRARY_PLACE } ?: settings.startupPageMode.title,
+                                                icon = Icons.Outlined.Apps,
+                                                expanded = expandedSubmenuId == "start_page",
+                                                tag = "settings_group_start_page",
+                                                onClick = { handleSubmenuTap("start_page") },
+                                            ) {
+                                                StartupPageRow(
+                                                    selected = settings.startupPageMode,
+                                                    onSelect = { mode ->
+                                                        if (mode == StartupPageMode.LIBRARY_PLACE) choosingStartPlace = true
+                                                        else onSetStartupPageMode(mode)
+                                                    },
+                                                    place = settings.startPlace?.title,
+                                                )
+                                                if (choosingStartPlace) StartPlaceSheet(uiState, playerModel()::setStartPlace) {
+                                                    choosingStartPlace = false
+                                                }
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Auto pause and resume",
+                                                valueBadge = "Volume, Bluetooth, USB, wired",
+                                                icon = Icons.Outlined.PlayCircleOutline,
+                                                expanded = expandedSubmenuId == "auto_pause",
+                                                tag = "settings_group_auto_pause",
+                                                onClick = { handleSubmenuTap("auto_pause") },
+                                            ) {
+                                                PlaybackAutoRulesCard()
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Keep screen on",
+                                                valueBadge = run {
+                                                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                                                    val rules = app.dazzit.player.core.KeepScreenOnPrefs.load(ctx)
+                                                    if (rules.preventSleepInPlayer || rules.preventSleepInPlayerFullscreen || rules.preventSleepInLyricsFullscreen) "On" else "Off"
+                                                },
+                                                icon = Icons.Outlined.LightMode,
+                                                expanded = expandedSubmenuId == "keep_screen_on",
+                                                tag = "settings_group_keep_screen_on",
+                                                onClick = { handleSubmenuTap("keep_screen_on") },
+                                            ) {
+                                                val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+                                                var ksoRules by remember(ksoCtx) {
+                                                    mutableStateOf(app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx))
+                                                }
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.LightMode,
+                                                    title = "In the player",
+                                                    checked = ksoRules.preventSleepInPlayer,
+                                                    tag = "settings_keep_on_player",
+                                                    onToggle = { on ->
+                                                        val next = ksoRules.copy(preventSleepInPlayer = on)
+                                                        ksoRules = next
+                                                        app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                                    },
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.LightMode,
+                                                    title = "In the full-screen player",
+                                                    checked = ksoRules.preventSleepInPlayerFullscreen,
+                                                    tag = "settings_keep_on_player_fs",
+                                                    onToggle = { on ->
+                                                        val next = ksoRules.copy(preventSleepInPlayerFullscreen = on)
+                                                        ksoRules = next
+                                                        app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                                    },
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.LightMode,
+                                                    title = "In full-screen lyrics",
+                                                    checked = ksoRules.preventSleepInLyricsFullscreen,
+                                                    tag = "settings_keep_on_lyrics_fs",
+                                                    onToggle = { on ->
+                                                        val next = ksoRules.copy(preventSleepInLyricsFullscreen = on)
+                                                        ksoRules = next
+                                                        app.dazzit.player.core.KeepScreenOnPrefs.save(ksoCtx, next)
+                                                    },
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Motion",
+                                                valueBadge = formatAnimationSpeed(settings.animationsEnabled, settings.animationSpeed),
+                                                icon = Icons.Outlined.SlowMotionVideo,
+                                                expanded = expandedSubmenuId == "motion",
+                                                tag = "settings_group_motion",
+                                                onClick = { handleSubmenuTap("motion") },
+                                            ) {
+                                                PerformanceSwitch()
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.SlowMotionVideo,
+                                                    title = "Animations",
+                                                    checked = settings.animationsEnabled,
+                                                    tag = "settings_animations_toggle",
+                                                    onToggle = onSetAnimationsEnabled,
+                                                )
+                                                AnimationSpeedSliderCard(
+                                                    enabled = settings.animationsEnabled,
+                                                    speed = settings.animationSpeed,
+                                                    onSpeedChange = onSetAnimationSpeed,
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Scrolling and Smart DJ",
+                                                valueBadge = settings.libraryScrollMode.title,
+                                                icon = Icons.Outlined.ShowChart,
+                                                expanded = expandedSubmenuId == "behavior",
+                                                tag = "settings_group_behavior",
+                                                onClick = { handleSubmenuTap("behavior") },
+                                            ) {
+                                                SectionHeader("Scroll Physics")
+                                                LibraryScrollMode.entries.forEach { scrollMode ->
+                                                    val icon = when (scrollMode) {
+                                                        LibraryScrollMode.EXPONENTIAL -> Icons.Outlined.ShowChart
+                                                        LibraryScrollMode.FIXED -> Icons.Outlined.Swipe
+                                                        LibraryScrollMode.ONE_STEP -> Icons.Outlined.Apps
+                                                        LibraryScrollMode.LINEAR -> Icons.Outlined.LinearScale
+                                                    }
+                                                    SelectableOptionCard(
+                                                        icon = icon,
+                                                        title = scrollMode.title,
+                                                        badge = null,
+                                                        selected = settings.libraryScrollMode == scrollMode,
+                                                        tag = "settings_scroll_mode_${scrollMode.name.lowercase()}",
+                                                        onClick = { onSetLibraryScrollMode(scrollMode) },
+                                                    )
+                                                }
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.PlayCircleOutline,
+                                                    title = "Auto-Play Select",
+                                                    checked = settings.autoPlayOnLibrarySelect,
+                                                    tag = "settings_auto_play_library_toggle",
+                                                    onToggle = onSetAutoPlayOnLibrarySelect,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.TouchApp,
+                                                    title = "First-Tap Play",
+                                                    checked = settings.firstTapInstaPlay,
+                                                    tag = "settings_first_tap_insta_play_toggle",
+                                                    onToggle = onSetFirstTapInstaPlay,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.AutoAwesome,
+                                                    title = "Smart Transitions",
+                                                    checked = settings.smartTransitions,
+                                                    tag = "settings_smart_transitions_toggle",
+                                                    onToggle = onSetSmartTransitions,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.RecordVoiceOver,
+                                                    title = "Smart DJ Voice",
+                                                    checked = settings.smartDjVoice,
+                                                    tag = "settings_smart_dj_voice_toggle",
+                                                    onToggle = onSetSmartDjVoice,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    item(key = "grp_extra_features") {
+                                        ExtraFeatureSettings(vm = playerModel())
+                                    }
+                                }
+                                SettingsCategory.STREAMING -> {
+                                    item(key = "g_stream") {
+                                        SettingsGroup("Playback") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "Streaming quality",
+                                                valueBadge = "${settings.streamQualityWifi.label} · ${settings.streamQualityCellular.label}",
+                                                icon = Icons.Outlined.GraphicEq,
+                                                expanded = expandedSubmenuId == "stream_quality",
+                                                tag = "settings_group_stream_quality",
+                                                onClick = { handleSubmenuTap("stream_quality") },
+                                            ) {
+                                                StreamQualitySettings(settings, onSetStreamQualityWifi, onSetStreamQualityCellular)
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Listening Stats",
+                                                valueBadge = if (settings.mergeListeningStats) "Merged" else "Local",
+                                                icon = Icons.AutoMirrored.Outlined.CompareArrows,
+                                                expanded = expandedSubmenuId == "stream_stats",
+                                                tag = "settings_group_stream_stats",
+                                                onClick = { handleSubmenuTap("stream_stats") },
+                                            ) {
+                                                SettingsSwitchRow(
+                                                    icon = Icons.AutoMirrored.Outlined.CompareArrows,
+                                                    title = "Merge Stats",
+                                                    checked = settings.mergeListeningStats,
+                                                    tag = "settings_merge_stats_toggle",
+                                                    onToggle = onSetMergeListeningStats,
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.Schedule,
+                                                    title = "Recently Added Limit",
+                                                    value = "${settings.streamingRecentlyAddedLimit} tracks",
+                                                    onClick = { editingRecentLimitKind = RecentLimitKind.STREAMING },
+                                                    tag = "settings_streaming_recently_added_limit",
+                                                )
+                                            }
+                                        }
+                                    }
+                                    item(key = "streaming_services") {
+                                        StreamingSettings(
+                                            options = uiState.streaming,
+                                            report = uiState.opusReport,
+                                            onOpenSpotifyLogin = onOpenSpotifyLogin,
+                                            onOpenModuleDetails = onOpenModuleDetails,
+                                        )
+                                    }
+                                    item(key = "grp_secure_dns") {
+                                        SecureDnsSettings(vm = playerModel())
+                                    }
+                                }
+                                SettingsCategory.AUDIO_DAC -> {
+                                    item(key = "g_sound") {
+                                        SettingsGroup("Sound") {
+                                            SettingsNavRow(
+                                                icon = Icons.Outlined.GraphicEq,
+                                                title = "Equalizer",
+                                                value = if (uiState.eqEnabled) uiState.eqPreset.name else "Import PEQ",
+                                                onClick = onOpenEq,
+                                                tag = "audio_open_eq",
+                                            )
+                                            SettingsSubmenuGroupCard(
+                                                title = "Speed and pitch",
+                                                valueBadge = settings.tuning432.summaryLabel,
+                                                icon = Icons.Outlined.Schedule,
+                                                expanded = expandedSubmenuId == "speed_pitch",
+                                                tag = "settings_group_speed_pitch",
+                                                onClick = { handleSubmenuTap("speed_pitch") },
+                                            ) {
+                                                app.dazzit.player.ui.components.SpeedPitchPanel(settings.tuning432, onSetTuning432)
+                                            }
+                                            SettingsNavRow(
+                                                icon = Icons.Outlined.GraphicEq,
+                                                title = "MixxIt!",
+                                                value = "Auto & Custom",
+                                                onClick = { showDixxitSheet = true },
+                                                tag = "settings_open_dixxit_button",
+                                            )
+                                        }
+                                    }
+                                    item(key = "audio_listening_effects") {
+                                        ListeningEffects()
+                                    }
+                                    item(key = "g_playback") {
+                                        SettingsGroup("Playback") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "Better copies",
+                                                valueBadge = if (settings.seamlessQualityUpgradeEnabled) "On" else "Off",
+                                                icon = Icons.Outlined.AutoAwesome,
+                                                expanded = expandedSubmenuId == "quality_upgrade",
+                                                tag = "settings_group_quality_upgrade",
+                                                onClick = { handleSubmenuTap("quality_upgrade") },
+                                            ) {
+                                                app.dazzit.player.ui.components.QualityUpgradeSettingsCard(
+                                                    seamlessUpgradeEnabled = settings.seamlessQualityUpgradeEnabled,
+                                                    directSourceEnabled = settings.directSourceStreamEnabled,
+                                                    onToggleSeamlessUpgrade = onSetSeamlessQualityUpgrade,
+                                                    onToggleDirectSource = onSetDirectSourceStream,
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Gapless and ReplayGain",
+                                                valueBadge = "Track joins and loudness",
+                                                icon = Icons.Outlined.LinearScale,
+                                                expanded = expandedSubmenuId == "gapless",
+                                                tag = "settings_group_gapless",
+                                                onClick = { handleSubmenuTap("gapless") },
+                                            ) {
+                                                GaplessAndReplayGainCard(vm = playerModel())
+                                            }
+                                        }
+                                    }
+                                    item(key = "g_output") {
+                                        SettingsGroup("Output") {
+                                            run {
+                                                val policy = settings.usbPolicy
+                                                SettingsSubmenuGroupCard(
+                                                    title = "Output & USB",
+                                                    valueBadge = if (settings.tierBUsbExclusiveEnabled) "Direct USB" else if (settings.tierABitPerfectEnabled) "Bit-Perfect" else "Default",
+                                                    icon = Icons.Outlined.Verified,
+                                                    expanded = expandedSubmenuId == "dac_routing",
+                                                    tag = "settings_group_dac_routing",
+                                                    onClick = { handleSubmenuTap("dac_routing") },
+                                                ) {
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Verified,
+                                                        title = "Bit-Perfect Mode",
+                                                        checked = settings.tierABitPerfectEnabled,
+                                                        tag = "settings_tier_a_toggle",
+                                                        onToggle = onSetTierABitPerfectEnabled,
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Apps,
+                                                        title = "Play Alongside Other Apps",
+                                                        checked = settings.playAlongsideOtherApps,
+                                                        tag = "settings_audio_play_alongside_other_apps",
+                                                        onToggle = onSetPlayAlongsideOtherApps,
+                                                    )
+                                                    Text(
+                                                        text = "Does not work with bit-perfect output.",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        modifier = Modifier.padding(start = 50.dp, end = 16.dp, bottom = 6.dp),
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Usb,
+                                                        title = "Direct USB",
+                                                        checked = settings.tierBUsbExclusiveEnabled,
+                                                        tag = "settings_tier_b_toggle",
+                                                        onToggle = onSetTierBUsbExclusiveEnabled,
+                                                    )
+                                                    if (settings.tierBUsbExclusiveEnabled) DacAppVolumeRow(playerModel())
+                                                    val dapCtx = androidx.compose.ui.platform.LocalContext.current
+                                                    val dapAudioMgr = remember(dapCtx) {
+                                                        dapCtx.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                                                    }
+                                                    var dapCfg by remember(dapCtx) {
+                                                        mutableStateOf(app.dazzit.player.hardware.DapDirectOutput.loadConfig(dapCtx))
+                                                    }
+                                                    val dapReport = remember(dapCfg.enabled, dapCfg.vendorHint) {
+                                                        app.dazzit.player.hardware.DapDirectOutput.buildReport(dapCtx, dapAudioMgr)
+                                                    }
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Usb,
+                                                        title = "DAP Direct Output",
+                                                        checked = dapCfg.enabled,
+                                                        tag = "settings_dap_direct_toggle",
+                                                        onToggle = { enabled ->
+                                                            val updated = dapCfg.copy(enabled = enabled)
+                                                            dapCfg = updated
+                                                            app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
+                                                        },
+                                                    )
+                                                    app.dazzit.player.ui.components.AudioPathStatusAndControlsCard(
+                                                        tierABitPerfectEnabled = settings.tierABitPerfectEnabled,
+                                                        tierBUsbExclusiveEnabled = settings.tierBUsbExclusiveEnabled,
+                                                        usbDacConnected = uiState.usbDacName != null,
+                                                        dapDirectEnabled = dapCfg.enabled,
+                                                        playAlongsideOtherApps = settings.playAlongsideOtherApps,
+                                                    )
+                                                    app.dazzit.player.ui.components.GamingModeCard()
+                                                    if (dapCfg.enabled) {
+                                                        FactLine(
+                                                            "DAP Status",
+                                                            "${dapReport.deviceLabel} · ${dapReport.androidVersionLabel} · ${dapReport.activeWiredOutput}",
+                                                        )
+                                                        FactLine("Output Truth", dapReport.summary)
+                                                        var draftHint by remember(dapCfg.vendorHint) { mutableStateOf(dapCfg.vendorHint) }
+                                                        OutlinedTextField(
+                                                            value = draftHint,
+                                                            onValueChange = { draftHint = it },
+                                                            label = { Text("Vendor HAL hint (optional, e.g. key=value)") },
+                                                            singleLine = true,
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .testTag("settings_dap_vendor_hint_input"),
+                                                        )
+                                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                            OutlinedButton(
+                                                                onClick = {
+                                                                    val updated = dapCfg.copy(vendorHint = draftHint.trim())
+                                                                    dapCfg = updated
+                                                                    app.dazzit.player.hardware.DapDirectOutput.saveConfig(dapCtx, updated)
+                                                                    app.dazzit.player.hardware.DapDirectOutput.applyVendorDirectHint(dapAudioMgr, updated)
+                                                                },
+                                                                modifier = Modifier.testTag("settings_dap_vendor_hint_apply"),
+                                                            ) {
+                                                                Text("Apply Hint")
+                                                            }
+                                                        }
+                                                    }
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.Usb,
+                                                        title = "Open Connect",
+                                                        checked = policy.autoOpen,
+                                                        tag = "usb_auto_open",
+                                                        onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
+                                                    )
+                                                    if (settings.tierBUsbExclusiveEnabled) {
+                                                        SectionHeader("USB Permission")
+                                                        app.dazzit.player.data.UsbPrompt.entries.forEach { timing ->
+                                                            SelectableOptionCard(
+                                                                icon = Icons.Outlined.Usb,
+                                                                title = timing.label,
+                                                                badge = null,
+                                                                selected = policy.prompt == timing,
+                                                                tag = timing.tag,
+                                                                onClick = { onUsbPolicy(policy.copy(prompt = timing)) },
+                                                            )
+                                                        }
+                                                        SectionHeader("Release USB")
+                                                        UsbRelease.entries.forEach { rule ->
+                                                            SelectableOptionCard(
+                                                                icon = Icons.Outlined.Usb,
+                                                                title = rule.label,
+                                                                subtitle = rule.hint,
+                                                                badge = null,
+                                                                selected = policy.release == rule,
+                                                                tag = "usb_release_${rule.name}",
+                                                                onClick = { onUsbPolicy(policy.copy(release = rule)) },
+                                                            )
+                                                        }
+                                                        if (policy.release == UsbRelease.PAUSE || policy.release == UsbRelease.BACKGROUND) {
+                                                            var seconds by remember(policy.delaySeconds) {
+                                                                androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
+                                                            }
+                                                            Text("Delay · ${seconds.roundToInt()} s", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                            HigSlider(
+                                                                value = seconds,
+                                                                onValueChange = { seconds = it },
+                                                                valueRange = 0f..120f,
+                                                                steps = 119,
+                                                                onValueChangeFinished = { onUsbPolicy(policy.copy(delaySeconds = seconds.roundToInt())) },
+                                                                modifier = Modifier.fillMaxWidth().padding(end = 36.dp),
+                                                            )
+                                                        }
+                                                        androidx.compose.material3.OutlinedButton(onClick = onReleaseUsb) {
+                                                            Text("Release USB")
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "DSD Output",
+                                                valueBadge = settings.dsdOutputMode.badge ?: "DSD",
+                                                icon = Icons.Outlined.GraphicEq,
+                                                expanded = expandedSubmenuId == "dsd_mode",
+                                                tag = "settings_group_dsd_mode",
+                                                onClick = { handleSubmenuTap("dsd_mode") },
+                                            ) {
+                                                DsdOutputMode.entries.forEach { mode ->
+                                                    SelectableOptionCard(
+                                                        icon = Icons.Outlined.GraphicEq,
+                                                        title = mode.title,
+                                                        subtitle = mode.subtitle,
+                                                        badge = mode.badge,
+                                                        selected = settings.dsdOutputMode == mode,
+                                                        tag = "settings_dsd_mode_${mode.name.lowercase()}",
+                                                        onClick = { onSetDsdOutputMode(mode) },
+                                                    )
+                                                }
+                                                val dsdModCtx = androidx.compose.ui.platform.LocalContext.current
+                                                val dsdModPrefs = remember { dsdModCtx.getSharedPreferences("dazzit_dsd_mod", android.content.Context.MODE_PRIVATE) }
+                                                val dsdRatios = listOf(0, 64, 128, 256, 512, 1024)
+                                                val dsdLabels = listOf("Off", "64", "128", "256", "512", "1024")
+                                                var pcmToDsdRatio by remember { mutableIntStateOf(dsdModPrefs.getInt("pcm_to_dsd_ratio", 0)) }
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 4.dp, vertical = 6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "PCM → DSD Modulator (Processing)",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    app.dazzit.player.ui.hig.HigSegmentedControl(
+                                                        options = dsdLabels,
+                                                        selectedIndex = dsdRatios.indexOf(pcmToDsdRatio).coerceAtLeast(0),
+                                                        onSelect = { idx ->
+                                                            val ratio = dsdRatios.getOrNull(idx) ?: 0
+                                                            pcmToDsdRatio = ratio
+                                                            dsdModPrefs.edit()
+                                                                .putInt("pcm_to_dsd_ratio", ratio)
+                                                                .putBoolean("pcm_to_dsd64", ratio > 0)
+                                                                .apply()
+                                                        },
                                                         modifier = Modifier
-                                                            .size(18.dp)
-                                                            .clip(CircleShape)
-                                                            .background(colorTheme.swatchColor)
-                                                            .border(
-                                                                width = 1.dp,
-                                                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                                                                shape = CircleShape,
-                                                            ),
-                                                        contentAlignment = Alignment.Center,
+                                                            .fillMaxWidth()
+                                                            .testTag("settings_pcm_to_dsd_segmented"),
+                                                    )
+                                                }
+                                            }
+                                            SettingsNavRow(
+                                                icon = Icons.Outlined.Usb,
+                                                title = "USB DAC Probe",
+                                                value = uiState.usbDacName ?: uiState.outputFacts?.deviceType?.name ?: "Scan",
+                                                onClick = onOpenProbe,
+                                                tag = "settings_open_probe",
+                                            )
+                                            SettingsNavRow(
+                                                icon = Icons.Outlined.WifiTethering,
+                                                title = "DAC It!",
+                                                value = if (uiState.receiverSnapshot.listening) {
+                                                    uiState.receiverSnapshot.connectedPeerName ?: ":${uiState.receiverSnapshot.controlPort}"
+                                                } else {
+                                                    "Off"
+                                                },
+                                                onClick = onOpenStreamReceiver,
+                                                tag = "settings_open_stream_receiver",
+                                            )
+                                            run {
+                                                val facts = uiState.outputFacts
+                                                SettingsSubmenuGroupCard(
+                                                    title = "Audio Facts",
+                                                    valueBadge = facts?.verification?.name ?: "ASSUMED",
+                                                    icon = Icons.Outlined.Analytics,
+                                                    expanded = expandedSubmenuId == "hw_facts",
+                                                    tag = "settings_group_hw_facts",
+                                                    onClick = { handleSubmenuTap("hw_facts") },
+                                                ) {
+                                                    FactLine("Device", facts?.deviceType?.name ?: "Unprobed")
+                                                    FactLine("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
+                                                    FactLine("Format", facts?.actualFormat?.formatted() ?: "—")
+                                                    FactLine("Verification", facts?.verification?.name ?: "ASSUMED")
+                                                    FactLine("Stream Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
+                                                    uiState.usbSelectedAltSummary?.let { alt ->
+                                                        FactLine("USB Alt Setting", alt)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    item(key = "grp_cast_speakers") {
+                                        app.dazzit.player.ui.components.CastSpeakerSection(vm = playerModel())
+                                    }
+                                }
+                                SettingsCategory.LIBRARY_UI -> {
+                                    item(key = "g_library") {
+                                        SettingsGroup(null) {
+                                            SettingsNavRow(
+                                                icon = Icons.Outlined.Tune,
+                                                title = "Library UI Studio",
+                                                value = settings.libraryTheme.title,
+                                                onClick = onOpenLibraryUiStudio,
+                                                tag = "settings_open_library_ui_studio",
+                                            )
+                                            run {
+                                                val realCount = uiState.queue.count { !it.isReferenceTone }
+                                                SettingsSubmenuGroupCard(
+                                                    title = "Library Indexing",
+                                                    valueBadge = "$realCount tracks",
+                                                    icon = Icons.Outlined.ManageSearch,
+                                                    expanded = expandedSubmenuId == "indexing",
+                                                    tag = "settings_group_indexing",
+                                                    onClick = { handleSubmenuTap("indexing") },
+                                                ) {
+                                                    SettingsNavRow(
+                                                        icon = Icons.Outlined.Schedule,
+                                                        title = "Auto-Rescan",
+                                                        value = formatRescanInterval(
+                                                            settings.rescanIntervalValue,
+                                                            settings.rescanIntervalUnit,
+                                                        ),
+                                                        onClick = { editingRescanInterval = true },
+                                                        tag = "settings_rescan_interval",
+                                                    )
+                                                    SettingsNavRow(
+                                                        icon = Icons.Outlined.ManageSearch,
+                                                        title = "Add & Scan",
+                                                        value = if (uiState.isScanningLibrary) "Scanning..." else "$realCount tracks",
+                                                        onClick = { showIndexingScanSheet = true },
+                                                        tag = "settings_rescan_now",
+                                                    )
+                                                    SettingsSwitchRow(
+                                                        icon = Icons.Outlined.AutoAwesome,
+                                                        title = "Auto Online Art & Tags",
+                                                        checked = settings.onlineMetadataAndArtEnabled,
+                                                        tag = "settings_online_metadata_art_toggle",
+                                                        onToggle = onSetOnlineMetadataAndArtEnabled,
+                                                    )
+                                                    SettingsNavRow(
+                                                        icon = Icons.Outlined.Schedule,
+                                                        title = "Recently Added Limit",
+                                                        value = "${settings.localRecentlyAddedLimit} tracks",
+                                                        onClick = { editingRecentLimitKind = RecentLimitKind.LOCAL },
+                                                        tag = "settings_local_recently_added_limit",
+                                                    )
+                                                }
+                                            }
+                                            run {
+                                                var open by rememberSaveable { mutableStateOf(false) }
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.HealthAndSafety,
+                                                    title = "Library health",
+                                                    value = "Copies, covers, tags",
+                                                    onClick = { open = true },
+                                                    tag = "settings_open_library_health",
+                                                )
+                                                if (open) LibraryHealthSheet(playerModel()) { open = false }
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Library UI Sounds",
+                                                valueBadge = if (settings.libraryUiSoundsEnabled) {
+                                                    "${settings.uiSoundPreset.title} · ${settings.libraryUiSoundChannel.badge}"
+                                                } else {
+                                                    "Off"
+                                                },
+                                                icon = Icons.Outlined.VolumeUp,
+                                                expanded = expandedSubmenuId == "ui_sounds",
+                                                tag = "settings_group_ui_sounds",
+                                                onClick = { handleSubmenuTap("ui_sounds") },
+                                            ) {
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.VolumeUp,
+                                                    title = "Library UI Sounds",
+                                                    checked = settings.libraryUiSoundsEnabled,
+                                                    tag = "settings_ui_sounds_toggle",
+                                                    onToggle = onSetUiSoundsEnabled,
+                                                )
+                                                UiSoundOutputChannelRow(
+                                                    title = "Library Sound Output",
+                                                    selected = settings.libraryUiSoundChannel,
+                                                    tagPrefix = "settings_library_ui_sound_channel",
+                                                    onSelect = onSetLibraryUiSoundChannel,
+                                                )
+                                                UiSoundPreset.entries.forEach { preset ->
+                                                    val badgeText = if (preset == UiSoundPreset.CUSTOM) {
+                                                        settings.customUiSoundName
+                                                    } else {
+                                                        null
+                                                    }
+                                                    SelectableOptionCard(
+                                                        icon = if (preset == UiSoundPreset.CUSTOM) {
+                                                            Icons.Outlined.AudioFile
+                                                        } else {
+                                                            Icons.Outlined.VolumeUp
+                                                        },
+                                                        title = preset.title,
+                                                        badge = badgeText,
+                                                        selected = settings.uiSoundPreset == preset,
+                                                        tag = "settings_ui_sound_${preset.name.lowercase()}",
+                                                        onClick = { onSetUiSoundPreset(preset) },
+                                                    )
+                                                }
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.FolderOpen,
+                                                    title = "Custom Sound",
+                                                    value = settings.customUiSoundName ?: "Pick audio",
+                                                    onClick = onPickCustomUiSound,
+                                                    tag = "settings_ui_sound_import",
+                                                )
+                                                UiSoundVolumeSliderCard(
+                                                    enabled = settings.libraryUiSoundsEnabled || settings.interfaceSoundsEnabled,
+                                                    volume = settings.uiSoundVolume,
+                                                    onVolumeChange = onSetUiSoundVolume,
+                                                )
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.VolumeOff,
+                                                    title = "Mute while music plays",
+                                                    checked = settings.muteUiSoundsWhilePlaying,
+                                                    tag = "settings_ui_sounds_mute_playing",
+                                                    onToggle = onSetMuteUiSoundsWhilePlaying,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                SettingsCategory.DSP_PEQ -> {
+                                    item(key = "g_eq") {
+                                        SettingsGroup(null) {
+                                            run {
+                                                val modeSummary = when {
+                                                    settings.graphicEqEnabled -> "10-Band GEQ"
+                                                    uiState.eqEnabled -> uiState.eqPreset.name
+                                                    else -> "Bypass"
+                                                }
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.GraphicEq,
+                                                    title = "Equalizer",
+                                                    value = modeSummary,
+                                                    onClick = onOpenEq,
+                                                    tag = "settings_open_eq",
+                                                )
+                                            }
+                                        }
+                                    }
+                                    item(key = "dsp_listening_effects") {
+                                        ListeningEffects()
+                                    }
+                                    item(key = "g_character") {
+                                        SettingsGroup("Character") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "Tuning",
+                                                valueBadge = settings.tuning432.summaryLabel,
+                                                icon = Icons.Outlined.Tune,
+                                                expanded = expandedSubmenuId == "dsp_432",
+                                                tag = "settings_group_dsp_432",
+                                                onClick = { handleSubmenuTap("dsp_432") },
+                                            ) {
+                                                Tuning432Card(
+                                                    settings = settings.tuning432,
+                                                    onUpdate = onSetTuning432,
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Tube amplifier",
+                                                valueBadge = if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off",
+                                                icon = Icons.Outlined.LightMode,
+                                                expanded = expandedSubmenuId == "dsp_tube",
+                                                tag = "settings_group_dsp_tube",
+                                                onClick = { handleSubmenuTap("dsp_tube") },
+                                            ) {
+                                                TubeAmpSimulatorCard(
+                                                    settings = settings.tubeAmp,
+                                                    onUpdate = onSetTubeAmp,
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "R2R DAC",
+                                                valueBadge = if (settings.r2rDac.enabled) "On" else "Off",
+                                                icon = Icons.Outlined.Memory,
+                                                expanded = expandedSubmenuId == "dsp_r2r",
+                                                tag = "settings_group_dsp_r2r",
+                                                onClick = { handleSubmenuTap("dsp_r2r") },
+                                            ) {
+                                                R2rDacSimulatorCard(
+                                                    settings = settings.r2rDac,
+                                                    onUpdate = onSetR2rDac,
+                                                )
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Dither",
+                                                valueBadge = if (settings.ditherSettings.enabled) settings.ditherSettings.shape.title else "Off",
+                                                icon = Icons.Outlined.BlurOn,
+                                                expanded = expandedSubmenuId == "dsp_dither",
+                                                tag = "settings_group_dsp_dither",
+                                                onClick = { handleSubmenuTap("dsp_dither") },
+                                            ) {
+                                                DitherCustomizableCard(
+                                                    settings = settings.ditherSettings,
+                                                    onUpdate = onSetDitherSettings,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    item(key = "g_chain") {
+                                        SettingsGroup(null) {
+                                            run {
+                                                val ditherSummary = if (settings.ditherSettings.enabled) {
+                                                    "${settings.ditherSettings.shape.title} · ${settings.ditherSettings.bitDepth.title}"
+                                                } else {
+                                                    "Off"
+                                                }
+                                                SettingsSubmenuGroupCard(
+                                                    title = "DSP Chain Status",
+                                                    valueBadge = listOfNotNull(
+                                                        if (settings.tuning432.enabled) settings.tuning432.referenceLabel else null,
+                                                        if (settings.tubeAmp.enabled) "Tube" else null,
+                                                        if (settings.r2rDac.enabled) "R2R" else null,
+                                                        if (settings.ditherSettings.enabled) "Dither" else null,
+                                                        if (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) "Crossfeed" else null,
+                                                        if (settings.impulseEnabled) "Correction" else null,
+                                                    ).ifEmpty { listOf("Off") }.let { if (settings.pureMode) listOf("Pure Mode") else it }.joinToString(" · "),
+                                                    icon = Icons.Outlined.Tune,
+                                                    expanded = expandedSubmenuId == "dsp_summary",
+                                                    tag = "settings_group_dsp_summary",
+                                                    onClick = { handleSubmenuTap("dsp_summary") },
+                                                ) {
+                                                    FactLine("10-Band GEQ", if (settings.graphicEqEnabled) "Active" else "Off")
+                                                    FactLine("Squig / PEQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
+                                                    FactLine("Tone", if (settings.toneEnabled) "Active" else "Flat")
+                                                    FactLine(
+                                                        "Concert Tuning",
+                                                        settings.tuning432.summaryLabel,
+                                                    )
+                                                    FactLine("Tube Amp Sim", if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off")
+                                                    FactLine("Dither", ditherSummary)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                SettingsCategory.ADVANCED -> {
+                                    item(key = "g_look") {
+                                        SettingsGroup("Appearance") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "Theme & Status",
+                                                valueBadge = "${settings.xmbColorTheme.title} · ${if (settings.darkTheme) "Dark" else "Light"}",
+                                                icon = Icons.Outlined.DarkMode,
+                                                expanded = expandedSubmenuId == "appearance_status",
+                                                tag = "settings_group_appearance_status",
+                                                onClick = { handleSubmenuTap("appearance_status") },
+                                            ) {
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.DarkMode,
+                                                    title = "Dark Surface",
+                                                    checked = settings.darkTheme,
+                                                    tag = "settings_dark_theme_toggle",
+                                                    onToggle = onToggleDarkTheme,
+                                                )
+
+                                                // Theme palette
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(HigRadius.group))
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalAlignment = Alignment.CenterVertically,
                                                     ) {
-                                                        if (isSelected) {
+                                                        Text(
+                                                            text = "Theme Colors",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            color = MaterialTheme.colorScheme.onSurface,
+                                                        )
+                                                        Text(
+                                                            text = settings.xmbColorTheme.title,
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = settings.xmbColorTheme.subtitle,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                    @OptIn(ExperimentalLayoutApi::class)
+                                                    FlowRow(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        XmbColorTheme.entries.forEach { colorTheme ->
+                                                            val isSelected = settings.xmbColorTheme == colorTheme
+                                                            Row(
+                                                                modifier = Modifier
+                                                                    .defaultMinSize(minHeight = 48.dp)
+                                                                    .clip(RoundedCornerShape(999.dp))
+                                                                    .background(
+                                                                        if (isSelected) {
+                                                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                                                        } else {
+                                                                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
+                                                                        },
+                                                                    )
+                                                                    .border(
+                                                                        width = if (isSelected) 1.5.dp else 1.dp,
+                                                                        color = if (isSelected) {
+                                                                            MaterialTheme.colorScheme.primary
+                                                                        } else {
+                                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                                                        },
+                                                                        shape = RoundedCornerShape(999.dp),
+                                                                    )
+                                                                    .clickable { onSelectXmbColorTheme(colorTheme) }
+                                                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                                    .testTag("xmb_color_swatch_${colorTheme.name.lowercase()}"),
+                                                                verticalAlignment = Alignment.CenterVertically,
+                                                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                                            ) {
+                                                                Box(
+                                                                    modifier = Modifier
+                                                                        .size(18.dp)
+                                                                        .clip(CircleShape)
+                                                                        .background(colorTheme.swatchColor)
+                                                                        .border(
+                                                                            width = 1.dp,
+                                                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
+                                                                            shape = CircleShape,
+                                                                        ),
+                                                                    contentAlignment = Alignment.Center,
+                                                                ) {
+                                                                    if (isSelected) {
+                                                                        Icon(
+                                                                            imageVector = Icons.Outlined.Check,
+                                                                            contentDescription = "${colorTheme.title} selected",
+                                                                            tint = app.dazzit.player.ui.theme.contrastingInk(colorTheme.swatchColor),
+                                                                            modifier = Modifier.size(12.dp),
+                                                                        )
+                                                                    }
+                                                                }
+                                                                Text(
+                                                                    text = colorTheme.title,
+                                                                    style = MaterialTheme.typography.labelSmall,
+                                                                    color = if (isSelected) {
+                                                                        MaterialTheme.colorScheme.onPrimaryContainer
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.onSurface
+                                                                    },
+                                                                    maxLines = 1,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Daxx background gradients
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(HigRadius.group))
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "Daxx Background",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    XmbGradientVariant.entries.forEach { variant ->
+                                                        val isSelected = settings.xmbGradientVariant == variant
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .defaultMinSize(minHeight = 48.dp)
+                                                                .clip(RoundedCornerShape(12.dp))
+                                                                .background(
+                                                                    if (isSelected) {
+                                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.55f)
+                                                                    },
+                                                                )
+                                                                .border(
+                                                                    width = if (isSelected) 1.5.dp else 1.dp,
+                                                                    color = if (isSelected) {
+                                                                        MaterialTheme.colorScheme.primary
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                                                                    },
+                                                                    shape = RoundedCornerShape(12.dp),
+                                                                )
+                                                                .clickable { onSelectXmbGradientVariant(variant) }
+                                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                                                .testTag("xmb_gradient_${variant.name.lowercase()}"),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        ) {
+                                                            HigCheckmark(
+                                                                visible = isSelected,
+                                                                size = 16.dp,
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = variant.title,
+                                                                    style = MaterialTheme.typography.bodyMedium,
+                                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                                )
+                                                                Text(
+                                                                    text = variant.subtitle,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Modular App UI Shell Switcher
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(HigRadius.group))
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    Text(
+                                                        text = "App UI Shell",
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                    AppUiShell.entries.forEach { shell ->
+                                                        val isSelected = settings.appUiShell == shell
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .defaultMinSize(minHeight = 48.dp)
+                                                                .clip(RoundedCornerShape(12.dp))
+                                                                .background(
+                                                                    if (isSelected) {
+                                                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
+                                                                    },
+                                                                )
+                                                                .clickable(enabled = shell.isAvailable) {
+                                                                    onSelectAppUiShell(shell)
+                                                                }
+                                                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                                                .testTag("app_ui_shell_${shell.name.lowercase()}"),
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                                        ) {
                                                             Icon(
-                                                                imageVector = Icons.Outlined.Check,
-                                                                contentDescription = "${colorTheme.title} selected",
-                                                                tint = app.dazzit.player.ui.theme.contrastingInk(colorTheme.swatchColor),
-                                                                modifier = Modifier.size(12.dp),
+                                                                imageVector = Icons.Outlined.Apps,
+                                                                contentDescription = null,
+                                                                tint = if (shell.isAvailable) {
+                                                                    MaterialTheme.colorScheme.primary
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                                                                },
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                            Column(modifier = Modifier.weight(1f)) {
+                                                                Text(
+                                                                    text = shell.title,
+                                                                    style = MaterialTheme.typography.bodyMedium,
+                                                                    color = if (shell.isAvailable) {
+                                                                        MaterialTheme.colorScheme.onSurface
+                                                                    } else {
+                                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                                    },
+                                                                )
+                                                                Text(
+                                                                    text = shell.subtitle,
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                )
+                                                            }
+                                                            Text(
+                                                                text = if (isSelected) "Active" else if (shell.isAvailable) "Select" else "Ready",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                color = if (isSelected) {
+                                                                    MaterialTheme.colorScheme.primary
+                                                                } else {
+                                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                                },
                                                             )
                                                         }
                                                     }
-                                                    Text(
-                                                        text = colorTheme.title,
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = if (isSelected) {
-                                                            MaterialTheme.colorScheme.onPrimaryContainer
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurface
-                                                        },
-                                                        maxLines = 1,
-                                                    )
                                                 }
-                                            }
-                                        }
-                                    }
 
-                                    // Daxx background gradients
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = "Daxx Background",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        XmbGradientVariant.entries.forEach { variant ->
-                                            val isSelected = settings.xmbGradientVariant == variant
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .defaultMinSize(minHeight = 48.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(
-                                                        if (isSelected) {
-                                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                                        } else {
-                                                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.55f)
-                                                        },
-                                                    )
-                                                    .border(
-                                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                                        color = if (isSelected) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
-                                                        },
-                                                        shape = RoundedCornerShape(12.dp),
-                                                    )
-                                                    .clickable { onSelectXmbGradientVariant(variant) }
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                                    .testTag("xmb_gradient_${variant.name.lowercase()}"),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                HigCheckmark(
-                                                    visible = isSelected,
-                                                    size = 16.dp,
-                                                )
-                                                Column(modifier = Modifier.weight(1f)) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(HigRadius.group))
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                ) {
                                                     Text(
-                                                        text = variant.title,
-                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        text = "Output Status",
+                                                        style = MaterialTheme.typography.titleMedium,
                                                         color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
                                                     )
-                                                    Text(
-                                                        text = variant.subtitle,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
+                                                    FidelityStatusPill(status = uiState.outputStatus)
                                                 }
                                             }
-                                        }
-                                    }
-
-                                    // Modular App UI Shell Switcher
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = "App UI Shell",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                        AppUiShell.entries.forEach { shell ->
-                                            val isSelected = settings.appUiShell == shell
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .defaultMinSize(minHeight = 48.dp)
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(
-                                                        if (isSelected) {
-                                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
-                                                        } else {
-                                                            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.45f)
-                                                        },
-                                                    )
-                                                    .clickable(enabled = shell.isAvailable) {
-                                                        onSelectAppUiShell(shell)
+                                            run {
+                                                val ctx = androidx.compose.ui.platform.LocalContext.current
+                                                val themeLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                                ) { uri ->
+                                                    if (uri != null) {
+                                                        val text = runCatching {
+                                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
+                                                                it.readText()
+                                                            }
+                                                        }.getOrNull().orEmpty()
+                                                        if (text.isNotBlank()) onImportThemePackJson(text)
                                                     }
-                                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                                                    .testTag("app_ui_shell_${shell.name.lowercase()}"),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Outlined.Apps,
-                                                    contentDescription = null,
-                                                    tint = if (shell.isAvailable) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                                                    },
-                                                    modifier = Modifier.size(18.dp),
+                                                }
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.AutoAwesome,
+                                                    title = "Import Custom Theme",
+                                                    value = settings.activeThemePackName ?: "JSON",
+                                                    onClick = { themeLauncher.launch(arrayOf("application/json", "text/plain")) },
+                                                    tag = "settings_import_custom_theme",
                                                 )
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = shell.title,
-                                                        style = MaterialTheme.typography.bodyMedium,
-                                                        color = if (shell.isAvailable) {
-                                                            MaterialTheme.colorScheme.onSurface
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Surfaces and performance",
+                                                valueBadge = settings.displayRefreshRateTarget.title,
+                                                icon = Icons.Outlined.Speed,
+                                                expanded = expandedSubmenuId == "perf_and_fps",
+                                                tag = "settings_group_perf_and_fps",
+                                                onClick = { handleSubmenuTap("perf_and_fps") },
+                                            ) {
+                                                app.dazzit.player.ui.components.PerformanceAndFpsSettingsCard(
+                                                    deepPerformanceMode = settings.deepPerformanceMode,
+                                                    liquidGlassEnabled = settings.liquidGlassEnabled,
+                                                    glassTransparency = settings.glassTransparency,
+                                                    cardTransparency = settings.cardTransparency,
+                                                    onCardTransparencyChange = onSetCardTransparency,
+                                                    refreshRateTarget = settings.displayRefreshRateTarget,
+                                                    onToggleDeepPerformance = onSetDeepPerformanceMode,
+                                                    onSelectFinish = onSetSurfaceFinish,
+                                                    onSelectWoodSpecies = onSetWoodSpecies,
+                                                    onSelectWoodGrain = onSetWoodGrain,
+                                                    onSelectWoodTint = onSetWoodTint,
+                                                    onToggleLiquidGlass = onSetLiquidGlassEnabled,
+                                                    onGlassTransparencyChange = onSetGlassTransparency,
+                                                    onSelectRefreshRate = onSetDisplayRefreshRateTarget,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    item(key = "content_and_background") {
+                                        ContentAndBackgroundSettings()
+                                    }
+                                    item(key = "g_app") {
+                                        SettingsGroup("App") {
+                                            SettingsSubmenuGroupCard(
+                                                title = "Updates",
+                                                valueBadge = app.dazzit.player.BuildConfig.VERSION_NAME,
+                                                icon = Icons.Outlined.SystemUpdateAlt,
+                                                expanded = expandedSubmenuId == "updates",
+                                                tag = "settings_group_updates",
+                                                onClick = { handleSubmenuTap("updates") },
+                                            ) {
+                                                val updaterScope = androidx.compose.runtime.rememberCoroutineScope()
+                                                val updaterCtx = androidx.compose.ui.platform.LocalContext.current
+                                                var updateChannel by remember {
+                                                    mutableStateOf(app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(updaterCtx))
+                                                }
+                                                var checkingUpdate by remember { mutableStateOf(false) }
+                                                var updateMsg by remember { mutableStateOf<String?>(null) }
+                                                var pendingRelease by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
+                                                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                                app.dazzit.player.ui.components.GitHubUpdaterSettingsCard(
+                                                    repoSlug = settings.githubUpdaterRepoSlug,
+                                                    currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
+                                                    isChecking = checkingUpdate,
+                                                    statusMessage = updateMsg,
+                                                    selectedChannel = updateChannel,
+                                                    onSelectChannel = { ch ->
+                                                        updateChannel = ch
+                                                        app.dazzit.player.core.GitHubReleaseUpdater.saveChannel(updaterCtx, ch)
+                                                        updateMsg = "Channel set to ${ch.label}"
+                                                    },
+                                                    onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
+                                                    onCheckNow = {
+                                                        val slug = settings.githubUpdaterRepoSlug
+                                                        checkingUpdate = true
+                                                        updateMsg = "Checking ${updateChannel.label} releases…"
+                                                        updaterScope.launch {
+                                                            val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
+                                                                repoSlug = slug,
+                                                                currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
+                                                                neverRemindVersion = settings.updaterNeverRemindVersion,
+                                                                snoozedUntilMs = settings.updaterSnoozedUntilMs,
+                                                                channel = updateChannel,
+                                                            )
+                                                            checkingUpdate = false
+                                                            res.onSuccess { checked ->
+                                                                if (checked.updateAvailable) {
+                                                                    updateMsg = "Update ${checked.latestVersion} available"
+                                                                    pendingRelease = checked
+                                                                } else {
+                                                                    updateMsg = "You're up to date (${checked.latestVersion})"
+                                                                }
+                                                            }.onFailure { err ->
+                                                                updateMsg = err.message ?: "Update check failed"
+                                                            }
+                                                        }
+                                                    },
+                                                )
+                                                pendingRelease?.let { rel ->
+                                                    var settingsDlProgress by remember(rel.latestVersion) { mutableStateOf<Int?>(null) }
+                                                    var settingsDlStatus by remember(rel.latestVersion) { mutableStateOf<String?>(null) }
+                                                    app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
+                                                        result = rel,
+                                                        downloadProgress = settingsDlProgress,
+                                                        downloadStatus = settingsDlStatus,
+                                                        onUpdate = {
+                                                            val url = rel.releasePageUrl
+                                                            if (url.endsWith(".apk", ignoreCase = true)) {
+                                                                if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(updaterCtx)) {
+                                                                    updateMsg = "Allow \"Install unknown apps\" then tap Update again"
+                                                                    settingsDlStatus = updateMsg
+                                                                    app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(updaterCtx)
+                                                                } else {
+                                                                    checkingUpdate = true
+                                                                    settingsDlProgress = 0
+                                                                    settingsDlStatus = "Starting download…"
+                                                                    updateMsg = "Downloading ${rel.latestVersion}… 0%"
+                                                                    updaterScope.launch {
+                                                                        val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
+                                                                            context = updaterCtx,
+                                                                            apkUrl = url,
+                                                                            versionTag = rel.latestVersion,
+                                                                            sha256 = rel.apkSha256,
+                                                                            onProgress = { pct ->
+                                                                                settingsDlProgress = pct
+                                                                                settingsDlStatus = "$pct% downloaded"
+                                                                                updateMsg = "Downloading ${rel.latestVersion}… $pct%"
+                                                                            },
+                                                                        )
+                                                                        checkingUpdate = false
+                                                                        dl.onSuccess { apkFile ->
+                                                                            settingsDlProgress = 100
+                                                                            settingsDlStatus = "Opening installer…"
+                                                                            updateMsg = "Opening installer for ${rel.latestVersion}…"
+                                                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)
+                                                                            pendingRelease = null
+                                                                        }.onFailure { err ->
+                                                                            settingsDlProgress = null
+                                                                            settingsDlStatus = err.message ?: "Download failed"
+                                                                            updateMsg = settingsDlStatus
+                                                                        }
+                                                                    }
+                                                                }
+                                                            } else if (url.isNotBlank()) {
+                                                                pendingRelease = null
+                                                                uriHandler.openUri(url)
+                                                            }
+                                                        },
+                                                        onLater = {
+                                                            pendingRelease = null
+                                                            if (settingsDlProgress == null) onSnoozeUpdateLater()
+                                                        },
+                                                        onNeverRemind = {
+                                                            pendingRelease = null
+                                                            onNeverRemindUpdate(rel.latestVersion)
                                                         },
                                                     )
-                                                    Text(
-                                                        text = shell.subtitle,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
                                                 }
-                                                Text(
-                                                    text = if (isSelected) "Active" else if (shell.isAvailable) "Select" else "Ready",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = if (isSelected) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
+                                            SettingsSubmenuGroupCard(
+                                                title = "Backup and restore",
+                                                valueBadge = "Settings, playlists, history",
+                                                icon = Icons.Outlined.Save,
+                                                expanded = expandedSubmenuId == "backup",
+                                                tag = "settings_group_backup",
+                                                onClick = { handleSubmenuTap("backup") },
+                                            ) {
+                                                var selectedSections by rememberSaveable {
+                                                    mutableStateOf(app.dazzit.player.core.BackupSection.entries.toSet())
+                                                }
+                                                val backupStatus = backups?.status?.collectAsStateWithLifecycle()?.value
+                                                val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                                    contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+                                                ) { uri ->
+                                                    if (uri != null) backups?.export(uri, selectedSections)
+                                                }
+                                                val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+                                                ) { uri ->
+                                                    if (uri != null) backups?.restore(uri, selectedSections)
+                                                }
+                                                app.dazzit.player.ui.components.SelectableBackupSettingsCard(
+                                                    selectedSections = selectedSections,
+                                                    statusMessage = backupStatus?.message,
+                                                    enabled = backupStatus?.busy == false,
+                                                    onToggleSection = { section, checked ->
+                                                        selectedSections = if (checked) {
+                                                            selectedSections + section
+                                                        } else {
+                                                            selectedSections - section
+                                                        }
                                                     },
+                                                    onExportBackup = { exportLauncher.launch("dazzit-backup.json") },
+                                                    onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
                                                 )
                                             }
-                                        }
-                                    }
-
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                    ) {
-                                        Text(
-                                            text = "Output Status",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        FidelityStatusPill(status = uiState.outputStatus)
-                                    }
-                                }
-                            }
-                            item(key = "adv_custom_theme_import") {
-                                val ctx = androidx.compose.ui.platform.LocalContext.current
-                                val themeLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                                ) { uri ->
-                                    if (uri != null) {
-                                        val text = runCatching {
-                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                                                it.readText()
-                                            }
-                                        }.getOrNull().orEmpty()
-                                        if (text.isNotBlank()) onImportThemePackJson(text)
-                                    }
-                                }
-                                SettingsNavRow(
-                                    icon = Icons.Outlined.AutoAwesome,
-                                    title = "Import Custom Theme",
-                                    value = settings.activeThemePackName ?: "JSON",
-                                    onClick = { themeLauncher.launch(arrayOf("application/json", "text/plain")) },
-                                    tag = "settings_import_custom_theme",
-                                )
-                            }
-                            item(key = "content_and_background") {
-                                ContentAndBackgroundSettings()
-                            }
-                            item(key = "adv_perf_and_fps") {
-                                app.dazzit.player.ui.components.PerformanceAndFpsSettingsCard(
-                                    deepPerformanceMode = settings.deepPerformanceMode,
-                                    liquidGlassEnabled = settings.liquidGlassEnabled,
-                                    glassTransparency = settings.glassTransparency,
-                                    cardTransparency = settings.cardTransparency,
-                                    onCardTransparencyChange = onSetCardTransparency,
-                                    refreshRateTarget = settings.displayRefreshRateTarget,
-                                    onToggleDeepPerformance = onSetDeepPerformanceMode,
-                                    onSelectFinish = onSetSurfaceFinish,
-                                    onSelectWoodSpecies = onSetWoodSpecies,
-                                    onSelectWoodGrain = onSetWoodGrain,
-                                    onSelectWoodTint = onSetWoodTint,
-                                    onToggleLiquidGlass = onSetLiquidGlassEnabled,
-                                    onGlassTransparencyChange = onSetGlassTransparency,
-                                    onSelectRefreshRate = onSetDisplayRefreshRateTarget,
-                                )
-                            }
-                            item(key = "adv_github_updater") {
-                                val updaterScope = androidx.compose.runtime.rememberCoroutineScope()
-                                val updaterCtx = androidx.compose.ui.platform.LocalContext.current
-                                var updateChannel by remember {
-                                    mutableStateOf(app.dazzit.player.core.GitHubReleaseUpdater.loadChannel(updaterCtx))
-                                }
-                                var checkingUpdate by remember { mutableStateOf(false) }
-                                var updateMsg by remember { mutableStateOf<String?>(null) }
-                                var pendingRelease by remember { mutableStateOf<app.dazzit.player.core.CheckedUpdateResult?>(null) }
-                                val uriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                                app.dazzit.player.ui.components.GitHubUpdaterSettingsCard(
-                                    repoSlug = settings.githubUpdaterRepoSlug,
-                                    currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
-                                    isChecking = checkingUpdate,
-                                    statusMessage = updateMsg,
-                                    selectedChannel = updateChannel,
-                                    onSelectChannel = { ch ->
-                                        updateChannel = ch
-                                        app.dazzit.player.core.GitHubReleaseUpdater.saveChannel(updaterCtx, ch)
-                                        updateMsg = "Channel set to ${ch.label}"
-                                    },
-                                    onSaveRepoSlug = onSetGithubUpdaterRepoSlug,
-                                    onCheckNow = {
-                                        val slug = settings.githubUpdaterRepoSlug
-                                        checkingUpdate = true
-                                        updateMsg = "Checking ${updateChannel.label} releases…"
-                                        updaterScope.launch {
-                                            val res = app.dazzit.player.core.GitHubReleaseUpdater.checkLatestRelease(
-                                                repoSlug = slug,
-                                                currentVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
-                                                neverRemindVersion = settings.updaterNeverRemindVersion,
-                                                snoozedUntilMs = settings.updaterSnoozedUntilMs,
-                                                channel = updateChannel,
-                                            )
-                                            checkingUpdate = false
-                                            res.onSuccess { checked ->
-                                                if (checked.updateAvailable) {
-                                                    updateMsg = "Update ${checked.latestVersion} available"
-                                                    pendingRelease = checked
-                                                } else {
-                                                    updateMsg = "You're up to date (${checked.latestVersion})"
+                                            SettingsSubmenuGroupCard(
+                                                title = "Security & Privacy",
+                                                valueBadge = if (settings.allowLocalHttpForModules) "Local HTTP On" else "HTTPS Only",
+                                                icon = Icons.Outlined.Security,
+                                                expanded = expandedSubmenuId == "security_privacy",
+                                                tag = "settings_group_security_privacy",
+                                                onClick = { handleSubmenuTap("security_privacy") },
+                                            ) {
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Security,
+                                                    title = "Allow HTTP for local servers",
+                                                    checked = settings.allowLocalHttpForModules,
+                                                    tag = "settings_allow_local_http_toggle",
+                                                    onToggle = onSetAllowLocalHttpForModules,
+                                                )
+                                                FactLine(
+                                                    "Module Sandbox",
+                                                    if (settings.allowLocalHttpForModules) {
+                                                        "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
+                                                    } else {
+                                                        "Strict HTTPS only · loopback/RFC1918/link-local blocked"
+                                                    },
+                                                )
+                                                val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
+                                                FactLine(
+                                                    "About",
+                                                    "Dazz It! v${BuildConfig.VERSION_NAME} · Maintainer: androidoreo8 (jjjbal123@gmail.com)",
+                                                )
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                ) {
+                                                    TextButton(
+                                                        onClick = {
+                                                            runCatching {
+                                                                legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/PRIVACY.md")
+                                                            }
+                                                        },
+                                                    ) { Text("Privacy Policy") }
+                                                    TextButton(
+                                                        onClick = {
+                                                            runCatching {
+                                                                legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/TERMS.md")
+                                                            }
+                                                        },
+                                                    ) { Text("Terms") }
+                                                    TextButton(
+                                                        onClick = {
+                                                            runCatching {
+                                                                legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/issues")
+                                                            }
+                                                        },
+                                                    ) { Text("Report Issue") }
                                                 }
-                                            }.onFailure { err ->
-                                                updateMsg = err.message ?: "Update check failed"
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.MenuBook,
+                                                    title = "Open-source licences",
+                                                    value = "",
+                                                    onClick = { showLicencesSheet = true },
+                                                    tag = "settings_open_source_licences",
+                                                )
                                             }
-                                        }
-                                    },
-                                )
-                                pendingRelease?.let { rel ->
-                                    var settingsDlProgress by remember(rel.latestVersion) { mutableStateOf<Int?>(null) }
-                                    var settingsDlStatus by remember(rel.latestVersion) { mutableStateOf<String?>(null) }
-                                    app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
-                                        result = rel,
-                                        downloadProgress = settingsDlProgress,
-                                        downloadStatus = settingsDlStatus,
-                                        onUpdate = {
-                                            val url = rel.releasePageUrl
-                                            if (url.endsWith(".apk", ignoreCase = true)) {
-                                                if (!app.dazzit.player.core.InAppApkInstaller.canInstallPackages(updaterCtx)) {
-                                                    updateMsg = "Allow \"Install unknown apps\" then tap Update again"
-                                                    settingsDlStatus = updateMsg
-                                                    app.dazzit.player.core.InAppApkInstaller.openInstallPermissionSettings(updaterCtx)
-                                                } else {
-                                                    checkingUpdate = true
-                                                    settingsDlProgress = 0
-                                                    settingsDlStatus = "Starting download…"
-                                                    updateMsg = "Downloading ${rel.latestVersion}… 0%"
-                                                    updaterScope.launch {
-                                                        val dl = app.dazzit.player.core.InAppApkInstaller.downloadApk(
-                                                            context = updaterCtx,
-                                                            apkUrl = url,
-                                                            versionTag = rel.latestVersion,
-                                                            onProgress = { pct ->
-                                                                settingsDlProgress = pct
-                                                                settingsDlStatus = "$pct% downloaded"
-                                                                updateMsg = "Downloading ${rel.latestVersion}… $pct%"
-                                                            },
-                                                        )
-                                                        checkingUpdate = false
-                                                        dl.onSuccess { apkFile ->
-                                                            settingsDlProgress = 100
-                                                            settingsDlStatus = "Opening installer…"
-                                                            updateMsg = "Opening installer for ${rel.latestVersion}…"
-                                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)
-                                                            pendingRelease = null
-                                                        }.onFailure { err ->
-                                                            settingsDlProgress = null
-                                                            settingsDlStatus = err.message ?: "Download failed"
-                                                            updateMsg = settingsDlStatus
+                                            SettingsSubmenuGroupCard(
+                                                title = "Diagnostics",
+                                                valueBadge = "${telemetry.totalFramesRecorded} frames",
+                                                icon = Icons.Outlined.Analytics,
+                                                expanded = expandedSubmenuId == "diagnostics",
+                                                tag = "settings_group_diagnostics",
+                                                onClick = { handleSubmenuTap("diagnostics") },
+                                            ) {
+                                                SettingsSwitchRow(
+                                                    icon = Icons.Outlined.Analytics,
+                                                    title = "Telemetry",
+                                                    checked = settings.performanceTelemetryEnabled,
+                                                    tag = "settings_telemetry_toggle",
+                                                    onToggle = onSetPerformanceTelemetryEnabled,
+                                                )
+                                                DiagnosticsActionRow(
+                                                    onCopyReport = {
+                                                        val report = PerformanceTelemetry.formatReport(telemetry)
+                                                        clipboardManager.setText(AnnotatedString(report))
+                                                        onShowTransientStatus("Diagnostics copied")
+                                                    },
+                                                    onResetStats = {
+                                                        PerformanceTelemetry.reset()
+                                                        onShowTransientStatus("Diagnostics reset")
+                                                    },
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.ManageSearch,
+                                                    title = "Songs with differing metadata and cover",
+                                                    value = if (uiState.isScanningConflicts) {
+                                                        "Scanning..."
+                                                    } else {
+                                                        "${uiState.metadataConflicts.size} flagged"
+                                                    },
+                                                    onClick = {
+                                                        showConflictsSheet = true
+                                                        if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
+                                                            onScanMetadataConflicts()
+                                                        }
+                                                    },
+                                                    tag = "settings_diagnostics_conflicts",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.ContentCopy,
+                                                    title = "Potential Duplicates",
+                                                    value = if (uiState.isScanningDuplicates) {
+                                                        "Scanning..."
+                                                    } else {
+                                                        "${uiState.potentialDuplicates.size} groups"
+                                                    },
+                                                    onClick = {
+                                                        showDuplicatesSheet = true
+                                                        if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
+                                                            onScanPotentialDuplicates()
+                                                        }
+                                                    },
+                                                    tag = "settings_diagnostics_duplicates",
+                                                )
+                                                SettingsNavRow(
+                                                    icon = Icons.Outlined.AutoAwesome,
+                                                    title = "Add lyrics, cover, and metadata to all songs if matched",
+                                                    value = uiState.batchEnrichProgress?.let { prog ->
+                                                        if (prog.isRunning) "${prog.processed}/${prog.total}" else "Done"
+                                                    } ?: "Batch",
+                                                    onClick = { showBatchEnrichSheet = true },
+                                                    tag = "settings_diagnostics_batch_enrich",
+                                                )
+                                                if (BuildConfig.DEBUG) {
+                                                    SettingsNavRow(
+                                                        icon = Icons.Outlined.AutoAwesome,
+                                                        title = "Component Gallery (Debug)",
+                                                        value = "Preview",
+                                                        onClick = onOpenHigGallery,
+                                                        tag = "settings_diagnostics_hig_gallery",
+                                                    )
+                                                }
+                                                DiagnosticsOverviewCard(telemetry = telemetry)
+                                                val diagContext = androidx.compose.ui.platform.LocalContext.current
+                                                remember(diagContext) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(diagContext) }
+                                                val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
+                                                val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
+                                                Surface(
+                                                    shape = ContinuousRoundedShape(HigRadius.group),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                                                ) {
+                                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
+                                                            TextButton(
+                                                                onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
+                                                                modifier = Modifier.testTag("settings_dazzer_points_mode_btn"),
+                                                            ) {
+                                                                Text(dazzerMode.title)
+                                                            }
+                                                        }
+                                                        Row(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .padding(horizontal = 14.dp, vertical = 4.dp),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Text("Play Counts Pill", style = MaterialTheme.typography.bodyMedium)
+                                                            app.dazzit.player.ui.hig.HigSwitch(
+                                                                checked = showPlayCountPill,
+                                                                onCheckedChange = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, diagContext) },
+                                                                modifier = Modifier.testTag("settings_play_counts_pill_switch"),
+                                                            )
                                                         }
                                                     }
                                                 }
-                                            } else if (url.isNotBlank()) {
-                                                pendingRelease = null
-                                                uriHandler.openUri(url)
-                                            }
-                                        },
-                                        onLater = {
-                                            pendingRelease = null
-                                            if (settingsDlProgress == null) onSnoozeUpdateLater()
-                                        },
-                                        onNeverRemind = {
-                                            pendingRelease = null
-                                            onNeverRemindUpdate(rel.latestVersion)
-                                        },
-                                    )
-                                }
-                            }
-                            item(key = "adv_selectable_backup") {
-                                val ctx = androidx.compose.ui.platform.LocalContext.current
-                                var selectedSections by remember {
-                                    mutableStateOf(app.dazzit.player.core.BackupSection.entries.toSet())
-                                }
-                                var backupStatus by remember { mutableStateOf<String?>(null) }
-                                val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
-                                ) { uri ->
-                                    if (uri != null) {
-                                        val ok = runCatching {
-                                            val payload = onBuildBackupJson(selectedSections)
-                                            ctx.contentResolver.openOutputStream(uri)?.bufferedWriter()?.use {
-                                                it.write(payload)
-                                            }
-                                        }.isSuccess
-                                        backupStatus = if (ok) {
-                                            "Exported ${selectedSections.size} section(s)"
-                                        } else {
-                                            "Export failed"
-                                        }
-                                    }
-                                }
-                                val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
-                                    contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
-                                ) { uri ->
-                                    if (uri != null) {
-                                        val text = runCatching {
-                                            ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use {
-                                                it.readText()
-                                            }
-                                        }.getOrNull().orEmpty()
-                                        onApplyBackupJson(text, selectedSections).onSuccess { sum ->
-                                            backupStatus = "Restored ${sum.restoredSections.size}, skipped ${sum.skippedSections.size}"
-                                        }.onFailure { err ->
-                                            backupStatus = err.message ?: "Import failed"
-                                        }
-                                    }
-                                }
-                                app.dazzit.player.ui.components.SelectableBackupSettingsCard(
-                                    selectedSections = selectedSections,
-                                    statusMessage = backupStatus,
-                                    onToggleSection = { section, checked ->
-                                        selectedSections = if (checked) {
-                                            selectedSections + section
-                                        } else {
-                                            selectedSections - section
-                                        }
-                                    },
-                                    onExportBackup = { exportLauncher.launch("dazzit-backup.json") },
-                                    onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/plain")) },
-                                )
-                            }
-                            item(key = "grp_security_privacy") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Security & Privacy",
-                                    valueBadge = if (settings.allowLocalHttpForModules) "Local HTTP On" else "HTTPS Only",
-                                    icon = Icons.Outlined.Security,
-                                    selected = selectedSubmenuId == "security_privacy",
-                                    expanded = expandedSubmenuId == "security_privacy",
-                                    tag = "settings_group_security_privacy",
-                                    onClick = { handleSubmenuTap("security_privacy") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Security,
-                                        title = "Allow HTTP for local servers",
-                                        checked = settings.allowLocalHttpForModules,
-                                        tag = "settings_allow_local_http_toggle",
-                                        onToggle = onSetAllowLocalHttpForModules,
-                                    )
-                                    FactLine(
-                                        "Module Sandbox",
-                                        if (settings.allowLocalHttpForModules) {
-                                            "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
-                                        } else {
-                                            "Strict HTTPS only · loopback/RFC1918/link-local blocked"
-                                        },
-                                    )
-                                    val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
-                                    FactLine(
-                                        "About",
-                                        "Dazz It! v${BuildConfig.VERSION_NAME} · Maintainer: androidoreo8 (jjjbal123@gmail.com)",
-                                    )
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        TextButton(
-                                            onClick = {
-                                                runCatching {
-                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/PRIVACY.md")
+                                                var playbackDiagRefresh by remember { mutableIntStateOf(0) }
+                                                val playbackDiagText = remember(playbackDiagRefresh) {
+                                                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.readAll(diagContext)
                                                 }
-                                            },
-                                        ) { Text("Privacy Policy") }
-                                        TextButton(
-                                            onClick = {
-                                                runCatching {
-                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/blob/main/TERMS.md")
-                                                }
-                                            },
-                                        ) { Text("Terms") }
-                                        TextButton(
-                                            onClick = {
-                                                runCatching {
-                                                    legalUriHandler.openUri("https://github.com/androidoreo8/Dazz-It-/issues")
-                                                }
-                                            },
-                                        ) { Text("Report Issue") }
-                                    }
-                                }
-                            }
-                            item(key = "grp_diagnostics") {
-                                SettingsSubmenuGroupCard(
-                                    title = "Diagnostics",
-                                    valueBadge = "${telemetry.totalFramesRecorded} frames",
-                                    icon = Icons.Outlined.Analytics,
-                                    selected = selectedSubmenuId == "diagnostics",
-                                    expanded = expandedSubmenuId == "diagnostics",
-                                    tag = "settings_group_diagnostics",
-                                    onClick = { handleSubmenuTap("diagnostics") },
-                                ) {
-                                    SettingsSwitchRow(
-                                        icon = Icons.Outlined.Analytics,
-                                        title = "Telemetry",
-                                        checked = settings.performanceTelemetryEnabled,
-                                        tag = "settings_telemetry_toggle",
-                                        onToggle = onSetPerformanceTelemetryEnabled,
-                                    )
-                                    DiagnosticsActionRow(
-                                        onCopyReport = {
-                                            val report = PerformanceTelemetry.formatReport(telemetry)
-                                            clipboardManager.setText(AnnotatedString(report))
-                                            onShowTransientStatus("Diagnostics copied")
-                                        },
-                                        onResetStats = {
-                                            PerformanceTelemetry.reset()
-                                            onShowTransientStatus("Diagnostics reset")
-                                        },
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ManageSearch,
-                                        title = "Songs with differing metadata and cover",
-                                        value = if (uiState.isScanningConflicts) {
-                                            "Scanning..."
-                                        } else {
-                                            "${uiState.metadataConflicts.size} flagged"
-                                        },
-                                        onClick = {
-                                            showConflictsSheet = true
-                                            if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
-                                                onScanMetadataConflicts()
-                                            }
-                                        },
-                                        tag = "settings_diagnostics_conflicts",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.ContentCopy,
-                                        title = "Potential Duplicates",
-                                        value = if (uiState.isScanningDuplicates) {
-                                            "Scanning..."
-                                        } else {
-                                            "${uiState.potentialDuplicates.size} groups"
-                                        },
-                                        onClick = {
-                                            showDuplicatesSheet = true
-                                            if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
-                                                onScanPotentialDuplicates()
-                                            }
-                                        },
-                                        tag = "settings_diagnostics_duplicates",
-                                    )
-                                    SettingsNavRow(
-                                        icon = Icons.Outlined.AutoAwesome,
-                                        title = "Add lyrics, cover, and metadata to all songs if matched",
-                                        value = uiState.batchEnrichProgress?.let { prog ->
-                                            if (prog.isRunning) "${prog.processed}/${prog.total}" else "Done"
-                                        } ?: "Batch",
-                                        onClick = { showBatchEnrichSheet = true },
-                                        tag = "settings_diagnostics_batch_enrich",
-                                    )
-                                    if (BuildConfig.DEBUG) {
-                                        SettingsNavRow(
-                                            icon = Icons.Outlined.AutoAwesome,
-                                            title = "Component Gallery (Debug)",
-                                            value = "Preview",
-                                            onClick = onOpenHigGallery,
-                                            tag = "settings_diagnostics_hig_gallery",
-                                        )
-                                    }
-                                    DiagnosticsOverviewCard(telemetry = telemetry)
-                                    val diagContext = androidx.compose.ui.platform.LocalContext.current
-                                    remember(diagContext) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(diagContext) }
-                                    val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
-                                    val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
-                                    Surface(
-                                        shape = ContinuousRoundedShape(HigRadius.group),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
-                                                TextButton(
-                                                    onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
-                                                    modifier = Modifier.testTag("settings_dazzer_points_mode_btn"),
+                                                val clipboardManager = LocalClipboardManager.current
+                                                Surface(
+                                                    shape = ContinuousRoundedShape(HigRadius.group),
+                                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 4.dp, vertical = 4.dp),
                                                 ) {
-                                                    Text(dazzerMode.title)
+                                                    Column(
+                                                        modifier = Modifier.padding(12.dp),
+                                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                                    ) {
+                                                        Row(
+                                                            modifier = Modifier.fillMaxWidth(),
+                                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                                            verticalAlignment = Alignment.CenterVertically,
+                                                        ) {
+                                                            Text(
+                                                                text = "Playback & Crash Log",
+                                                                style = MaterialTheme.typography.titleSmall,
+                                                            )
+                                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                                TextButton(onClick = {
+                                                                    clipboardManager.setText(AnnotatedString(playbackDiagText))
+                                                                    onShowTransientStatus("Playback log copied")
+                                                                }) { Text("Copy") }
+                                                                TextButton(onClick = {
+                                                                    app.dazzit.player.hardware.PlaybackDiagnosticsLog.clear(diagContext)
+                                                                    playbackDiagRefresh += 1
+                                                                }) { Text("Clear") }
+                                                            }
+                                                        }
+                                                        Text(
+                                                            text = playbackDiagText,
+                                                            style = MaterialTheme.typography.bodySmall,
+                                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        )
+                                                    }
+                                                }
+                                                if (telemetry.locations.isNotEmpty()) {
+                                                    SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
+                                                    telemetry.locations.forEach { loc ->
+                                                        DiagnosticsLocationCard(stat = loc)
+                                                    }
+                                                }
+                                                if (telemetry.operations.isNotEmpty()) {
+                                                    SectionHeader("Operations", modifier = Modifier.padding(top = 4.dp))
+                                                    DiagnosticsOperationsCard(ops = telemetry.operations)
                                                 }
                                             }
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(horizontal = 14.dp, vertical = 4.dp),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text("Play Counts Pill", style = MaterialTheme.typography.bodyMedium)
-                                                app.dazzit.player.ui.hig.HigSwitch(
-                                                    checked = showPlayCountPill,
-                                                    onCheckedChange = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, diagContext) },
-                                                    modifier = Modifier.testTag("settings_play_counts_pill_switch"),
-                                                )
-                                            }
                                         }
-                                    }
-                                    var playbackDiagRefresh by remember { mutableIntStateOf(0) }
-                                    val playbackDiagText = remember(playbackDiagRefresh) {
-                                        app.dazzit.player.hardware.PlaybackDiagnosticsLog.readAll(diagContext)
-                                    }
-                                    val clipboardManager = LocalClipboardManager.current
-                                    Surface(
-                                        shape = ContinuousRoundedShape(HigRadius.group),
-                                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 4.dp, vertical = 4.dp),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(12.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                Text(
-                                                    text = "Playback & Crash Log",
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                )
-                                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    TextButton(onClick = {
-                                                        clipboardManager.setText(AnnotatedString(playbackDiagText))
-                                                        onShowTransientStatus("Playback log copied")
-                                                    }) { Text("Copy") }
-                                                    TextButton(onClick = {
-                                                        app.dazzit.player.hardware.PlaybackDiagnosticsLog.clear(diagContext)
-                                                        playbackDiagRefresh += 1
-                                                    }) { Text("Clear") }
-                                                }
-                                            }
-                                            Text(
-                                                text = playbackDiagText,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        }
-                                    }
-                                    if (telemetry.locations.isNotEmpty()) {
-                                        SectionHeader("Slowest Locations", modifier = Modifier.padding(top = 4.dp))
-                                        telemetry.locations.forEach { loc ->
-                                            DiagnosticsLocationCard(stat = loc)
-                                        }
-                                    }
-                                    if (telemetry.operations.isNotEmpty()) {
-                                        SectionHeader("Operations", modifier = Modifier.padding(top = 4.dp))
-                                        DiagnosticsOperationsCard(ops = telemetry.operations)
                                     }
                                 }
                             }
-                        }
-                        }
                     }
+                        }
                         SettingsRightEdgeScrollRail(
                             listState = categoryListState,
                             modifier = Modifier.align(Alignment.CenterEnd).padding(bottom = dockInset),
@@ -2880,6 +2951,10 @@ fun SettingsScreen(
             onDismiss = { showDixxitSheet = false },
         )
     }
+
+    if (showLicencesSheet) {
+        LicencesSheet(onDismiss = { showLicencesSheet = false })
+    }
 }
 
 private enum class RecentLimitKind {
@@ -2892,14 +2967,6 @@ private fun OneUiSettingsCategoryHeader(
     category: SettingsCategory,
     height: androidx.compose.ui.unit.Dp,
 ) {
-    val subtitle = when (category) {
-        SettingsCategory.PLAYER_UI -> "Now playing look, motion, and controls"
-        SettingsCategory.STREAMING -> "YouTube session, Opus format, and stats"
-        SettingsCategory.AUDIO_DAC -> "USB DAC routing, bit-perfect, and DSD"
-        SettingsCategory.LIBRARY_UI -> "Catalog views, UI sounds, and scanning"
-        SettingsCategory.DSP_PEQ -> "Parametric EQ, 10-band GEQ, tone, and dither"
-        SettingsCategory.ADVANCED -> "Surface theme, telemetry, and updates"
-    }
     val isCompact = height < 96.dp
     Column(
         modifier = Modifier
@@ -2914,14 +2981,6 @@ private fun OneUiSettingsCategoryHeader(
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = if (isCompact) 1 else 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp),
         )
     }
 }
@@ -3140,7 +3199,7 @@ private fun AnimationSpeedSliderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(HigRadius.group))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .animateContentSize(animationSpec = motion.springSpec(dampingRatio = 0.86f, baseStiffness = 380f))
             .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -3221,12 +3280,12 @@ internal fun SelectableOptionCard(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .applePressScale(0.985f)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(HigRadius.group))
             .background(bgColor)
             .border(
                 width = if (selected) 1.5.dp else 1.dp,
                 color = borderColor,
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(HigRadius.group),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)
@@ -3348,8 +3407,10 @@ internal fun SettingsSwitchRow(
                 onToggle(!checked)
                 sound(toggleSound(!checked))
             }, pressedScale = 0.99f)
-            .clip(rowShape)
-            .background(higColors.secondaryGroupedBackground, rowShape)
+            .then(
+                if (LocalGroupedRows.current) Modifier
+                else Modifier.clip(rowShape).background(higColors.secondaryGroupedBackground, rowShape),
+            )
             .padding(horizontal = 16.dp, vertical = 10.dp)
             .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -3366,141 +3427,91 @@ internal fun SettingsSwitchRow(
     }
 }
 
+/** True inside [SettingsGroup], where the group draws the card and its rows stay plain. */
+internal val LocalGroupedRows = androidx.compose.runtime.compositionLocalOf { false }
+
+/** Rows that belong together share one card, with a hairline between them. */
+@Composable
+internal fun SettingsGroup(header: String?, content: @Composable () -> Unit) {
+    val colors = rememberHigColors()
+    val shape = remember { ContinuousRoundedShape(HigRadius.group) }
+    val hairline = app.dazzit.player.ui.hig.higHairline()
+    var seams by remember { mutableStateOf(emptyList<Int>()) }
+    Column(Modifier.fillMaxWidth()) {
+        if (header != null) SectionHeader(header)
+        androidx.compose.runtime.CompositionLocalProvider(LocalGroupedRows provides true) {
+            androidx.compose.ui.layout.Layout(
+                content = content,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(colors.secondaryGroupedBackground)
+                    .drawWithContent {
+                        drawContent()
+                        seams.forEach { y ->
+                            drawLine(
+                                colors.separator,
+                                Offset(50.dp.toPx(), y.toFloat()),
+                                Offset(size.width, y.toFloat()),
+                                hairline.toPx(),
+                            )
+                        }
+                    },
+            ) { measurables, constraints ->
+                val rows = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
+                layout(constraints.maxWidth, rows.sumOf { it.height }) {
+                    var y = 0
+                    val found = mutableListOf<Int>()
+                    rows.forEach { row ->
+                        if (row.height > 0 && y > 0) found += y
+                        row.place(0, y)
+                        y += row.height
+                    }
+                    if (seams != found) seams = found
+                }
+            }
+        }
+    }
+}
+
+/** One row that shows the current choice and opens the rest on its own sheet. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsSubmenuGroupCard(
     title: String,
     valueBadge: String,
     icon: ImageVector,
-    selected: Boolean,
     expanded: Boolean,
     tag: String,
     onClick: () -> Unit,
     content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
-    val motion = LocalDazzitMotion.current
-    val chevronRot by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = motion.smoothSpringSpec(),
-        label = "submenuChevron_$tag",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (selected || expanded) MaterialTheme.colorScheme.surfaceContainerHighest
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        animationSpec = motion.tweenSpec(200),
-        label = "submenuBg_$tag",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected || expanded) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        animationSpec = motion.tweenSpec(200),
-        label = "submenuBorder_$tag",
-    )
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .animateContentSize(animationSpec = motion.smoothSpringSpec()),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    SettingsNavRow(icon = icon, title = title, value = valueBadge, onClick = onClick, tag = tag)
+    if (!expanded) return
+    app.dazzit.player.ui.hig.HigSheet(
+        onDismissRequest = onClick,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .applePressScale(0.985f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(bgColor)
-                .border(
-                    width = if (selected || expanded) 1.5.dp else 1.dp,
-                    color = borderColor,
-                    shape = RoundedCornerShape(14.dp),
-                )
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .testTag(tag),
-        ) {
-            val stackVertically = maxWidth < 320.dp || (maxWidth < 400.dp && title.length + valueBadge.length > 24)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
-                )
-                if (stackVertically) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (valueBadge.isNotBlank()) {
-                            Text(
-                                text = valueBadge,
-                                style = MonoSmStyle,
-                                color = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (valueBadge.isNotBlank()) {
-                        Text(
-                            text = valueBadge,
-                            style = MonoSmStyle,
-                            color = if (selected || expanded) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                Icon(
-                    imageVector = Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(chevronRot),
-                )
-            }
-        }
-
-        AnimatedVisibility(
-            visible = expanded,
-            enter = motion.expandVerticalEnter(260),
-            exit = motion.shrinkVerticalExit(200),
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalGroupedRows provides false,
+            app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.7f))
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-                        RoundedCornerShape(14.dp),
-                    )
-                    .padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                content = content,
-            )
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding)
+                    .padding(bottom = HigSpacing.x3),
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+            ) {
+                Text(
+                    text = title,
+                    style = HigType.title2,
+                    color = rememberHigColors().label,
+                    modifier = Modifier.padding(horizontal = HigSpacing.half, vertical = HigSpacing.x1),
+                )
+                content()
+            }
         }
     }
 }
@@ -3574,8 +3585,10 @@ internal fun SettingsNavRow(
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
             .higPressable(onClick = onClick, pressedScale = 0.99f)
-            .clip(rowShape)
-            .background(higColors.secondaryGroupedBackground, rowShape)
+            .then(
+                if (LocalGroupedRows.current) Modifier
+                else Modifier.clip(rowShape).background(higColors.secondaryGroupedBackground, rowShape),
+            )
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag(tag),
     ) {
@@ -3648,7 +3661,7 @@ private fun PlayerNavTargetRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(HigRadius.group))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -3739,7 +3752,7 @@ internal fun UiSoundOutputChannelRow(
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 52.dp)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(HigRadius.group))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -3821,12 +3834,13 @@ internal fun UiSoundOutputChannelRow(
 private fun StartupPageRow(
     selected: StartupPageMode,
     onSelect: (StartupPageMode) -> Unit,
+    place: String? = null,
 ) {
     val motion = LocalDazzitMotion.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(HigRadius.group))
             .background(MaterialTheme.colorScheme.surfaceContainerLow)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -3884,7 +3898,7 @@ private fun StartupPageRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = mode.title,
+                        text = if (mode == StartupPageMode.LIBRARY_PLACE && isSelected && !place.isNullOrBlank()) place else mode.title,
                         style = MaterialTheme.typography.labelLarge,
                         color = if (isSelected) MaterialTheme.colorScheme.onSurface
                         else MaterialTheme.colorScheme.onSurfaceVariant,

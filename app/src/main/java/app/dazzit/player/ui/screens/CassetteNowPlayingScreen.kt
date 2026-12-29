@@ -1397,6 +1397,7 @@ fun CassetteNowPlayingScreen(
                                                     ?: break
 
                                                 if (!change.pressed) {
+                                                    val taken = change.isConsumed
                                                     change.consume()
                                                     isShellHeld = false
                                                     isShellDragging = false
@@ -1408,10 +1409,8 @@ fun CassetteNowPlayingScreen(
                                                         shellLockedResistYPx = 0f
                                                         if (wasLockedPull) {
                                                             emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LOCKED_RESIST)
-                                                        } else if (!moved) {
-                                                            togglePlaybackWithDeck()
                                                         }
-                                                    } else if (abs(dxTotal) > swipeSwapThresholdPx) {
+                                                    } else if (!taken && abs(dxTotal) > swipeSwapThresholdPx) {
                                                         shellTargetTxPx = 0f
                                                         swapCassette(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
                                                     } else {
@@ -1555,7 +1554,7 @@ fun CassetteNowPlayingScreen(
                                     contentDescription = if (isDoorOpen) {
                                         "Cassette cartridge. Drag horizontally to swap track"
                                     } else {
-                                        "Cassette tape reels. Tap to play or pause, drag horizontally to scrub"
+                                        "Cassette tape reels. Drag horizontally to scrub"
                                     }
                                 }
                                 .testTag("cassette_shell"),
@@ -2111,13 +2110,16 @@ fun CassetteNowPlayingScreen(
                                                 ?: break
 
                                             if (!change.pressed) {
+                                                val taken = change.isConsumed
                                                 change.consume()
                                                 val wasDoorDragging = isDoorDragging
                                                 isDoorDragging = false
                                                 shellLockedResistYPx = 0f
                                                 seekSpinDir = 0
 
-                                                if (!moved) {
+                                                if (taken) {
+                                                    // Android took the touch away, so the door stays as it was.
+                                                } else if (!moved) {
                                                     if (startOpen) {
                                                         closeDoor(
                                                             resumeAfter = latestIsGatePending,
@@ -2125,8 +2127,6 @@ fun CassetteNowPlayingScreen(
                                                         )
                                                     } else if (startY <= latchTapZonePx && !latestIsPlaying) {
                                                         openDoor()
-                                                    } else {
-                                                        togglePlaybackWithDeck()
                                                     }
                                                 } else if (!isHorizontalScrub) {
                                                     if (!startOpen && latestIsPlaying) {

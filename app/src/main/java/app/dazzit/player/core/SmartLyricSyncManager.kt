@@ -45,6 +45,7 @@ data class SmartLyricDownloadState(
     val progress: Float = 0f,
     val statusText: String = "",
     val verifiedSha256: Boolean = false,
+    val sizeBytes: Long = 0L,
 )
 
 /**
@@ -53,6 +54,9 @@ data class SmartLyricDownloadState(
  * and local `.lrc` cache keyed by file hash or YouTube Music track ID.
  */
 object SmartLyricSyncCatalog {
+    // No engine turns these downloaded models into words yet.
+    const val LYRIC_MODELS_AVAILABLE = false
+
     const val SILERO_VAD_MODEL_ID = "ggml-silero-v5.1.2.bin"
     const val SENSE_VOICE_MODEL_ID = "sensevoice-small-int8"
     const val ENGLISH_BEST_FALLBACK_ID = "ggml-small.en-q5_1"
@@ -260,6 +264,40 @@ object SmartLyricSyncCatalog {
         return rawLrc.contains(AUTO_LYRICS_LRC_TAG, ignoreCase = true)
     }
 
+    private val LRC_TIMESTAMP_REGEX = Regex("""\[\d{1,3}:\d{2}(?:\.\d{1,3})?]""")
+    private val LRC_META_TAG_REGEX = Regex("""^\[[a-zA-Z]{2,}:.*]$""")
+    private val NOTE_ONLY_CHARS = setOf('♪', '♫', '♩', '♬')
+
+    /**
+     * Returns true when an `.lrc` payload contains only music-note placeholder lines (`♪`).
+     */
+    fun isNoteOnlyLrc(rawLrc: String?): Boolean {
+        if (rawLrc.isNullOrBlank()) return false
+        var hasNoteLine = false
+        for (raw in rawLrc.lineSequence()) {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || LRC_META_TAG_REGEX.matches(trimmed)) continue
+            val text = LRC_TIMESTAMP_REGEX.replace(trimmed, "").trim()
+            if (text.isEmpty()) continue
+            if (text.any { !it.isWhitespace() && it !in NOTE_ONLY_CHARS }) return false
+            hasNoteLine = true
+        }
+        return hasNoteLine
+    }
+
+    /**
+     * Returns the download completion status label and whether an expected SHA-256 existed and matched.
+     */
+    fun downloadStatusText(expectedSha256: String?, actualSha256: String?): Pair<String, Boolean> {
+        val expected = expectedSha256?.trim()?.lowercase(Locale.US)
+        val actual = actualSha256?.trim()?.lowercase(Locale.US)
+        return if (!expected.isNullOrEmpty() && actual == expected) {
+            "Ready (SHA-256 verified)" to true
+        } else {
+            "Downloaded" to false
+        }
+    }
+
     fun formatLrcTimestamp(ms: Long): String {
         val safe = ms.coerceAtLeast(0L)
         val cs = (safe / 10L) % 100L
@@ -294,11 +332,13 @@ class SmartLyricSyncManager(private val context: Context) {
             SmartLyricSyncCatalog.SILERO_VAD_MODEL_ID).distinct()
         for (id in uniqueIds) {
             val f = modelFile(id)
+            val exists = f.exists() && f.length() > 0L
             map[id] = SmartLyricDownloadState(
                 modelId = id,
-                installed = f.exists() && f.length() > 0L,
-                statusText = if (f.exists()) "Ready" else "",
-                verifiedSha256 = f.exists(),
+                installed = exists,
+                statusText = if (exists) "Ready" else "",
+                verifiedSha256 = false,
+                sizeBytes = if (exists) f.length() else 0L,
             )
         }
         _states.value = map
@@ -426,8 +466,16 @@ class SmartLyricSyncManager(private val context: Context) {
             }
             if (target.exists()) target.delete()
             check(tmp.renameTo(target)) { "Could not save model file to app storage." }
+            val (doneStatus, verified) = SmartLyricSyncCatalog.downloadStatusText(info.expectedSha256, hash)
             updateState(info.modelId) {
-                it.copy(installed = true, downloading = false, progress = 1f, statusText = "Ready (SHA-256 verified)", verifiedSha256 = true)
+                it.copy(
+                    installed = true,
+                    downloading = false,
+                    progress = 1f,
+                    statusText = doneStatus,
+                    verifiedSha256 = verified,
+                    sizeBytes = target.length(),
+                )
             }
             target
         }.onFailure { err ->
@@ -472,7 +520,8 @@ class SmartLyricSyncManager(private val context: Context) {
                     downloading = false,
                     progress = 1f,
                     statusText = "Imported · SHA-256 $shortSha…",
-                    verifiedSha256 = true,
+                    verifiedSha256 = false,
+                    sizeBytes = target.length(),
                 )
             }
             target
@@ -486,7 +535,14 @@ class SmartLyricSyncManager(private val context: Context) {
 
     fun getCachedLrc(cacheKey: String): String? {
         val f = File(lrcCacheDir, "${safeHashKey(cacheKey)}.lrc")
-        return if (f.exists() && f.length() > 0L) f.readText() else null
+        if (!f.exists() || f.length() <= 0L) return null
+        val text = f.readText()
+        if (SmartLyricSyncCatalog.isNoteOnlyLrc(text) ||
+            (!SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE && SmartLyricSyncCatalog.isAutoGeneratedLrc(text))
+        ) {
+            return null
+        }
+        return text
     }
 
     fun putCachedLrc(cacheKey: String, lrcContent: String) {

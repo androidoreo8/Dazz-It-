@@ -80,6 +80,7 @@ fun EasyEqTab(
 
     var activeDoc by remember { mutableStateOf<EasyEqDoc?>(null) }
     var showDazzu by remember { mutableStateOf(false) }
+    val vm = app.dazzit.player.ui.screens.LocalAudioTools.current
 
     fun showInfo(title: String, body: String) {
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -118,12 +119,12 @@ fun EasyEqTab(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "DazzU · Find My Target Graph",
+                    text = "DazzU · Find My Sound",
                     style = HigType.headline.copy(fontWeight = FontWeight.Bold),
                     color = colors.label,
                 )
                 Text(
-                    text = "Quick blind A/B test to build a personal sound profile",
+                    text = "Correct your IEM, then pick what you like by ear",
                     style = HigType.footnote,
                     color = colors.secondaryLabel,
                 )
@@ -382,7 +383,8 @@ fun EasyEqTab(
             DazzUSoundProfileScreen(
                 onBack = { showDazzu = false },
                 onApplyProfile = { name, apoText ->
-                    onApplyDazzuApo(name, apoText)
+                    val saved = vm?.saveAndActivate(app.dazzit.player.core.dsp.PeqEngine.parseText(name, apoText)) == true
+                    if (!saved) onApplyDazzuApo(name, apoText)
                     showDazzu = false
                 },
             )

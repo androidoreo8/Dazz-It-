@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -249,10 +250,11 @@ fun SpectrumVisualizerLayout(
             }
 
             // Main 32-band logarithmic spectrum stage.
+            app.dazzit.player.ui.components.FreeformEditableModule(id = app.dazzit.player.core.FreeformModuleId.STAGE, modifier = Modifier.fillMaxWidth().weight(1f)) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .fillMaxHeight()
                     .heightIn(min = if (adaptive.isTinyScreen) 120.dp else 180.dp)
                     .clip(stageShape)
                     .background(ObsidianStage)
@@ -393,8 +395,10 @@ fun SpectrumVisualizerLayout(
                     }
                 }
             }
+            }
 
             // Track title & artist.
+            app.dazzit.player.ui.components.FreeformEditableModule(id = app.dazzit.player.core.FreeformModuleId.TITLE) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -423,8 +427,10 @@ fun SpectrumVisualizerLayout(
                     )
                 }
             }
+            }
 
             // Basic transport controls (Previous / Play-Pause / Next).
+            app.dazzit.player.ui.components.FreeformEditableModule(id = app.dazzit.player.core.FreeformModuleId.CONTROLS) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -440,9 +446,6 @@ fun SpectrumVisualizerLayout(
                     contentDescription = "Previous track",
                     size = adaptive.transportButtonSize,
                     iconSize = if (adaptive.isTinyScreen) 24.dp else 28.dp,
-                    backgroundColor = ObsidianControlFill,
-                    borderColor = ObsidianBorder,
-                    borderWidth = hairline,
                     tint = ObsidianLabel,
                     testTag = "spectrum_prev_button",
                     onClick = {
@@ -455,9 +458,7 @@ fun SpectrumVisualizerLayout(
                     contentDescription = if (uiState.isPlaying) "Pause" else "Play",
                     size = adaptive.playButtonSize,
                     iconSize = if (adaptive.isTinyScreen) 28.dp else 32.dp,
-                    backgroundColor = accent,
-                    borderColor = Color.Transparent,
-                    borderWidth = 0.dp,
+                    fill = accent,
                     tint = onAccent,
                     testTag = "spectrum_play_pause_button",
                     onClick = {
@@ -470,9 +471,6 @@ fun SpectrumVisualizerLayout(
                     contentDescription = "Next track",
                     size = adaptive.transportButtonSize,
                     iconSize = if (adaptive.isTinyScreen) 24.dp else 28.dp,
-                    backgroundColor = ObsidianControlFill,
-                    borderColor = ObsidianBorder,
-                    borderWidth = hairline,
                     tint = ObsidianLabel,
                     testTag = "spectrum_next_button",
                     onClick = {
@@ -480,6 +478,7 @@ fun SpectrumVisualizerLayout(
                         onSkipNext()
                     },
                 )
+            }
             }
         }
     }
@@ -491,11 +490,9 @@ private fun TransportIconCircle(
     contentDescription: String,
     size: Dp,
     iconSize: Dp,
-    backgroundColor: Color,
-    borderColor: Color,
-    borderWidth: Dp,
     tint: Color,
     testTag: String,
+    fill: Color? = null,
     onClick: () -> Unit,
 ) {
     val safeSize = size.coerceAtLeast(HigSpacing.minTouch)
@@ -503,11 +500,7 @@ private fun TransportIconCircle(
         modifier = Modifier
             .size(safeSize)
             .clip(CircleShape)
-            .background(backgroundColor, CircleShape)
-            .then(
-                if (borderWidth > 0.dp) Modifier.border(borderWidth, borderColor, CircleShape)
-                else Modifier,
-            )
+            .then(if (fill != null) Modifier.background(fill, CircleShape) else Modifier.playerButtonPlate(tint))
             .higPressable(onClick = onClick, role = Role.Button)
             .testTag(testTag)
             .semantics { this.contentDescription = contentDescription },

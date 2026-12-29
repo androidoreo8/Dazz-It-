@@ -27,14 +27,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
@@ -48,6 +45,12 @@ import app.dazzit.player.core.SmartLyricDownloadState
 import app.dazzit.player.core.SmartLyricLanguage
 import app.dazzit.player.core.SmartLyricModelInfo
 import app.dazzit.player.core.SmartLyricSyncCatalog
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonSize
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigListRow
+import app.dazzit.player.ui.hig.HigToggleRow
+import java.util.Locale
 
 /**
  * Apple-inspired expandable Smart Lyric Sync settings card.
@@ -66,6 +69,57 @@ fun SmartLyricSyncSettingsCard(
     onDeleteModel: (SmartLyricModelInfo) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    if (!SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE) {
+        val installedStates = remember(downloadStates) {
+            downloadStates.values.filter { it.installed }
+        }
+        val installedTotalBytes = remember(installedStates) {
+            installedStates.sumOf { it.sizeBytes }
+        }
+        val catalogById = remember {
+            (SmartLyricSyncCatalog.entries + SmartLyricSyncCatalog.sileroVadInfo())
+                .distinctBy { it.modelId }
+                .associateBy { it.modelId }
+        }
+        val installedModels = remember(installedStates) {
+            installedStates.mapNotNull { catalogById[it.modelId] }
+        }
+        Surface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                HigToggleRow(
+                    title = "Smart Sync",
+                    subtitle = "Estimates line timing for lyrics that have none.",
+                    checked = enabled,
+                    onCheckedChange = onToggleEnabled,
+                    showDivider = installedModels.isNotEmpty(),
+                    modifier = Modifier.testTag("smart_lyric_sync_master_toggle"),
+                )
+                if (installedModels.isNotEmpty()) {
+                    HigListRow(
+                        title = "Saved files",
+                        subtitle = formatDownloadedSize(installedTotalBytes),
+                        showDivider = false,
+                        trailing = {
+                            HigButton(
+                                text = "Delete",
+                                style = HigButtonStyle.Tinted,
+                                size = HigButtonSize.Small,
+                                destructive = true,
+                                onClick = { installedModels.forEach { onDeleteModel(it) } },
+                                modifier = Modifier.testTag("smart_lyric_delete_saved"),
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        return
+    }
+
     val expanded = remember { mutableStateMapOf<SmartLyricLanguage, Boolean>() }
     var pendingImportModel by remember { mutableStateOf<SmartLyricModelInfo?>(null) }
     val importLauncher = rememberLauncherForActivityResult(
@@ -222,6 +276,12 @@ fun SmartLyricSyncSettingsCard(
             }
         }
     }
+}
+
+private fun formatDownloadedSize(bytes: Long): String = when {
+    bytes >= 1_048_576L -> String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
+    bytes >= 1_024L -> "${(bytes + 512L) / 1_024L} KB"
+    else -> "$bytes B"
 }
 
 @Composable

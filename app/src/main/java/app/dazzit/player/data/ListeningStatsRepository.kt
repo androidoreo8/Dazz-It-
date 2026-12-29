@@ -13,6 +13,7 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.widget.DazzWazzItWidgetProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -621,6 +622,20 @@ class ListeningStatsRepository(private val context: Context) {
             prefs[Keys.STATS_JSON] = json.encodeToString(latest)
         }
         DazzWazzItWidgetProvider.syncAndRefresh(context, latest, dateIso)
+    }
+
+    private fun snapshot(prefs: Preferences): ListeningStatsData =
+        prefs[Keys.STATS_JSON]?.let { json.decodeFromString<ListeningStatsData>(it) } ?: ListeningStatsData()
+
+    internal suspend fun backup() = snapshot(context.listeningStatsDataStore.data.first())
+
+    internal suspend fun restore(incoming: ListeningStatsData) {
+        var latest = ListeningStatsData()
+        context.listeningStatsDataStore.edit { prefs ->
+            latest = mergeListeningStats(snapshot(prefs), incoming)
+            prefs[Keys.STATS_JSON] = json.encodeToString(latest)
+        }
+        DazzWazzItWidgetProvider.syncAndRefresh(context, latest, LocalDate.now().toString())
     }
 
     suspend fun clearStats() {

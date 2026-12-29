@@ -857,7 +857,7 @@ fun PlayerUiStudioScreen(
                                 )
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.Tune,
-                                    title = "Discman Lid Bezel Keys",
+                                    title = "Lid Keys",
                                     checked = cfg.showDiscmanKeys,
                                     tag = "cd_discman_keys_toggle",
                                     onToggle = { onUpdateCdPlayerConfig(cfg.copy(showDiscmanKeys = it)) },
@@ -1289,6 +1289,15 @@ fun PlayerUiStudioScreen(
 
                             PlayerUiStyle.APPLE_MUSIC -> {
                                 val cfg = settings.appleMusicPlayerConfig
+                                val artworkStyles = app.dazzit.player.data.DazzleArtworkStyle.entries
+                                StudioSegmentedChoiceRow(
+                                    title = "Artwork",
+                                    options = artworkStyles.map { it.title },
+                                    selectedIndex = cfg.artworkStyle.ordinal,
+                                    tagPrefix = "dazzle_artwork",
+                                    onSelect = { onUpdateAppleMusicPlayerConfig(cfg.copy(artworkStyle = artworkStyles[it])) },
+                                )
+                                if (cfg.artworkStyle == app.dazzit.player.data.DazzleArtworkStyle.FLOW) {
                                 StudioSliderCard(
                                     title = "Progressive Blur Dissolve",
                                     valueText = "${(cfg.blurDissolveHeightFraction * 100f).roundToInt()}%",
@@ -1305,9 +1314,10 @@ fun PlayerUiStudioScreen(
                                     tag = "apple_music_artwork_height_slider",
                                     onValueChange = { onUpdateAppleMusicPlayerConfig(cfg.copy(artworkTopFraction = it)) },
                                 )
+                                }
                                 SettingsSwitchRow(
                                     icon = Icons.Outlined.VolumeUp,
-                                    title = "Show Quick Volume Slider",
+                                    title = "Volume Bar",
                                     checked = cfg.showQuickVolumeSlider,
                                     tag = "apple_music_volume_toggle",
                                     onToggle = { onUpdateAppleMusicPlayerConfig(cfg.copy(showQuickVolumeSlider = it)) },

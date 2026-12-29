@@ -509,7 +509,9 @@ internal fun OpenReelDeckStage(
                     val event = awaitPointerEvent()
                     val change = event.changes.firstOrNull { it.id == down.id } ?: break
                     if (!change.pressed) {
-                        if (!handled && hypot(totalDx, totalDy) < 16f) {
+                        if (change.isConsumed) {
+                            // Android took the touch away.
+                        } else if (!handled && hypot(totalDx, totalDy) < 16f) {
                             if (onTapePath && leftReelMounted && rightReelMounted && !tapeThreaded) {
                                 // Single tap on the unthreaded tape / headblock threads it immediately!
                                 tapeThreaded = true

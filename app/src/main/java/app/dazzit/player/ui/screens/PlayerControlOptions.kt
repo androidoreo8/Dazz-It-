@@ -222,7 +222,6 @@ internal fun BoxScope.PlayerMinimizeButton(
     modifier: Modifier = Modifier,
     isLandscape: Boolean = false,
     avoidBottomConflictDp: Dp = 64.dp,
-    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f),
     tint: Color = MaterialTheme.colorScheme.onSurface,
     testTag: String = "analog_player_minimize",
 ) {
@@ -248,7 +247,7 @@ internal fun BoxScope.PlayerMinimizeButton(
             .size(48.dp)
             .applePressScale(0.90f)
             .clip(CircleShape)
-            .background(containerColor)
+            .playerButtonPlate(tint)
             .clickable(onClick = onMinimize)
             .semantics { contentDescription = "Minimize player" }
             .testTag(testTag),
@@ -368,6 +367,7 @@ internal fun PlayerNavTargetButton(
             .size(adaptive.transportButtonSize)
             .applePressScale(0.92f)
             .clip(CircleShape)
+            .playerButtonPlate(MaterialTheme.colorScheme.onSurface)
             .clickable(onClick = onClick)
             .semantics { contentDescription = target.accessibleLabel() }
             .testTag("home_nav_button"),
@@ -377,7 +377,7 @@ internal fun PlayerNavTargetButton(
             target = target,
             tint = tint,
             strokeWidthDp = strokeWidthDp,
-            modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 30.dp),
+            modifier = Modifier.size(24.dp),
         )
     }
 }
@@ -433,7 +433,7 @@ internal fun PlayerControlOptions() {
 
         Text("Minimize button", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp))
         Text(
-            "Anchored bottom-left by default. Automatically lifts above conflicting controls in landscape.",
+            "Moves above other buttons in landscape.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

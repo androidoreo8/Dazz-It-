@@ -7,6 +7,7 @@ import android.net.Uri
 import app.dazzit.player.data.ModuleSecurityRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.hardware.StreamDownloadManager
+import app.dazzit.player.hardware.DownloadFolders
 import app.dazzit.player.hardware.DownloadTrackResult
 import app.dazzit.player.core.UnavailableTracksStore
 import app.dazzit.player.net.withCancellableHttp
@@ -81,6 +82,16 @@ internal class StorageCommands(
     fun setDownloadIncludeArt(enabled: Boolean) {
         _uiState.update { it.copy(settings = it.settings.copy(downloadIncludeArt = enabled)) }
         viewModelScope.launch { settingsRepo.setDownloadIncludeArt(enabled) }
+    }
+
+    fun setDownloadFolders(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(downloadFolders = enabled)) }
+        viewModelScope.launch { settingsRepo.setDownloadFolders(enabled) }
+    }
+
+    fun setPreferCdQuality(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(preferCdQuality = enabled)) }
+        viewModelScope.launch { settingsRepo.setPreferCdQuality(enabled) }
     }
 
     fun setDownloadIncludeMetadata(enabled: Boolean) {
@@ -159,7 +170,16 @@ internal class StorageCommands(
         batchDownloadTracks(listOf(track))
     }
 
-    fun batchDownloadTracks(tracks: List<LibraryTrack>) {
+    /**
+     * [collection] names the album or playlist these songs belong to and [inOrder] is all of it, in order.
+     * [source] tells apart two collections with the same name.
+     */
+    fun batchDownloadTracks(
+        tracks: List<LibraryTrack>,
+        collection: String? = null,
+        inOrder: List<LibraryTrack> = tracks,
+        source: String = collection.orEmpty(),
+    ) {
         val targets = tracks.asSequence().filterNot { it.isReferenceTone }.distinctBy { it.videoId ?: it.id }.toList()
         if (targets.isEmpty() || _uiState.value.localOnly) return
         onlineScope.launchDownload {
@@ -173,12 +193,22 @@ internal class StorageCommands(
             val downloadedPool = uniqueTracks(alreadyDownloaded, stateSnapshot.savedTracks.filter(::isLocalFile))
             val libraryPool = stateSnapshot.queue.filter(::isLocalFile)
 
+            val folder = collection?.let { DownloadFolders.open(application, stateSnapshot.settings, it, source) }
+            val quality = if (stateSnapshot.settings.preferCdQuality) "CD Quality" else "Max Quality"
+            val savedFiles = mutableMapOf<String, Uri>()
+
             var okCount = 0
             var duplicateCount = 0
             var failedCount = 0
             var lastMessage = ""
             for ((idx, track) in targets.withIndex()) {
                 checkDownloadActive()
+                if (collection != null && isLocalFile(track) && readableDownload(track)) {
+                    savedFiles[track.videoId ?: track.id] = track.uri!!
+                    duplicateCount++
+                    lastMessage = "Already Downloaded: ${track.title}"
+                    continue
+                }
                 val dup = app.dazzit.player.hardware.DuplicateDownloadGuard.findDuplicate(
                     candidate = track,
                     downloadedTracks = downloadedPool,
@@ -188,6 +218,7 @@ internal class StorageCommands(
                     checkDownloadActive()
                     failures.update { updateFailedDownloads(it, track, failed = false) }
                     duplicateCount++
+                    dup.existingTrack.uri?.let { savedFiles[track.videoId ?: track.id] = it }
                     lastMessage = "Already Downloaded: ${track.title}"
                     continue
                 }
@@ -201,7 +232,7 @@ internal class StorageCommands(
                             } else {
                                 "Downloading ${idx + 1}/${targets.size} · ${track.title}"
                             },
-                            transientStatus = if (idx == 0) "Downloading ${track.title} (Max Quality)…" else it.transientStatus,
+                            transientStatus = if (idx == 0) "Downloading ${track.title} ($quality)…" else it.transientStatus,
                         )
                     }
                 }
@@ -216,6 +247,7 @@ internal class StorageCommands(
                         streamSettings = songs.settings,
                         innerTubeSession = musicLogin.session,
                         securityRepository = moduleSecurityRepo,
+                        folder = folder,
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -229,6 +261,7 @@ internal class StorageCommands(
                     UnavailableTracksStore.clearAvailable(application, track.id, track.videoId)
                     okCount++
                     val saved = result.savedTrack.copy(streamUnavailable = false)
+                    saved.uri?.let { savedFiles[track.videoId ?: track.id] = it }
                     _uiState.update { state ->
                         checkDownloadActive()
                         val updatedQueue = uniqueTracks(listOf(saved), state.queue, byVideo = false)
@@ -246,14 +279,36 @@ internal class StorageCommands(
             }
             checkDownloadActive()
             refreshStorageSummary()
+            val playlistNote = if (folder == null || savedFiles.isEmpty()) "" else {
+                // Songs from this album that were saved earlier belong in the file too.
+                val all = inOrder.filterNot { it.isReferenceTone }.distinctBy { it.videoId ?: it.id }
+                val files = all.mapNotNull { song ->
+                    val uri = savedFiles[song.videoId ?: song.id]
+                        ?: app.dazzit.player.hardware.DuplicateDownloadGuard.findDuplicate(song, downloadedPool, libraryPool)
+                            ?.existingTrack?.takeIf(::readableDownload)?.uri
+                    uri?.let { song to it }
+                }
+                val listed = files.mapNotNull { (song, uri) ->
+                    DownloadFolders.locate(application, uri, folder)
+                        ?.let { DownloadFolders.relativePath(folder.place, it) }?.let { song to it }
+                }
+                val missing = files.size - listed.size
+                when {
+                    listed.isEmpty() -> ""
+                    !DownloadFolders.writePlaylist(application, folder, DownloadFolders.playlistText(folder.name, listed)) ->
+                        " · Playlist file couldn't be saved"
+                    missing > 0 -> " · Playlist file saved without $missing"
+                    else -> " · Playlist file saved"
+                }
+            }
             val summaryMessage = when {
                 failedCount > 0 -> (if (targets.size == 1) lastMessage else "$failedCount downloads failed") +
                     " · Retry in Settings"
                 targets.size == 1 -> lastMessage
                 duplicateCount > 0 && okCount == 0 -> "Already Downloaded ($duplicateCount skipped)"
                 duplicateCount > 0 -> "Downloaded $okCount/${targets.size} · $duplicateCount already downloaded"
-                else -> "Downloaded $okCount/${targets.size} track(s) in max quality"
-            }
+                else -> "Downloaded $okCount/${targets.size} tracks"
+            } + playlistNote
             withContext(Dispatchers.Main) {
                 _uiState.update {
                     checkDownloadActive()

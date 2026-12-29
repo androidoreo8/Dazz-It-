@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.litByVideo
 import app.dazzit.player.ui.theme.InterFontFamily
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
@@ -292,6 +293,7 @@ fun Modifier.higMaterial(
                 blurRadius = targetRadius
             }
             .border(width = hairline, color = borderColor, shape = shape)
+            .litByVideo(shape)
     } else {
         val fallbackColor = resolveHigSurfaceColor(material, colors.isDark, policy)
         val resolvedColor = if (policy.solidSurface || progress >= 0.999f) {

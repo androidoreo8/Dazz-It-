@@ -1,5 +1,61 @@
 # Status
 
+## v1.0.17-nightly.1 (151) — in testing
+
+New sound tools: Pure Mode, Crossfeed, correction files (WAV) and a rebuilt DazzU blind test with equal loudness and repeat checks. Results from the old DazzU should not be trusted.
+
+New library tools: Library health, "Which version is this?", album and playlist download folders with an `.m3u8` file, Prefer CD Quality, Source status and a start page for any library place.
+
+Backups now include playlist references, listening history, pins, likes, equalizer profiles and bindings, portable preferences and themes. Restore reports missing or failed sections separately. Older files can restore their saved preferences, pinned artists and themes. Sign-ins and music files stay out. Awaiting CI and device checks.
+
+Lyrics: Big Words style, rebuilt Spotlight, translation on top, a new mini lyrics line change, a seamless lyrics window and better word timing sources. Window styles with brand names are now Groove and Pulse. Kugou word timing and Apple animated album covers were left out.
+
+Players: Dazzle rebuilt with Square (default) or Flow artwork, new Dazzle, Groove and Pulse seekbars, glass lit by the playing clip, and one shared button row for every player except dazu!, dazhu and Dazzle. Edit Player Layout covers every player. Swiping the play button left is next on all of them. Tapping a deck or arm no longer plays. The lock screen uses the chosen player.
+
+Moving artwork is off by default and uses only unmetered Wi-Fi until its mobile data and metered Wi-Fi switches are on. Settings are regrouped at one width.
+
+Fixed: play from the miniplayer right after startup, and playback changing when swiping to Recents.
+
+Owner reports on a Surfans F20 Pro+, fixed here but not confirmed on that player:
+
+- MixxIt! hiccup when a blend hands over to the next song. The Android output now stays open after a blend and the next song is converted to its rate until a seek or the end of that song, so that song is not shown as Bit-Perfect. Loudness and deck filter changes glide. Direct USB already held its clock.
+- The same song twice while shuffling. Shuffle plays one copy of each recording, and Smart Shuffle waits until nine tenths of the other songs have played.
+- Battery went from 80% to 20% in about 5 hours. Recorded only: there is no earlier figure to compare with.
+
+Found while testing on the emulator:
+
+- Test builds of 151 opened and dropped the next song's decoder many times a second with MixxIt! on. The playback method had grown past 256 registers and R8 checked the wrong value in four places. Build 150 is not affected. The play call is now one object, a failed next song waits before another try, and CI rejects any playback method over 256 registers.
+- The next local song is now opened off the audio thread, so opening it can't interrupt the one playing.
+- A library scan labelled every lossless file 24-bit / 44.1 kHz. It now reads the real format. Existing libraries are corrected by the next scan.
+- Files on the device showed a "Cloud" badge in the queue. It now says "Library".
+- On a 480×640 screen the cassette, vinyl, CD and Spectrum decks were cut off, and Dazzle lost its cover. Decks now shrink to fit, so their own keys are small there; the button row below stays full size.
+- Follow-up reviews by other models found and fixed: stopping, seeking or pausing in the last moment of a song, a queue edit while the next song opens, lost samples when a held output ends, the scan re-reading every file each time, and shuffle announcing one song and playing another.
+
+Rust: the shared rate converter for blends is now a windowed sinc filter. A review of this build also led to fixes in Library health undo, playlist file ownership, lyric word timing, lock screen queue clearing, touch sizes and screen reader buttons.
+
+Beta readiness audit (29 Dec 2026), fixed here:
+
+- Music server and network share sign-ins moved to encrypted storage that Android backup skips. Existing ones move at the first start.
+- The updater offers only releases of the chosen channel or steadier ones, honours Later and Skip at startup, and checks size, SHA-256, package, version and signer before opening Android's installer. CI refuses a release signed with another key.
+- The audio path card says "Selected path" and no longer claims Bit-Perfect. Only the Rust status does.
+- PRIVACY.md now names the microphone use, automatic song lookups and the update check.
+- Lost connections no longer mark songs as missing. An unreadable local file is skipped, three in a row at most and never on Direct USB. Up Next survives Android closing the app. Playback waits for a call to end. Save failures are reported. Play Alongside is applied at startup.
+- Battery: listening history is written every 30 s instead of 5 s, and only placed widgets refresh. Meters run only while something shows them. The system hears about the position only when it drifts. Hidden screens, moving artwork and a paused song stop polling. No battery measurement yet.
+- A second review by GPT-6.3 Astra found 11 more problems, all fixed with unit tests: sign-ins lost after a temporary Android keystore failure, plain sign-ins reaching Android backup when their move failed (settings now live in `dazzit_settings_v2`, the old file is excluded), a crash when a sign-in can't be saved, songs marked missing after a slow match, an endless retry of a damaged song, late errors stopping the wrong song, a new queue lost at startup, Play during a call, looser update checks, a hidden stable release and undercounted merged history.
+- `.github/workflows/device-check.yml` runs a build on cloud emulators, one at 480×640 on Android 12, and saves screenshots.
+- Open-source licences in Settings, About. `THIRD_PARTY_NOTICES.md` lists every component.
+
+Auto-Lyrics: the speech models never produced words, only timed ♪ markers, so their downloads and switch are hidden (`SmartLyricSyncCatalog.LYRIC_MODELS_AVAILABLE = false`). Smart Sync stays and is labelled as estimated. Earlier downloads can be deleted in Settings. Audio-aware timing is planned as a separate build.
+
+Built by, for the record:
+
+- **Claude Opus 5.6**: coordination, most of the features, playback fixes, battery and emulator work.
+- **GPT-6.3 Astra** (Codex and OpenCode): backup and restore, beta readiness audit, battery audit, playback and file safety reviews.
+- **Gemini Helium** (Antigravity): hidden-screen battery fixes, accessibility, Auto-Lyrics cleanup, player, lyrics and settings reviews.
+- **DeepSeek V4.1 Flash Free** (OpenCode): open-source notices, library scan, shuffle and artwork video reviews.
+
+Owner decision (29 Dec 2026): NewPipeExtractor (GPL-3.0-or-later) stays for now, although the app is MIT and also ships proprietary Google and Discord libraries. Find a better alternative, get proper licence advice, and remove it once the alternative works.
+
 ## v1.0.16-nightly.9 (150) — published prerelease
 
 Published 29 Dec 2026. The tag run (52334807833) passed Rust checks, Android tests and both APK builds. The attached ARMv8 APK matched GitHub's SHA-256, installed on the Android 17 emulator and cold-started to Settings with no crash. ARMv7 startup and hardware playback were not tested.

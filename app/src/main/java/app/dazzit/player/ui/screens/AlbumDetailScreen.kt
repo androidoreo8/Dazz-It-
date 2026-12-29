@@ -848,7 +848,10 @@ fun AlbumDetailScreen(
                 onCreatePlaylist = onCreatePlaylist,
                 onAddToLibrarySaved = vm::batchSaveTracksToLibrary,
                 onAddToLikes = vm::batchLikeTracks,
-                onDownloadTracks = vm::batchDownloadTracks,
+                onDownloadTracks = { picked ->
+                    val name = listOf(artistName, albumTitle).filter { it.isNotBlank() }.joinToString(" - ")
+                    vm.downloadCollection(name, "album:$artistName\n$albumTitle", picked, tracks)
+                },
             )
         }
     }

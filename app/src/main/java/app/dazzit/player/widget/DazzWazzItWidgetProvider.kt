@@ -10,8 +10,13 @@ import android.widget.RemoteViews
 import app.dazzit.player.MainActivity
 import app.dazzit.player.R
 import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.computeDazzWazzItSummary
 import app.dazzit.player.data.formatWrappedDuration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
@@ -75,6 +80,19 @@ class DazzWazzItWidgetProvider : AppWidgetProvider() {
         onUpdate(context, appWidgetManager, intArrayOf(appWidgetId))
     }
 
+    /** Figures are only kept while a widget is placed, so a new one starts by reading the history. */
+    override fun onEnabled(context: Context) {
+        val app = context.applicationContext
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                syncAndRefresh(app, ListeningStatsRepository(app).statsFlow.first())
+            } finally {
+                pending?.finish()
+            }
+        }
+    }
+
     companion object {
         private const val PREFS_NAME = "dazz_wazz_it_widget_cache"
         private const val KEY_TODAY_TIME = "today_time"
@@ -89,6 +107,10 @@ class DazzWazzItWidgetProvider : AppWidgetProvider() {
             todayIso: String = LocalDate.now().toString(),
         ) {
             runCatching {
+                val manager = AppWidgetManager.getInstance(context)
+                val component = ComponentName(context, DazzWazzItWidgetProvider::class.java)
+                val ids = manager.getAppWidgetIds(component)
+                if (ids.isEmpty()) return
                 val summary = computeDazzWazzItSummary(stats, todayIso)
                 val todayDuration = formatWrappedDuration(summary.todayListeningMs)
                 val playLabel = if (summary.todayPlays == 1) "1 play" else "${summary.todayPlays} plays"
@@ -102,12 +124,7 @@ class DazzWazzItWidgetProvider : AppWidgetProvider() {
                     .putString(KEY_TOP_ARTIST, topArtistText)
                     .apply()
 
-                val manager = AppWidgetManager.getInstance(context)
-                val component = ComponentName(context, DazzWazzItWidgetProvider::class.java)
-                val ids = manager.getAppWidgetIds(component)
-                if (ids.isNotEmpty()) {
-                    DazzWazzItWidgetProvider().onUpdate(context, manager, ids)
-                }
+                DazzWazzItWidgetProvider().onUpdate(context, manager, ids)
             }
         }
     }

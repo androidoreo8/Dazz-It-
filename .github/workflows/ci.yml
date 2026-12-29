@@ -88,6 +88,9 @@ jobs:
         run: |
           if [ -n "$SIGNING_KEY" ]; then
             printf '%s' "$SIGNING_KEY" | base64 -d > debug.keystore
+          elif [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            echo "Release tags need the permanent signing key." >&2
+            exit 1
           fi
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
@@ -144,6 +147,32 @@ jobs:
                   assert (header[4], int.from_bytes(header[18:20], "little")) == {
                       "arm64-v8a": (2, 183), "armeabi-v7a": (1, 40)
                   }[abi]
+          PY
+
+      # R8 mixes up values in a method that needs more than 256 registers. In playback that broke preloading.
+      - name: Check the playback methods survived R8
+        run: |
+          python3 - <<'PY'
+          import glob, os, re, subprocess, zipfile
+          dexdump = sorted(glob.glob(os.environ["ANDROID_HOME"] + "/build-tools/*/dexdump"))[-1]
+          seen = 0
+          with zipfile.ZipFile("app/build/outputs/apk/compact/app-compact.apk") as apk:
+              for name in apk.namelist():
+                  if not re.fullmatch(r"classes\d*\.dex", name):
+                      continue
+                  dump = subprocess.run([dexdump, apk.extract(name, "dex-check")], capture_output=True, check=True)
+                  owner = method = ""
+                  for line in dump.stdout.decode(errors="replace").splitlines():
+                      if m := re.search(r"#\d+\s+: \(in (.*)\)", line):
+                          owner = m[1]
+                      elif m := re.search(r"^\s+name\s+: '(.*)'", line):
+                          method = m[1]
+                      elif (m := re.search(r"^\s+registers\s+: (\d+)", line)) and "/player/hardware/" in owner:
+                          seen += 1
+                          if int(m[1]) > 200:
+                              print(owner, method, m[1], "registers")
+                          assert int(m[1]) <= 256, f"{owner} {method} needs {m[1]} registers. Split it."
+          assert seen > 500, seen
           PY
 
       - name: Cache Robolectric runtime jars

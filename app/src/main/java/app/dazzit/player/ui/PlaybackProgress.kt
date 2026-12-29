@@ -23,7 +23,7 @@ internal class PlaybackProgress(private val record: (LibraryTrack, Long) -> Unit
         position = ms
         if (delta !in 1L..2500L) return
         pending += delta
-        if (pending >= 5000L) flush()
+        if (pending >= SAVE_EVERY_MS) flush()
     }
 
     @Synchronized fun flush() {
@@ -32,5 +32,10 @@ internal class PlaybackProgress(private val record: (LibraryTrack, Long) -> Unit
         val elapsed = pending
         pending = 0L
         record(current, elapsed)
+    }
+
+    companion object {
+        /** Each save rewrites the whole listening history. Pauses, seeks and song changes save at once. */
+        const val SAVE_EVERY_MS = 30_000L
     }
 }

@@ -133,6 +133,7 @@ import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.OutputFacts
@@ -443,7 +444,7 @@ fun XmbSwipingDock(
                     )
                     Text(
                         text = item.label,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
                         color = if (isFocused) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -575,6 +576,18 @@ fun SeekbarWithVolumeHud(
                         style = seekbarStyle,
                         progress = progress,
                         gesture = gesture(false, 6.dp),
+                    )
+                    SeekbarStyle.DAZZLE,
+                    SeekbarStyle.GROOVE,
+                    SeekbarStyle.PULSE,
+                    -> app.dazzit.player.ui.components.SlimSeekbar(
+                        style = seekbarStyle,
+                        progress = progress,
+                        held = scrub.held,
+                        ink = MaterialTheme.colorScheme.onSurface,
+                        accent = MaterialTheme.colorScheme.primary,
+                        gesture = gesture(false, 6.dp),
+                        bufferedFraction = bufferedFraction,
                     )
                 }
             }
@@ -891,6 +904,24 @@ internal fun QueueFlickButton(
         }
     }
 
+    fun execTap() {
+        emitPlayerSfx(PlayerUiSfx.UI_TICK)
+        when (tapAction) {
+            app.dazzit.player.data.TransportTapAction.DEFAULT,
+            app.dazzit.player.data.TransportTapAction.OPEN_QUEUE,
+            app.dazzit.player.data.TransportTapAction.OPEN_HISTORY -> onOpenQueue()
+            app.dazzit.player.data.TransportTapAction.CYCLE_MODE -> onCycleMode()
+            app.dazzit.player.data.TransportTapAction.TOGGLE_LYRICS -> onToggleLyrics()
+            app.dazzit.player.data.TransportTapAction.OPEN_LIBRARY -> onOpenLibrary()
+            app.dazzit.player.data.TransportTapAction.OPEN_EQ -> onOpenEq()
+            app.dazzit.player.data.TransportTapAction.OPEN_AB_COMPARE -> onOpenAbCompare()
+            app.dazzit.player.data.TransportTapAction.NONE -> Unit
+        }
+    }
+    // The gestures outlive a recomposition, so they always reach the newest actions through these.
+    val latestTap by rememberUpdatedState { execTap() }
+    val latestSwipe by rememberUpdatedState { action: app.dazzit.player.data.QueueSwipeAction -> execSwipe(action) }
+
     Box(
         modifier = modifier
             .size(size)
@@ -902,23 +933,10 @@ internal fun QueueFlickButton(
             }
             .applePressScale(0.92f)
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-            .pointerInput(tapAction) {
-                detectTapGestures(onTap = {
-                    emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                    when (tapAction) {
-                        app.dazzit.player.data.TransportTapAction.DEFAULT,
-                        app.dazzit.player.data.TransportTapAction.OPEN_QUEUE,
-                        app.dazzit.player.data.TransportTapAction.OPEN_HISTORY -> onOpenQueue()
-                        app.dazzit.player.data.TransportTapAction.CYCLE_MODE -> onCycleMode()
-                        app.dazzit.player.data.TransportTapAction.TOGGLE_LYRICS -> onToggleLyrics()
-                        app.dazzit.player.data.TransportTapAction.OPEN_LIBRARY -> onOpenLibrary()
-                        app.dazzit.player.data.TransportTapAction.OPEN_EQ -> onOpenEq()
-                        app.dazzit.player.data.TransportTapAction.OPEN_AB_COMPARE -> onOpenAbCompare()
-                        app.dazzit.player.data.TransportTapAction.NONE -> Unit
-                    }
-                })
+            .playerButtonPlate(MaterialTheme.colorScheme.onSurface)
+            .actsAsButton { latestTap() }
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { latestTap() })
             }
             .pointerInput(Unit) {
                 detectDragGestures(
@@ -932,10 +950,10 @@ internal fun QueueFlickButton(
                     onDragEnd = {
                         if (abs(dragY) >= abs(dragX) && abs(dragY) > 28f) {
                             emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                            execSwipe(if (dragY < 0f) latestUp else latestDown)
+                            latestSwipe(if (dragY < 0f) latestUp else latestDown)
                         } else if (abs(dragX) > abs(dragY) && abs(dragX) > 36f) {
                             emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                            execSwipe(if (dragX < 0f) latestLeft else latestRight)
+                            latestSwipe(if (dragX < 0f) latestLeft else latestRight)
                         }
                         dragX = 0f
                         dragY = 0f
@@ -997,7 +1015,7 @@ fun FileInfoSheet(
     val extraActions = LocalPlayerExtraActions.current
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
-    val dspExtras = remember(uiState.settings) { uiState.dspExtras() }
+    val dspExtras = remember(uiState.settings, uiState.activeOutputDeviceType) { uiState.dspExtras() }
     val flacReport = rememberHeaderReport(
         track?.uri != null && track.codec == LocalCodec.FLAC, context, track,
     ) {
@@ -1020,6 +1038,10 @@ fun FileInfoSheet(
     }
 
     var activePopup by remember { mutableStateOf<MetadataPopupSelection?>(null) }
+    var showVersion by remember(track?.id) { mutableStateOf(false) }
+    if (showVersion && track != null) {
+        app.dazzit.player.ui.components.SongVersionSheet(track, uiState.queue) { showVersion = false }
+    }
 
     fun openMetadataPopup(kind: MetadataPopupKind) {
         val t = track ?: return
@@ -1073,7 +1095,7 @@ fun FileInfoSheet(
 
     val bufferMs by rememberUpdatedState(uiState.streamBufferMs)
     val underruns by rememberUpdatedState(uiState.streamUnderruns)
-    val playbackItems = remember(track, facts?.deviceType, facts?.mixerBehaviorGranted, uiState.eqEnabled) {
+    val playbackItems = remember(track, facts?.deviceType, facts?.mixerBehaviorGranted, uiState.eqEnabled, uiState.settings.pureMode) {
         buildList {
             add(
                 StreamInfoRowItem(
@@ -1097,6 +1119,14 @@ fun FileInfoSheet(
                     value = track?.album?.ifBlank { "—" } ?: "—",
                     testTag = "stream_info_meta_album",
                     onClick = if (track != null) ({ openMetadataPopup(MetadataPopupKind.ALBUM) }) else null,
+                ),
+            )
+            if (track != null && !track.isReferenceTone) add(
+                StreamInfoRowItem(
+                    label = "Version",
+                    value = app.dazzit.player.core.SongVersions.describe(track).label,
+                    testTag = "stream_info_version",
+                    onClick = { showVersion = true },
                 ),
             )
             add(
@@ -1124,7 +1154,7 @@ fun FileInfoSheet(
             add(StreamInfoRowItem("Sink", facts?.deviceType?.name ?: "Auto"))
             add(StreamInfoRowItem("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT"))
             add(StreamInfoRowItem("Buffer", "", liveValue = { "$bufferMs ms · $underruns xrun" }))
-            add(StreamInfoRowItem("EQ", if (uiState.eqEnabled) "Active" else "Off"))
+            add(StreamInfoRowItem("EQ", if (uiState.eqEnabled && !uiState.settings.pureMode) "Active" else "Off"))
         }
     }
 
@@ -1162,7 +1192,7 @@ fun FileInfoSheet(
         }
     }
 
-    val masteringItems = remember(masteringReport, track, uiState.settings.ditherSettings, uiState.settings.tuning432, uiState.settings.tubeAmp) {
+    val masteringItems = remember(masteringReport, track, dspExtras) {
         buildList {
             add(StreamInfoRowItem("Nyquist", "${String.format("%.1f", masteringReport.nyquistKhz)} kHz"))
             add(StreamInfoRowItem("Floor", "${String.format("%.1f", masteringReport.dynamicFloorDb)} dBFS"))
@@ -1171,18 +1201,22 @@ fun FileInfoSheet(
             add(
                 StreamInfoRowItem(
                     "Dither",
-                    if (uiState.settings.ditherSettings.enabled) uiState.settings.ditherSettings.shape.title else "Off",
+                    if (dspExtras.ditherSettings.enabled) dspExtras.ditherSettings.shape.title else "Off",
                 ),
             )
             add(
                 StreamInfoRowItem(
                     "Tuning",
-                    uiState.settings.tuning432.referenceLabel,
+                    dspExtras.tuning432.referenceLabel,
                 ),
             )
-            if (uiState.settings.tubeAmp.enabled) {
-                add(StreamInfoRowItem("Tube Amp", uiState.settings.tubeAmp.topology.title))
+            if (dspExtras.tubeAmp.enabled) {
+                add(StreamInfoRowItem("Tube Amp", dspExtras.tubeAmp.topology.title))
             }
+            if (dspExtras.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
+                add(StreamInfoRowItem("Crossfeed", dspExtras.crossfeed.title))
+            }
+            if (dspExtras.impulseActive) add(StreamInfoRowItem("Correction", uiState.settings.impulseName))
         }
     }
 
@@ -2423,7 +2457,7 @@ fun QueueSheet(
 
 @Composable
 private fun QueueSourceBadge(isStream: Boolean) {
-    val label = if (isStream) "Discovery" else "Cloud"
+    val label = if (isStream) "Discovery" else "Library"
     val bg = if (isStream) {
         MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.55f)
     } else {

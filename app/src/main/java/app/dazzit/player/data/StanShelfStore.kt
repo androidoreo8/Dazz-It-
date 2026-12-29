@@ -63,24 +63,24 @@ object StanShelfStore {
         if (rawJson.isNullOrBlank()) return
         val incoming = decodeJson(rawJson)
         if (incoming.isEmpty()) return
-        val merged = ensureLoaded(context).toMutableSet()
-        incoming.forEach { name ->
-            val norm = normalize(name)
-            if (norm.isNotEmpty() && merged.none { normalize(it) == norm }) {
-                merged.add(name.trim())
-            }
-        }
-        persist(context, merged)
+        restore(context, incoming)
     }
 
-    private fun persist(context: Context, set: Set<String>) {
+    internal fun restore(context: Context, incoming: Set<String>) {
+        val merged = (ensureLoaded(context) + incoming).map { it.trim() }.filter { it.isNotEmpty() }
+            .distinctBy(::normalize).toSet()
+        persist(context, merged, sync = true)
+    }
+
+    private fun persist(context: Context, set: Set<String>, sync: Boolean = false) {
         val arr = JSONArray()
         set.sortedBy { it.lowercase(Locale.US) }.forEach { arr.put(it) }
+        val edit = context.applicationContext
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_ARTISTS, arr.toString())
+        if (sync) check(edit.commit()) else edit.apply()
         _artists.value = set.toSet()
         loaded = true
-        context.applicationContext
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit().putString(KEY_ARTISTS, arr.toString()).apply()
     }
 
     private fun decodeJson(raw: String?): Set<String> {

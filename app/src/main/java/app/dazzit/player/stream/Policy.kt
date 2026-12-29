@@ -40,7 +40,12 @@ data class StreamSettings(
             throw e
         } catch (e: Exception) {
             if (!fallback) throw e
-            return attempt(Resolver.entries.first { it != preferred })
+            try {
+                return attempt(Resolver.entries.first { it != preferred })
+            } catch (fallbackError: Exception) {
+                if (fallbackError is CancellationException || !isConnectionTrouble(e)) throw fallbackError
+                throw e
+            }
         }
     }
 }

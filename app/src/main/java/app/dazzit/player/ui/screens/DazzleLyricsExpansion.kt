@@ -59,6 +59,7 @@ internal fun DazzleLyricsExpansion(
     instant: Boolean,
     anchor: () -> Rect,
     onClose: () -> Unit,
+    backdrop: @Composable () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -119,6 +120,7 @@ internal fun DazzleLyricsExpansion(
             .pointerInput(Unit) { detectTapGestures { } }
             .testTag("dazzle_full_lyrics"),
     ) {
+        backdrop()
         Column(
             modifier = Modifier
                 .fillMaxSize()

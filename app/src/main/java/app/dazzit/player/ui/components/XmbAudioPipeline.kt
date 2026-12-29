@@ -65,13 +65,18 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.VolumeMode
+import app.dazzit.player.core.dsp.CrossfeedLevel
 import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.audible
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
@@ -141,6 +146,8 @@ object XmbAudioPipelineTelemetry {
         uiState: DazzitUiState,
         es9018HwVol: Int? = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume(),
     ): List<AudioPipelineFlowStage> {
+        @Suppress("NAME_SHADOWING")
+        val uiState = uiState.audible()
         val track = uiState.activeTrack
         val facts = uiState.outputFacts
         val isPeer = track?.id?.startsWith("peer:") == true
@@ -223,6 +230,8 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.tubeAmp.enabled) add("Tube On")
             if (uiState.settings.r2rDac.enabled) add("R2R On")
             if (uiState.settings.ditherSettings.enabled) add("Dither On")
+            if (extras.crossfeed != CrossfeedLevel.OFF) add("Crossfeed ${extras.crossfeed.title}")
+            if (extras.impulseActive) add("Correction On")
         }.joinToString(" · ")
         val besLoudnessOn = es9018HwVol != null && app.dazzit.player.hardware.DapDirectOutput.isBesLoudnessEnabled()
         val hasHardwareVol = facts?.volumeMode == VolumeMode.HARDWARE || es9018HwVol != null
@@ -328,6 +337,8 @@ object XmbAudioPipelineTelemetry {
     }
 
     fun buildNodes(uiState: DazzitUiState): List<AudioPipelineNodeUi> {
+        @Suppress("NAME_SHADOWING")
+        val uiState = uiState.audible()
         val track = uiState.activeTrack
         val isPeer = track?.id?.startsWith("peer:") == true
         val srcDetail = if (track == null) {
@@ -366,6 +377,8 @@ object XmbAudioPipelineTelemetry {
             uiState.settings.r2rDac.enabled && dspActive -> "R2R 32f"
             uiState.settings.toneEnabled && dspActive -> "Tone 32f"
             uiState.settings.ditherSettings.enabled && dspActive -> "Dither"
+            extras.impulseActive -> "Correction 32f"
+            extras.crossfeed != CrossfeedLevel.OFF -> "Crossfeed 32f"
             ReplayGainMode.fromStoredName(uiState.settings.replayGainMode) != ReplayGainMode.OFF && dspActive -> "RG 32f"
             else -> "32f Bypass"
         }
@@ -400,6 +413,8 @@ object XmbAudioPipelineTelemetry {
                 "Off"
             }
             append(" · Dither $ditherLabel")
+            if (extras.crossfeed != CrossfeedLevel.OFF) append(" · Crossfeed ${extras.crossfeed.title}")
+            if (extras.impulseActive) append(" · ${uiState.settings.impulseName}")
         }
 
         val facts = uiState.outputFacts
@@ -533,13 +548,17 @@ fun XmbAudioPipelineSheet(
     val motion = LocalDazzitMotion.current
     var showFullAnalysis by remember { mutableStateOf(false) }
     // The DAC chip changes its own volume without telling Android, so keep checking while this is open.
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val es9018Volume by androidx.compose.runtime.produceState(
-        app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume(),
+        initialValue = app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume(),
+        key1 = lifecycle,
     ) {
-        while (value != null) {
-            kotlinx.coroutines.delay(400)
-            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (value != null) {
+                kotlinx.coroutines.delay(400)
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    app.dazzit.player.hardware.DapDirectOutput.readEs9018HardwareVolume()
+                }
             }
         }
     }
@@ -560,6 +579,9 @@ fun XmbAudioPipelineSheet(
         uiState.settings.replayGainMode,
         uiState.settings.replayGainPreampDb,
         uiState.settings.replayGainFallbackDb,
+        uiState.settings.pureMode,
+        uiState.settings.crossfeed,
+        uiState.settings.impulseEnabled,
         uiState.settings.gaplessPlaybackEnabled,
         uiState.outputFacts,
         uiState.outputStatus,
@@ -592,13 +614,17 @@ fun XmbAudioPipelineSheet(
         uiState.settings.tubeAmp,
         uiState.settings.r2rDac,
         uiState.settings.replayGainMode,
+        uiState.settings.pureMode,
+        uiState.settings.crossfeed,
+        uiState.settings.impulseEnabled,
+        uiState.activeOutputDeviceType,
         uiState.volume,
         uiState.settings.tierBUsbExclusiveEnabled,
         uiState.directDsdPath,
         uiState.streamUnderruns,
     ) {
         val dspChanged = DspChainComposer.changesAudio(
-            peqEnabled = uiState.eqEnabled,
+            peqEnabled = uiState.audible().eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = uiState.dspExtras(),
         )

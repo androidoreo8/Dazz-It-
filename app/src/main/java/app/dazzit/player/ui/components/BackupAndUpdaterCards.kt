@@ -403,10 +403,12 @@ fun GitHubUpdateChangelogDialog(
 /**
  * Selectable single-file JSON Backup Import/Export card using Android SAF pickers.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SelectableBackupSettingsCard(
     selectedSections: Set<BackupSection>,
     statusMessage: String?,
+    enabled: Boolean,
     onToggleSection: (BackupSection, Boolean) -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -425,7 +427,7 @@ fun SelectableBackupSettingsCard(
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "Choose what to include in a single JSON backup file.",
+                text = "Backups exclude sign-in details and audio files.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -437,6 +439,7 @@ fun SelectableBackupSettingsCard(
                 ) {
                     app.dazzit.player.ui.hig.HigCheckbox(
                         checked = section in selectedSections,
+                        enabled = enabled,
                         onCheckedChange = { onToggleSection(section, it) },
                         modifier = Modifier.testTag("backup_cb_${section.name.lowercase()}"),
                     )
@@ -455,10 +458,10 @@ fun SelectableBackupSettingsCard(
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(app.dazzit.player.ui.hig.HigSpacing.x1)) {
                 Button(
                     onClick = onExportBackup,
-                    enabled = selectedSections.isNotEmpty(),
+                    enabled = enabled && selectedSections.isNotEmpty(),
                     modifier = Modifier.testTag("backup_export_button"),
                 ) {
                     Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -467,7 +470,7 @@ fun SelectableBackupSettingsCard(
                 }
                 OutlinedButton(
                     onClick = onImportBackup,
-                    enabled = selectedSections.isNotEmpty(),
+                    enabled = enabled && selectedSections.isNotEmpty(),
                     modifier = Modifier.testTag("backup_import_button"),
                 ) {
                     Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))

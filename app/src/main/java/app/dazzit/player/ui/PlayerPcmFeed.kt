@@ -51,7 +51,7 @@ internal class PlayerPcmFeed(
             },
             onPosition = { _, _ -> },
             onCompleted = { if (current() && !closed) runCatching { emit(Chunk(0, byteArrayOf())) } },
-            onError = { message -> runCatching { emit(Chunk(0, byteArrayOf(), message)) } },
+            onError = { failure -> runCatching { emit(Chunk(0, byteArrayOf(), failure.message)) } },
         )
         val first = read() ?: return null
         val format = AudioFormat(first.rate, 24, 2)

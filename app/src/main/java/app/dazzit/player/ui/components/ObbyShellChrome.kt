@@ -49,8 +49,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -469,6 +472,18 @@ fun ObbyFloatingMiniplayer(
             modifier = Modifier
                 .fillMaxWidth()
                 .defaultMinSize(minHeight = resolvedPillHeight)
+                .semantics {
+                    onClick(label = "Open player") {
+                        latestOpen()
+                        true
+                    }
+                    customActions = listOf(
+                        CustomAccessibilityAction("Open player") { latestOpen(); true },
+                        CustomAccessibilityAction("Next track") { latestNext(); true },
+                        CustomAccessibilityAction("Previous track") { latestPrev(); true },
+                        CustomAccessibilityAction("Dismiss mini player") { latestDismiss(); true },
+                    )
+                }
                 .pointerInput(Unit) {
                     detectTapGestures(onTap = { latestOpen() })
                 }

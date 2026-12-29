@@ -48,7 +48,7 @@ data class SmartSessionMemory(
         val artistKey = track.artist.trim().lowercase(Locale.US)
         val albumKey = track.album.trim().lowercase(Locale.US)
         return copy(
-            recentTrackIds = (listOf(track.id) + recentTrackIds.filterNot { it == track.id }).take(12),
+            recentTrackIds = (listOf(track.id) + recentTrackIds.filterNot { it == track.id }).take(5_000),
             recentArtists = (listOf(artistKey) + recentArtists).take(6),
             recentAlbums = (listOf(albumKey) + recentAlbums).take(4),
             playCounts = playCounts + (track.id to ((playCounts[track.id] ?: 0) + 1)),
@@ -199,7 +199,12 @@ object SmartAudioEngine {
         if (queue.isEmpty()) return null
         if (queue.size == 1) return queue.first()
 
-        val candidates = queue.filterNot { it.id == currentTrack?.id }.ifEmpty { queue }
+        val others = queue.filterNot { it.id == currentTrack?.id }.ifEmpty { queue }
+        val recent = memory.recentTrackIds.withIndex().associate { (index, id) -> id to index }
+        // A played song waits until nine tenths of the others have had their turn.
+        val rest = others.size * 9 / 10
+        val waiting = others.mapNotNull { recent[it.id] }.sorted().take(rest).lastOrNull() ?: -1
+        val candidates = others.filter { (recent[it.id] ?: Int.MAX_VALUE) > waiting }.ifEmpty { others }
         val currentProfile = currentTrack?.let { profileOf(it) }
 
         // Target energy oscillates naturally across a 6-track wave (warm-up -> lift -> peak -> cool-down)
@@ -223,7 +228,7 @@ object SmartAudioEngine {
             score += (1f - abs(p.energy - arcEnergy)).coerceIn(0f, 1f) * 0.45f
 
             // 3. Anti-clustering penalties for recent tracks, artists, and albums
-            val recentIdx = memory.recentTrackIds.indexOf(candidate.id)
+            val recentIdx = recent[candidate.id] ?: -1
             if (recentIdx >= 0) {
                 score -= 2.5f / (recentIdx + 1)
             }

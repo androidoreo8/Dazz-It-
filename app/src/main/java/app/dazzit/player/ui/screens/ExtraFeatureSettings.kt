@@ -1,24 +1,30 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.VolumeUp
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.ui.DazzitViewModel
-import app.dazzit.player.ui.hig.HigListSection
-import app.dazzit.player.ui.hig.HigToggleRow
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.HigType
 
 @Composable
 internal fun ExtraFeatureSettings(vm: DazzitViewModel) {
     val state by vm.uiState.collectAsStateWithLifecycle()
-    HigListSection(header = "Lock screen") {
-        HigToggleRow(
+    SettingsGroup("Lock screen") {
+        SettingsSwitchRow(
+            icon = Icons.Outlined.Lock,
             title = "Lockscreen player",
-            subtitle = "Shows when you lock the screen while Dazz It! is open.",
             checked = state.settings.lockscreenPlayer,
-            onCheckedChange = vm::setLockscreenPlayer,
-            showDivider = false,
+            tag = "settings_lockscreen_player",
+            onToggle = vm::setLockscreenPlayer,
         )
     }
 }
@@ -28,12 +34,17 @@ internal fun ExtraFeatureSettings(vm: DazzitViewModel) {
 internal fun DacAppVolumeRow(vm: DazzitViewModel) {
     val state by vm.uiState.collectAsStateWithLifecycle()
     val dac = state.usbDacName ?: return
-    HigToggleRow(
+    SettingsSwitchRow(
+        icon = Icons.Outlined.VolumeUp,
         title = "Use App Volume",
-        subtitle = "For $dac, from the next song. Not bit-perfect.",
         checked = state.dacAppVolume,
-        onCheckedChange = vm::setDacAppVolume,
-        showDivider = false,
-        modifier = Modifier.testTag("settings_dac_app_volume"),
+        tag = "settings_dac_app_volume",
+        onToggle = vm::setDacAppVolume,
+    )
+    Text(
+        "For $dac, from the next song. Not bit-perfect.",
+        Modifier.padding(start = 50.dp, end = HigSpacing.x2),
+        style = HigType.footnote,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }

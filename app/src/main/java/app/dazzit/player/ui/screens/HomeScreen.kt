@@ -115,7 +115,7 @@ fun HomeScreen(
             PinKind.ARTIST -> extraActions.onOpenArtist(tile.title)
             PinKind.PLAYLIST -> {
                 val itemId = tile.item?.id ?: return@open
-                LibraryOpenRequest.itemId.value = itemId
+                LibraryOpenRequest.place.value = LibraryPlace(app.dazzit.player.ui.components.LibraryCategory.PLAYLISTS, itemId)
                 onNavigateTab(PrimaryNavTab.LIBRARY)
             }
         }

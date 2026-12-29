@@ -6,7 +6,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import app.dazzit.player.core.AudioFormat
@@ -101,7 +100,17 @@ object StreamDownloadManager {
     /**
      * Deterministic quality ranking favoring DSD > Hi-Res Lossless > CD Lossless > High-bitrate Lossy.
      */
-    fun qualityRankScore(candidate: StreamDownloadCandidate): Int {
+    fun qualityRankScore(candidate: StreamDownloadCandidate, preferCd: Boolean = false): Int {
+        if (preferCd) {
+            val dsd = candidate.codec.isDsd() || (candidate.bitDepth == 1 && candidate.sampleRate >= 2_822_400)
+            // CD first, then the smallest Hi-Res file, then DSD. Lossy files still come last.
+            if (dsd) return 2_300
+            if (candidate.codec.isLossless()) {
+                val size = candidate.bitDepth * (candidate.sampleRate / 1000)
+                return if (candidate.bitDepth <= 16 && candidate.sampleRate <= 48_000) 20_000 + size
+                else 15_000 - size.coerceAtMost(12_600)
+            }
+        }
         if (candidate.codec.isDsd() || (candidate.bitDepth == 1 && candidate.sampleRate >= 2_822_400)) {
             return 10_000 + (candidate.sampleRate / 10_000)
         }
@@ -119,10 +128,13 @@ object StreamDownloadManager {
         return 1_000 + candidate.bitrateKbps.coerceAtLeast(0) * 3 + codecBonus
     }
 
-    fun selectBestDownloadCandidate(candidates: List<StreamDownloadCandidate>): StreamDownloadCandidate? =
+    fun selectBestDownloadCandidate(
+        candidates: List<StreamDownloadCandidate>,
+        preferCd: Boolean = false,
+    ): StreamDownloadCandidate? =
         candidates
             .filter { it.url.startsWith("https://") || it.url.startsWith("http://") }
-            .maxByOrNull { qualityRankScore(it) }
+            .maxByOrNull { qualityRankScore(it, preferCd) }
 
     fun formatByteSize(bytes: Long): String {
         val safe = bytes.coerceAtLeast(0L)
@@ -240,6 +252,7 @@ object StreamDownloadManager {
         streamSettings: StreamSettings,
         innerTubeSession: InnerTubeSession?,
         securityRepository: ModuleSecurityRepository,
+        folder: DownloadFolder? = null,
     ): DownloadTrackResult = withContext(Dispatchers.IO) {
         downloadAttempt {
             val candidates = collectDownloadCandidates(
@@ -249,7 +262,7 @@ object StreamDownloadManager {
                 innerTubeSession = innerTubeSession,
                 securityRepository = securityRepository,
             )
-            val best = selectBestDownloadCandidate(candidates)
+            val best = selectBestDownloadCandidate(candidates, settings.preferCdQuality)
                 ?: return@withContext DownloadTrackResult(
                     succeeded = false,
                     message = "No downloadable stream available for ${track.title}",
@@ -298,7 +311,11 @@ object StreamDownloadManager {
                     }
                 }
 
-                val safeBaseName = sanitizeFileName("${track.artist.ifBlank { "Unknown Artist" }} - ${track.title.ifBlank { "Track" }}")
+                val safeBaseName = freeBaseName(
+                    hiddenDownloadsDir(context),
+                    sanitizeFileName("${track.artist.ifBlank { "Unknown Artist" }} - ${track.title.ifBlank { "Track" }}"),
+                    track.videoId,
+                )
                 val fileName = "$safeBaseName.${best.fileExtension}"
                 val (publishedUri, destinationDisplay) = publishDownloadedFile(
                     context = context,
@@ -311,6 +328,7 @@ object StreamDownloadManager {
                     coverBytes = coverBytes,
                     lyricsRaw = lyricsRaw,
                     settings = settings,
+                    folder = folder,
                 )
 
                 // Always save sidecar .lrc when lyrics bundling is enabled
@@ -677,6 +695,7 @@ object StreamDownloadManager {
         coverBytes: ByteArray?,
         lyricsRaw: String?,
         settings: UserSettings,
+        folder: DownloadFolder?,
     ): Pair<Uri, String> {
         ensureActive()
         if (settings.storageVisibilityMode == StorageVisibilityMode.PUBLIC_STORAGE) {
@@ -685,7 +704,7 @@ object StreamDownloadManager {
             if (safTreeStr != null) {
                 val safUri = downloadAttempt {
                     val treeUri = Uri.parse(safTreeStr)
-                    val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(
+                    val parentDocUri = folder?.tree ?: DocumentsContract.buildDocumentUriUsingTree(
                         treeUri,
                         DocumentsContract.getTreeDocumentId(treeUri),
                     )
@@ -712,6 +731,7 @@ object StreamDownloadManager {
 
             // 2. Scoped-storage MediaStore -> Music/Dazzit (Android 10+ zero-permission public storage)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val mediaFolder = if (folder == null) DownloadFolders.MEDIA_ROOT else "${DownloadFolders.MEDIA_ROOT}/${folder.name}"
                 val mediaUri = downloadAttempt {
                     val values = ContentValues().apply {
                         put(MediaStore.Audio.Media.DISPLAY_NAME, fileName)
@@ -719,7 +739,7 @@ object StreamDownloadManager {
                         put(MediaStore.Audio.Media.TITLE, track.title)
                         put(MediaStore.Audio.Media.ARTIST, track.artist)
                         if (track.album.isNotBlank()) put(MediaStore.Audio.Media.ALBUM, track.album)
-                        put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/Dazzit")
+                        put(MediaStore.Audio.Media.RELATIVE_PATH, mediaFolder)
                         put(MediaStore.Audio.Media.IS_PENDING, 1)
                     }
                     val resolver = context.contentResolver
@@ -741,7 +761,7 @@ object StreamDownloadManager {
                     inserted
                 }.getOrNull()
                 if (mediaUri != null) {
-                    return mediaUri to "Music/Dazzit"
+                    return mediaUri to mediaFolder
                 }
             }
         }
@@ -828,6 +848,17 @@ object StreamDownloadManager {
             else -> probed.codec.name
         }
         return "$spec · $sourceLabel"
+    }
+
+    /** A different song with the same artist and title gets a number, so it can't replace the first one. */
+    internal fun freeBaseName(dir: File, name: String, videoId: String?): String {
+        for (number in 1..99) {
+            val candidate = if (number == 1) name else "$name ($number)"
+            val about = File(dir, "$candidate.dazzit.json").takeIf { it.isFile } ?: return candidate
+            val saved = runCatching { JSONObject(about.readText()).optString("videoId") }.getOrNull()
+            if (saved.isNullOrEmpty() || videoId.isNullOrEmpty() || saved == videoId) return candidate
+        }
+        return name
     }
 
     private fun sanitizeFileName(raw: String): String =

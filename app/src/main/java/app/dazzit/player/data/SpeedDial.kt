@@ -24,6 +24,7 @@ data class SpeedDialPin(
     val subtitle: String = "",
 )
 
+@Serializable
 data class SpeedDialState(
     val pins: List<SpeedDialPin> = emptyList(),
     /** Id of the custom playlist that "add to playlist" shortcuts write to. */
@@ -38,6 +39,17 @@ internal object SpeedDialRules {
     private val json = Json { ignoreUnknownKeys = true }
 
     fun encode(pins: List<SpeedDialPin>): String = json.encodeToString(pins)
+
+    fun merge(current: SpeedDialState, incoming: SpeedDialState, playlistIds: Map<String, String>): SpeedDialState {
+        val pins = incoming.pins.map { pin ->
+            val target = if (pin.kind == PinKind.PLAYLIST) playlistIds[pin.id.removePrefix(CUSTOM_PREFIX)] else null
+            if (target == null) pin else pin.copy(id = CUSTOM_PREFIX + target)
+        }
+        val merged = (current.pins + pins).distinctBy { it.kind to it.id }
+        require(merged.size <= STORED)
+        val quickAdd = incoming.quickAddId?.let { playlistIds[it] ?: it } ?: current.quickAddId
+        return SpeedDialState(merged, quickAdd)
+    }
 
     /** A pin this version can't read is skipped, not fatal. */
     fun decode(text: String?): List<SpeedDialPin> {
@@ -122,6 +134,17 @@ internal object SpeedDial {
                 ?.apply()
         }
         return true
+    }
+
+    @Synchronized
+    fun restore(context: Context, incoming: SpeedDialState, playlistIds: Map<String, String>) {
+        val next = SpeedDialRules.merge(load(context), incoming, playlistIds)
+        check(requireNotNull(store).edit()
+            .putString(PREF_PINS, SpeedDialRules.encode(next.pins))
+            .putString(PREF_QUICK_ADD, next.quickAddId)
+            .commit())
+        shownCount = null
+        mutable.value = next
     }
 
     fun isPinned(kind: PinKind, id: String): Boolean =
