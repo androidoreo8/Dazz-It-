@@ -10,6 +10,7 @@
 ## Orchestration & Delegation Rules
 
 Follow [docs/ORCHESTRATION.md](docs/ORCHESTRATION.md) (**Dazz It! — Orchestra System**) as the canonical multi-agent rule set:
+- Current 2026-12-29 evidence-based default: **Mode 2 (AGY-led, Neon conductor)** with adaptive routing and the **Mandatory Review Protocol** (follow behavior beyond diff hunks, check runtime/platform compatibility, verify actual behavior, report evidence) defined in `docs/ORCHESTRATION.md`.
 - Select Mode 1 (Claude-led) or Mode 2 (AGY-led Neon/Helium) per milestone, resolve the 64-combination availability matrix (including the OpenCode Muse Ember 1.1 Free / DeepSeek V4.1 Flash 1214 Free overlay), and apply the adaptive model, reasoning, and usage policy per task.
 - Never silently switch from a free route to a billable endpoint, never spawn unauthorized/redundant agents, and report unavailability clearly before falling back via the availability matrix.
 - Follow the project guardrails, usage/progress discipline, and task handoff template in `docs/ORCHESTRATION.md`.
