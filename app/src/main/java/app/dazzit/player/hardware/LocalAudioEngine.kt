@@ -38,6 +38,7 @@ import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.core.dsp.glideGain
 import app.dazzit.player.core.dsp.rustReadFrames
+import app.dazzit.player.core.dsp.writePcmBlock
 import app.dazzit.player.core.usb.UsbDirectStreamSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -1166,7 +1167,7 @@ class LocalAudioEngine(
                             outBytes = ditherByteBuf,
                             shape = ditherSettingsRef.get().shape,
                         )
-                        outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
+                        writePcmBlock(writtenBytes) { at, n -> outTrack.write(ditherByteBuf, at, n, AudioTrack.WRITE_BLOCKING) }
                     }
                     AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
                         val needed = outSamples.size * 3
@@ -1179,10 +1180,10 @@ class LocalAudioEngine(
                             outBytes = ditherByteBuf,
                             shape = ditherSettingsRef.get().shape,
                         )
-                        outTrack.write(ditherByteBuf, 0, writtenBytes, AudioTrack.WRITE_BLOCKING)
+                        writePcmBlock(writtenBytes) { at, n -> outTrack.write(ditherByteBuf, at, n, AudioTrack.WRITE_BLOCKING) }
                     }
                     else -> {
-                        outTrack.write(outSamples, 0, outSamples.size, AudioTrack.WRITE_BLOCKING)
+                        writePcmBlock(outSamples.size) { at, n -> outTrack.write(outSamples, at, n, AudioTrack.WRITE_BLOCKING) }
                     }
                 }
             }
@@ -1638,7 +1639,8 @@ class LocalAudioEngine(
                                 }
                                 playedFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
                                 trackFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
-                                outTrack.write(outBuf, bufferInfo.size, AudioTrack.WRITE_BLOCKING)
+                                // AudioTrack advances the ByteBuffer's position itself.
+                                writePcmBlock(bufferInfo.size) { _, n -> outTrack.write(outBuf, n, AudioTrack.WRITE_BLOCKING) }
                             } else {
                                 val floatSamples = pcmReader.read(outBuf, bufferInfo.size, pcmEncoding)
                                 val currentTuning = tuning432Ref.get()
@@ -2121,6 +2123,7 @@ class LocalAudioEngine(
             var playedFrames = 0L
             var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else managedGain()
             var lastPosEmitMs = 0L
+            var started = false
             val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
 
             while (!stopRequested.get()) {
@@ -2149,7 +2152,11 @@ class LocalAudioEngine(
                 }
 
                 val wanted = rustReadFrames(sampleRate, fadingIn = fadeInMs > 0L && playedFrames < fadeInFrames)
-                val chunk = runCatching { decoder.readF32Bytes(wanted.toUInt()) }.getOrNull() ?: return false
+                val chunk = runCatching { decoder.readF32Bytes(wanted.toUInt()) }.getOrElse {
+                    // Falling back opens the original URI at the beginning, replaying everything heard so far.
+                    if (!started) return false
+                    throw java.io.IOException("Could not continue decoding this track.", it)
+                }
                 if (chunk.isEmpty()) break
 
                 val floatSamples = pcmReader.read(
@@ -2188,7 +2195,8 @@ class LocalAudioEngine(
                     channels = channels,
                 )
 
-                outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
+                writePcmBlock(floatSamples.size) { at, n -> outTrack.write(floatSamples, at, n, AudioTrack.WRITE_BLOCKING) }
+                started = true
                 playedFrames += (floatSamples.size / channels)
 
                 val now = SystemClock.elapsedRealtime()
@@ -2201,7 +2209,7 @@ class LocalAudioEngine(
             if (!stopRequested.get()) {
                 effects.takeTail(replayGainProcessor)?.let { tail ->
                     for (i in tail.indices) tail[i] *= currentSmoothedGain
-                    outTrack.write(tail, 0, tail.size, AudioTrack.WRITE_BLOCKING)
+                    writePcmBlock(tail.size) { at, n -> outTrack.write(tail, at, n, AudioTrack.WRITE_BLOCKING) }
                     playedFrames += tail.size / channels
                 }
                 letFinish(outTrack, playedFrames)
@@ -2450,12 +2458,12 @@ class LocalAudioEngine(
                             val needed = dopSampleCount * 3
                             if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
                             val written = DopPacker.writeDopI32AsPacked24Le(dopPacked.samplesMsbI32, dopSampleCount, outByteBuf)
-                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                            writePcmBlock(written) { at, n -> outTrack.write(outByteBuf, at, n, AudioTrack.WRITE_BLOCKING) }
                         } else {
                             val needed = dopSampleCount * 4
                             if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
                             val written = DopPacker.writeDopI32As32Le(dopPacked.samplesMsbI32, dopSampleCount, outByteBuf)
-                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                            writePcmBlock(written) { at, n -> outTrack.write(outByteBuf, at, n, AudioTrack.WRITE_BLOCKING) }
                         }
                     }
                 } else {
@@ -2534,7 +2542,7 @@ class LocalAudioEngine(
                                 outBytes = outByteBuf,
                                 shape = curDither.shape,
                             )
-                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                            writePcmBlock(written) { at, n -> outTrack.write(outByteBuf, at, n, AudioTrack.WRITE_BLOCKING) }
                         }
                         AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
                             val needed = floatSamples.size * 3
@@ -2547,10 +2555,10 @@ class LocalAudioEngine(
                                 outBytes = outByteBuf,
                                 shape = curDither.shape,
                             )
-                            outTrack.write(outByteBuf, 0, written, AudioTrack.WRITE_BLOCKING)
+                            writePcmBlock(written) { at, n -> outTrack.write(outByteBuf, at, n, AudioTrack.WRITE_BLOCKING) }
                         }
                         else -> {
-                            outTrack.write(floatSamples, 0, floatSamples.size, AudioTrack.WRITE_BLOCKING)
+                            writePcmBlock(floatSamples.size) { at, n -> outTrack.write(floatSamples, at, n, AudioTrack.WRITE_BLOCKING) }
                         }
                     }
                 }

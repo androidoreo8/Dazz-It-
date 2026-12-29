@@ -3,6 +3,16 @@ package app.dazzit.player.core.dsp
 import android.media.AudioFormat as AndroidFormat
 import java.nio.ByteBuffer
 
+/** A blocking write can accept only part of a block. Finish it before reusing the array. */
+internal inline fun writePcmBlock(size: Int, write: (offset: Int, remaining: Int) -> Int) {
+    var offset = 0
+    while (offset < size) {
+        val written = write(offset, size - offset)
+        check(written in 1..(size - offset)) { "Audio write failed ($written)" }
+        offset += written
+    }
+}
+
 /**
  * Turns little-endian decoder PCM into floats, reusing its arrays while the block size stays the same.
  *

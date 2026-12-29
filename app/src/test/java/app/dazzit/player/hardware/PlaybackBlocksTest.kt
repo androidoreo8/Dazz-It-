@@ -19,6 +19,7 @@ import app.dazzit.player.core.dsp.TubeAmpSettings
 import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.core.dsp.glideGain
 import app.dazzit.player.core.dsp.rustReadFrames
+import app.dazzit.player.core.dsp.writePcmBlock
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.pow
@@ -83,6 +84,19 @@ class PlaybackBlocksTest {
             val shorts = ShortArray(byteCount / 2)
             buf.asShortBuffer().get(shorts)
             FloatArray(shorts.size) { shorts[it] / 32768.0f }
+        }
+    }
+
+    @Test
+    fun shortWritesResumeAtTheFirstUnwrittenSample() {
+        val seen = mutableListOf<Pair<Int, Int>>()
+        writePcmBlock(10) { at, left ->
+            seen += at to left
+            minOf(4, left)
+        }
+        assertEquals(listOf(0 to 10, 4 to 6, 8 to 2), seen)
+        org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            writePcmBlock(10) { _, _ -> 0 }
         }
     }
 
