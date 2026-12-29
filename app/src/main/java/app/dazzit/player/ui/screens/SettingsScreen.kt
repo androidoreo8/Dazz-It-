@@ -1662,6 +1662,9 @@ fun SettingsScreen(
                                         }
                                     }
                                 }
+                                SettingsCategory.WIDGETS_UI -> {
+                                    item(key = "g_widgets") { app.dazzit.player.widget.WidgetsUiSection(settings) }
+                                }
                                 SettingsCategory.DSP_PEQ -> {
                                     item(key = "g_eq") {
                                         SettingsGroup(null) {
@@ -2996,6 +2999,16 @@ private fun XmbSettingsCategoryBar(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             // Show ~3 full items with a peek sliver of the next tab to invite horizontal swiping
             val itemWidth = maxWidth / 3.25f
+            // The saved tab, or one that search jumped to, may sit outside the strip.
+            val itemPx = with(LocalDensity.current) { itemWidth.toPx() }
+            LaunchedEffect(selectedIndex, itemPx, scrollState.maxValue) {
+                val view = itemPx * 3.25f
+                val left = itemPx * selectedIndex
+                if (scrollState.maxValue == Int.MAX_VALUE) return@LaunchedEffect
+                if (left >= scrollState.value && left + itemPx <= scrollState.value + view) return@LaunchedEffect
+                val target = (left - itemPx).roundToInt().coerceIn(0, scrollState.maxValue)
+                if (motion.enabled) scrollState.animateScrollTo(target) else scrollState.scrollTo(target)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -3054,7 +3067,7 @@ private fun XmbSettingsCategoryBar(
                                 join = StrokeJoin.Round,
                             )
                             when (idx) {
-                                0 -> {
+                                SettingsCategory.PLAYER_UI.ordinal -> {
                                     listOf(6f, 12f, 18f).forEach { x ->
                                         drawLine(tint, Offset(x * sx, 4f * sy), Offset(x * sx, 20f * sy), strokeWidth = stroke.width, cap = StrokeCap.Round)
                                     }
@@ -3111,7 +3124,13 @@ private fun XmbSettingsCategoryBar(
                                     drawLine(tint, Offset(8f * sx, 7.1f * sy), Offset(16f * sx, 7.1f * sy), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
                                     drawLine(tint, Offset(9f * sx, 11.9f * sy), Offset(16f * sx, 11.9f * sy), strokeWidth = stroke.width * 0.7f, cap = StrokeCap.Round)
                                 }
-                                3 -> {
+                                SettingsCategory.WIDGETS_UI.ordinal -> {
+                                    // One wide widget over two small ones
+                                    drawRoundRect(tint, Offset(3.5f * sx, 4f * sy), Size(17f * sx, 7f * sy), CornerRadius(2f * sx), style = stroke)
+                                    drawRoundRect(tint, Offset(3.5f * sx, 14f * sy), Size(7f * sx, 6f * sy), CornerRadius(1.8f * sx), style = stroke)
+                                    drawRoundRect(tint, Offset(13.5f * sx, 14f * sy), Size(7f * sx, 6f * sy), CornerRadius(1.8f * sx), style = stroke)
+                                }
+                                SettingsCategory.DSP_PEQ.ordinal -> {
                                     // Headphones icon swapped onto DSP/PEQ category
                                     val arc = androidx.compose.ui.graphics.Path().apply {
                                         moveTo(4f * sx, 14f * sy)

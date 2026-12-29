@@ -172,7 +172,8 @@ class SmartLyricQualityAndSettingsTest {
 
         // Verify swapped Settings tab order & 30 Hz FPS toggle & non-default Pidazz It! swipebar option
         assertEquals(SettingsCategory.LIBRARY_UI, SettingsCategory.entries[1])
-        assertEquals(SettingsCategory.AUDIO_DAC, SettingsCategory.entries[2])
+        assertEquals(SettingsCategory.WIDGETS_UI, SettingsCategory.entries[2])
+        assertEquals(SettingsCategory.AUDIO_DAC, SettingsCategory.entries[3])
         assertTrue(DisplayRefreshRateTarget.entries.any { it.targetHz == 30 })
         assertTrue(PlaySwipeAction.PIDAZZ_IT != PlaySwipeAction.UNASSIGNED)
         assertTrue(ModeSwipeAction.PIDAZZ_IT != ModeSwipeAction.UNASSIGNED)

@@ -601,6 +601,7 @@ enum class LyricsSaveDestination(
 enum class SettingsCategory(val label: String) {
     PLAYER_UI("Player UI"),
     LIBRARY_UI("Library Interface"),
+    WIDGETS_UI("Widgets UI"),
     AUDIO_DAC("Audio"),
     DSP_PEQ("DSP"),
     STREAMING("Streaming"),
