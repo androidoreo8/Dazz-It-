@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material.icons.filled.Close
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -645,12 +646,13 @@ internal fun MusicHomeFeedList(
                     }
                 }
 
+                val isShort = LocalDazzitAdaptive.current.isShortWindow
                 // Top Header Bar: App Logo Mode Switcher (Left) + Sign-In / Avatar / Update Pill (Right)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .statusBarsPadding()
-                        .padding(horizontal = horizontalPadding, vertical = 10.dp)
+                        .padding(horizontal = horizontalPadding, vertical = if (isShort) 4.dp else 10.dp)
                         .align(Alignment.TopCenter),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -660,7 +662,7 @@ internal fun MusicHomeFeedList(
                             shape = RoundedCornerShape(14.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                             modifier = Modifier
-                                .size(48.dp)
+                                .size(if (isShort) HigSpacing.minTouch else 48.dp)
                                 .applePressScale(0.92f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .border(
@@ -1520,12 +1522,13 @@ private fun HomeRecommendationCardPage(
             }
         }
 
+        val isShort = LocalDazzitAdaptive.current.isShortWindow
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomStart)
-                .padding(horizontal = horizontalPadding, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = horizontalPadding, vertical = if (isShort) 10.dp else 18.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isShort) 6.dp else 10.dp),
         ) {
             if (!slide.isDazzWazzIt) {
                 Surface(
@@ -1544,7 +1547,7 @@ private fun HomeRecommendationCardPage(
             // Title only — subtext ("0 local tracks...") intentionally removed on Dazz Wazzit!
             Text(
                 text = if (slide.isDazzWazzIt) "Dazz Wazzit!" else slide.title,
-                style = MaterialTheme.typography.headlineMedium.copy(
+                style = (if (isShort) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineMedium).copy(
                     fontFamily = SuseFontFamily,
                     fontWeight = FontWeight.SemiBold,
                 ),
@@ -1919,7 +1922,7 @@ internal fun MusicHomeBottomThumbDock(
             if (liquidSearch) it.copy(shadow = GlassTextShadow) else it
         }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
-        val diameter = HigSpacing.x6 + HigSpacing.x1
+        val diameter = if (LocalDazzitAdaptive.current.isShortWindow) HigSpacing.minTouch else HigSpacing.x6 + HigSpacing.x1
         val width by animateDpAsState(
             if (expanded) maxWidth else diameter,
             animationSpec = if (animate) motion.smoothSpringSpec() else androidx.compose.animation.core.snap(),

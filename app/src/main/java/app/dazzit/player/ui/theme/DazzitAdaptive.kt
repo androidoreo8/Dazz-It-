@@ -38,6 +38,12 @@ data class DazzitAdaptiveMetrics(
     val isTinyScreen: Boolean
         get() = screenClass == DazzitScreenClass.MICRO_COMPACT
 
+    val isShortWindow: Boolean
+        get() = isShortScreenHeight(heightDp)
+
+    val isCompactVertical: Boolean
+        get() = isTinyScreen || isShortWindow || (isLandscape && heightDp < 520.dp)
+
     val useNavigationRail: Boolean
         get() = screenClass == DazzitScreenClass.EXPANDED_TABLET || isLandscape
 
@@ -73,6 +79,7 @@ data class DazzitAdaptiveMetrics(
 
     val footerSpacing: Dp
         get() = when {
+            isShortWindow -> 4.dp
             isTinyScreen -> 6.dp
             isLandscape && heightDp < 520.dp -> 6.dp
             else -> 12.dp
@@ -80,16 +87,25 @@ data class DazzitAdaptiveMetrics(
 
     val footerBottomPadding: Dp
         get() = when {
+            isShortWindow -> 4.dp
             isTinyScreen -> 8.dp
             isLandscape && heightDp < 520.dp -> 8.dp
             else -> 16.dp
         }
 
     val miniplayerMinHeight: Dp
-        get() = if (isTinyScreen || (isLandscape && heightDp < 460.dp)) 50.dp else 64.dp
+        get() = when {
+            isShortWindow -> 44.dp
+            isTinyScreen || (isLandscape && heightDp < 460.dp) -> 50.dp
+            else -> 64.dp
+        }
 
     val navBarMinHeight: Dp
-        get() = if (isTinyScreen || (isLandscape && heightDp < 460.dp)) 48.dp else 52.dp
+        get() = when {
+            isShortWindow -> 44.dp
+            isTinyScreen || (isLandscape && heightDp < 460.dp) -> 48.dp
+            else -> 52.dp
+        }
 
     val homeHeroMinHeight: Dp
         get() = when {
@@ -120,6 +136,12 @@ data class DazzitAdaptiveMetrics(
             else -> 64.dp
         }
 }
+
+/** True when vertical space is cramped (under 480 dp, e.g. compact DAPs or landscape). */
+fun isShortScreenHeight(heightDp: Dp): Boolean = heightDp < 480.dp
+
+/** Settings hides its miniplayer on short windows so rows stay visible above the dock. */
+fun shouldShowSettingsMiniplayer(heightDp: Dp): Boolean = !isShortScreenHeight(heightDp)
 
 fun classifyScreenSize(widthDp: Dp, heightDp: Dp): DazzitScreenClass {
     val isWide = widthDp > heightDp

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -94,6 +96,7 @@ import app.dazzit.player.ui.hig.higIconMorph
 import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.theme.isShortScreenHeight
 import kotlinx.coroutines.launch
 
 /**
@@ -161,7 +164,7 @@ fun ObbyFloatingIconNavBar(
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val liquid = liquidSurfaceActive()
     val innerHPad = if (liquid) 4.dp else if (adaptive.isTinyScreen) 6.dp else 10.dp
-    val innerVPad = if (adaptive.isTinyScreen) 2.dp else 4.dp
+    val innerVPad = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp
 
     val deepPerf = LocalDeepPerformanceMode.current
     val glassEnabled = LocalLiquidGlassEnabled.current
@@ -303,73 +306,108 @@ fun FirstLaunchShellPickerDialog(
     ) {
         app.dazzit.player.dap.BindDapWindow({ onConfirm(selected.value) })
         val scroll = rememberScrollState()
-        PopupGlass(
-            shape = shape,
-            modifier = Modifier
-                .fillMaxWidth()
-                .dapFocusBoundary()
-                .graphicsLayer {
-                    scaleX = scale.value
-                    scaleY = scale.value
-                    this.alpha = alpha.value
-                    this.shape = shape
-                    clip = false
-                },
-        ) {
-            Column(
-                modifier = Modifier.fillMaxWidth()
-                    .padding(20.dp)
-                    .dapScroll(scroll)
-                    .verticalScroll(scroll)
-                    .testTag("first_launch_shell_picker"),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+        val configHeightDp = LocalConfiguration.current.screenHeightDp.dp
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val compact = isShortScreenHeight(minOf(configHeightDp, maxHeight))
+            val hPad = if (compact) 14.dp else 20.dp
+            val vPad = if (compact) 12.dp else 20.dp
+            val gap = if (compact) 8.dp else 12.dp
+            PopupGlass(
+                shape = shape,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .dapFocusBoundary()
+                    .graphicsLayer {
+                        scaleX = scale.value
+                        scaleY = scale.value
+                        this.alpha = alpha.value
+                        this.shape = shape
+                        clip = false
+                    },
             ) {
-                Text(text = "Choose your look", style = HigType.title3, color = colors.label)
-                Text(
-                    text = "You can switch anytime in Settings → Appearance.",
-                    style = HigType.footnote,
-                    color = colors.secondaryLabel,
-                )
-
-                choices.forEach { (shell, title, desc) ->
-                    val isPicked = selected.value == shell
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(cardShape)
-                            .background(
-                                if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                else colors.secondaryGroupedBackground,
-                            )
-                            .border(
-                                width = higHairline(),
-                                color = if (isPicked) MaterialTheme.colorScheme.primary else colors.separator,
-                                shape = cardShape,
-                            )
-                            .higPressable(onClick = { selected.value = shell }, pressedScale = 0.985f)
-                            .padding(horizontal = 14.dp, vertical = 12.dp)
-                            .testTag("first_launch_shell_${shell.name.lowercase()}"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(text = title, style = HigType.headline, color = colors.label)
-                            Text(text = desc, style = HigType.caption1, color = colors.secondaryLabel)
-                        }
-                        HigCheckmark(visible = isPicked, color = MaterialTheme.colorScheme.primary, size = 18.dp)
-                    }
-                }
-
-                HigButton(
-                    text = "Continue with ${selected.value.title}",
-                    onClick = { onConfirm(selected.value) },
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Large,
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp)
-                        .defaultMinSize(minHeight = 48.dp),
-                )
+                        .padding(horizontal = hPad, vertical = vPad)
+                        .testTag("first_launch_shell_picker"),
+                    verticalArrangement = Arrangement.spacedBy(gap),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f, fill = false)
+                            .dapScroll(scroll)
+                            .verticalScroll(scroll),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) {
+                        Text(
+                            text = "Choose your look",
+                            style = if (compact) HigType.headline else HigType.title3,
+                            color = colors.label,
+                        )
+                        Text(
+                            text = "You can switch anytime in Settings → Appearance.",
+                            style = if (compact) HigType.caption1 else HigType.footnote,
+                            color = colors.secondaryLabel,
+                        )
+
+                        choices.forEach { (shell, title, desc) ->
+                            val isPicked = selected.value == shell
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(cardShape)
+                                    .background(
+                                        if (isPicked) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                        else colors.secondaryGroupedBackground,
+                                    )
+                                    .border(
+                                        width = higHairline(),
+                                        color = if (isPicked) MaterialTheme.colorScheme.primary else colors.separator,
+                                        shape = cardShape,
+                                    )
+                                    .higPressable(onClick = { selected.value = shell }, pressedScale = 0.985f)
+                                    .padding(
+                                        horizontal = if (compact) 12.dp else 14.dp,
+                                        vertical = if (compact) 8.dp else 12.dp,
+                                    )
+                                    .testTag("first_launch_shell_${shell.name.lowercase()}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 2.dp),
+                                ) {
+                                    Text(
+                                        text = title,
+                                        style = if (compact) HigType.subheadline else HigType.headline,
+                                        color = colors.label,
+                                    )
+                                    Text(
+                                        text = desc,
+                                        style = HigType.caption1,
+                                        color = colors.secondaryLabel,
+                                        maxLines = if (compact) 2 else Int.MAX_VALUE,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                HigCheckmark(visible = isPicked, color = MaterialTheme.colorScheme.primary, size = 18.dp)
+                            }
+                        }
+                    }
+
+                    HigButton(
+                        text = "Continue with ${selected.value.title}",
+                        onClick = { onConfirm(selected.value) },
+                        style = HigButtonStyle.Filled,
+                        size = if (compact) HigButtonSize.Medium else HigButtonSize.Large,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = if (compact) 0.dp else 4.dp)
+                            .defaultMinSize(minHeight = if (compact) HigSpacing.minTouch else 48.dp),
+                    )
+                }
             }
         }
     }
@@ -436,11 +474,16 @@ fun ObbyFloatingMiniplayer(
         resolveTransportPlayTint(primary, playCircleComposite)
     }
     val barHeight = if (isArtFocus) maxOf(adaptive.miniplayerMinHeight, 68.dp) else adaptive.miniplayerMinHeight
-    val artworkSize = if (adaptive.isLandscape) HigSpacing.x5 else if (isArtFocus) 50.dp else 44.dp
-    val resolvedPillHeight = maxOf(
-        barHeight,
-        maxOf(HigSpacing.minTouch, if (mpCfg.showArtwork) artworkSize else HigSpacing.minTouch) + 16.dp,
-    )
+    val artworkSize = if (adaptive.isShortWindow) 34.dp else if (adaptive.isLandscape) HigSpacing.x5 else if (isArtFocus) 50.dp else 44.dp
+    val rowVPad = if (adaptive.isShortWindow) 0.dp else 8.dp
+    val resolvedPillHeight = if (adaptive.isShortWindow) {
+        adaptive.miniplayerMinHeight
+    } else {
+        maxOf(
+            barHeight,
+            maxOf(HigSpacing.minTouch, if (mpCfg.showArtwork) artworkSize else HigSpacing.minTouch) + 16.dp,
+        )
+    }
     val artShape = remember(resolvedPillHeight, artworkSize) {
         RoundedCornerShape(concentricArtworkRadius(resolvedPillHeight, 8.dp, artworkSize))
     }
@@ -544,7 +587,7 @@ fun ObbyFloatingMiniplayer(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = resolvedPillHeight)
-                    .padding(8.dp),
+                    .padding(horizontal = 8.dp, vertical = rowVPad),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (mpCfg.showArtwork) {
@@ -562,7 +605,7 @@ fun ObbyFloatingMiniplayer(
                 }
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (adaptive.isShortWindow) 0.dp else 1.dp),
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,

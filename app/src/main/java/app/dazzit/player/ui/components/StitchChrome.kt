@@ -1238,11 +1238,12 @@ fun StitchMiniplayerCard(
     val motion = LocalDazzitMotion.current
     val haptic = LocalHapticFeedback.current
     val sharedCtx = LocalSharedPlayerTransition.current
-    val isMini = adaptive.isLandscape || adaptive.miniplayerMinHeight < 58.dp
-    val contentPadding = if (isMini) 6.dp else 8.dp
-    val actionWidth = if (isMini) 48.dp else 56.dp
-    val artSize = if (isMini) 38.dp else 48.dp
-    val playDiameter = if (isMini) 38.dp else 44.dp
+    val isShort = adaptive.isShortWindow
+    val isMini = isShort || adaptive.isLandscape || adaptive.miniplayerMinHeight < 58.dp
+    val contentPadding = if (isShort) 4.dp else if (isMini) 6.dp else 8.dp
+    val actionWidth = if (isShort) HigSpacing.minTouch else if (isMini) 48.dp else 56.dp
+    val artSize = if (isShort) 36.dp else if (isMini) 38.dp else 48.dp
+    val playDiameter = if (isShort) 36.dp else if (isMini) 38.dp else 44.dp
     val isPixelShell = LocalAppUiShell.current == AppUiShell.PIXEL && !liquidSurfaceActive()
     val pillHeight = maxOf(adaptive.miniplayerMinHeight, artSize + contentPadding * 2f)
     val artworkCorner = if (isPixelShell) 6.dp else concentricArtworkRadius(pillHeight, contentPadding, artSize)
@@ -1426,7 +1427,7 @@ fun StitchMiniplayerCard(
 
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(if (isMini) 2.dp else 4.dp),
+                                verticalArrangement = Arrangement.spacedBy(if (isShort) 0.dp else if (isMini) 2.dp else 4.dp),
                             ) {
                                 Text(
                                     text = currentTrack?.title ?: "No Track",
@@ -1703,16 +1704,24 @@ fun stitchDockDeckShape(): androidx.compose.ui.graphics.Shape =
 fun stitchDockTopPadding(
     isCompactVertical: Boolean,
     collapseFraction: Float,
+    isShortWindow: Boolean = false,
 ): androidx.compose.ui.unit.Dp =
-    if (isCompactVertical) {
-        4.dp
-    } else {
-        androidx.compose.ui.unit.lerp(6.dp, 3.dp, collapseFraction.coerceIn(0f, 1f))
+    when {
+        isShortWindow -> 2.dp
+        isCompactVertical -> 4.dp
+        else -> androidx.compose.ui.unit.lerp(6.dp, 3.dp, collapseFraction.coerceIn(0f, 1f))
     }
 
 /** Shared minimum height for the thumb-zone band (Home search bar / Library & Settings category tabs). */
-fun stitchDockThumbBandHeight(isCompactVertical: Boolean): androidx.compose.ui.unit.Dp =
-    if (isCompactVertical) 48.dp else 56.dp
+fun stitchDockThumbBandHeight(
+    isCompactVertical: Boolean,
+    isShortWindow: Boolean = false,
+): androidx.compose.ui.unit.Dp =
+    when {
+        isShortWindow -> HigSpacing.minTouch
+        isCompactVertical -> 48.dp
+        else -> 56.dp
+    }
 
 /** Keep the field laid out at full width while the visible glass grows from the search button. */
 @Composable
@@ -1909,7 +1918,7 @@ fun StitchPrimaryNavBar(
     app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (adaptive.isTinyScreen) 2.dp else 4.dp)
+            .padding(top = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp)
             .navLens(lens),
         shape = navShape,
     ) {
@@ -2020,7 +2029,7 @@ fun StitchPrimaryNavBar(
                                         else -> tab.label
                                     }
                                 }
-                                .padding(vertical = if (adaptive.isTinyScreen) 4.dp else 8.dp)
+                                .padding(vertical = if (adaptive.isShortWindow) 2.dp else if (adaptive.isTinyScreen) 4.dp else 8.dp)
                                 .testTag("nav_tab_${tab.name.lowercase()}"),
                             contentAlignment = Alignment.Center,
                         ) {

@@ -459,7 +459,7 @@ fun LibraryScreen(
         }
     }
 
-    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val isCompactVertical = adaptive.isCompactVertical
     val hPad = adaptive.horizontalPadding
     val emitUiTick = LocalUiSoundTick.current
     val context = LocalContext.current
@@ -728,16 +728,19 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .statusBarsPadding()
                             .padding(horizontal = hPad)
-                            .padding(top = if (isCompactVertical) 6.dp else 14.dp, bottom = 2.dp),
+                            .padding(
+                                top = if (adaptive.isShortWindow) 2.dp else if (isCompactVertical) 6.dp else 14.dp,
+                                bottom = if (adaptive.isShortWindow) 0.dp else 2.dp,
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = headerTitle,
-                            style = if (adaptive.isTinyScreen) {
-                                MaterialTheme.typography.titleLarge
-                            } else {
-                                MaterialTheme.typography.headlineMedium
+                            style = when {
+                                adaptive.isShortWindow -> MaterialTheme.typography.titleMedium
+                                adaptive.isTinyScreen -> MaterialTheme.typography.titleLarge
+                                else -> MaterialTheme.typography.headlineMedium
                             },
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -756,7 +759,7 @@ fun LibraryScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = hPad)
-                                .padding(bottom = 2.dp),
+                                .padding(bottom = if (adaptive.isShortWindow) 0.dp else 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
@@ -770,7 +773,10 @@ fun LibraryScreen(
                                         val isSelected = uiState.settings.librarySourceFilter == filter
                                         Box(
                                             modifier = Modifier
-                                                .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                                .defaultMinSize(
+                                                    minWidth = if (adaptive.isShortWindow) HigSpacing.minTouch else 48.dp,
+                                                    minHeight = if (adaptive.isShortWindow) HigSpacing.minTouch else 48.dp,
+                                                )
                                                 .clickable { vm.setLibrarySourceFilter(filter) }
                                                 .testTag("library_source_chip_${filter.name.lowercase()}"),
                                             contentAlignment = Alignment.Center,
@@ -1178,7 +1184,7 @@ fun LibraryScreen(
             var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
+            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, adaptive.isShortWindow)
             val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty(), isSingleTrackCategory) {
                 val hasMiddleButton = selectedCategory == LibraryCategory.PLAYLISTS ||
                     (isSingleTrackCategory && items.isNotEmpty())
@@ -1368,12 +1374,13 @@ fun LibraryScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical)),
+                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical, adaptive.isShortWindow)),
                             contentAlignment = Alignment.BottomCenter,
                         ) {
                             LibraryCategoryTabs(
                                 selected = selectedCategory,
                                 compact = isCompactVertical,
+                                shortWindow = adaptive.isShortWindow,
                                 onSelect = { cat ->
                                     if (cat != selectedCategory) emitUiTick()
                                     selectedCategory = cat
@@ -1457,8 +1464,9 @@ fun LibraryScreen(
                             .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
                             .testTag("library_bottom_action_dock"),
                     ) {
+                        val pillBtnSize = if (adaptive.isShortWindow) HigSpacing.minTouch else 48.dp
                         Row(
-                            modifier = Modifier.padding(4.dp),
+                            modifier = Modifier.padding(if (adaptive.isShortWindow) 0.dp else 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
@@ -1472,7 +1480,7 @@ fun LibraryScreen(
                                     }
                                 },
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(pillBtnSize)
                                     .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
                                     .applePressScale(0.92f)
                                     .clip(CircleShape)
@@ -1494,7 +1502,7 @@ fun LibraryScreen(
                                 IconButton(
                                     onClick = { showTripDialog = true },
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(pillBtnSize)
                                         .applePressScale(0.92f)
                                         .clip(CircleShape)
                                         .testTag("library_trip_playlist_button"),
@@ -1594,7 +1602,7 @@ fun LibraryScreen(
                                 IconButton(
                                     onClick = { showCreatePlaylistDialog = true },
                                     modifier = Modifier
-                                        .size(48.dp)
+                                        .size(pillBtnSize)
                                         .applePressScale(0.92f)
                                         .clip(CircleShape)
                                         .testTag("library_new_playlist_button"),
@@ -1611,7 +1619,7 @@ fun LibraryScreen(
                                         IconButton(
                                             onClick = { openSpotlightForItem(focusedItem) },
                                             modifier = Modifier
-                                                .size(48.dp)
+                                                .size(pillBtnSize)
                                                 .applePressScale(0.92f)
                                                 .clip(CircleShape)
                                                 .testTag("library_active_more_button"),
@@ -1630,7 +1638,7 @@ fun LibraryScreen(
                                     IconButton(
                                         onClick = { openSpotlightForItem(focusedItem) },
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(pillBtnSize)
                                             .applePressScale(0.92f)
                                             .clip(CircleShape)
                                             .testTag("library_active_more_button"),
@@ -1646,7 +1654,7 @@ fun LibraryScreen(
                             IconButton(
                                 onClick = { showImportSheet = true },
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(pillBtnSize)
                                     .applePressScale(0.92f)
                                     .clip(CircleShape)
                                     .testTag("library_add_files_button"),
@@ -2523,6 +2531,7 @@ private fun KeyLetterPickerSheet(
 private fun LibraryCategoryTabs(
     selected: LibraryCategory,
     compact: Boolean = false,
+    shortWindow: Boolean = false,
     onSelect: (LibraryCategory) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -2572,7 +2581,10 @@ private fun LibraryCategoryTabs(
                     Box(
                         modifier = Modifier
                             .width(itemWidth)
-                            .minimumInteractiveComponentSize()
+                            .then(
+                                if (shortWindow) Modifier.heightIn(min = HigSpacing.minTouch)
+                                else Modifier.minimumInteractiveComponentSize(),
+                            )
                             .clickable(
                                 interactionSource = interactionSource,
                                 indication = if (isSelected) null else LocalIndication.current,
@@ -2596,7 +2608,7 @@ private fun LibraryCategoryTabs(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(
                                     horizontal = 4.dp,
-                                    vertical = if (compact) 6.dp else 10.dp,
+                                    vertical = if (shortWindow) 4.dp else if (compact) 6.dp else 10.dp,
                                 ),
                             )
                             Box(
@@ -2613,7 +2625,7 @@ private fun LibraryCategoryTabs(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.dp)
+                .height(if (shortWindow) app.dazzit.player.ui.hig.higHairline() else 1.dp)
                 .background(MaterialTheme.colorScheme.outlineVariant),
         )
     }
@@ -2645,11 +2657,12 @@ private fun EmptyLibraryStage(
     title: String = if (hasSearchFilter) "No search results" else "No matching tracks",
     onClearFilter: () -> Unit = {},
 ) {
+    val shortWindow = LocalDazzitAdaptive.current.isShortWindow
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = HigSpacing.x2, vertical = HigSpacing.x1),
+            .padding(horizontal = HigSpacing.x2, vertical = if (shortWindow) HigSpacing.half else HigSpacing.x1),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -2657,7 +2670,7 @@ private fun EmptyLibraryStage(
             imageVector = if (hasSearchFilter) Icons.Outlined.Search else Icons.Outlined.Album,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(HigSpacing.x6),
+            modifier = Modifier.size(if (shortWindow) 36.dp else HigSpacing.x6),
         )
         Spacer(modifier = Modifier.height(HigSpacing.x1))
         Text(

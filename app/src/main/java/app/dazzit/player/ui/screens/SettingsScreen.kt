@@ -454,11 +454,14 @@ fun SettingsScreen(
     androidx.compose.runtime.LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
-    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val isShort = adaptive.isShortWindow
+    val showSettingsMiniplayer = app.dazzit.player.ui.theme.shouldShowSettingsMiniplayer(adaptive.heightDp)
+    val isCompactVertical = adaptive.isCompactVertical
     val imeVisible = rememberIsImeVisible()
     val hideBottomChromeForKeyboard = searchExpanded && imeVisible
     val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
     val canMorphMiniplayer = uiState.isMiniplayerVisible &&
+        showSettingsMiniplayer &&
         !adaptive.useNavigationRail &&
         !hideBottomChromeForKeyboard &&
         appUiShell.supportsCollapsedNavMiniplayer
@@ -518,24 +521,69 @@ fun SettingsScreen(
                         .fillMaxWidth()
                         .statusBarsPadding(),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = adaptive.horizontalPadding)
-                            .padding(
-                                top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
-                                bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
-                            ),
-                    ) {
-                        Text(
-                            text = "Settings",
-                            style = if (adaptive.isTinyScreen) {
-                                MaterialTheme.typography.titleLarge
-                            } else {
-                                MaterialTheme.typography.headlineMedium
-                            },
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
+                    if (isShort) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = HigSpacing.minTouch)
+                                .padding(horizontal = adaptive.horizontalPadding, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = if (searchQuery.isBlank()) activeCategory.label else "Settings",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = {
+                                    if (searchExpanded) {
+                                        searchExpanded = false
+                                        searchQuery = ""
+                                    } else {
+                                        searchExpanded = true
+                                    }
+                                },
+                                modifier = Modifier
+                                    .size(HigSpacing.minTouch)
+                                    .applePressScale(0.92f)
+                                    .clip(CircleShape)
+                                    .testTag("settings_search_toggle"),
+                            ) {
+                                Icon(
+                                    imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
+                                    contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
+                                    tint = if (searchExpanded || searchQuery.isNotBlank()) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = adaptive.horizontalPadding)
+                                .padding(
+                                    top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
+                                    bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
+                                ),
+                        ) {
+                            Text(
+                                text = "Settings",
+                                style = if (adaptive.isTinyScreen) {
+                                    MaterialTheme.typography.titleLarge
+                                } else {
+                                    MaterialTheme.typography.headlineMedium
+                                },
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
 
@@ -555,7 +603,7 @@ fun SettingsScreen(
                             .nestedScroll(collapseState.nestedScrollConnection)
                             .observeVerticalScrollForChrome(collapseState)
                             .testTag("settings_search_results"),
-                        contentPadding = PaddingValues(start = settingsGutter, end = settingsGutter, top = 16.dp, bottom = 16.dp + dockInset),
+                        contentPadding = PaddingValues(start = settingsGutter, end = settingsGutter, top = if (isShort) 4.dp else 16.dp, bottom = 16.dp + dockInset),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         if (rankedResults.isEmpty()) {
@@ -661,16 +709,18 @@ fun SettingsScreen(
                                 // One width for everything, with room at both edges to scroll without touching a row.
                                 start = settingsGutter,
                                 end = settingsGutter,
-                                top = 12.dp,
-                                bottom = dockInset + if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
+                                top = if (isShort) 4.dp else 12.dp,
+                                bottom = dockInset + if (isShort) 16.dp else if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isShort) 10.dp else 14.dp),
                         ) {
-                            item(key = "oneui_half_header_${category.name}") {
-                                OneUiSettingsCategoryHeader(
-                                    category = category,
-                                    height = oneUiHeaderHeight,
-                                )
+                            if (!isShort) {
+                                item(key = "oneui_half_header_${category.name}") {
+                                    OneUiSettingsCategoryHeader(
+                                        category = category,
+                                        height = oneUiHeaderHeight,
+                                    )
+                                }
                             }
                             when (category) {
                                 SettingsCategory.PLAYER_UI -> {
@@ -2527,7 +2577,7 @@ fun SettingsScreen(
             var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
+            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, isShort)
             val measuredPillWidthDp = if (pillWidthPx > 0) {
                 with(density) { pillWidthPx.toDp() }
             } else {
@@ -2624,47 +2674,49 @@ fun SettingsScreen(
                     }
 
                     if (!hideBottomChromeForKeyboard) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = adaptive.horizontalPadding)
-                            .padding(top = surfaceTopPadding),
-                    ) {
-                        AnimatedVisibility(
-                            visible = uiState.isMiniplayerVisible,
-                            enter = motion.expandVerticalEnter(280),
-                            exit = motion.shrinkVerticalExit(220),
+                    if (showSettingsMiniplayer) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = adaptive.horizontalPadding)
+                                .padding(top = surfaceTopPadding),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .onSizeChanged { miniplayerSlotHeightPx = it.height },
+                            AnimatedVisibility(
+                                visible = uiState.isMiniplayerVisible,
+                                enter = motion.expandVerticalEnter(280),
+                                exit = motion.shrinkVerticalExit(220),
                             ) {
-                                StitchCollapsibleMiniplayerSlot(
-                                    collapseFraction = collapseFraction,
-                                    bottomGap = adaptive.footerSpacing,
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .onSizeChanged { miniplayerSlotHeightPx = it.height },
                                 ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    StitchCollapsibleMiniplayerSlot(
+                                        collapseFraction = collapseFraction,
+                                        bottomGap = adaptive.footerSpacing,
                                     ) {
-                                        Spacer(modifier = Modifier.width(pillReserveWidthDp))
-                                        Box(modifier = Modifier.weight(1f)) {
-                                            StitchMiniplayerCard(
-                                                track = activeOrFirst,
-                                                isPlaying = uiState.isPlaying,
-                                                onOpenNowPlaying = onOpenNowPlaying,
-                                                onSkipNext = onSkipNext,
-                                                onSkipPrevious = onSkipPrevious,
-                                                onShufflePlay = onShufflePlay,
-                                                onTogglePlayPause = onTogglePlayPause,
-                                                onDismissMiniplayer = onDismissMiniplayer,
-                                                positionMs = uiState.positionMs,
-                                                durationMs = uiState.durationMs,
-                                                onSeekTo = onSeekTo,
-                                                ownerTab = PrimaryNavTab.SETTINGS,
-                                                shareTransitionEnabled = collapseFraction < 0.5f,
-                                            )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Spacer(modifier = Modifier.width(pillReserveWidthDp))
+                                            Box(modifier = Modifier.weight(1f)) {
+                                                StitchMiniplayerCard(
+                                                    track = activeOrFirst,
+                                                    isPlaying = uiState.isPlaying,
+                                                    onOpenNowPlaying = onOpenNowPlaying,
+                                                    onSkipNext = onSkipNext,
+                                                    onSkipPrevious = onSkipPrevious,
+                                                    onShufflePlay = onShufflePlay,
+                                                    onTogglePlayPause = onTogglePlayPause,
+                                                    onDismissMiniplayer = onDismissMiniplayer,
+                                                    positionMs = uiState.positionMs,
+                                                    durationMs = uiState.durationMs,
+                                                    onSeekTo = onSeekTo,
+                                                    ownerTab = PrimaryNavTab.SETTINGS,
+                                                    shareTransitionEnabled = collapseFraction < 0.5f,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -2683,7 +2735,7 @@ fun SettingsScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical))
+                                .heightIn(min = stitchDockThumbBandHeight(isCompactVertical, isShort))
                                 .graphicsLayer(compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen)
                                 .drawWithContent {
                                     drawContent()
@@ -2701,6 +2753,7 @@ fun SettingsScreen(
                         ) {
                             XmbSettingsCategoryBar(
                                 selectedIndex = selectedTab,
+                                compact = isShort,
                                 onSelect = { idx ->
                                     searchExpanded = false
                                     searchQuery = ""
@@ -2719,7 +2772,7 @@ fun SettingsScreen(
                                 hideStatusBar = settings.hideStatusBar,
                                 batteryBarEnabled = settings.batteryBarIndicatorEnabled,
                                 collapseFraction = collapseFraction,
-                                collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
+                                collapsedMiniplayerVisible = uiState.isMiniplayerVisible && showSettingsMiniplayer,
                                 miniplayerTrack = activeOrFirst,
                                 isPlaying = uiState.isPlaying,
                                 positionMs = uiState.positionMs,
@@ -2736,7 +2789,7 @@ fun SettingsScreen(
                 }
             }
 
-            if (!hideBottomChromeForKeyboard) {
+            if (!hideBottomChromeForKeyboard && showSettingsMiniplayer) {
             val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
             val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
             val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
@@ -2993,6 +3046,7 @@ private fun OneUiSettingsCategoryHeader(
 @Composable
 private fun XmbSettingsCategoryBar(
     selectedIndex: Int,
+    compact: Boolean = false,
     onSelect: (Int) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
@@ -3031,7 +3085,10 @@ private fun XmbSettingsCategoryBar(
                     Box(
                         modifier = Modifier
                             .width(itemWidth)
-                            .minimumInteractiveComponentSize()
+                            .then(
+                                if (compact) Modifier.heightIn(min = HigSpacing.minTouch)
+                                else Modifier.minimumInteractiveComponentSize(),
+                            )
                         .clickable(
                             interactionSource = interactionSource,
                             indication = if (selected) null else LocalIndication.current,
@@ -3039,17 +3096,17 @@ private fun XmbSettingsCategoryBar(
                             onClick = { if (!selected) onSelect(idx) },
                         )
                         .semantics { contentDescription = cat.label }
-                        .padding(vertical = 5.dp)
+                        .padding(vertical = if (compact) 2.dp else 5.dp)
                         .testTag("settings_cat_$idx"),
                     contentAlignment = Alignment.Center,
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
                     ) {
                         Canvas(
                             modifier = Modifier
-                                .size(24.dp)
+                                .size(if (compact) 20.dp else 24.dp)
                                 .scale(iconScale),
                         ) {
                             val sx = size.width / 24f
@@ -3164,8 +3221,8 @@ private fun XmbSettingsCategoryBar(
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 24.dp, vertical = 3.dp)
-                    .height(2.5.dp)
+                    .padding(horizontal = 24.dp, vertical = if (compact) 1.dp else 3.dp)
+                    .height(if (compact) 2.dp else 2.5.dp)
                     .clip(RoundedCornerShape(999.dp))
                     .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
             ) {
@@ -3175,7 +3232,7 @@ private fun XmbSettingsCategoryBar(
                     modifier = Modifier
                         .offset(x = travel * scrollFrac)
                         .width(thumbW)
-                        .height(2.5.dp)
+                        .height(if (compact) 2.dp else 2.5.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.78f)),
                 )
@@ -3184,7 +3241,7 @@ private fun XmbSettingsCategoryBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(1.dp)
+                .height(if (compact) app.dazzit.player.ui.hig.higHairline() else 1.dp)
                 .background(MaterialTheme.colorScheme.outlineVariant),
         )
     }

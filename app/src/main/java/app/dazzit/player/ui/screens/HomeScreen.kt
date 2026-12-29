@@ -89,7 +89,7 @@ fun HomeScreen(
     val adaptive = LocalDazzitAdaptive.current
     val isObby = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
     val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
-    val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 520.dp)
+    val isCompactVertical = adaptive.isCompactVertical
     val density = LocalDensity.current
     var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
     val dockBackdrop = rememberDockBackdrop()
@@ -223,7 +223,11 @@ fun HomeScreen(
                                 .fillMaxWidth(),
                         ) {
                             // Keep the hero card fully legible above the bottom dock in both Daxx and Obby.
-                            val heroCardHeight = minOf(fullHeight * 0.65f, (maxHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
+                            val heroCardHeight = if (adaptive.isShortWindow) {
+                                (maxHeight - dockInset - 12.dp).coerceIn(160.dp, 220.dp)
+                            } else {
+                                minOf(fullHeight * 0.65f, (maxHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
+                            }
                             MusicHomeFeedList(
                                 uiState = uiState,
                                 feedState = feedState,
@@ -254,7 +258,7 @@ fun HomeScreen(
                     }
 
                     // Keep the same dock spacing as Library and Settings.
-                    val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction)
+                    val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, adaptive.isShortWindow)
                     StitchDockDeck(
                         backdrop = dockBackdrop,
                         modifier = Modifier
@@ -304,7 +308,7 @@ fun HomeScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .heightIn(min = stitchDockThumbBandHeight(isCompactVertical)),
+                                    .heightIn(min = stitchDockThumbBandHeight(isCompactVertical, adaptive.isShortWindow)),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (batchSelection.isActive) {
