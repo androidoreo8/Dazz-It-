@@ -2,6 +2,7 @@ package app.dazzit.player.ui.hig
 
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapFocusBoundary
 import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -142,13 +145,16 @@ fun HigPopoverMenu(
         )
     }
 
+    val fadeOnly = !LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val transition = updateTransition(transitionState, label = "higPopoverMenu")
     val scale by transition.animateFloat(
-        transitionSpec = { higSmoothSpring() },
+        transitionSpec = { if (targetState) higSmoothSpring() else higSnappySpring() },
         label = "higPopoverMenuScale",
-    ) { shown -> if (shown) 1f else 0.85f }
+    ) { shown -> if (shown) 1f else 0.95f }
     val menuAlpha by transition.animateFloat(
-        transitionSpec = { higSnappySpring() },
+        transitionSpec = {
+            if (fadeOnly) tween(durationMillis = if (targetState) 120 else 100) else higSnappySpring()
+        },
         label = "higPopoverMenuAlpha",
     ) { shown -> if (shown) 1f else 0f }
 

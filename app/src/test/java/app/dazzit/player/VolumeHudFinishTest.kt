@@ -8,12 +8,24 @@ import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.ui.components.CustomVolumeHudBus
 import app.dazzit.player.ui.components.volumeHudRubberBand
 import app.dazzit.player.ui.components.volumeHudTouchFraction
+import app.dazzit.player.ui.components.volumeHudWidthPx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeHudFinishTest {
+
+    @Test
+    fun volumeCapsuleStartsThinAndExpandsWithinItsTouchArea() {
+        assertEquals(8, volumeHudWidthPx(56, 8, 0f))
+        assertEquals(25, volumeHudWidthPx(56, 8, 0.35f))
+        assertEquals(32, volumeHudWidthPx(56, 8, 0.5f))
+        assertEquals(42, volumeHudWidthPx(56, 8, 0.7f))
+        assertEquals(56, volumeHudWidthPx(56, 8, 1f))
+        assertEquals(56, volumeHudWidthPx(56, 8, 1.05f))
+        assertEquals(6, volumeHudWidthPx(6, 8, 0f))
+    }
 
     @Test
     fun touchPositionSetsVolumeDirectlyAcrossTheWholeCapsule() {

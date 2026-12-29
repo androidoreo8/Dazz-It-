@@ -12,6 +12,7 @@ import android.view.PixelCopy
 import android.view.View
 import android.view.Window
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -70,6 +71,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -80,6 +82,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -108,6 +111,8 @@ import app.dazzit.player.ui.hig.finishRim
 import app.dazzit.player.ui.hig.finishTint
 import app.dazzit.player.ui.hig.glassSceneColor
 import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higSmoothSpring
+import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.liquidRimBrush
 import app.dazzit.player.ui.hig.noiseFactorForFinish
 import app.dazzit.player.ui.hig.popupBlurRadiusDp
@@ -188,7 +193,13 @@ private class VolumeHudBackdrop(
     val size: IntSize,
 )
 
+internal fun volumeHudWidthPx(full: Int, slim: Int, expansion: Float): Int {
+    val start = slim.coerceAtMost(full)
+    return start + ((full - start) * expansion.coerceIn(0f, 1f)).roundToInt()
+}
+
 private val HUD_WIDTH = 56.dp
+private val HUD_SLIM_WIDTH = 8.dp
 private val HUD_HEIGHT = 176.dp
 private val HUD_CORNER = 26.dp
 
@@ -239,8 +250,7 @@ fun CustomVolumeHudOverlay(
     // Independent interruptible physics channels (read in graphicsLayer/draw scope -> zero recomposition).
     val visibilityAnim = remember { Animatable(0f) }
     val fillAnim = remember { Animatable(0f) }
-    val grabScaleX = remember { Animatable(1f) }
-    val grabScaleY = remember { Animatable(1f) }
+    var expanded by remember { mutableStateOf(false) }
     val overscrollPx = remember { Animatable(0f) }
     val releaseTranslateY = remember { Animatable(0f) }
     val lightVx = remember { Animatable(0f) }
@@ -253,18 +263,9 @@ fun CustomVolumeHudOverlay(
     val liquidSpring = remember {
         spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
     }
-    val entrySpring = remember {
-        spring<Float>(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow)
-    }
-    val exitSpring = remember {
-        spring<Float>(dampingRatio = 0.94f, stiffness = 780f)
-    }
-    val keyFillSpring = remember {
-        spring<Float>(dampingRatio = 0.80f, stiffness = 1800f)
-    }
-    val grabExpandSpring = remember {
-        spring<Float>(dampingRatio = 0.68f, stiffness = 900f)
-    }
+    val entrySpring = higSmoothSpring<Float>()
+    val exitSpring = higSnappySpring<Float>()
+    val keyFillSpring = higSnappySpring<Float>()
     val kickPushSpring = remember {
         spring<Float>(dampingRatio = 0.72f, stiffness = 2200f)
     }
@@ -292,6 +293,7 @@ fun CustomVolumeHudOverlay(
         if (isDragging) return@LaunchedEffect
         val wasHidden = !visible && visibilityAnim.value <= 0.01f
         if (wasHidden) {
+            expanded = false
             showSessionId++
             fillAnim.snapTo(ev.volume01)
         }
@@ -338,8 +340,14 @@ fun CustomVolumeHudOverlay(
     val isPresented = visible || visibilityAnim.value > 0.004f
     if (!isPresented) return
 
+    val expansion = animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = higSnappySpring(),
+        label = "volumeHudExpansion",
+    )
     val shape = remember { ContinuousRoundedShape(HUD_CORNER) }
-    val slideDistancePx = with(density) { 42.dp.toPx() }
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val edgeX = if (isRtl) 0f else 1f
     val pct = (liveVol * 100f).roundToInt().coerceIn(0, 100)
 
     var hostPosX by remember { mutableFloatStateOf(0f) }
@@ -359,38 +367,6 @@ fun CustomVolumeHudOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer {
-                    val vis = visibilityAnim.value
-                    alpha = vis.coerceIn(0f, 1f)
-                    if (animate) {
-                        val os = overscrollPx.value
-                        val osNorm = (abs(os) / (pillHeightPx.coerceAtLeast(80f) * 0.35f)).coerceIn(0f, 1f)
-                        val osScaleY = 1f + 0.07f * osNorm
-                        val osScaleX = 1f - 0.06f * osNorm
-                        val osTranslateY = -os * 0.22f
-                        val entryScale = 0.93f + 0.07f * vis
-                        val entryTranslateX = (1f - vis) * slideDistancePx
-                        val originBlend = (osNorm * 4f).coerceIn(0f, 1f)
-                        val originY = when {
-                            os > 0f -> 0.5f * (1f - originBlend)
-                            os < 0f -> 0.5f + 0.5f * originBlend
-                            else -> 0.5f
-                        }
-
-                        transformOrigin = TransformOrigin(0.5f, originY)
-                        scaleX = entryScale * grabScaleX.value * osScaleX
-                        scaleY = entryScale * grabScaleY.value * osScaleY
-                        translationX = entryTranslateX
-                        translationY = osTranslateY + releaseTranslateY.value
-                    } else {
-                        transformOrigin = TransformOrigin.Center
-                        scaleX = 1f
-                        scaleY = 1f
-                        translationX = 0f
-                        translationY = 0f
-                    }
-                }
-                .clip(shape)
                 .onSizeChanged { pillHeightPx = it.height.toFloat().coerceAtLeast(1f) }
                 .semantics {
                     contentDescription = "Volume"
@@ -398,6 +374,7 @@ fun CustomVolumeHudOverlay(
                     progressBarRangeInfo = ProgressBarRangeInfo(liveVol.coerceIn(0f, 1f), 0f..1f)
                     setProgress { target ->
                         val clamped = target.coerceIn(0f, 1f)
+                        expanded = true
                         liveVol = clamped
                         visible = true
                         scope.launch { fillAnim.snapTo(clamped) }
@@ -421,6 +398,7 @@ fun CustomVolumeHudOverlay(
                             else -> 0
                         }
 
+                        expanded = true
                         isDragging = true
                         visible = true
                         val tracker = VelocityTracker()
@@ -428,11 +406,8 @@ fun CustomVolumeHudOverlay(
 
                         boundaryKickJob?.cancel()
                         settleJob?.cancel()
-                        if (animate) {
-                            scope.launch {
-                                launch { grabScaleX.animateTo(1.12f, grabExpandSpring) }
-                                launch { grabScaleY.snapTo(1f) }
-                            }
+                        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                            releaseTranslateY.snapTo(0f)
                         }
 
                         val trackHeight = size.height.toFloat().coerceAtLeast(1f)
@@ -488,24 +463,17 @@ fun CustomVolumeHudOverlay(
                         } finally {
                             isDragging = false
                             val vel = tracker.calculateVelocity()
-                            val vx = vel.x.coerceIn(-2800f, 2800f)
                             val vy = vel.y.coerceIn(-2800f, 2800f)
                             settleJob?.cancel()
                             settleJob = scope.launch {
                                 if (!animate) {
-                                    grabScaleX.snapTo(1f)
-                                    grabScaleY.snapTo(1f)
                                     overscrollPx.snapTo(0f)
                                     releaseTranslateY.snapTo(0f)
                                     lightVx.snapTo(0f)
                                     lightVy.snapTo(0f)
                                 } else {
-                                    val scaleVelX = ((vx / trackHeight) * 0.22f).coerceIn(-1.4f, 1.4f)
-                                    val scaleVelY = ((vy / trackHeight) * 0.22f).coerceIn(-1.4f, 1.4f)
                                     val overscrollVel = (-vy * 0.35f).coerceIn(-2200f, 2200f)
                                     val translateVelY = (vy * 0.08f).coerceIn(-480f, 480f)
-                                    launch { grabScaleX.animateTo(1f, liquidSpring, initialVelocity = scaleVelX) }
-                                    launch { grabScaleY.animateTo(1f, liquidSpring, initialVelocity = scaleVelY) }
                                     launch { overscrollPx.animateTo(0f, liquidSpring, initialVelocity = overscrollVel) }
                                     launch { releaseTranslateY.animateTo(0f, liquidSpring, initialVelocity = translateVelY) }
                                     launch { lightVx.animateTo(0f, liquidSpring) }
@@ -515,7 +483,40 @@ fun CustomVolumeHudOverlay(
                         }
                     }
                 }
-                .testTag("custom_volume_hud_overlay"),
+                .testTag("custom_volume_hud_overlay")
+                // Transform only the glass. The 56 dp touch area stays fixed, even mid-expansion.
+                .graphicsLayer {
+                    val full = size.width.roundToInt().coerceAtLeast(1)
+                    val width = volumeHudWidthPx(full, HUD_SLIM_WIDTH.roundToPx(), expansion.value)
+                    val widthScale = width.toFloat() / full
+                    val vis = visibilityAnim.value.coerceIn(0f, 1f)
+                    alpha = vis
+                    if (animate) {
+                        val os = overscrollPx.value
+                        val osNorm = (abs(os) / (pillHeightPx.coerceAtLeast(80f) * 0.35f)).coerceIn(0f, 1f)
+                        val osScaleY = 1f + 0.06f * osNorm
+                        val osScaleX = 1f - 0.03f * osNorm
+                        val osTranslateY = -os * 0.22f
+                        val entryScale = if (isDragging) 1f else 0.95f + 0.05f * vis
+                        val originBlend = (osNorm * 4f).coerceIn(0f, 1f)
+                        val originY = when {
+                            os > 0f -> 0.5f * (1f - originBlend)
+                            os < 0f -> 0.5f + 0.5f * originBlend
+                            else -> 0.5f
+                        }
+
+                        transformOrigin = TransformOrigin(edgeX, originY)
+                        scaleX = widthScale * entryScale * osScaleX
+                        scaleY = entryScale * osScaleY
+                        translationY = osTranslateY + releaseTranslateY.value
+                    } else {
+                        transformOrigin = TransformOrigin(edgeX, 0.5f)
+                        scaleX = widthScale
+                        scaleY = 1f
+                        translationY = 0f
+                    }
+                }
+                .clip(shape),
             contentAlignment = Alignment.BottomCenter,
         ) {
             // Layer 1: Optical glass / finish backdrop strictly isolated from foreground fill & text.
@@ -588,6 +589,7 @@ fun CustomVolumeHudOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer { alpha = ((expansion.value - 0.8f) * 5f).coerceIn(0f, 1f) }
                     .drawWithContent {
                         val fillTop = size.height * (1f - if (isDragging) liveVol else fillAnim.value.coerceIn(0f, 1f))
                         if (fillTop > 0.5f) {
@@ -612,6 +614,7 @@ fun CustomVolumeHudOverlay(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer { alpha = ((expansion.value - 0.8f) * 5f).coerceIn(0f, 1f) }
                     .drawWithContent {
                         val fillTop = size.height * (1f - if (isDragging) liveVol else fillAnim.value.coerceIn(0f, 1f))
                         if (fillTop < size.height - 0.5f) {
