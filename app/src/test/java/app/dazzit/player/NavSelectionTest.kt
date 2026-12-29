@@ -8,8 +8,7 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.components.batteryFillFraction
 import app.dazzit.player.ui.components.concentricArtworkRadius
 import app.dazzit.player.ui.components.NavTrack
-import app.dazzit.player.ui.components.navLensBounds
-import app.dazzit.player.ui.components.navSelectionBounds
+import app.dazzit.player.ui.components.navPillBounds
 import app.dazzit.player.ui.components.navSelectionColor
 import app.dazzit.player.ui.components.navSelectionRimColor
 import app.dazzit.player.ui.components.navSelectionShadowColor
@@ -22,43 +21,48 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NavSelectionTest {
-    private fun obby(a: Float, b: Float, direction: LayoutDirection = LayoutDirection.Ltr) =
-        navSelectionBounds(Size(254f, 44f), 66f, 56f, 40f, 0f, a, b, direction)
+    // Daxx on a 360 px wide bar: 90 px tabs with a 74 px pill in each.
+    private val tabs = NavTrack(stride = 90f, width = 74f, height = 42f, inset = 8f)
+
+    private fun pill(at: Float, velocity: Float = 0f, direction: LayoutDirection = LayoutDirection.Ltr) =
+        navPillBounds(tabs, Size(360f, 50f), at, velocity, vertical = false, direction)
 
     @Test
-    fun reversingAndMirroringPreserveCapsuleWidth() {
-        assertEquals(Rect(33f, 2f, 122f, 42f), obby(1f, 0.5f))
-        assertEquals(obby(1f, 0.5f), obby(0.5f, 1f))
-        assertEquals(Rect(132f, 2f, 221f, 42f), obby(1f, 0.5f, LayoutDirection.Rtl))
+    fun restingPillSitsInsideItsTab() {
+        assertEquals(Rect(188f, 4f, 262f, 46f), pill(2f))
+        assertEquals(Rect(98f, 4f, 172f, 46f), pill(2f, direction = LayoutDirection.Rtl))
     }
 
     @Test
-    fun overshootStaysInsideRow() {
-        assertEquals(Rect(0f, 2f, 254f, 42f), obby(-0.1f, 3.1f))
+    fun movingPillGetsLongerAndThinnerAroundTheSameCentre() {
+        val moving = pill(1f, velocity = 6f)
+        assertEquals(pill(1f).center.x, moving.center.x, 0.01f)
+        assertTrue(moving.width > 74f && moving.height < 42f)
+        assertEquals(moving, pill(1f, velocity = -6f))
+        // Even a very fast change of tab only stretches it so far.
+        assertEquals(74f * 1.26f, pill(1f, velocity = 500f).width, 0.01f)
     }
 
     @Test
-    fun daxxCentersHighlightWithinTab() {
+    fun overshootSquashesAgainstTheEndOfTheBar() {
+        val packed = NavTrack(stride = 66f, width = 56f, height = 40f)
+        val end = navPillBounds(packed, Size(254f, 44f), 3.08f, 0f, vertical = false, LayoutDirection.Ltr)
+        assertEquals(254f, end.right, 0.01f)
+        assertTrue(end.width < 56f && end.height > 40f)
+        val far = navPillBounds(packed, Size(254f, 44f), -2f, 0f, vertical = false, LayoutDirection.Ltr)
+        assertEquals(0f, far.left, 0.01f)
+        assertEquals(56f * 0.86f, far.width, 0.01f)
+    }
+
+    @Test
+    fun railPillMovesDownAndFillsTheRail() {
+        val rail = NavTrack(stride = 52f, width = 48f, height = 48f)
         assertEquals(
-            Rect(188f, 4f, 262f, 46f),
-            navSelectionBounds(Size(360f, 50f), 90f, 74f, 42f, 8f, 2f, 2f, LayoutDirection.Ltr),
+            Rect(0f, 52f, 48f, 100f),
+            navPillBounds(rail, Size(48f, 152f), 1f, 0f, vertical = true, LayoutDirection.Rtl),
         )
-    }
-
-    @Test
-    fun liftedPillGrowsAroundItsTabAndLandsAtItsOwnSize() {
-        val track = NavTrack(stride = 90f, width = 74f, height = 42f, inset = 8f)
-        fun lens(lift: Float, velocity: Float = 0f) =
-            navLensBounds(track, Size(360f, 50f), 2f, velocity, lift, LayoutDirection.Ltr)
-        val rest = lens(0f)
-        assertEquals(Rect(188f, 4f, 262f, 46f), rest)
-        assertEquals(rest.center, lens(1f).center)
-        assertEquals(74f * 1.15f, lens(1f).width, 0.01f)
-        // Slightly taller than the 50 px bar, then a touch under size as it lands.
-        assertTrue(lens(1f).height > 50f)
-        assertTrue(lens(-0.12f).width < rest.width)
-        // Even a very fast change of tab only stretches it a little.
-        assertEquals(74f * 1.10f, lens(0f, velocity = 500f).width, 0.01f)
+        // Nothing is drawn before the tabs have been measured.
+        assertTrue(navPillBounds(NavTrack(4f, 48f, 0f), Size(48f, 152f), 0f, 0f, vertical = true, LayoutDirection.Ltr).isEmpty)
     }
 
     @Test

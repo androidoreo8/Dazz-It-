@@ -79,6 +79,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -1913,13 +1916,12 @@ fun StitchPrimaryNavBar(
     }
 
     val navShape = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
-    val lens = rememberNavLens(activeTab.ordinal)
+    val pillState = rememberNavPill(activeTab.ordinal)
     val pillHeight = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp)
     app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp)
-            .navLens(lens),
+            .padding(top = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp),
         shape = navShape,
     ) {
         if (showBatteryBar && effectiveCollapse <= 0.01f) {
@@ -1950,7 +1952,7 @@ fun StitchPrimaryNavBar(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = adaptive.navBarMinHeight)
                     .height(IntrinsicSize.Min)
-                    .navSelection(lens, navSelectionColor(indicatorAlpha)) { row ->
+                    .navPill(pillState, navSelectionColor(indicatorAlpha)) { row ->
                         val stride = row.width / tabCount
                         val pill = (stride - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
                         NavTrack(stride, pill, pillHeight.toPx(), (stride - pill) / 2f)
@@ -2377,6 +2379,11 @@ fun StitchPrimaryNavRail(
 ) {
     val motion = LocalDazzitMotion.current
     val landscape = LocalDazzitAdaptive.current.isLandscape
+    val pillState = rememberNavPill(activeTab.ordinal)
+    // Measured from the first tab, so the pill fits the labels at any text size.
+    var tabTop by remember { mutableFloatStateOf(0f) }
+    var tabHeight by remember { mutableFloatStateOf(0f) }
+    val tabGap = if (landscape) HigSpacing.half else 12.dp
     val railShape = if (landscape) CircleShape else RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
     Box(
         modifier = modifier
@@ -2394,9 +2401,12 @@ fun StitchPrimaryNavRail(
         contentAlignment = Alignment.Center,
     ) {
     Column(
-        modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1),
+        modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1)
+            .navPill(pillState, navSelectionColor(), corner = if (landscape) null else 14.dp, vertical = true) { bar ->
+                NavTrack(tabHeight + tabGap.toPx(), bar.width, tabHeight, tabTop)
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(if (landscape) HigSpacing.half else 12.dp, Alignment.CenterVertically),
+        verticalArrangement = Arrangement.spacedBy(tabGap, Alignment.CenterVertically),
     ) {
         PrimaryNavTab.entries.forEach { tab ->
             val selected = tab == activeTab
@@ -2410,17 +2420,15 @@ fun StitchPrimaryNavRail(
                 animationSpec = motion.springSpec(0.90f, 520f),
                 label = "railTint_${tab.name}",
             )
-            val dropletVisibility by animateFloatAsState(
-                targetValue = if (selected) 1f else 0f,
-                animationSpec = motion.springSpec(0.90f, 520f),
-                label = "railBg_${tab.name}",
-            )
             val interactionSource = remember { MutableInteractionSource() }
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = if (landscape) HigSpacing.x6 else 56.dp)
-                    .navDroplet(visibility = dropletVisibility, cornerRadius = if (landscape) HigSpacing.x3 else 14.dp)
+                    .then(if (tab.ordinal != 0) Modifier else Modifier.onPlaced {
+                        tabTop = it.positionInParent().y
+                        tabHeight = it.size.height.toFloat()
+                    })
                     .clip(if (landscape) CircleShape else RoundedCornerShape(14.dp))
                     .applePressScale(0.97f)
                     .clickable(

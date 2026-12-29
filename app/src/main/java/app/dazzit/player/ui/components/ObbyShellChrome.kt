@@ -160,7 +160,7 @@ fun ObbyFloatingIconNavBar(
         }.coerceAtLeast(0)
     }
 
-    val lens = rememberNavLens(selectedIndex)
+    val pill = rememberNavPill(selectedIndex)
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val liquid = liquidSurfaceActive()
     val innerHPad = if (liquid) 4.dp else if (adaptive.isTinyScreen) 6.dp else 10.dp
@@ -187,7 +187,6 @@ fun ObbyFloatingIconNavBar(
         val stepDp = itemWidthDp + itemSpacingDp
         app.dazzit.player.ui.hig.NavigationGlass(
             modifier = Modifier
-                .navLens(lens)
                 .graphicsLayer {
                     shadowElevation = if (isSolid || liquid) 0f else 6.dp.toPx()
                     shape = pillShape
@@ -206,8 +205,8 @@ fun ObbyFloatingIconNavBar(
                 )
             }
             Row(
-                modifier = Modifier.padding(horizontal = innerHPad, vertical = innerVPad).navSelection(
-                    lens, navSelectionColor(),
+                modifier = Modifier.padding(horizontal = innerHPad, vertical = innerVPad).navPill(
+                    pill, navSelectionColor(),
                 ) {
                     NavTrack(stepDp.toPx(), itemWidthDp.toPx(), (if (liquid) HigSpacing.minTouch else HigSpacing.x5).toPx())
                 },

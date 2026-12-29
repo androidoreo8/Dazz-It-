@@ -1131,6 +1131,7 @@ class MainActivity : ComponentActivity() {
                         app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
                         app.dazzit.player.ui.components.LocalSongPosition provides songPosition,
                         LocalPlayerExtraActions provides playerExtraActions,
+                        app.dazzit.player.ui.components.LocalNavPill provides app.dazzit.player.ui.components.rememberSharedNavPill(activeTopTab),
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
                             isExpanded = isPlayerExpanded,

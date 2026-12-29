@@ -1,41 +1,28 @@
 package app.dazzit.player.ui.components
 
-import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.offset
-import app.dazzit.player.ui.hig.NavLensShader
-import app.dazzit.player.ui.hig.liquidSurfaceActive
-import app.dazzit.player.ui.hig.rememberHigSurfacePolicy
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.higSpringStiffness
 import kotlinx.coroutines.launch
@@ -52,17 +39,6 @@ internal fun navSelectionRimColor(visibility: Float = 1f): Color =
 /** Soft ambient shadow alpha for the droplet. */
 internal fun navSelectionShadowColor(visibility: Float = 1f): Color =
     Color.Black.copy(alpha = 0.22f * visibility.coerceIn(0f, 1f))
-
-/** Static droplet plate for fixed nav containers such as the expanded side rail. */
-internal fun Modifier.navDroplet(
-    visibility: Float,
-    cornerRadius: Dp,
-): Modifier = drawBehind {
-    val v = visibility.coerceIn(0f, 1f)
-    if (v <= 0.001f) return@drawBehind
-    val radius = cornerRadius.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
-    drawDroplet(Rect(Offset.Zero, size), radius, v)
-}
 
 private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float) {
     if (visibility <= 0f || bounds.isEmpty) return
@@ -90,179 +66,102 @@ private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float
     )
 }
 
-/** Where the tabs sit inside their row, in pixels. */
+/** Where the tabs sit along their bar, in pixels. [inset] is the gap before the first pill. */
 internal data class NavTrack(val stride: Float, val width: Float, val height: Float, val inset: Float = 0f)
 
-/** The moving parts of a tab change. Everything is read while drawing, so no tab is ever measured again. */
+/**
+ * The sliding pill. One is shared by the bars of every screen, so it travels on when the screen changes.
+ * It is only read while drawing, so no tab is measured again.
+ */
 @Stable
-internal class NavLensState(initial: Int) {
-    var target by mutableIntStateOf(initial)
-    var previous by mutableIntStateOf(initial)
+internal class NavPillState(initial: Int) {
     val position = Animatable(initial.toFloat())
-
-    /** 0 at rest, 1 when the pill has lifted into a lens, a little below 0 as it lands. */
-    val lift = Animatable(0f)
-
-    /** How far the new pill has grown out of the touched tab. */
-    val bloom = Animatable(1f)
-
-    // Written by the row and read by the lens around it. Both draw in the same frame.
-    var track = NavTrack(0f, 0f, 0f)
-    var rowWidth = 0f
-    var visibility = 1f
 }
 
+/** Set around the main screens. A bar on its own falls back to its own pill. */
+internal val LocalNavPill = staticCompositionLocalOf<NavPillState?> { null }
+
+/** The pill shared by all main screens. A null [tab] means another page is open and the pill stays put. */
 @Composable
-internal fun rememberNavLens(index: Int): NavLensState {
-    val motion = LocalDazzitMotion.current
-    val animate = motion.enabled && !LocalDeepPerformanceMode.current
-    val state = remember { NavLensState(index) }
-    val latest by rememberUpdatedState(index)
-    LaunchedEffect(state, motion, animate) {
-        snapshotFlow { latest }.collect { next ->
-            if (next != state.target) {
-                state.previous = state.target
-                state.target = next
-            }
-            if (!animate) {
-                state.position.snapTo(next.toFloat())
-                state.lift.snapTo(0f)
-                state.bloom.snapTo(1f)
-            } else if (state.position.targetValue != next.toFloat()) {
-                val speed = motion.clampedSpeed
-                launch { state.position.animateTo(next.toFloat(), spring(0.94f, higSpringStiffness(0.38f, speed), 0.002f)) }
-                launch {
-                    state.lift.animateTo(1f, spring(1f, higSpringStiffness(0.18f, speed), 0.03f))
-                    state.lift.animateTo(0f, spring(0.55f, higSpringStiffness(0.30f, speed), 0.002f))
-                }
-                launch {
-                    state.bloom.snapTo(0f)
-                    state.bloom.animateTo(1f, spring(1f, higSpringStiffness(0.46f, speed), 0.004f))
-                }
-            }
-        }
-    }
+internal fun rememberSharedNavPill(tab: PrimaryNavTab?): NavPillState {
+    val state = remember { NavPillState((tab ?: PrimaryNavTab.HOME).ordinal) }
+    if (tab != null) NavPillMotion(state, tab.ordinal)
     return state
 }
 
-/** The resting pill. A new one glows out from the touched tab while the old one fades. */
-internal fun Modifier.navSelection(
-    state: NavLensState,
+@Composable
+internal fun rememberNavPill(index: Int): NavPillState {
+    LocalNavPill.current?.let { return it }
+    val state = remember { NavPillState(index) }
+    NavPillMotion(state, index)
+    return state
+}
+
+@Composable
+private fun NavPillMotion(state: NavPillState, index: Int) {
+    val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current
+    val latest by rememberUpdatedState(index.toFloat())
+    LaunchedEffect(state, motion, animate) {
+        snapshotFlow { latest }.collect { next ->
+            if (!animate) {
+                state.position.snapTo(next)
+            } else if (state.position.targetValue != next || state.position.value != next) {
+                // A new launch takes over from the running one, so the pill turns around at its present speed.
+                launch { state.position.animateTo(next, spring(0.62f, higSpringStiffness(0.42f, motion.clampedSpeed), 0.001f)) }
+            }
+        }
+    }
+}
+
+/** Draws the pill under the tabs. It stretches as it moves, runs a little past its tab and settles. */
+internal fun Modifier.navPill(
+    state: NavPillState,
     color: Color,
     corner: Dp? = null,
     rim: Boolean = true,
+    vertical: Boolean = false,
     track: Density.(Size) -> NavTrack,
 ): Modifier = drawBehind {
-    val at = track(size)
-    val shown = if (rim) (color.alpha / 0.14f).coerceIn(0f, 1f) else 1f
-    state.track = at
-    state.rowWidth = size.width
-    state.visibility = shown
-    fun bounds(index: Int) = navSelectionBounds(
-        size, at.stride, at.width, at.height, at.inset, index.toFloat(), index.toFloat(), layoutDirection,
-    )
-    val bloom = state.bloom.value.coerceIn(0f, 1f)
-    // As the lens lands the pill dips just under its size, then settles.
-    val dip = 1f + 0.3f * state.lift.value.coerceAtMost(0f)
-    val pill = bounds(state.target).let { it.inflate(it.height / 2f * (dip - 1f)) }
-    val radius = corner?.toPx() ?: (pill.height / 2f)
-    if (bloom >= 0.999f) {
-        if (rim) drawDroplet(pill, radius, shown) else drawRoundRect(color, pill.topLeft, pill.size, CornerRadius(radius))
-        return@drawBehind
-    }
-    val old = bounds(state.previous)
-    val left = (1f - bloom * 2.2f).coerceIn(0f, 1f)
-    if (rim) drawDroplet(old, radius, shown * left)
-    else drawRoundRect(color.copy(alpha = color.alpha * left), old.topLeft, old.size, CornerRadius(radius))
-    val face = if (rim) navSelectionColor(shown) else color
-    val glow = face.copy(alpha = (face.alpha * (1f + 0.8f * (1f - bloom))).coerceAtMost(1f))
-    drawRoundRect(
-        brush = Brush.radialGradient(
-            0f to glow,
-            (bloom * 0.86f).coerceIn(0f, 0.86f) to glow,
-            1f to face.copy(alpha = face.alpha * bloom * bloom),
-            center = pill.center,
-            radius = (pill.width * (0.28f + 0.72f * bloom)).coerceAtLeast(1f),
-        ),
-        topLeft = pill.topLeft, size = pill.size, cornerRadius = CornerRadius(radius),
-    )
-    if (rim) drawRoundRect(
-        navSelectionRimColor(shown * bloom * bloom),
-        pill.topLeft, pill.size, CornerRadius(radius), style = Stroke(1.dp.toPx()),
-    )
-}
-
-/** The lifted pill, a little larger than at rest and slightly stretched while it travels. */
-internal fun navLensBounds(track: NavTrack, row: Size, position: Float, velocity: Float, lift: Float, direction: LayoutDirection): Rect {
-    val rest = navSelectionBounds(row, track.stride, track.width, track.height, track.inset, position, position, direction)
-    val stretch = (abs(velocity) * 0.012f).coerceAtMost(0.10f)
-    val halfWidth = rest.width / 2f * (1f + 0.15f * lift + stretch)
-    val halfHeight = rest.height / 2f * (1f + 0.24f * lift - stretch * 0.5f)
-    val c = rest.center
-    return Rect(c.x - halfWidth, c.y - halfHeight, c.x + halfWidth, c.y + halfHeight)
+    val pill = navPillBounds(track(size), size, state.position.value, state.position.velocity, vertical, layoutDirection)
+    if (pill.isEmpty) return@drawBehind
+    val radius = (corner?.toPx() ?: (pill.minDimension / 2f)).coerceAtMost(pill.minDimension / 2f)
+    if (rim) drawDroplet(pill, radius, (color.alpha / 0.14f).coerceIn(0f, 1f))
+    else drawRoundRect(color, pill.topLeft, pill.size, CornerRadius(radius))
 }
 
 /**
- * Put this around the whole bar. With liquid glass on, the travelling pill is a real lens that bends the bar
- * and its icons. Every other surface shows the same movement as a plain outlined pill.
+ * The moving pill. Speed makes it longer and thinner. At either end of the bar it squashes against the edge
+ * instead of leaving the bar.
  */
-@Composable
-internal fun Modifier.navLens(state: NavLensState, corner: Dp? = null): Modifier {
-    val glass = liquidSurfaceActive() && !rememberHigSurfacePolicy().skipBlur
-    val ink = MaterialTheme.colorScheme.onSurface
-    val shader = if (Build.VERSION.SDK_INT >= 33 && glass) remember { NavLensShader.create() } else null
-    fun lens(size: Size, extra: Float, direction: LayoutDirection): Rect {
-        val row = Size(state.rowWidth, size.height - extra * 2f)
-        return navLensBounds(state.track, row, state.position.value, state.position.velocity, state.lift.value, direction)
-            .translate((size.width - state.rowWidth) / 2f, extra)
-    }
-    val room = Modifier.layout { measurable, constraints ->
-        val pad = NAV_LENS_ROOM.roundToPx()
-        val placeable = measurable.measure(constraints.offset(pad * 2, pad * 2))
-        layout((placeable.width - pad * 2).coerceAtLeast(0), (placeable.height - pad * 2).coerceAtLeast(0)) {
-            placeable.place(-pad, -pad)
-        }
-    }
-    val direction = LocalLayoutDirection.current
-    val effect = if (Build.VERSION.SDK_INT >= 33 && shader != null) {
-        Modifier.graphicsLayer {
-            val lift = (state.lift.value * state.visibility).coerceIn(0f, 1f)
-            renderEffect = if (lift < 0.01f || state.rowWidth <= 0f) null else {
-                val at = lens(size, NAV_LENS_ROOM.toPx(), direction)
-                NavLensShader.effect(shader, at, corner?.toPx() ?: (at.height / 2f), lift, density)
-            }
-        }
-    } else {
-        Modifier.drawWithContent {
-            drawContent()
-            val lift = (state.lift.value * state.visibility).coerceIn(0f, 1f)
-            if (lift < 0.01f || state.rowWidth <= 0f) return@drawWithContent
-            val at = lens(size, NAV_LENS_ROOM.toPx(), direction)
-            val radius = CornerRadius(corner?.toPx() ?: (at.height / 2f))
-            drawRoundRect(ink.copy(alpha = 0.07f * lift), at.topLeft, at.size, radius)
-            drawRoundRect(ink.copy(alpha = 0.46f * lift), at.topLeft, at.size, radius, style = Stroke(1.dp.toPx()))
-        }
-    }
-    return this.then(room).then(effect).padding(NAV_LENS_ROOM)
-}
-
-private val NAV_LENS_ROOM = 8.dp
-
-internal fun navSelectionBounds(
-    size: Size,
-    stride: Float,
-    width: Float,
-    height: Float,
-    inset: Float,
-    fast: Float,
-    slow: Float,
+internal fun navPillBounds(
+    track: NavTrack,
+    bar: Size,
+    position: Float,
+    velocity: Float,
+    vertical: Boolean,
     direction: LayoutDirection,
 ): Rect {
-    val w = width.coerceAtMost(size.width)
-    val h = height.coerceAtMost(size.height)
-    fun position(value: Float) = (value * stride + inset).coerceIn(0f, size.width - w)
-    val left = position(minOf(fast, slow))
-    val right = position(maxOf(fast, slow)) + w
-    val x = if (direction == LayoutDirection.Ltr) left else size.width - right
-    return Rect(Offset(x, (size.height - h) / 2f), Size(right - left, h))
+    val barLength = if (vertical) bar.height else bar.width
+    val barDepth = if (vertical) bar.width else bar.height
+    val restLength = (if (vertical) track.height else track.width).coerceAtMost(barLength)
+    val restDepth = (if (vertical) track.width else track.height).coerceAtMost(barDepth)
+    if (restLength <= 0f || restDepth <= 0f) return Rect.Zero
+    val stretch = (abs(velocity) * 0.024f).coerceAtMost(0.26f)
+    val centre = track.inset + restLength / 2f + position * track.stride
+    val half = restLength / 2f * (1f + stretch)
+    var start = (centre - half).coerceAtLeast(0f)
+    var end = (centre + half).coerceAtMost(barLength)
+    val least = restLength * 0.86f
+    if (end - start < least) {
+        if (centre < barLength / 2f) { start = 0f; end = least } else { start = barLength - least; end = barLength }
+    }
+    val squash = ((end - start) / restLength - 1f) * 0.42f
+    val depth = (restDepth * (1f - squash)).coerceAtMost(barDepth)
+    val side = (barDepth - depth) / 2f
+    return when {
+        vertical -> Rect(side, start, side + depth, end)
+        direction == LayoutDirection.Rtl -> Rect(barLength - end, side, barLength - start, side + depth)
+        else -> Rect(start, side, end, side + depth)
+    }
 }
