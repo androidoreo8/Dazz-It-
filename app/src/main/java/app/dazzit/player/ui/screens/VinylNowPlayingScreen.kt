@@ -16,10 +16,8 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,7 +60,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
@@ -1265,13 +1262,13 @@ fun VinylNowPlayingScreen(
                                             ?: break
 
                                         if (!change.pressed) {
+                                            val taken = change.isConsumed
                                             change.consume()
                                             val dxTotal = lastPos.x - down.position.x
                                             isTonearmLifted = false
 
-                                            if (!movedPastSlop) {
-                                                togglePlaybackWithTonearm()
-                                            } else {
+                                            // Only a real drag moves the needle. A tap, or a touch Android took away, does nothing.
+                                            if (movedPastSlop && !taken) {
                                                 val finalRatio = vinylGrooveProgressFromAngle(draggedArmAngle)
                                                 val durationMs = latestDurationMs
                                                 if (!isVinylTonearmParkedAngle(draggedArmAngle) && durationMs > 0L) {
@@ -1411,6 +1408,7 @@ fun VinylNowPlayingScreen(
                                         ?: break
 
                                     if (!change.pressed) {
+                                        val taken = change.isConsumed
                                         if (horizontalLocked || !moved) {
                                             change.consume()
                                         }
@@ -1428,12 +1426,12 @@ fun VinylNowPlayingScreen(
                                                     isSpindleSeatingResist = false
                                                 }
                                             }
-                                            latestOnTapStage()
+                                            if (!taken) latestOnTapStage()
                                         } else if (latestIsPlaying) {
                                             if (abs(dxTotal) > 12.dp.toPx()) {
                                                 emitPlayerSfx(PlayerUiSfx.VINYL_LOCKED_RESIST)
                                             }
-                                        } else if (horizontalLocked && abs(dxTotal) > swipeSwapThresholdPx) {
+                                        } else if (!taken && horizontalLocked && abs(dxTotal) > swipeSwapThresholdPx) {
                                             val startRatio = lastFollowTxPx / discDiameterPxLocal
                                             val needsTug = abs(lastFollowTxPx) < spindleTugThresholdPx
                                             discTargetTxPx = 0f
@@ -1588,8 +1586,7 @@ fun VinylNowPlayingScreen(
             }
 
             // Accessible interactive handle overlay tracked cleanly to the headshell/stylus.
-            // Only attaches clickable pointer interception when tonearm seekbar is disabled;
-            // when seekbar is active, the Canvas unified gesture handler owns both tap and drag cleanly.
+            // It never takes touches: the Canvas gesture handler owns the drag, and a tap does nothing.
             val touchSizeDp = 56.dp
             val touchHalfPx = with(density) { (touchSizeDp / 2).toPx() }
             val progressPct = (progress * 100f).roundToInt()
@@ -1605,9 +1602,9 @@ fun VinylNowPlayingScreen(
                     .size(touchSizeDp)
                     .semantics {
                         contentDescription = if (vinylCfg.disableTonearmSeekbar) {
-                            "Vinyl tonearm. Tonearm seekbar disabled; tap to toggle playback"
+                            "Vinyl tonearm. Tonearm seekbar disabled"
                         } else {
-                            "Vinyl tonearm seekbar. Drag onto record to seek or play, swing right to pause, tap to toggle playback"
+                            "Vinyl tonearm seekbar. Drag onto record to seek or play, swing right to pause"
                         }
                         stateDescription = if (uiState.isPlaying) {
                             "Playing at $progressPct percent"
@@ -1619,18 +1616,6 @@ fun VinylNowPlayingScreen(
                             true
                         }
                     }
-                    .then(
-                        if (vinylCfg.disableTonearmSeekbar) {
-                            Modifier.clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null,
-                                role = Role.Button,
-                                onClick = { togglePlaybackWithTonearm() },
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
                     .testTag("vinyl_tonearm_assembly"),
             )
         }

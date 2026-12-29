@@ -14,6 +14,7 @@ import java.net.URL
 data class GitHubReleaseAsset(
     val name: String = "",
     val browser_download_url: String = "",
+    val digest: String? = null,
 )
 
 @Serializable
@@ -36,6 +37,7 @@ data class CheckedUpdateResult(
     val releasePageUrl: String,
     val publishedAt: String,
     val suppressedByPreference: Boolean,
+    val apkSha256: String = "",
 )
 
 enum class UpdateChannel(val id: String, val label: String) {
@@ -128,6 +130,19 @@ object GitHubReleaseUpdater {
             (neverRemindVersion.isBlank() || compareSemver(latestVersion, neverRemindVersion) > 0) &&
             snoozedUntilMs <= nowMs
 
+    private val releaseTag = Regex("""v?\d+\.\d+\.\d+(?:-(nightly|beta)\.\d+)?""", RegexOption.IGNORE_CASE)
+
+    /** The newest release this channel may offer. Each channel also gets anything steadier that is newer. */
+    fun newest(releases: List<GitHubReleasePayload>, channel: UpdateChannel): GitHubReleasePayload? =
+        releases.filter { release ->
+            val tag = releaseTag.matchEntire(release.tag_name.trim())
+            !release.draft && tag != null && when (tag.groupValues[1].lowercase()) {
+                "" -> !release.prerelease
+                "beta" -> channel != UpdateChannel.STABLE
+                else -> channel == UpdateChannel.NIGHTLY
+            }
+        }.maxWithOrNull(compareBy<GitHubReleasePayload, String>(::compareSemver) { it.tag_name })
+
     suspend fun checkLatestRelease(
         repoSlug: String,
         currentVersion: String,
@@ -140,7 +155,7 @@ object GitHubReleaseUpdater {
             val url = if (channel == UpdateChannel.STABLE) {
                 "https://api.github.com/repos/$slug/releases/latest"
             } else {
-                "https://api.github.com/repos/$slug/releases?per_page=50"
+                "https://api.github.com/repos/$slug/releases?per_page=100"
             }
             val conn = app.dazzit.player.net.openHttp(URL(url)).apply {
                 requestMethod = "GET"
@@ -167,30 +182,18 @@ object GitHubReleaseUpdater {
             } finally {
                 conn.disconnect()
             }
-            val payload = if (channel == UpdateChannel.STABLE) {
-                json.decodeFromString<GitHubReleasePayload>(body)
-            } else {
-                val list = json.decodeFromString<List<GitHubReleasePayload>>(body).filterNot { it.draft }
-                val bySemver = compareBy<GitHubReleasePayload, String>(::compareSemver) { it.tag_name }
-                val preferred = if (channel == UpdateChannel.NIGHTLY) {
-                    list.filter { r ->
-                        val t = r.tag_name.lowercase()
-                        t.contains("nightly") || t.contains("canary") || t.contains("dev")
-                    }
-                } else list
-                preferred.maxWithOrNull(bySemver) ?: list.maxWithOrNull(bySemver)
-                    ?: error("No ${channel.label} releases found for $slug")
-            }
+            val releases = if (channel == UpdateChannel.STABLE) listOf(json.decodeFromString<GitHubReleasePayload>(body))
+                else json.decodeFromString<List<GitHubReleasePayload>>(body)
+            val payload = newest(releases, channel) ?: error("No ${channel.label} release yet")
             val version = payload.tag_name.ifBlank { payload.name }.trim()
             val isNewer = compareSemver(version, currentVersion) > 0
             val suppressed = isNewer && !shouldPromptUser(version, currentVersion, neverRemindVersion, snoozedUntilMs)
             val isArm64 = Build.SUPPORTED_ABIS.any { it.contains("arm64", true) }
             val apkAssets = payload.assets.filter { it.name.endsWith(".apk", true) }
-            val apkUrl = (
+            val apk =
                 if (isArm64) apkAssets.firstOrNull { it.name.contains("armv8", true) || it.name.contains("arm64", true) }
                 else apkAssets.firstOrNull { it.name.contains("armv7", true) || it.name.contains("armeabi", true) }
-                    ?: apkAssets.firstOrNull()
-                )?.browser_download_url.orEmpty()
+            val apkUrl = apk?.browser_download_url.orEmpty()
             CheckedUpdateResult(
                 updateAvailable = isNewer,
                 latestVersion = version,
@@ -199,6 +202,7 @@ object GitHubReleaseUpdater {
                 releasePageUrl = apkUrl.ifBlank { payload.html_url },
                 publishedAt = payload.published_at.take(10),
                 suppressedByPreference = suppressed,
+                apkSha256 = apk?.digest.orEmpty().takeIf { it.startsWith("sha256:", true) }?.substringAfter(':').orEmpty(),
             )
         }
     }

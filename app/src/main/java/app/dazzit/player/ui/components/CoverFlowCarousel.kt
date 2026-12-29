@@ -75,6 +75,7 @@ fun CoverFlowCarousel(
     enableUiSoundTick: Boolean = true,
     onLiveScrollPos: ((Float) -> Unit)? = null,
     onItemLongPress: ((Int, LibraryBrowserItem) -> Unit)? = null,
+    centerOverlay: (@Composable () -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     val safeConfig = config.clamped()
@@ -354,6 +355,7 @@ fun CoverFlowCarousel(
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
+                        if (idx == safeActive) centerOverlay?.invoke()
                     }
 
                     if (safeConfig.showReflection && safeConfig.reflectionAlpha > 0.01f) {

@@ -86,6 +86,17 @@ class PlaybackQueueTest {
         }
     }
 
+    @Test fun theSongPromisedInShuffleIsTheOnePlayedAndOnlyOnce() {
+        val library = List(40) { a.copy(id = "s$it", title = "Song $it", artist = "Band $it") }
+        repeat(20) {
+            val flow = MutableStateFlow(initial.copy(queue = library, activeTrack = library[0], playbackMode = PlaybackMode.SHUFFLE))
+            val preview = TransitionPreview()
+            val promised = preview.peek(flow.value, library[0].id, SmartSessionMemory())
+            assertEquals(promised, PlaybackQueue(flow, preview).advance(false, SmartSessionMemory())?.track)
+            assertNull(preview.take(flow.value, library[0].id))
+        }
+    }
+
     @Test fun sequentialStopsAndManualNextWraps() {
         val end = initial.copy(activeTrack = c)
         assertNull(nextTrack(end))
@@ -128,5 +139,22 @@ class PlaybackQueueTest {
         assertFalse(chain.update(48000, 2, null, TubeAmpSettings(), R2rDacSettings(), Tuning432Settings()))
         chain.process(actual)
         assertArrayEquals(clean, actual, 0f)
+    }
+
+    @Test fun shuffleNeverFollowsASongWithItsOwnCopy() {
+        val songs = List(20) { a.copy(id = "s$it", title = "Song $it", artist = "Band") }
+        val library = songs + songs.map { it.copy(id = it.id + "-copy", durationMs = it.durationMs + 500L) }
+        val random = kotlin.random.Random(5)
+        var memory = SmartSessionMemory()
+        var state = initial.copy(queue = library, activeTrack = library[25], playbackMode = PlaybackMode.SMART_SHUFFLE)
+        val titles = List(18) {
+            memory = memory.recordPlay(state.activeTrack!!)
+            state.activeTrack!!.title.also {
+                state = state.copy(activeTrack = LibraryShuffle.pick(state, memory, random = random))
+            }
+        }
+        assertEquals(titles.size, titles.toSet().size)
+        val pair = listOf(songs[0], songs[0].copy(id = "copy"))
+        assertEquals("copy", LibraryShuffle.pick(initial.copy(queue = pair, activeTrack = songs[0]), SmartSessionMemory())?.id)
     }
 }

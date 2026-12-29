@@ -11,6 +11,7 @@ import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.data.SettingsCategory
 import app.dazzit.player.data.SettingsRepository
+import app.dazzit.player.data.StartPlace
 import app.dazzit.player.data.StartupPageMode
 import app.dazzit.player.ui.components.PrimaryNavTab
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,13 @@ internal class AppearanceCommands(
         _uiState.update { it.copy(settings = it.settings.copy(startupPageMode = mode)) }
         settingsRepo.recordStartupPageModeSync(mode)
         viewModelScope.launch { settingsRepo.setStartupPageMode(mode) }
+    }
+
+    fun setStartPlace(place: StartPlace) {
+        _uiState.update {
+            it.copy(settings = it.settings.copy(startupPageMode = StartupPageMode.LIBRARY_PLACE, startPlace = place))
+        }
+        viewModelScope.launch { settingsRepo.setStartPlace(place) }
     }
 
     fun recordActiveNavTab(tab: PrimaryNavTab) {
@@ -301,6 +309,14 @@ internal class AppearanceCommands(
     }
 
     fun applyDeclarativeThemePack(pack: app.dazzit.player.data.DeclarativeThemePack) {
+        viewModelScope.launch { restoreThemePack(pack, pack.name, announce = true) }
+    }
+
+    suspend fun restoreThemePack(
+        pack: app.dazzit.player.data.DeclarativeThemePack,
+        activeName: String?,
+        announce: Boolean = false,
+    ) {
         val current = _uiState.value.settings
         val prevSnapshot = if (current.previousThemeSnapshotJson.isNullOrBlank()) {
             app.dazzit.player.data.DeclarativeThemePack.exportJson(
@@ -352,16 +368,16 @@ internal class AppearanceCommands(
             lyricsAnimationStyle = nextLyricsAnim,
             lyricsFontScale = nextFontScale,
             animationSpeed = nextAnimSpeed,
-            activeThemePackName = pack.name,
+            activeThemePackName = activeName,
             previousThemeSnapshotJson = prevSnapshot,
         )
         _uiState.update {
             it.copy(
                 settings = updatedSettings,
-                transientStatus = "Applied theme pack: ${pack.name}",
+                transientStatus = if (announce) "Applied theme pack: ${pack.name}" else it.transientStatus,
             )
         }
-        viewModelScope.launch {
+        withContext(Dispatchers.IO) {
             settingsRepo.setDarkTheme(nextDark)
             settingsRepo.setXmbColorTheme(nextXmb)
             settingsRepo.setXmbGradientVariant(nextGrad)
@@ -380,21 +396,23 @@ internal class AppearanceCommands(
             settingsRepo.setLyricsAnimationStyle(nextLyricsAnim)
             settingsRepo.setLyricsFontScale(nextFontScale)
             settingsRepo.setAnimationSpeed(nextAnimSpeed)
-            settingsRepo.setActiveThemePackMeta(pack.name, prevSnapshot)
+            settingsRepo.setActiveThemePackMeta(activeName, prevSnapshot)
         }
     }
 
     fun revertDeclarativeThemePack() {
         val snapJson = _uiState.value.settings.previousThemeSnapshotJson ?: return
         val restored = app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(snapJson).getOrNull() ?: return
-        applyDeclarativeThemePack(restored)
-        _uiState.update {
-            it.copy(
-                settings = it.settings.copy(activeThemePackName = null, previousThemeSnapshotJson = null),
-                transientStatus = "Reverted to previous theme",
-            )
+        viewModelScope.launch {
+            restoreThemePack(restored, null)
+            settingsRepo.setActiveThemePackMeta(null, null)
+            _uiState.update {
+                it.copy(
+                    settings = it.settings.copy(activeThemePackName = null, previousThemeSnapshotJson = null),
+                    transientStatus = "Reverted to previous theme",
+                )
+            }
         }
-        viewModelScope.launch { settingsRepo.setActiveThemePackMeta(null, null) }
     }
 
     fun setCdPlayerConfig(config: app.dazzit.player.data.CdPlayerConfig) {

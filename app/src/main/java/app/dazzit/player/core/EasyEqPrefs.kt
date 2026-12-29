@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
 import org.json.JSONObject
 
 enum class EasyEqOutputRoute(val label: String) {
@@ -35,6 +36,7 @@ enum class EasyEqPreset(
     PODCAST("Podcast / Clear", 0.0f, 0.65f, 0.0f, 0.55f, EasyEqCompressorMode.LIGHT),
 }
 
+@Serializable
 data class EasyEqRouteProfile(
     val enabled: Boolean = false,
     val presetName: String = EasyEqPreset.BALANCED.name,
@@ -48,6 +50,7 @@ data class EasyEqRouteProfile(
     val irConvolverLabel: String = "",
 )
 
+@Serializable
 data class EasyEqState(
     val autoSwitchByDevice: Boolean = true,
     val activeRoute: EasyEqOutputRoute = EasyEqOutputRoute.SPEAKER,
@@ -92,7 +95,18 @@ object EasyEqPrefs {
         }
     }
 
-    private fun persist(context: Context, next: EasyEqState) {
+    internal fun restore(context: Context, next: EasyEqState) {
+        require(next.profiles.keys == EasyEqOutputRoute.entries.toSet())
+        require(next.profiles.values.all {
+            it.bassDepth in -1f..1f && it.clarityAir in -1f..1f &&
+                it.roomWidth in 0f..1f && it.loudnessComfort in 0f..1f
+        })
+        persist(context, next, sync = true)
+        _state.value = next
+        loaded = true
+    }
+
+    private fun persist(context: Context, next: EasyEqState, sync: Boolean = false) {
         val obj = JSONObject()
         next.profiles.forEach { (route, prof) ->
             obj.put(
@@ -111,12 +125,12 @@ object EasyEqPrefs {
                 },
             )
         }
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val edit = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AUTO_SWITCH, next.autoSwitchByDevice)
             .putString(KEY_ACTIVE_ROUTE, next.activeRoute.name)
             .putString(KEY_PROFILES, obj.toString())
-            .apply()
+        if (sync) check(edit.commit()) else edit.apply()
     }
 
     fun updateActiveProfile(context: Context, transform: (EasyEqRouteProfile) -> EasyEqRouteProfile) {

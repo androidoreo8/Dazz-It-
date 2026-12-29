@@ -390,6 +390,7 @@ fun CoverFlowNowPlayingScreen(
                     animationSpec = motion.tweenSpec(320),
                     label = "cfLandscapeStageFrac",
                 )
+                FreeformEditableModule(id = FreeformModuleId.STAGE) {
                 BoxWithConstraints(
                     modifier = Modifier
                         .weight(1f)
@@ -493,6 +494,7 @@ fun CoverFlowNowPlayingScreen(
                         verticalArrangement = Arrangement.SpaceEvenly,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
+                        FreeformEditableModule(id = FreeformModuleId.TITLE) {
                         CoverFlowTrackHeader(
                             activeTrack = activeTrack,
                             smartDjActive = uiState.smartDjActive,
@@ -502,6 +504,7 @@ fun CoverFlowNowPlayingScreen(
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
                         )
+                        }
                         FreeformEditableModule(id = FreeformModuleId.DOCK) {
                         Column(
                             modifier = Modifier
@@ -547,27 +550,32 @@ fun CoverFlowNowPlayingScreen(
                         }
                         }
                         FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
-                        CoverFlowTransportBar(
-                            uiState = uiState,
-                            transportAlpha = { bottomButtonsAlpha },
-                            faded = !controlsVisible && settings.fadeBottomButtons,
-                            onNavigateHome = onNavigateHome,
-                            onNavigateLibrary = onNavigateLibrary,
-                            onNavigateEq = onNavigateEq,
-                            onNavigateProbe = onNavigateProbe,
-                            onNavigateSettings = onNavigateSettings,
-                            onToggleLyrics = onToggleLyrics,
-                            onStopAndReset = onStopAndReset,
-                            onRestartTrack = onRestartTrack,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onSkipPrevious = onSkipPrevious,
-                            onSkipNext = onSkipNext,
-                            onCyclePlaybackMode = onCyclePlaybackMode,
-                            onOpenDixxit = { showDixxitSheet = true },
-                        )
+                        PlayerTransportBar(
+                                uiState = uiState,
+                                faded = !controlsVisible && settings.fadeBottomButtons,
+                                barAlpha = { bottomButtonsAlpha },
+                                isSplitLandscape = useSplit,
+                                onNavigateHome = onNavigateHome,
+                                onNavigateLibrary = onNavigateLibrary,
+                                onNavigateEq = onNavigateEq,
+                                onNavigateProbe = onNavigateProbe,
+                                onNavigateSettings = onNavigateSettings,
+                                onToggleLyrics = onToggleLyrics,
+                                onStopAndReset = onStopAndReset,
+                                onRestartTrack = onRestartTrack,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onSkipPrevious = onSkipPrevious,
+                                onSkipNext = onSkipNext,
+                                onCyclePlaybackMode = onCyclePlaybackMode,
+                                onOpenQueue = { showQueueSheet = true },
+                                onClearQueue = onClearUpNext,
+                                onOpenMixer = { showDixxitSheet = true },
+                                onOpenAbCompare = { showAbCompareSheet = true },
+                            )
                         }
                     }
                     }
+                }
                 }
             } else {
                 // Portrait / Tiny DAP vertical layout
@@ -583,6 +591,7 @@ fun CoverFlowNowPlayingScreen(
                         enter = fadeIn(motion.tweenSpec(260)) + expandVertically(motion.tweenSpec(280)),
                         exit = fadeOut(motion.tweenSpec(220)) + shrinkVertically(motion.tweenSpec(260)),
                     ) {
+                        FreeformEditableModule(id = FreeformModuleId.TITLE) {
                         CoverFlowTrackHeader(
                             activeTrack = activeTrack,
                             smartDjActive = uiState.smartDjActive,
@@ -592,6 +601,7 @@ fun CoverFlowNowPlayingScreen(
                             onOpenInfo = { showInfoSheet = true },
                             onLongPressHeader = { showMoreSheet = true },
                         )
+                        }
                     }
 
                     val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
@@ -733,24 +743,28 @@ fun CoverFlowNowPlayingScreen(
                         }
                         }
                         FreeformEditableModule(id = FreeformModuleId.CONTROLS) {
-                        CoverFlowTransportBar(
-                            uiState = uiState,
-                            transportAlpha = { bottomButtonsAlpha },
-                            faded = !controlsVisible && settings.fadeBottomButtons,
-                            onNavigateHome = onNavigateHome,
-                            onNavigateLibrary = onNavigateLibrary,
-                            onNavigateEq = onNavigateEq,
-                            onNavigateProbe = onNavigateProbe,
-                            onNavigateSettings = onNavigateSettings,
-                            onToggleLyrics = onToggleLyrics,
-                            onStopAndReset = onStopAndReset,
-                            onRestartTrack = onRestartTrack,
-                            onTogglePlayPause = onTogglePlayPause,
-                            onSkipPrevious = onSkipPrevious,
-                            onSkipNext = onSkipNext,
-                            onCyclePlaybackMode = onCyclePlaybackMode,
-                            onOpenDixxit = { showDixxitSheet = true },
-                        )
+                        PlayerTransportBar(
+                                uiState = uiState,
+                                faded = !controlsVisible && settings.fadeBottomButtons,
+                                barAlpha = { bottomButtonsAlpha },
+                                isSplitLandscape = useSplit,
+                                onNavigateHome = onNavigateHome,
+                                onNavigateLibrary = onNavigateLibrary,
+                                onNavigateEq = onNavigateEq,
+                                onNavigateProbe = onNavigateProbe,
+                                onNavigateSettings = onNavigateSettings,
+                                onToggleLyrics = onToggleLyrics,
+                                onStopAndReset = onStopAndReset,
+                                onRestartTrack = onRestartTrack,
+                                onTogglePlayPause = onTogglePlayPause,
+                                onSkipPrevious = onSkipPrevious,
+                                onSkipNext = onSkipNext,
+                                onCyclePlaybackMode = onCyclePlaybackMode,
+                                onOpenQueue = { showQueueSheet = true },
+                                onClearQueue = onClearUpNext,
+                                onOpenMixer = { showDixxitSheet = true },
+                                onOpenAbCompare = { showAbCompareSheet = true },
+                            )
                         }
                     }
                     }
@@ -999,12 +1013,13 @@ private fun CoverFlowStageBody(
                             },
                             onItemClick = { clickedIdx, item ->
                                 if (clickedIdx == activeIdx) {
-                                    onTogglePlayPause()
+                                    onOpenInfo()
                                 } else {
                                     onSelectTrack(item.primaryTrack)
                                 }
                             },
                             itemTagPrefix = "cf_player_cover",
+                            centerOverlay = { app.dazzit.player.ui.components.ArtworkVideoLayer(Modifier.fillMaxSize()) },
                             enableUiSoundTick = false,
                             modifier = Modifier
                                 .fillMaxSize()
@@ -1131,254 +1146,6 @@ private fun CoverFlowTrackHeader(
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun CoverFlowTransportBar(
-    uiState: DazzitUiState,
-    transportAlpha: () -> Float,
-    faded: Boolean,
-    onNavigateHome: () -> Unit,
-    onNavigateLibrary: () -> Unit,
-    onNavigateEq: () -> Unit,
-    onNavigateProbe: () -> Unit,
-    onNavigateSettings: () -> Unit,
-    onToggleLyrics: () -> Unit,
-    onStopAndReset: () -> Unit,
-    onRestartTrack: () -> Unit,
-    onTogglePlayPause: () -> Unit,
-    onSkipPrevious: () -> Unit,
-    onSkipNext: () -> Unit,
-    onCyclePlaybackMode: (Int) -> Unit,
-    onOpenDixxit: () -> Unit = {},
-) {
-    val adaptive = LocalDazzitAdaptive.current
-    val motion = LocalDazzitMotion.current
-    val settings = uiState.settings
-    val navTarget = settings.playerNavButtonTarget
-    val extraActions = LocalPlayerExtraActions.current
-    val layoutPrefs = rememberPlayerControlLayoutPrefs()
-    val emitPlayerSfx = LocalPlayerUiSfx.current
-
-    val latestSwipeUp by rememberUpdatedState(settings.playSwipeUpAction)
-    val latestSwipeDown by rememberUpdatedState(settings.playSwipeDownAction)
-    val latestModeSwipeLeft by rememberUpdatedState(settings.modeSwipeLeftAction)
-    val latestModeSwipeRight by rememberUpdatedState(settings.modeSwipeRightAction)
-    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
-    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
-    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
-    val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
-    val latestOnStopAndReset by rememberUpdatedState(onStopAndReset)
-    val latestOnRestartTrack by rememberUpdatedState(onRestartTrack)
-    val latestOnNavigateLibrary by rememberUpdatedState(onNavigateLibrary)
-    val latestOnNavigateEq by rememberUpdatedState(onNavigateEq)
-    val latestOnNavigateProbe by rememberUpdatedState(onNavigateProbe)
-    val latestOnCycleMode by rememberUpdatedState(onCyclePlaybackMode)
-    val latestDixxit by rememberUpdatedState(onOpenDixxit)
-    val latestPidazzIt by rememberUpdatedState(app.dazzit.player.ui.components.LocalPidazzItTrigger.current)
-
-    // Matches Default (XmbNowPlayingScreen) bottom UI identically: Nav target + Mode/Play flick buttons
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .wakeOnly(faded)
-            .graphicsLayer { alpha = transportAlpha() }
-            .padding(top = 4.dp, bottom = 4.dp + layoutPrefs.swipeBottomDp.dp, end = 4.dp),
-    ) {
-        val anchor = layoutPrefs.swipeAnchor
-        val layout = TransportLayout(maxWidth, adaptive.useSplitLandscapeLayout, anchor, layoutPrefs.swipeEdgeDp.dp,
-            0.dp, adaptive.transportButtonSize, adaptive.playButtonSize, 2,
-            navTarget != app.dazzit.player.data.PlayerNavButtonTarget.OFF)
-        val navBtnSize = layout.button
-
-        if (layout.showNav) PlayerNavTargetButton(
-            target = navTarget,
-            onClick = {
-                executePlayerNavTarget(
-                    target = navTarget,
-                    onNavigateHome = onNavigateHome,
-                    onNavigateLibrary = onNavigateLibrary,
-                    onNavigateEq = onNavigateEq,
-                    onNavigateProbe = onNavigateProbe,
-                    onNavigateSettings = onNavigateSettings,
-                    extraActions = extraActions,
-                )
-            },
-            modifier = Modifier
-                .align(layout.nav)
-                .size(navBtnSize)
-                .zIndex(2f),
-        )
-
-        Row(
-            modifier = Modifier
-                .align(layout.buttons)
-                .padding(start = if (anchor == 0) layout.gap else 0.dp, end = if (anchor == 2) layout.gap else 0.dp),
-            horizontalArrangement = Arrangement.spacedBy(layout.spacing),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            var modeDragX by remember { mutableFloatStateOf(0f) }
-            var modeDragY by remember { mutableFloatStateOf(0f) }
-            val modeOffsetX by animateFloatAsState(
-                targetValue = transportRubberBand(modeDragX, 26f),
-                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-                label = "modeFlickX",
-            )
-            val modeOffsetY by animateFloatAsState(
-                targetValue = transportRubberBand(modeDragY, 26f),
-                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-                label = "modeFlickY",
-            )
-            val modeIcon = when (uiState.playbackMode) {
-                PlaybackMode.SMART_SHUFFLE -> Icons.Outlined.ShuffleOn
-                PlaybackMode.SMART_DJ -> Icons.Outlined.AutoAwesome
-                PlaybackMode.SHUFFLE -> Icons.Outlined.Shuffle
-                PlaybackMode.REPEAT_ALL -> Icons.Outlined.Repeat
-                PlaybackMode.REPEAT_ONE -> Icons.Outlined.RepeatOne
-                PlaybackMode.SEQUENTIAL -> Icons.AutoMirrored.Outlined.QueueMusic
-            }
-            Box(
-                modifier = Modifier
-                    .size(navBtnSize)
-                    .graphicsLayer {
-                        if (motion.enabled) {
-                            translationX = modeOffsetX
-                            translationY = modeOffsetY
-                        }
-                    }
-                    .applePressScale(0.92f)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .pointerInput(settings.shuffleTapAction) {
-                        detectTapGestures(onTap = {
-                            emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                            when (settings.shuffleTapAction) {
-                                app.dazzit.player.data.TransportTapAction.DEFAULT,
-                                app.dazzit.player.data.TransportTapAction.CYCLE_MODE -> latestOnCycleMode(1)
-                                app.dazzit.player.data.TransportTapAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
-                                app.dazzit.player.data.TransportTapAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
-                                app.dazzit.player.data.TransportTapAction.OPEN_EQ -> latestOnNavigateEq()
-                                app.dazzit.player.data.TransportTapAction.OPEN_QUEUE,
-                                app.dazzit.player.data.TransportTapAction.OPEN_HISTORY,
-                                app.dazzit.player.data.TransportTapAction.OPEN_AB_COMPARE -> latestOnCycleMode(1)
-                                app.dazzit.player.data.TransportTapAction.NONE -> Unit
-                            }
-                        })
-                    }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { modeDragX = 0f; modeDragY = 0f },
-                            onDragCancel = { modeDragX = 0f; modeDragY = 0f },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                modeDragX += drag.x
-                                modeDragY += drag.y
-                            },
-                            onDragEnd = {
-                                if (abs(modeDragY) >= abs(modeDragX) && abs(modeDragY) > 28f) {
-                                    emitPlayerSfx(PlayerUiSfx.UI_TICK)
-                                    latestOnCycleMode(if (modeDragY < 0f) 1 else -1)
-                                } else if (abs(modeDragX) > abs(modeDragY) && abs(modeDragX) > 36f) {
-                                    val action = if (modeDragX < 0f) latestModeSwipeLeft else latestModeSwipeRight
-                                    when (action) {
-                                        ModeSwipeAction.UNASSIGNED -> Unit
-                                        ModeSwipeAction.PREVIOUS_TRACK -> latestOnSkipPrevious()
-                                        ModeSwipeAction.NEXT_TRACK -> latestOnSkipNext()
-                                        ModeSwipeAction.TOGGLE_PLAY_PAUSE -> latestOnTogglePlayPause()
-                                        ModeSwipeAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
-                                        ModeSwipeAction.STOP_AND_RESET -> latestOnStopAndReset()
-                                        ModeSwipeAction.RESTART_TRACK -> latestOnRestartTrack()
-                                        ModeSwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
-                                        ModeSwipeAction.OPEN_EQ -> latestOnNavigateEq()
-                                        ModeSwipeAction.OPEN_PROBE -> latestOnNavigateProbe()
-                                        ModeSwipeAction.OPEN_DIXXIT -> latestDixxit()
-                                        ModeSwipeAction.PIDAZZ_IT -> latestPidazzIt()
-                                    }
-                                }
-                                modeDragX = 0f
-                                modeDragY = 0f
-                            },
-                        )
-                    }
-                    .testTag("mode_flick_button"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = modeIcon,
-                    contentDescription = "Playback mode: ${uiState.playbackMode.label}",
-                    tint = MaterialTheme.colorScheme.secondary,
-                )
-            }
-
-            var playDragX by remember { mutableFloatStateOf(0f) }
-            var playDragY by remember { mutableFloatStateOf(0f) }
-            Box(
-                modifier = Modifier
-                    .size(layout.primary)
-                    .applePressScale(0.92f)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary)
-                    .pointerInput(Unit) { detectTapGestures(onTap = { latestOnTogglePlayPause() }) }
-                    .pointerInput(Unit) {
-                        detectDragGestures(
-                            onDragStart = { playDragX = 0f; playDragY = 0f },
-                            onDragCancel = { playDragX = 0f; playDragY = 0f },
-                            onDrag = { change, drag ->
-                                change.consume()
-                                playDragX += drag.x
-                                playDragY += drag.y
-                            },
-                            onDragEnd = {
-                                // Left swipe = forward skip (next), right swipe = reverse skip (previous)
-                                if (abs(playDragX) >= abs(playDragY) && abs(playDragX) > 36f) {
-                                    if (playDragX < 0f) latestOnSkipNext() else latestOnSkipPrevious()
-                                } else if (abs(playDragY) > abs(playDragX) && abs(playDragY) > 36f) {
-                                    val action = if (playDragY < 0f) latestSwipeUp else latestSwipeDown
-                                    when (action) {
-                                        PlaySwipeAction.UNASSIGNED -> Unit
-                                        PlaySwipeAction.TOGGLE_LYRICS -> latestOnToggleLyrics()
-                                        PlaySwipeAction.STOP_AND_RESET -> latestOnStopAndReset()
-                                        PlaySwipeAction.RESTART_TRACK -> latestOnRestartTrack()
-                                        PlaySwipeAction.OPEN_LIBRARY -> latestOnNavigateLibrary()
-                                        PlaySwipeAction.OPEN_EQ -> latestOnNavigateEq()
-                                        PlaySwipeAction.CYCLE_MODE -> latestOnCycleMode(1)
-                                        PlaySwipeAction.OPEN_DIXXIT -> latestDixxit()
-                                        PlaySwipeAction.PIDAZZ_IT -> latestPidazzIt()
-                                    }
-                                }
-                                playDragX = 0f
-                                playDragY = 0f
-                            },
-                        )
-                    }
-                    .testTag("play_flick_button"),
-                contentAlignment = Alignment.Center,
-            ) {
-                AnimatedContent(
-                    targetState = uiState.isPlaying,
-                    transitionSpec = {
-                        if (!motion.enabled) {
-                            EnterTransition.None togetherWith ExitTransition.None
-                        } else {
-                            (scaleIn(motion.microSpringSpec(), initialScale = 0.72f) +
-                                fadeIn(motion.microSpringSpec())) togetherWith
-                                (scaleOut(motion.microSpringSpec(), targetScale = 0.72f) +
-                                    fadeOut(motion.microSpringSpec()))
-                        }
-                    },
-                    label = "cfPlayIconMorph",
-                ) { playing ->
-                    Icon(
-                        imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (playing) "Pause" else "Play",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(if (adaptive.isTinyScreen) 24.dp else 28.dp),
-                    )
-                }
             }
         }
     }

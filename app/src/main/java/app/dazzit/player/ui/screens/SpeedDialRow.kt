@@ -56,10 +56,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
 
-/** Asks the Library screen to open one of its items, used by pinned playlists. */
+/** Asks the Library screen to open a list or one of its items, used by pinned playlists and the start page. */
 internal object LibraryOpenRequest {
-    val itemId = MutableStateFlow<String?>(null)
+    val place = MutableStateFlow<LibraryPlace?>(null)
 }
+
+internal data class LibraryPlace(val category: LibraryCategory, val itemId: String? = null)
 
 /** A pin whose item exists right now. */
 internal data class SpeedDialTile(

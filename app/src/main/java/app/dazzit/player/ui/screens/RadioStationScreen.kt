@@ -417,7 +417,7 @@ fun RadioStationScreen(
                                 },
                             ) {
                                 Text(
-                                    text = if (isDiscovery) "Discovery" else "Cloud",
+                                    text = if (isDiscovery) "Discovery" else "Library",
                                     style = MonoSmStyle,
                                     color = if (isDiscovery) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),

@@ -6,4 +6,6 @@
     <exclude domain="sharedpref" path="muzo_connect_secure.xml" />
     <exclude domain="sharedpref" path="dazzit_discord_secure.xml" />
     <exclude domain="sharedpref" path="dazzit_scrobble_secrets.xml" />
+    <exclude domain="sharedpref" path="dazzit_servers_secure.xml" />
+    <exclude domain="sharedpref" path="dazzit_servers_private.xml" />
 </full-backup-content>

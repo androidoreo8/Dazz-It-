@@ -150,7 +150,8 @@ class PcmReceiverOutput(
             PcmDither.isAudiblyChanging(ditherModeRef.get()) ||
             tuning432Ref.get().enabled ||
             tubeAmpRef.get().isAudiblyChanging() ||
-            r2rDacRef.get().isAudiblyChanging()
+            r2rDacRef.get().isAudiblyChanging() ||
+            PcmEffects.anyGlobalActive()
 
         val thread = Thread({
             runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }

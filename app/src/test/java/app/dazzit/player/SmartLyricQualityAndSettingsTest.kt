@@ -5,7 +5,6 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.AudioQualityTier
 import app.dazzit.player.core.BackupBundleCodec
 import app.dazzit.player.core.BackupSection
-import app.dazzit.player.core.BackupSettingsSnapshot
 import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.QualityUpgradeCoordinator
 import app.dazzit.player.core.SmartLyricLanguage
@@ -166,19 +165,10 @@ class SmartLyricQualityAndSettingsTest {
 
     @Test
     fun backupBundleCodecAndSettingsEnumsMatchRequirements() {
-        val raw = BackupBundleCodec.encode(
-            selectedSections = setOf(BackupSection.SETTINGS, BackupSection.THEMES),
-            appVersion = "1.0.0",
-            settings = BackupSettingsSnapshot(deepPerformanceMode = true),
-            themes = null,
-        )
+        val raw = """{"schemaVersion":1,"settings":{"deepPerformanceMode":true},"themes":null}"""
         val decoded = BackupBundleCodec.decode(raw).getOrThrow()
-        val summary = BackupBundleCodec.summarizeRestore(
-            bundle = decoded,
-            requested = setOf(BackupSection.SETTINGS, BackupSection.PLAYLISTS),
-        )
-        assertEquals(listOf(BackupSection.SETTINGS), summary.restoredSections)
-        assertEquals(listOf(BackupSection.PLAYLISTS), summary.skippedSections)
+        assertTrue(decoded.settings?.deepPerformanceMode == true)
+        assertEquals(setOf(BackupSection.SETTINGS), BackupBundleCodec.availableSections(decoded))
 
         // Verify swapped Settings tab order & 30 Hz FPS toggle & non-default Pidazz It! swipebar option
         assertEquals(SettingsCategory.LIBRARY_UI, SettingsCategory.entries[1])

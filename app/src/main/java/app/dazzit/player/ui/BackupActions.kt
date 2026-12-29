@@ -1,0 +1,240 @@
+package app.dazzit.player.ui
+
+import android.content.Context
+import android.net.Uri
+import app.dazzit.player.BuildConfig
+import app.dazzit.player.core.BackupAppData
+import app.dazzit.player.core.BackupBundle
+import app.dazzit.player.core.BackupBundleCodec
+import app.dazzit.player.core.BackupEqualizerSnapshot
+import app.dazzit.player.core.BackupPreference
+import app.dazzit.player.core.BackupRestoreSummary
+import app.dazzit.player.core.BackupSection
+import app.dazzit.player.core.BackupSettingsSnapshot
+import app.dazzit.player.core.BackupThemeSnapshot
+import app.dazzit.player.core.EasyEqPrefs
+import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.SpeakerAutoEqEngine
+import app.dazzit.player.core.dsp.PeqProfiles
+import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.DeclarativeThemePack
+import app.dazzit.player.data.DisplayRefreshRateTarget
+import app.dazzit.player.data.LinkedTrackStore
+import app.dazzit.player.data.LinkedTracks
+import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.ListeningStatsRepository
+import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.PlaylistRepository
+import app.dazzit.player.data.SettingsRepository
+import app.dazzit.player.data.SpeedDial
+import app.dazzit.player.data.StanShelfStore
+import app.dazzit.player.data.mergeBackupPlaylists
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+
+data class BackupStatus(val busy: Boolean = false, val message: String? = null)
+
+/** Owned by the ViewModel: changing shell or closing Settings must not interrupt a restore. */
+class BackupActions internal constructor(
+    private val context: Context,
+    private val scope: CoroutineScope,
+    private val state: MutableStateFlow<DazzitUiState>,
+    private val settings: SettingsRepository,
+    private val stats: ListeningStatsRepository,
+    private val playlists: PlaylistRepository,
+    private val writeLock: Mutex,
+    private val links: LinkedTrackStore,
+    private val library: PeqLibrary,
+    private val appearance: AppearanceCommands,
+    private val playlistsReady: () -> Boolean = { true },
+    private val activate: (Boolean, PeqPreset) -> Unit,
+) {
+    private val progress = MutableStateFlow(BackupStatus())
+    val status = progress.asStateFlow()
+
+    fun export(uri: Uri, selected: Set<BackupSection>) = runTask("Exporting…", "Export failed") {
+        val payload = buildBackupJson(selected)
+        checkNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use { it.write(payload) }
+        "Backup saved"
+    }
+
+    fun restore(uri: Uri, selected: Set<BackupSection>) = runTask("Restoring…", "Restore failed") {
+        val text = checkNotNull(context.contentResolver.openInputStream(uri)).use(BackupBundleCodec::read)
+        applyBackupJson(text, selected).message()
+    }
+
+    private fun runTask(label: String, failure: String, action: suspend () -> String) {
+        if (progress.value.busy) return
+        if (!state.value.isStartupReady || !playlistsReady()) {
+            progress.value = BackupStatus(message = "Try again after startup.")
+            return
+        }
+        progress.value = BackupStatus(true, label)
+        scope.launch(Dispatchers.IO) {
+            val result = try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                e.message?.takeIf { it.length <= 100 } ?: failure
+            } catch (_: Exception) {
+                failure
+            } catch (_: StackOverflowError) {
+                "Invalid backup."
+            }
+            progress.value = BackupStatus(message = result)
+        }
+    }
+
+    internal suspend fun buildBackupJson(selected: Set<BackupSection>): String {
+        val current = state.value
+        val user = settings.settingsFlow.first()
+        val lists = current.customPlaylists.takeIf { BackupSection.PLAYLISTS in selected }
+        val data = if (BackupSection.APP_DATA in selected) {
+            BackupAppData(StanShelfStore.ensureLoaded(context), SpeedDial.load(context), user.likedTrackIds)
+        } else null
+        val referenced = referencedTracks(lists, data)
+        val linked = if (referenced.isEmpty()) emptyList() else {
+            val live = current.linkedTracks.filter { it.id in referenced && LinkedTracks.isRememberable(it) }
+                .map(LinkedTracks::from)
+            LinkedTracks.merge(links.load().filter { it.id in referenced }, live)
+                .map { it.copy(coverUrl = "") }
+        }
+        val eq = if (BackupSection.EQUALIZER_SETTINGS in selected) {
+            EasyEqPrefs.ensureLoaded(context)
+            SpeakerAutoEqEngine.ensureLoaded(context)
+            val profiles = library.profiles.value.associate { it.name to PeqProfiles.toJson(it) }
+            BackupEqualizerSnapshot(
+                current.eqEnabled, PeqProfiles.toJson(current.eqPreset), profiles,
+                library.bindings().filterValues { it in profiles }, settings.backupPreferences(eq = true),
+                EasyEqPrefs.state.value, SpeakerAutoEqEngine.state.value,
+            )
+        } else null
+        val theme = if (BackupSection.THEMES in selected) {
+            val pack = DeclarativeThemePack.fromCurrentSettings(user)
+            BackupThemeSnapshot(user.activeThemePackName, DeclarativeThemePack.exportJson(pack))
+        } else null
+        return BackupBundleCodec.encode(BackupBundle(
+            schemaVersion = BackupBundle.CURRENT_SCHEMA_VERSION,
+            appVersion = BuildConfig.VERSION_NAME,
+            includedSections = selected.map { it.name }.sorted(),
+            history = if (BackupSection.LISTENING_HISTORY in selected) stats.backup() else null,
+            appData = data,
+            preferences = if (BackupSection.SETTINGS in selected) settings.backupPreferences(eq = false) else null,
+            playlists = lists,
+            linkedTracks = linked,
+            eq = eq,
+            themes = theme,
+        ))
+    }
+
+    internal suspend fun applyBackupJson(text: String, selected: Set<BackupSection>): BackupRestoreSummary {
+        val bundle = BackupBundleCodec.decode(text).getOrThrow()
+        var playlistIds = emptyMap<String, String>()
+        return BackupBundleCodec.restore(bundle, selected) { section ->
+            when (section) {
+                BackupSection.PLAYLISTS -> {
+                    val incoming = requireNotNull(bundle.playlists)
+                    if (incoming.isEmpty()) return@restore false
+                    restoreLinks(bundle, referencedTracks(incoming, null))
+                    playlistIds = restorePlaylists(incoming)
+                }
+                BackupSection.LISTENING_HISTORY -> {
+                    val history = requireNotNull(bundle.history)
+                    if (history == ListeningStatsData()) return@restore false
+                    stats.restore(history)
+                }
+                BackupSection.APP_DATA -> {
+                    if (bundle.schemaVersion == 1) {
+                        val names = Json.decodeFromString<Set<String>>(requireNotNull(bundle.pinnedArtistsJson))
+                        if (names.none { it.isNotBlank() }) return@restore false
+                        StanShelfStore.restore(context, names)
+                    } else {
+                        val data = requireNotNull(bundle.appData)
+                        val dial = data.speedDial
+                        if (data.artists.isEmpty() && data.likedTrackIds.isEmpty() &&
+                            dial.pins.isEmpty() && dial.quickAddId == null) return@restore false
+                        restoreLinks(bundle, referencedTracks(null, data))
+                        SpeedDial.restore(context, dial, playlistIds)
+                        StanShelfStore.restore(context, data.artists)
+                        settings.addLikedTracks(data.likedTrackIds)
+                    }
+                }
+                BackupSection.SETTINGS -> {
+                    if (bundle.schemaVersion == 1) restoreLegacySettings(requireNotNull(bundle.settings))
+                    else return@restore settings.restorePreferences(requireNotNull(bundle.preferences), eq = false)
+                }
+                BackupSection.EQUALIZER_SETTINGS -> {
+                    val eq = requireNotNull(bundle.eq)
+                    val preset = library.restore(eq)
+                    EasyEqPrefs.restore(context, eq.easy)
+                    SpeakerAutoEqEngine.restore(context, eq.speaker)
+                    val values = if (eq.enabled) eq.preferences + ("graphic_eq_enabled" to BackupPreference("boolean", "false"))
+                        else eq.preferences
+                    settings.restorePreferences(values, eq = true)
+                    withContext(Dispatchers.Main.immediate) { activate(eq.enabled, preset) }
+                }
+                BackupSection.THEMES -> {
+                    val theme = requireNotNull(bundle.themes)
+                    val pack = DeclarativeThemePack.parseAndValidate(requireNotNull(theme.themePackJson)).getOrThrow()
+                    appearance.restoreThemePack(pack, theme.activeThemePackName)
+                }
+            }
+            true
+        }
+    }
+
+    private suspend fun restoreLegacySettings(snap: BackupSettingsSnapshot) {
+        snap.deepPerformanceMode?.let { settings.setDeepPerformanceMode(it) }
+        snap.seamlessQualityUpgradeEnabled?.let { settings.setSeamlessQualityUpgradeEnabled(it) }
+        snap.directSourceStreamEnabled?.let { settings.setDirectSourceStreamEnabled(it) }
+        snap.smartLyricSyncEnabled?.let { settings.setSmartLyricSyncEnabled(it) }
+        snap.smartLyricEnabledModels?.let { settings.setSmartLyricEnabledModels(it.toSet()) }
+        snap.displayRefreshRateTarget?.let { settings.setDisplayRefreshRateTarget(DisplayRefreshRateTarget.fromStoredName(it)) }
+        snap.githubUpdaterRepoSlug?.let { settings.setGithubUpdaterRepoSlug(it) }
+        snap.widditDisplayName?.let { settings.setWidditDisplayName(it) }
+    }
+
+    private suspend fun restorePlaylists(incoming: List<CustomPlaylist>): Map<String, String> = writeLock.withLock {
+        // If the user edited a playlist during the disk write, merge again on that newer list.
+        var before = state.value.customPlaylists
+        var merged = mergeBackupPlaylists(before, incoming)
+        while (merged.playlists != before) {
+            playlists.save(merged.playlists)
+            val updated = state.updateAndGet {
+                if (it.customPlaylists === before) it.copy(customPlaylists = merged.playlists) else it
+            }
+            if (updated.customPlaylists === merged.playlists) break
+            before = updated.customPlaylists
+            merged = mergeBackupPlaylists(before, incoming)
+        }
+        merged.ids
+    }
+
+    private fun referencedTracks(lists: List<CustomPlaylist>?, data: BackupAppData?): Set<String> = buildSet {
+        lists?.forEach { addAll(it.trackIds) }
+        data?.let {
+            addAll(it.likedTrackIds)
+            for (pin in it.speedDial.pins) if (pin.kind == PinKind.SONG) add(pin.id)
+        }
+    }
+
+    private suspend fun restoreLinks(bundle: BackupBundle, ids: Set<String>) {
+        val incoming = bundle.linkedTracks.filter { it.id in ids }.map { it.copy(coverUrl = "") }
+            .filter { LinkedTracks.isRememberable(it.toLibraryTrack()) }
+        if (incoming.isEmpty()) return
+        val saved = links.remember(incoming).map { it.toLibraryTrack() }
+        state.update { it.copy(linkedTracks = (it.linkedTracks + saved).distinctBy { track -> track.id }) }
+    }
+}

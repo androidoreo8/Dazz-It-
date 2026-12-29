@@ -16,12 +16,19 @@ internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoin
     @Synchronized
     fun persist(st: DazzitUiState, force: Boolean, now: Long) {
         if (!force && lastWrite?.let { now - it < 4500L } == true) return
-        val track = st.activeTrack ?: return
-        if (track.isReferenceTone || track.id.startsWith("peer:")) return
+        val track = st.activeTrack?.takeIf(::canRestore) ?: return
+        save(snapshot(track, st.positionMs, st.durationMs))
+        lastWrite = now
+    }
+
+    fun canRestore(track: LibraryTrack): Boolean =
+        !track.isReferenceTone && !track.id.startsWith("peer:") &&
+            (ServerLinks.isServerTrack(track.id) || track.uri != null || !track.videoId.isNullOrBlank())
+
+    fun snapshot(track: LibraryTrack, position: Long, duration: Long): PersistedPlaybackCheckpoint {
         val server = ServerLinks.isServerTrack(track.id)
-        if (!server && track.uri == null && track.videoId.isNullOrBlank()) return
-        val safePos = boundedPosition(st.positionMs, maxOf(st.durationMs, track.durationMs))
-        val checkpoint = PersistedPlaybackCheckpoint(
+        val safePos = boundedPosition(position, maxOf(duration, track.durationMs))
+        return PersistedPlaybackCheckpoint(
             id = track.id,
             title = track.title,
             artist = track.artist,
@@ -30,7 +37,7 @@ internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoin
             sampleRate = track.format.sampleRate,
             bitDepth = track.format.bitDepth,
             channels = track.format.channels,
-            durationMs = st.durationMs.coerceAtLeast(track.durationMs),
+            durationMs = duration.coerceAtLeast(track.durationMs),
             bitrateKbps = track.bitrateKbps,
             uriString = if (server) track.id else track.uri?.toString(),
             videoId = if (server) null else track.videoId,
@@ -45,8 +52,6 @@ internal class PlaybackCheckpoints(private val save: (PersistedPlaybackCheckpoin
             positionMs = safePos,
             savedAtMs = System.currentTimeMillis(),
         )
-        save(checkpoint)
-        lastWrite = now
     }
 
     fun restore(saved: PersistedPlaybackCheckpoint): Pair<LibraryTrack, Long>? {

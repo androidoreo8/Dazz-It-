@@ -35,6 +35,9 @@ import app.dazzit.player.sound.InterfaceSound
 import app.dazzit.player.sound.LocalInterfaceSound
 import app.dazzit.player.sound.toggleSound
 
+/** Side space around a list section. Pages that already have their own gutter set it to zero. */
+val LocalListSectionInset = androidx.compose.runtime.compositionLocalOf<androidx.compose.ui.unit.Dp?> { null }
+
 /**
  * iOS inset-grouped list section with optional uppercase header and footer captions.
  */
@@ -51,7 +54,7 @@ fun HigListSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding),
+            .padding(horizontal = LocalListSectionInset.current ?: LocalDazzitAdaptive.current.horizontalPadding),
     ) {
         if (!header.isNullOrBlank()) {
             Text(

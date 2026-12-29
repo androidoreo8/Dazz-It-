@@ -1,28 +1,38 @@
 package app.dazzit.player.core
 
+import app.dazzit.player.data.CustomPlaylist
+import app.dazzit.player.data.LinkedTrack
+import app.dazzit.player.data.ListeningStatsData
+import app.dazzit.player.data.SpeedDialState
+import app.dazzit.player.stream.server.ServerLinks
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 enum class BackupSection(val label: String) {
-    LISTENING_HISTORY("Listening History"),
-    APP_DATA("App Data"),
+    LISTENING_HISTORY("Listening history"),
+    APP_DATA("App data"),
     SETTINGS("Settings"),
     PLAYLISTS("Playlists"),
-    EQUALIZER_SETTINGS("Equalizer Settings"),
+    EQUALIZER_SETTINGS("Equalizer"),
     THEMES("Themes"),
 }
 
+// Only schema 1 used these eight preferences.
 @Serializable
 data class BackupSettingsSnapshot(
-    val deepPerformanceMode: Boolean = false,
-    val seamlessQualityUpgradeEnabled: Boolean = false,
-    val directSourceStreamEnabled: Boolean = false,
-    val smartLyricSyncEnabled: Boolean = false,
-    val smartLyricEnabledModels: List<String> = emptyList(),
-    val displayRefreshRateTarget: String = "AUTO",
-    val githubUpdaterRepoSlug: String = "",
-    val widditDisplayName: String = "",
+    val deepPerformanceMode: Boolean? = null,
+    val seamlessQualityUpgradeEnabled: Boolean? = null,
+    val directSourceStreamEnabled: Boolean? = null,
+    val smartLyricSyncEnabled: Boolean? = null,
+    val smartLyricEnabledModels: List<String>? = null,
+    val displayRefreshRateTarget: String? = null,
+    val githubUpdaterRepoSlug: String? = null,
+    val widditDisplayName: String? = null,
 )
 
 @Serializable
@@ -32,96 +42,175 @@ data class BackupThemeSnapshot(
 )
 
 @Serializable
+data class BackupPreference(val type: String, val value: String)
+
+@Serializable
 data class BackupEqualizerSnapshot(
-    val eqEnabled: Boolean = false,
-    val eqPresetJson: String = "",
+    val enabled: Boolean,
+    val presetJson: String,
+    val profiles: Map<String, String>,
+    val bindings: Map<String, String>,
+    val preferences: Map<String, BackupPreference>,
+    val easy: EasyEqState,
+    val speaker: SpeakerEqProfileState,
+)
+
+@Serializable
+data class BackupAppData(
+    val artists: Set<String>,
+    val speedDial: SpeedDialState,
+    val likedTrackIds: Set<String>,
 )
 
 @Serializable
 data class BackupBundle(
-    val schemaVersion: Int = CURRENT_SCHEMA_VERSION,
+    val schemaVersion: Int,
     val exportedAtEpochMs: Long = System.currentTimeMillis(),
     val appVersion: String = "",
     val includedSections: List<String> = emptyList(),
-    val listeningHistoryJson: String? = null,
-    val appDataJson: String? = null,
-    val settings: BackupSettingsSnapshot? = null,
-    val playlistsJson: String? = null,
-    val equalizer: BackupEqualizerSnapshot? = null,
+    val history: ListeningStatsData? = null,
+    val appData: BackupAppData? = null,
+    val preferences: Map<String, BackupPreference>? = null,
+    val playlists: List<CustomPlaylist>? = null,
+    val linkedTracks: List<LinkedTrack> = emptyList(),
+    val eq: BackupEqualizerSnapshot? = null,
     val themes: BackupThemeSnapshot? = null,
+    // The other schema 1 fields were display strings or counts. Never import them.
+    val settings: BackupSettingsSnapshot? = null,
     val pinnedArtistsJson: String? = null,
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 
 data class BackupRestoreSummary(
     val restoredSections: List<BackupSection>,
     val skippedSections: List<BackupSection>,
-)
+    val failedSections: List<BackupSection>,
+    val legacy: Boolean,
+) {
+    fun message(): String = buildList {
+        if (restoredSections.isNotEmpty()) add("Restored: " + restoredSections.joinToString { section ->
+            when {
+                legacy && section == BackupSection.APP_DATA -> "Pinned artists"
+                legacy && section == BackupSection.SETTINGS -> "Legacy settings"
+                else -> section.label
+            }
+        })
+        if (skippedSections.isNotEmpty()) add("Not in file: " + skippedSections.joinToString { it.label })
+        if (failedSections.isNotEmpty()) add("Failed: " + failedSections.joinToString { it.label })
+    }.joinToString("\n")
+}
 
 /**
  * Encodes and selectively restores a single portable JSON backup file chosen through
  * Android's zero-permission SAF document picker (`CreateDocument` / `OpenDocument`).
  */
 object BackupBundleCodec {
+    const val MAX_BYTES = 8 * 1024 * 1024
+    private const val TOO_LARGE = "Backup exceeds 8 MB."
+    private val privateLink = Regex("""(?i)://[^\s/"<>]*@|[?&](?:cookie|session|credential|secret|auth|signature)=""")
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
-        prettyPrint = true
     }
 
-    fun encode(
-        selectedSections: Set<BackupSection>,
-        appVersion: String,
-        listeningHistoryJson: String? = null,
-        appDataJson: String? = null,
-        settings: BackupSettingsSnapshot? = null,
-        playlistsJson: String? = null,
-        equalizer: BackupEqualizerSnapshot? = null,
-        themes: BackupThemeSnapshot? = null,
-        pinnedArtistsJson: String? = null,
-    ): String {
-        val bundle = BackupBundle(
-            schemaVersion = BackupBundle.CURRENT_SCHEMA_VERSION,
-            exportedAtEpochMs = System.currentTimeMillis(),
-            appVersion = appVersion,
-            includedSections = selectedSections.map { it.name }.sorted(),
-            listeningHistoryJson = if (BackupSection.LISTENING_HISTORY in selectedSections) listeningHistoryJson else null,
-            appDataJson = if (BackupSection.APP_DATA in selectedSections) appDataJson else null,
-            settings = if (BackupSection.SETTINGS in selectedSections) settings else null,
-            playlistsJson = if (BackupSection.PLAYLISTS in selectedSections) playlistsJson else null,
-            equalizer = if (BackupSection.EQUALIZER_SETTINGS in selectedSections) equalizer else null,
-            themes = if (BackupSection.THEMES in selectedSections) themes else null,
-            pinnedArtistsJson = if (BackupSection.APP_DATA in selectedSections) pinnedArtistsJson else null,
-        )
-        return json.encodeToString(bundle)
+    fun read(input: InputStream): String {
+        val bytes = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            require(count > 0 && bytes.size() + count <= MAX_BYTES) { TOO_LARGE }
+            bytes.write(buffer, 0, count)
+        }
+        return bytes.toByteArray().decodeToString(throwOnInvalidSequence = true)
     }
+
+    fun encode(bundle: BackupBundle): String {
+        val raw = json.encodeToString(bundle)
+        require(raw.length <= MAX_BYTES && raw.toByteArray().size <= MAX_BYTES) { TOO_LARGE }
+        // Also guard legacy track references and metadata containing signed server links.
+        require(ServerLinks.redact(raw) == raw && !privateLink.containsMatchIn(raw)) {
+            "Remove private links before exporting."
+        }
+        checkStructure(raw)
+        return raw
+    }
+
+    // Limit both nesting and collection expansion before allocating the decoded object graph.
+    internal fun checkStructure(text: String) {
+        var depth = 0
+        var separators = 0
+        var quoted = false
+        var escaped = false
+        for (c in text) {
+            when {
+                escaped -> escaped = false
+                quoted && c == '\\' -> escaped = true
+                c == '"' -> quoted = !quoted
+                quoted -> continue
+                c == '{' || c == '[' -> require(++depth <= 32) { "Invalid backup structure." }
+                c == '}' || c == ']' -> require(--depth >= 0) { "Invalid backup structure." }
+                c == ',' -> require(++separators < 500_000) { "Too many backup entries." }
+            }
+        }
+        require(depth == 0 && !quoted) { "Invalid or incomplete backup." }
+    }
+
+    @Serializable
+    private data class Header(val schemaVersion: Int)
 
     fun decode(rawJson: String): Result<BackupBundle> = runCatching {
+        require(rawJson.length <= MAX_BYTES && rawJson.toByteArray().size <= MAX_BYTES) { TOO_LARGE }
         require(rawJson.isNotBlank()) { "Selected backup file is empty." }
-        val bundle = json.decodeFromString<BackupBundle>(rawJson)
-        require(bundle.schemaVersion >= 1) { "Unsupported backup schema version." }
-        bundle
+        checkStructure(rawJson)
+        try {
+            val version = json.decodeFromString<Header>(rawJson).schemaVersion
+            require(version in 1..BackupBundle.CURRENT_SCHEMA_VERSION) {
+                "Unsupported backup version $version. Update Dazz It! to open newer backups."
+            }
+            json.decodeFromString<BackupBundle>(rawJson)
+        } catch (_: SerializationException) {
+            throw IllegalArgumentException("Invalid or incomplete backup.")
+        }
     }
 
     fun availableSections(bundle: BackupBundle): Set<BackupSection> = buildSet {
-        if (!bundle.listeningHistoryJson.isNullOrBlank()) add(BackupSection.LISTENING_HISTORY)
-        if (!bundle.appDataJson.isNullOrBlank()) add(BackupSection.APP_DATA)
-        if (bundle.settings != null) add(BackupSection.SETTINGS)
-        if (!bundle.playlistsJson.isNullOrBlank()) add(BackupSection.PLAYLISTS)
-        if (bundle.equalizer != null) add(BackupSection.EQUALIZER_SETTINGS)
-        if (bundle.themes != null) add(BackupSection.THEMES)
+        if (!bundle.themes?.themePackJson.isNullOrBlank()) add(BackupSection.THEMES)
+        if (bundle.schemaVersion == 1) {
+            if (bundle.settings != null && bundle.settings != BackupSettingsSnapshot()) add(BackupSection.SETTINGS)
+            if (!bundle.pinnedArtistsJson.isNullOrBlank()) add(BackupSection.APP_DATA)
+        } else {
+            if (bundle.playlists != null) add(BackupSection.PLAYLISTS)
+            if (bundle.appData != null) add(BackupSection.APP_DATA)
+            if (bundle.history != null) add(BackupSection.LISTENING_HISTORY)
+            if (bundle.preferences != null) add(BackupSection.SETTINGS)
+            if (bundle.eq != null) add(BackupSection.EQUALIZER_SETTINGS)
+        }
     }
 
-    fun summarizeRestore(
+    /** Apply playlists before pins so a conflicting playlist ID can be remapped. */
+    suspend fun restore(
         bundle: BackupBundle,
         requested: Set<BackupSection>,
+        apply: suspend (BackupSection) -> Boolean,
     ): BackupRestoreSummary {
         val present = availableSections(bundle)
-        val restored = requested.filter { it in present }.sortedBy { it.ordinal }
-        val skipped = requested.filter { it !in present }.sortedBy { it.ordinal }
-        return BackupRestoreSummary(restoredSections = restored, skippedSections = skipped)
+        val restored = mutableListOf<BackupSection>()
+        val failed = mutableListOf<BackupSection>()
+        for (section in present) {
+            if (section !in requested) continue
+            try {
+                if (apply(section)) restored.add(section)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed.add(section)
+            }
+        }
+        return BackupRestoreSummary(restored, requested.filter { it !in restored && it !in failed },
+            failed, bundle.schemaVersion == 1)
     }
 }

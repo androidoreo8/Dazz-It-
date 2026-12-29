@@ -246,7 +246,7 @@ enum class PlayerBackgroundStyle(val title: String, val subtitle: String) {
 }
 
 enum class PlayerBackdropStyle(val title: String, val subtitle: String) {
-    CIDER("Cider", "Reactive fluid artwork mesh"),
+    CIDER("Fluid", "Reactive fluid artwork mesh"),
     DIFFUSE("Diffuse", "Calm blurred album bloom"),
     ;
 
@@ -276,12 +276,19 @@ enum class DisplayRefreshRateTarget(
     }
 }
 
+/** How Dazzle shows its cover: a card of its own, or melting into the background. */
+enum class DazzleArtworkStyle(val title: String) {
+    SQUARE("Square"),
+    FLOW("Flow"),
+}
+
 @Serializable
 data class AppleMusicPlayerConfig(
+    val artworkStyle: DazzleArtworkStyle = DazzleArtworkStyle.SQUARE,
     val blurDissolveHeightFraction: Float = 0.28f,
     val ambientWashIntensity: Float = 0.85f,
     val showLosslessBadge: Boolean = true,
-    val showQuickVolumeSlider: Boolean = false,
+    val showQuickVolumeSlider: Boolean = true,
     val artworkTopFraction: Float = 0.56f,
     val uiSoundsEnabled: Boolean = true,
 ) {

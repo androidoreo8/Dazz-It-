@@ -266,4 +266,5 @@ fun AmbientAlbumMeshBackdrop(
             )
         }
     }
+    VideoWash(modifier.fillMaxSize())
 }

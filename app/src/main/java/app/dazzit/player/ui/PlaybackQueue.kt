@@ -1,9 +1,12 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.core.SongVersions
 import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.smart.SmartSessionMemory
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlin.math.abs
+import kotlin.random.Random
 
 internal enum class Origin { REPEAT, QUEUED, DJ, LIBRARY }
 internal data class NextTrack(val track: LibraryTrack, val origin: Origin)
@@ -42,6 +45,72 @@ internal fun nextTrack(
     return track?.takeIf { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.LIBRARY) }
 }
 
+/** What is left once [id] starts. Songs ahead of it that can't play now are passed over, so it never waits twice. */
+internal fun List<LibraryTrack>.after(id: String): List<LibraryTrack> =
+    indexOfFirst { it.id == id }.let { if (it < 0) this else drop(it + 1) }
+
+/** Song id to the id of its best copy. Other versions of a song stand for themselves. */
+internal fun bestCopies(tracks: List<LibraryTrack>): Map<String, String> {
+    val kept = HashMap<Any, MutableList<LibraryTrack>>()
+    return tracks.distinctBy { it.id }
+        .sortedWith(compareBy<LibraryTrack> { it.videoId != null }.thenByDescending { it.format.sampleRate.toLong() * it.format.bitDepth })
+        .associate { track ->
+            val key = SongVersions.songKey(track.title, track.artist)
+            if (key.startsWith("|") || key.endsWith("|")) return@associate track.id to track.id
+            val same = kept.getOrPut(key to SongVersions.describe(track).kinds) { mutableListOf() }
+            val best = same.firstOrNull { abs(it.durationMs - track.durationMs) <= 3_000L } ?: track.also { same += it }
+            track.id to best.id
+        }
+}
+
+/** For shuffling: a song that is listed twice, or saved as two copies, plays once. */
+internal fun onePerRecording(tracks: List<LibraryTrack>): List<LibraryTrack> {
+    val best = bestCopies(tracks)
+    return tracks.distinctBy { it.id }.filter { best[it.id] == it.id }
+}
+
+/** Shuffles the library, treating every copy of a recording as one song. */
+internal object LibraryShuffle {
+    private var library: List<LibraryTrack>? = null
+    private var copies: Map<String, String> = emptyMap()
+
+    @Synchronized
+    private fun copiesIn(tracks: List<LibraryTrack>): Map<String, String> {
+        if (library !== tracks) {
+            copies = bestCopies(tracks)
+            library = tracks
+        }
+        return copies
+    }
+
+    fun pick(
+        state: DazzitUiState,
+        memory: SmartSessionMemory,
+        temperature: Float? = null,
+        random: Random = Random.Default,
+    ): LibraryTrack? {
+        val playable = state.playableLibrary()
+        val copies = copiesIn(state.queue)
+        fun song(id: String) = copies[id] ?: id
+        val songs = LinkedHashMap<String, LibraryTrack>()
+        for (track in playable) {
+            val song = song(track.id)
+            if (song !in songs || track.id == song) songs[song] = track
+        }
+        val distinct = songs.size > 1
+        val active = state.activeTrack
+        return SmartAudioEngine.pickNextSmartShuffle(
+            queue = if (distinct) songs.values.toList() else playable,
+            currentTrack = if (distinct && active != null) songs[song(active.id)] ?: active else active,
+            memory = if (!distinct) memory else memory.copy(
+                recentTrackIds = memory.recentTrackIds.map { songs[song(it)]?.id ?: it }.distinct(),
+            ),
+            random = random,
+            temperature = temperature ?: 0.28f,
+        )
+    }
+}
+
 /** Keep a random choice stable between analysis, preload and handoff without consuming the queue. */
 internal class TransitionPreview {
     private var from: String? = null
@@ -54,20 +123,28 @@ internal class TransitionPreview {
             if (from == current && mode == state.playbackMode) {
                 state.queue.firstOrNull { it.id == reserved && (state.allowsPlayback(it)) }?.let { return@nextTrack it }
             }
-            val pick = if (temperature == null) {
-                SmartAudioEngine.pickNextSmartShuffle(queue = state.playableLibrary(), currentTrack = state.activeTrack, memory = memory)
-            } else {
-                SmartAudioEngine.pickNextSmartShuffle(queue = state.playableLibrary(), currentTrack = state.activeTrack, memory = memory, temperature = temperature)
-            }
+            val pick = LibraryShuffle.pick(state, memory, temperature)
             from = current
             mode = state.playbackMode
             reserved = pick?.id
             pick
         }?.track
     }
+
+    /** The song already promised after [current], once. */
+    @Synchronized
+    fun take(state: DazzitUiState, current: String?): LibraryTrack? {
+        val promised = reserved?.takeIf { from == current && mode == state.playbackMode }
+        from = null
+        reserved = null
+        return state.queue.firstOrNull { it.id == promised && state.allowsPlayback(it) }
+    }
 }
 
-internal class PlaybackQueue(private val state: MutableStateFlow<DazzitUiState>) {
+internal class PlaybackQueue(
+    private val state: MutableStateFlow<DazzitUiState>,
+    private val preview: TransitionPreview = TransitionPreview(),
+) {
     fun enqueue(track: LibraryTrack, first: Boolean) {
         state.update { st ->
             if (!st.allowsPlayback(track)) return@update st.copy(transientStatus = "Switch to Mixed to queue online tracks")
@@ -98,8 +175,7 @@ internal class PlaybackQueue(private val state: MutableStateFlow<DazzitUiState>)
         while (true) {
             val st = state.value
             val next = nextTrack(st, manual = manual) { temperature ->
-                if (temperature == null) SmartAudioEngine.pickNextSmartShuffle(queue = st.playableLibrary(), currentTrack = st.activeTrack, memory = memory)
-                else SmartAudioEngine.pickNextSmartShuffle(queue = st.playableLibrary(), currentTrack = st.activeTrack, memory = memory, temperature = temperature)
+                preview.take(st, st.activeTrack?.id) ?: LibraryShuffle.pick(st, memory, temperature)
             } ?: return null
             val pending = when (next.origin) {
                 Origin.QUEUED -> st.upNextQueue

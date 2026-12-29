@@ -196,6 +196,7 @@ class PlaybackService : Service() {
     private var playbackWakeLock: android.os.PowerManager.WakeLock? = null
     private var focusRequest: AudioFocusRequest? = null
     private var hasAudioFocus = false
+    private var focusDelayed = false
     private var resumeOnFocusGain = false
     private var noisyRegistered = false
     private var isForegroundStarted = false
@@ -383,11 +384,13 @@ class PlaybackService : Service() {
         val track = snapshot.track
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             clearArtwork()
+            releasePlaybackWakeLock()
             publishSessionAndNotification(snapshot)
             return
         }
         if (track == null || (!snapshot.needsForeground && !snapshot.isPaused)) {
             clearArtwork()
+            releasePlaybackWakeLock()
             publication.reset()
             if (isForegroundStarted) stopPlaybackForeground()
             return
@@ -412,7 +415,14 @@ class PlaybackService : Service() {
         publishSessionAndNotification(snapshot)
         if (snapshot.isPlaying) {
             acquirePlaybackWakeLock()
-            if (snapshot.route !in REMOTE_OUTPUTS) requestAudioFocusIfNeeded()
+            if (snapshot.route !in REMOTE_OUTPUTS) {
+                requestAudioFocusIfNeeded()
+                if (!hasAudioFocus && !playAlongsideOtherApps && inCall()) {
+                    // Android gives focus back when the call ends.
+                    resumeOnFocusGain = focusDelayed
+                    commandTarget().onPauseFromSession()
+                }
+            }
             else if (snapshot.route == "Casting") abandonAudioFocus()
         } else {
             releasePlaybackWakeLock()
@@ -455,6 +465,7 @@ class PlaybackService : Service() {
         if (snapshot.route != null && !snapshot.isPlaying && !snapshot.isPaused && (!snapshot.buffering || snapshot.track == null)) {
             if (!publication.changed(snapshot, null)) return
             waiting = true
+            publication.stateChanged(AndroidPlaybackState.STATE_STOPPED, "", 0L, false, SystemClock.elapsedRealtime())
             mediaSession.setMetadata(null)
             mediaSession.setPlaybackState(AndroidPlaybackState.Builder()
                 .setState(AndroidPlaybackState.STATE_STOPPED, 0L, 0f)
@@ -483,7 +494,8 @@ class PlaybackService : Service() {
             AndroidPlaybackState.ACTION_SEEK_TO or
             AndroidPlaybackState.ACTION_STOP
 
-        mediaSession.setPlaybackState(
+        val position = snapshot.positionMs.coerceAtLeast(0L)
+        if (publication.stateChanged(stateCode, track.id, position, snapshot.isPlaying, SystemClock.elapsedRealtime())) mediaSession.setPlaybackState(
             AndroidPlaybackState.Builder()
                 .setActions(actions)
                 .apply {
@@ -495,7 +507,7 @@ class PlaybackService : Service() {
                 }
                 .setState(
                     stateCode,
-                    snapshot.positionMs.coerceAtLeast(0L),
+                    position,
                     if (snapshot.isPlaying) 1.0f else 0f,
                     SystemClock.elapsedRealtime(),
                 )
@@ -612,7 +624,11 @@ class PlaybackService : Service() {
             .also { focusRequest = it }
         val res = audioManager.requestAudioFocus(req)
         hasAudioFocus = (res == AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        focusDelayed = (res == AudioManager.AUDIOFOCUS_REQUEST_DELAYED)
     }
+
+    private fun inCall() = audioManager.mode in
+        setOf(AudioManager.MODE_RINGTONE, AudioManager.MODE_IN_CALL, AudioManager.MODE_IN_COMMUNICATION)
 
     private fun acquirePlaybackWakeLock() {
         val wl = playbackWakeLock ?: return

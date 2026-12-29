@@ -463,6 +463,102 @@ pub struct DualDeckResampler {
     phase: f64,
     history: Vec<f32>,
     consumed_src_frames: u64,
+    clock: Option<ClockConverter>,
+}
+
+/// Band-limited rate conversion for a song that stays on another song's clock.
+/// The short cubic one above is fine under a blend, but a whole song needs
+/// treble without images and hi-res without fold-back.
+struct ClockConverter {
+    channels: usize,
+    step: f64,
+    half: usize,
+    /// One windowed sinc per fractional position, each `2 * half` long.
+    table: Vec<f32>,
+    position: f64,
+    history: Vec<f32>,
+}
+
+impl ClockConverter {
+    const PHASES: usize = 512;
+
+    fn new(src_sr: u32, dst_sr: u32, channels: usize) -> Self {
+        use std::f64::consts::PI;
+        let step = src_sr as f64 / dst_sr as f64;
+        let cutoff = 0.95 * (1.0 / step).min(1.0);
+        let half = (32.0 / cutoff).ceil() as usize;
+        let mut table = Vec::with_capacity((Self::PHASES + 1) * 2 * half);
+        for phase in 0..=Self::PHASES {
+            let frac = phase as f64 / Self::PHASES as f64;
+            let row: Vec<f64> = (0..2 * half)
+                .map(|k| {
+                    let x = k as f64 - (half - 1) as f64 - frac;
+                    let angle = PI * x * cutoff;
+                    let sinc = if angle.abs() < 1e-9 {
+                        1.0
+                    } else {
+                        angle.sin() / angle
+                    };
+                    let w = PI * (x / half as f64).clamp(-1.0, 1.0);
+                    sinc * (0.42 + 0.5 * w.cos() + 0.08 * (2.0 * w).cos())
+                })
+                .collect();
+            let sum: f64 = row.iter().sum();
+            table.extend(row.iter().map(|x| (x / sum) as f32));
+        }
+        Self {
+            channels,
+            step,
+            half,
+            table,
+            position: 0.0,
+            history: Vec::new(),
+        }
+    }
+
+    fn process(&mut self, input: &[f32], finish: bool) -> Vec<f32> {
+        let ch = self.channels;
+        let input = &input[..input.len() / ch * ch];
+        if self.history.is_empty() {
+            if input.is_empty() {
+                return Vec::new();
+            }
+            // Hold the first and last frames instead of ringing against silence.
+            self.history = input[..ch].repeat(self.half - 1);
+        }
+        self.history.extend_from_slice(input);
+        if finish {
+            let last = self.history[self.history.len() - ch..].to_vec();
+            self.history.extend(last.repeat(self.half));
+        }
+        let taps = 2 * self.half;
+        let frames = self.history.len() / ch;
+        let mut out = Vec::with_capacity((frames as f64 / self.step) as usize * ch + ch);
+        loop {
+            let base = self.position as usize;
+            if base + taps > frames {
+                break;
+            }
+            let place = (self.position - base as f64) * Self::PHASES as f64;
+            let row = place as usize;
+            let t = (place - row as f64) as f32;
+            let near = &self.table[row * taps..(row + 1) * taps];
+            let next = &self.table[(row + 1) * taps..(row + 2) * taps];
+            let window = &self.history[base * ch..(base + taps) * ch];
+            for c in 0..ch {
+                let mut sum = 0.0f32;
+                for ((frame, a), b) in window.chunks_exact(ch).zip(near).zip(next) {
+                    sum += frame[c] * (a + (b - a) * t);
+                }
+                out.push(sum);
+            }
+            self.position += self.step;
+        }
+        let done = (self.position as usize).min(frames);
+        self.history.drain(..done * ch);
+        self.position -= done as f64;
+        out
+    }
 }
 
 impl DualDeckResampler {
@@ -479,6 +575,7 @@ impl DualDeckResampler {
             phase: 0.0,
             history: Vec::new(),
             consumed_src_frames: 0,
+            clock: None,
         }
     }
 
@@ -506,21 +603,12 @@ impl DualDeckResampler {
             .copied()
             .map(f32::from_le_bytes)
             .collect();
-        if self.needs_resample() {
-            let frames = (self.history.len() + input.len()) / self.src_ch;
-            if finish && frames > 0 {
-                // Replicate the last frame solely as interpolation lookahead.
-                // process() holds three frames back, so no padding is emitted.
-                let last = if input.is_empty() {
-                    &self.history
-                } else {
-                    &input
-                };
-                let tail = last[last.len() - self.src_ch..].to_vec();
-                input.extend(tail.repeat(3));
-            }
-            let limit = (frames as f64 / self.step).ceil() as usize + 1;
-            input = self.process(&input, limit);
+        if self.src_sr != self.dst_sr {
+            let (src, dst, channels) = (self.src_sr, self.dst_sr, self.src_ch);
+            input = self
+                .clock
+                .get_or_insert_with(|| ClockConverter::new(src, dst, channels))
+                .process(&input, finish);
         }
         if finish {
             self.reset();
@@ -550,6 +638,7 @@ impl DualDeckResampler {
         self.phase = 0.0;
         self.history.clear();
         self.consumed_src_frames = 0;
+        self.clock = None;
     }
 
     pub fn process(&mut self, input: &[f32], max_dst_frames: usize) -> Vec<f32> {
@@ -996,6 +1085,34 @@ mod tests {
         for (a, b) in actual.iter().zip(&expected) {
             assert!((*a as i64 - *b as i64).abs() < 1 << 12);
         }
+    }
+
+    #[test]
+    fn a_held_clock_keeps_treble_clean_and_ultrasound_out() {
+        use std::f64::consts::PI;
+        let convert = |from: u32, to: u32, hz: f64| -> Vec<f64> {
+            let tone: Vec<f32> = (0..from / 2)
+                .map(|i| (0.5 * (2.0 * PI * hz * i as f64 / from as f64).sin()) as f32)
+                .collect();
+            let mut deck = DualDeckResampler::new(from, to, 1, 1, true);
+            let mut out = deck.usb_pcm(&float_bytes(&tone), false, 24, &mut 1);
+            out.extend(deck.usb_pcm(&[], true, 24, &mut 1));
+            usb_samples(&out)
+                .iter()
+                .map(|x| *x as f64 / 2_147_483_648.0)
+                .collect()
+        };
+        for (from, to) in [(44_100, 48_000), (48_000, 44_100), (96_000, 44_100)] {
+            let hz = 15_000.0;
+            let out = convert(from, to, hz);
+            assert!(out.len().abs_diff(to as usize / 2) <= 1);
+            for (i, x) in out.iter().enumerate().skip(1_000).take(20_000) {
+                let want = 0.5 * (2.0 * PI * hz * i as f64 / to as f64).sin();
+                assert!((x - want).abs() < 1e-3, "{from}->{to} {i}: {x} {want}");
+            }
+        }
+        let hidden = convert(96_000, 44_100, 30_000.0);
+        assert!(hidden[1_000..20_000].iter().all(|x| x.abs() < 1e-3));
     }
 
     #[test]

@@ -1,5 +1,15 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
@@ -13,7 +23,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.VerticalAlignTop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,6 +42,11 @@ import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.screens.LocalAudioTools
+import app.dazzit.player.ui.screens.SettingsGroup
+import app.dazzit.player.ui.screens.SettingsNavRow
+import app.dazzit.player.ui.screens.SettingsSwitchRow
+import app.dazzit.player.ui.theme.AppleEntranceEase
+import app.dazzit.player.ui.theme.DazzitMotionConfig
 import com.google.mlkit.common.model.DownloadConditions
 import com.google.mlkit.nl.languageid.LanguageIdentification
 import com.google.mlkit.nl.translate.TranslateLanguage
@@ -48,9 +65,40 @@ internal class LyricTranslation {
 
 internal val LocalLyricTranslation = compositionLocalOf { LyricTranslation() }
 
-internal fun lyricPair(original: String, romanized: String?, swap: Boolean): Pair<String, String?> {
+internal val LocalTranslationOnTop = compositionLocalOf { false }
+
+/**
+ * How the mini lyrics move to the next line: the old line drifts up a little as it disappears, and only then
+ * does the new one fade in from just below. The two are never on screen together.
+ */
+internal fun miniLyricChange(motion: DazzitMotionConfig, travelPx: Int): ContentTransform {
+    if (!motion.enabled) return ContentTransform(fadeIn(snap()), fadeOut(snap()), sizeTransform = null)
+    val leave = motion.duration(100)
+    return ContentTransform(
+        targetContentEnter = fadeIn(tween(motion.duration(190), delayMillis = leave, easing = LinearOutSlowInEasing)) +
+            slideInVertically(tween(motion.duration(280), delayMillis = leave, easing = AppleEntranceEase)) { travelPx },
+        initialContentExit = fadeOut(tween(leave, easing = FastOutLinearInEasing)) +
+            slideOutVertically(tween(leave, easing = FastOutLinearInEasing)) { -travelPx },
+        sizeTransform = SizeTransform(clip = false) { _, _ -> tween(motion.duration(280), easing = AppleEntranceEase) },
+    )
+}
+
+/** The large text and the smaller one under it. A [translated] line leads, and the usual lead moves under it. */
+internal fun lyricPair(
+    original: String,
+    romanized: String?,
+    swap: Boolean,
+    translated: String? = null,
+): Pair<String, String?> {
     val reading = romanized?.takeUnless { it.isBlank() || it == original }
+    if (!translated.isNullOrBlank()) return translated to (reading?.takeIf { swap } ?: original)
     return if (swap && reading != null) reading to original else original to reading
+}
+
+@Composable
+internal fun lyricLines(original: String, romanized: String?, swap: Boolean): Pair<String, String?> {
+    val translated = if (LocalTranslationOnTop.current) LocalLyricTranslation.current.lines[original] else null
+    return lyricPair(original, romanized, swap, translated)
 }
 
 internal fun translationInputs(lines: List<String>): List<String> =
@@ -107,7 +155,8 @@ internal fun LyricMeaning(
 ) {
     val translation = LocalLyricTranslation.current.lines[original] ?: return
     val size = if (compact) 12f else 16f * scale
-    Text(
+    // With the translation on top it is already the large line, so only Google's credit is left to show.
+    if (!LocalTranslationOnTop.current) Text(
         translation, modifier = Modifier.fillMaxWidth(),
         style = HigType.body.copy(fontSize = size.sp, lineHeight = (size * 1.35f).sp),
         textAlign = align, color = ink.copy(alpha = 0.87f),
@@ -124,32 +173,54 @@ internal fun LyricMeaning(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LyricLanguageSettings() {
-    val vm = LocalAudioTools.current ?: return
+internal fun LyricLanguageSettings(before: @Composable () -> Unit = {}, after: @Composable () -> Unit = {}) {
+    val vm = LocalAudioTools.current
+    if (vm == null) {
+        SettingsGroup(null) {
+            before()
+            after()
+        }
+        return
+    }
     val state by vm.uiState.collectAsState()
     val settings = state.settings
     val target = settings.lyricLanguage
     val translation = LocalLyricTranslation.current
     var choosing by remember { mutableStateOf(false) }
-    HigListSection {
-        HigToggleRow("Translated lyrics", settings.translateLyrics,
-            { vm.setLyricTranslation(it, target) },
-            subtitle = "Lyrics stay on device. Google ML Kit downloads models over Wi-Fi and may send usage and diagnostic data.")
-        HigNavigationRow("Translate to", { choosing = true }, value = Locale.forLanguageTag(target).displayLanguage)
+    SettingsGroup(null) {
+        before()
+        SettingsSwitchRow(Icons.Outlined.Translate, "Translated lyrics", settings.translateLyrics, "lyrics_translated") {
+            vm.setLyricTranslation(it, target)
+        }
+        if (settings.translateLyrics) {
+            SettingsSwitchRow(Icons.Outlined.VerticalAlignTop, "Translation on top", settings.translationOnTop,
+                "lyrics_translation_on_top", vm::setTranslationOnTop)
+        }
+        SettingsNavRow(Icons.Outlined.Language, "Translate to", Locale.forLanguageTag(target).displayLanguage,
+            { choosing = true }, "lyrics_translate_to")
+        after()
     }
+    Text(
+        "Lyrics stay on device. Google ML Kit downloads models over Wi-Fi and may send usage and diagnostic data.",
+        Modifier.padding(horizontal = HigSpacing.x2), style = HigType.footnote,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     if (settings.translateLyrics) {
         translation.status?.let { message ->
-            Text(message, style = HigType.footnote)
-            if (message.contains("retry")) HigButton("Retry", { translation.retry++ }, style = HigButtonStyle.Gray)
+            Text(message, Modifier.padding(horizontal = HigSpacing.x2), style = HigType.footnote)
+            if (message.contains("retry")) HigButton("Retry", { translation.retry++ }, Modifier.padding(horizontal = HigSpacing.x2), style = HigButtonStyle.Gray)
         }
-        Text("Automatic translations by Google may contain errors.", style = HigType.footnote)
+        Text(
+            "Automatic translations by Google may contain errors.",
+            Modifier.padding(horizontal = HigSpacing.x2), style = HigType.footnote,
+        )
     }
     if (choosing) HigSheet(onDismissRequest = { choosing = false }) {
         val languages = remember {
             TranslateLanguage.getAllLanguages().map { it to Locale.forLanguageTag(it).displayLanguage }
                 .sortedBy { it.second }
         }
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(HigSpacing.x2)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(HigSpacing.x2)) {
             Text("Translate to", style = HigType.title2)
             languages.forEach { (code, name) ->
                 HigListRow(name, trailing = { HigCheckmark(visible = code == target) }, onClick = {
@@ -176,15 +247,18 @@ internal fun LyricDisplayButton(romanized: Boolean, onRomanize: () -> Unit) {
         Icon(Icons.Outlined.Translate, "Lyrics language and style", tint = if (active) colors.onPrimary else colors.onSurface)
     }
     if (open) HigSheet(onDismissRequest = { open = false }) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(HigSpacing.x2),
+        val gutter = Modifier.padding(horizontal = HigSpacing.x2)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = HigSpacing.x2),
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-            Text("Lyrics", style = HigType.title2)
-            HigListSection {
-                HigToggleRow("Romanized lyrics", romanized, { onRomanize() })
+            Text("Lyrics", gutter, style = HigType.title2)
+            // The rows bring their own side space, which lines them up with the headings.
+            LyricLanguageSettings(before = {
+                SettingsSwitchRow(Icons.Outlined.Translate, "Romanized lyrics", romanized, "lyrics_romanized") { onRomanize() }
+            })
+            Text("Style", gutter, style = HigType.headline)
+            Column(gutter, verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle)
             }
-            LyricLanguageSettings()
-            Text("Style", style = HigType.headline)
-            LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle)
         }
     }
 }

@@ -5,6 +5,7 @@ import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import app.dazzit.player.core.SongVersions
 import app.dazzit.player.ui.LibraryTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -347,27 +348,39 @@ object MetadataAndArtResolver {
 
         val edgeReasons = Array<MutableSet<DuplicateMatchReason>>(n) { mutableSetOf() }
 
+        // Worked out once per song. Comparing every pair is slow enough without repeating this.
+        class Names(track: LibraryTrack, facts: TrackFileFacts?) {
+            val title = normalizeForCompare(track.title)
+            val artist = normalizeForCompare(track.artist)
+            val stem = normalizeFileStem(facts?.fileName ?: track.title)
+            val knownArtist = !isPlaceholderArtist(track.artist)
+            val versions = SongVersions.describe(track.title, track.album, fileName = facts?.fileName.orEmpty()).kinds
+        }
+        val names = candidates.map { Names(it, factsByTrackId[it.id]) }
+
         for (i in 0 until n) {
             val ti = candidates[i]
             val fi = factsByTrackId[ti.id]
-            val normTitleI = normalizeForCompare(ti.title)
-            val normArtistI = normalizeForCompare(ti.artist)
-            val stemI = normalizeFileStem(fi?.fileName ?: ti.title)
+            val normTitleI = names[i].title
+            val normArtistI = names[i].artist
+            val stemI = names[i].stem
             val artHashI = fi?.embeddedArtworkSha256
 
             for (j in i + 1 until n) {
+                // A live take and the studio recording are two songs, not two copies.
+                if (names[i].versions != names[j].versions) continue
                 val tj = candidates[j]
                 val fj = factsByTrackId[tj.id]
-                val normTitleJ = normalizeForCompare(tj.title)
-                val normArtistJ = normalizeForCompare(tj.artist)
-                val stemJ = normalizeFileStem(fj?.fileName ?: tj.title)
+                val normTitleJ = names[j].title
+                val normArtistJ = names[j].artist
+                val stemJ = names[j].stem
                 val artHashJ = fj?.embeddedArtworkSha256
 
                 val reasons = mutableSetOf<DuplicateMatchReason>()
                 val durDiff = if (ti.durationMs > 0L && tj.durationMs > 0L) abs(ti.durationMs - tj.durationMs) else 0L
 
                 // 1. Metadata match: normalized title + non-placeholder artist + close duration
-                val validArtists = !isPlaceholderArtist(ti.artist) && !isPlaceholderArtist(tj.artist)
+                val validArtists = names[i].knownArtist && names[j].knownArtist
                 if (normTitleI.length >= 2 && normTitleI == normTitleJ && validArtists && normArtistI == normArtistJ && durDiff <= 8_000L) {
                     reasons.add(DuplicateMatchReason.METADATA)
                 }

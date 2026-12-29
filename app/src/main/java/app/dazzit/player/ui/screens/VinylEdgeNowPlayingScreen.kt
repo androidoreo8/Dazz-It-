@@ -602,7 +602,7 @@ fun VinylEdgeNowPlayingScreen(
 
                 // Unified pointer handler:
                 // 1) Wide invisible seek bar beneath tonearm -> radial seek + tonearm tracking
-                // 2) Left vinyl platter -> horizontal swipe to swap records, vertical scratch spin, tap to play/pause
+                // 2) Left vinyl platter -> horizontal swipe to swap records, vertical scratch spin
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -631,7 +631,7 @@ fun VinylEdgeNowPlayingScreen(
                                 var dragged = false
 
                                 if (hitsTonearm) {
-                                    // Full Platter tonearm parity: tap = play/pause, drag on grooves = seek, drag off vinyl = pause!
+                                    // Full Platter tonearm parity: drag on grooves = seek, drag off vinyl = pause!
                                     emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
                                     isTonearmLifted = true
                                     var draggedOffVinyl = false
@@ -639,11 +639,12 @@ fun VinylEdgeNowPlayingScreen(
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) {
+                                            val taken = change.isConsumed
                                             isTonearmLifted = false
                                             isScrubbingBar = false
                                             isDraggingArmDirect = false
-                                            if (!dragged) {
-                                                togglePlaybackWithCue()
+                                            if (!dragged || taken) {
+                                                // Only a real drag moves the needle.
                                             } else if (draggedOffVinyl) {
                                                 if (latestIsPlaying) latestOnTogglePlayPause()
                                                 emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
@@ -691,7 +692,11 @@ fun VinylEdgeNowPlayingScreen(
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) {
-                                            if (isScrubbingBar) {
+                                            val taken = change.isConsumed
+                                            if (taken) {
+                                                isScrubbingBar = false
+                                                isTonearmLifted = false
+                                            } else if (isScrubbingBar) {
                                                 val targetMs = (scrubPreviewProgress * latestDurationMs).roundToLong()
                                                 latestOnSeekTo(targetMs)
                                                 if (!latestIsPlaying && latestDurationMs > 0L) {
@@ -709,7 +714,6 @@ fun VinylEdgeNowPlayingScreen(
                                                 if (latestDurationMs > 0L) {
                                                     latestOnSeekTo((tapProgress * latestDurationMs).roundToLong())
                                                     emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
-                                                    if (!latestIsPlaying) startPlayWithCue()
                                                 }
                                             }
                                             break
@@ -733,13 +737,14 @@ fun VinylEdgeNowPlayingScreen(
                                         }
                                     }
                                 } else {
-                                    // Vinyl platter gestures: tap play/pause, horizontal swipe swap record, vertical scratch spin
+                                    // Vinyl platter gestures: horizontal swipe swap record, vertical scratch spin
                                     while (true) {
                                         val event = awaitPointerEvent()
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                         if (!change.pressed) {
-                                            if (!dragged) {
-                                                togglePlaybackWithCue()
+                                            val taken = change.isConsumed
+                                            if (!dragged || taken) {
+                                                scratchOffsetDeg = 0f
                                             } else if (abs(totalDx) > wPx * 0.22f && abs(totalDx) > abs(totalDy) * 1.15f) {
                                                 swapRecord(if (totalDx < 0f) 1 else -1)
                                             } else {

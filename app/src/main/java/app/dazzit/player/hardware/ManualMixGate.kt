@@ -53,3 +53,22 @@ internal fun localPreloadAtMs(duration: Long, mixing: Boolean, early: Boolean): 
     val usual = (duration - if (mixing) 28_000L else 5_000L).coerceAtLeast(1_000L)
     return if (mixing && early) minOf(usual, 10_000L) else usual
 }
+
+/** Spaces out attempts to open the next song, so one that keeps failing can't cost a decoder per buffer. */
+internal class DeckRetry {
+    private var wait = 0L
+    private var next = 0L
+
+    /** A changed queue is worth another look soon. A failure waits longer each time. */
+    fun dropped(now: Long, failed: Boolean) {
+        wait = if (failed) (wait * 2).coerceIn(2_000L, 30_000L) else 1_000L
+        next = now + wait
+    }
+
+    fun due(now: Long) = now >= next
+
+    fun reset() {
+        wait = 0L
+        next = 0L
+    }
+}

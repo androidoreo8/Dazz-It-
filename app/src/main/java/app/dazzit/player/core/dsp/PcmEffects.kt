@@ -22,6 +22,17 @@ internal class PcmEffects {
 
         @Volatile
         var globalOutputLimiter: Boolean = false
+
+        @Volatile
+        var globalCrossfeed: CrossfeedLevel = CrossfeedLevel.OFF
+
+        @Volatile
+        var globalImpulse: ImpulseResponse? = null
+
+        /** True when one of the shared effects is on, so untouched PCM must not be sent straight to the output. */
+        fun anyGlobalActive(): Boolean = abs(globalChannelBalance) > 0.005f ||
+            globalCompressorMode != EasyEqCompressorMode.OFF || globalOutputLimiter ||
+            globalCrossfeed != CrossfeedLevel.OFF || globalImpulse != null
     }
 
     private var rate = 0
@@ -33,6 +44,11 @@ internal class PcmEffects {
     private var tube: TubeAmpProcessor? = null
     private var dac: R2rDacProcessor? = null
     private var pitch: Tuning432Processor? = null
+    private var crossfeedLevel = CrossfeedLevel.OFF
+    private var crossfeed: CrossfeedProcessor? = null
+    private var impulse: ImpulseResponse? = null
+    private var convolver: Convolver? = null
+    private var preparing: java.util.concurrent.CompletableFuture<Convolver?>? = null
     private var env = 0f
 
     fun update(
@@ -65,18 +81,44 @@ internal class PcmEffects {
             if (changed || pitch == null) pitch = Tuning432Processor(rate, channels)
             pitch?.setShiftRatio(shift)
         }
-        val balanceActive = abs(globalChannelBalance) > 0.005f
-        val compActive = globalCompressorMode != EasyEqCompressorMode.OFF
-        val limiterActive = globalOutputLimiter
+        val level = globalCrossfeed
+        if (changed || level != crossfeedLevel) {
+            crossfeedLevel = level
+            crossfeed = if (level == CrossfeedLevel.OFF || channels != 2) null else CrossfeedProcessor(level, rate)
+        }
+        val correction = globalImpulse
+        if (changed || correction !== impulse) {
+            impulse = correction
+            convolver = null
+            preparing = if (correction != null && channels == 2) correction.convolver(rate) else null
+        }
+        // Several megabytes of history are made on the worker, never here.
+        if (preparing?.isDone == true) {
+            convolver = preparing?.getNow(null)
+            preparing = null
+        }
         // Varispeed uses AudioTrack's playback rate, so it still disqualifies direct PCM.
-        return eq != null || tube != null || dac != null || tuning.enabled || balanceActive || compActive || limiterActive
+        return eq != null || tube != null || dac != null || tuning.enabled || anyGlobalActive()
+    }
+
+    /** Sound from before a jump must not ring on after it. */
+    fun afterSeek() {
+        convolver?.reset()
+    }
+
+    /** What the correction still holds when a song ends, already processed. Null when there is nothing. */
+    fun takeTail(gain: ReplayGainProcessor? = null): FloatArray? {
+        val frames = convolver?.delayFrames ?: return null
+        return FloatArray(frames * channels).also { process(it, gain) }
     }
 
     fun process(samples: FloatArray, gain: ReplayGainProcessor? = null) {
         eq?.processInterleaved(samples)
+        convolver?.processInterleaved(samples)
         tube?.processInterleaved(samples)
         dac?.processInterleaved(samples)
         gain?.processInPlace(samples)
+        crossfeed?.processInterleaved(samples)
         pitch?.processPitchShiftInPlace(samples)
         val comp = globalCompressorMode
         if (comp != EasyEqCompressorMode.OFF && rate > 0 && channels > 0) {

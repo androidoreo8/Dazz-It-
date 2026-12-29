@@ -197,7 +197,8 @@ import java.io.File
 import kotlin.math.roundToInt
 
 @Composable
-internal fun playerModel(): DazzitViewModel = viewModel(viewModelStoreOwner = LocalActivity.current as ComponentActivity)
+internal fun playerModel(): DazzitViewModel =
+    LocalAudioTools.current ?: viewModel(viewModelStoreOwner = LocalActivity.current as ComponentActivity)
 
 private fun LibraryTrack.withoutOnlineArt(): LibraryTrack =
     if (coverUrl.startsWith("https:", true) || coverUrl.startsWith("http:", true) || coverUrl.startsWith("//"))
@@ -2033,6 +2034,7 @@ internal fun StreamingSettings(
         ScrobblingCard(vm = vm)
         DiscordRichPresenceCard(vm = vm)
         AudiophileNetworkServersCard(vm = vm)
+        SourceStatusRow(vm)
         AddonSourcesCard(
             vm = vm,
             muzo = vm.muzoConnect,

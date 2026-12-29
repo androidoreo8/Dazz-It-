@@ -46,6 +46,8 @@ import app.dazzit.player.core.dsp.Tuning432Settings
 import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.core.smart.SmartSessionMemory
+import app.dazzit.player.core.withCopiesBack
+import app.dazzit.player.core.withoutCopies
 import android.content.Intent
 import app.dazzit.player.data.AddonSourceEntry
 import app.dazzit.player.data.AddonSourcesConfig
@@ -131,7 +133,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -172,13 +176,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private val statsRepo = ListeningStatsRepository(application)
     private val libraryIndexRepo = LibraryIndexRepository(application)
     private val playlistRepo = PlaylistRepository(application)
+    private val playlistWriteLock = Mutex()
     private val playlistWrites = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val playlists by lazy {
         val pending = playlistWrites
         statsPersistScope.launch {
             for (signal in pending) {
                 try {
-                    playlistRepo.save(_uiState.value.customPlaylists)
+                    playlistWriteLock.withLock { playlistRepo.save(_uiState.value.customPlaylists) }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -206,6 +211,17 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         onSaved = ::applyEditedTags,
         onFinished = ::setTransientStatus,
     )
+    val libraryHealth by lazy {
+        LibraryHealthSession(
+            app = getApplication(),
+            scope = viewModelScope,
+            online = onlineScope,
+            library = { _uiState.value },
+            dismissedGroups = { dismissedDiagnosticsState.duplicateGroupSignatures },
+            onTags = ::applyEditedTags,
+            removeCopies = ::removeLibraryCopies,
+        )
+    }
     val widditController = app.dazzit.player.integrations.widdit.WidditSessionController(
         context = application,
         scope = viewModelScope,
@@ -235,6 +251,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private var scanJob: Job? = null
     private var lyricsJob: Job? = null
     private var spotifyCanvasJob: Job? = null
+    private var artworkVideoJob: Job? = null
     private var renegotiationJob: Job? = null
     private var conflictScanJob: Job? = null
     private var duplicateScanJob: Job? = null
@@ -256,6 +273,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private var recapPreviewSession: RecapPreviewSession? = null
     private var recapPreviewToken: Long = 0L
     private val checkpoints = PlaybackCheckpoints(settingsRepo::savePlaybackCheckpointSync)
+    private val upNextStore = UpNextStore(java.io.File(application.filesDir, "up_next.json"), checkpoints)
+    @Volatile private var unreadableInRow = 0
     private var dismissedDiagnosticsState: DismissedDiagnosticsState =
         MetadataAndArtResolver.loadDismissedState(application)
     private val customLrcUris = mutableMapOf<String, Uri>()
@@ -738,6 +757,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    /** Plays one side of a listening test. Null returns to the saved sound. */
+    fun auditionEq(preset: PeqPreset?) {
+        if (_uiState.value.eqAudition == preset) return
+        _uiState.update { it.copy(eqAudition = preset) }
+        syncDspChain()
+    }
+
     fun saveAndActivate(preset: PeqPreset): Boolean {
         if (!peqLibrary.save(preset)) return false
         activateProfile(preset)
@@ -819,7 +845,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         PcmReceiverOutput(getApplication(), audioManager, audioProbe, usbProbe)
     }
 
-    private val playbackDsp by lazy { PlaybackDsp(corePlayer, localEngine, pcmReceiverOutput) }
+    private val playbackDsp by lazy { PlaybackDsp(corePlayer, localEngine, pcmReceiverOutput, impulses) }
+    private val impulses by lazy {
+        app.dazzit.player.core.dsp.ImpulseLibrary(java.io.File(getApplication<Application>().filesDir, "impulses"))
+    }
+    private val _impulseNames = MutableStateFlow<List<String>>(emptyList())
+    val impulseNames: StateFlow<List<String>> = _impulseNames.asStateFlow()
 
     private val receiverListener = object : Bpa1ReceiverServer.Listener {
         private var lastStutter = -10000L
@@ -1147,6 +1178,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         viewModelScope.launch {
             app.dazzit.player.core.EasyEqPrefs.state.collect { syncDspChain() }
         }
+        statsPersistScope.launch {
+            runCatching { settingsRepo.moveServerSecrets() }
+                .onFailure { android.util.Log.w("DazzIt", "Server sign-in stays where it was: ${it.javaClass.simpleName}") }
+        }
         // Keep uiState.automixStatus synced live the instant the user flips Live Mixxit! ON/OFF
         viewModelScope.launch {
             app.dazzit.player.data.DixxitMixStore.ensureAutoPrefsLoaded(getApplication())
@@ -1246,6 +1281,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
         }
         viewModelScope.launch(startupExceptionHandler) {
+            withContext(Dispatchers.IO) { runCatching { peqLibrary.current() }.getOrNull() }?.let { (enabled, preset) ->
+                _uiState.update { it.copy(eqEnabled = enabled, eqPreset = preset) }
+            }
+            viewModelScope.launch(Dispatchers.IO + startupExceptionHandler) {
+                _uiState.map { it.eqEnabled to it.eqPreset }.distinctUntilChanged().drop(1).conflate()
+                    .collect { (enabled, preset) -> peqLibrary.updateCurrent(enabled, preset) }
+            }
             settingsRepo.settingsFlow.collect { settings ->
                 val enableBindings = !settingsReady || !_uiState.value.settings.autoSwitchEqByDevice
                 PerformanceTelemetry.setEnabled(settings.performanceTelemetryEnabled)
@@ -1257,6 +1299,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     moduleSecurityRepo.ensureModuleRegistered(src.id, src.url)
                 }
                 applyFeedSettings(settings)
+                app.dazzit.player.hardware.PlaybackService.playAlongsideOtherApps = settings.playAlongsideOtherApps
                 localEngine.usbPolicy = settings.usbPolicy
                 if (!settingsReady) {
                     settingsReady = true
@@ -1325,6 +1368,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 )
             }
             startAccountSyncIfReady()
+            keepUpNext()
             maybeRunScheduledRescan()
         }
         viewModelScope.launch(startupExceptionHandler) {
@@ -1350,6 +1394,21 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             while (true) {
                 delay(15 * 60 * 1000L)
                 runCatching { maybeRunScheduledRescan() }
+            }
+        }
+    }
+
+    /** Brings back the queue from the last run, then saves every change to it. */
+    private suspend fun keepUpNext() {
+        val saved = upNextStore.load()
+        if (saved.isNotEmpty()) _uiState.update { st ->
+            if (st.upNextQueue.isNotEmpty() || st.isPlaying) st
+            else st.copy(upNextQueue = saved.filter { st.allowsPlayback(it) })
+        }
+        statsPersistScope.launch {
+            _uiState.map { it.upNextQueue }.distinctUntilChanged().drop(1).conflate().collect { tracks ->
+                runCatching { upNextStore.save(tracks) }
+                delay(1_000L)
             }
         }
     }
@@ -1407,7 +1466,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     // ---- Now Playing & Transport ----
 
-    private val playbackQueue by lazy { PlaybackQueue(_uiState) }
+    private val playbackQueue by lazy { PlaybackQueue(_uiState, transitionPreview) }
     private val dixxitStore by lazy { app.dazzit.player.data.DixxitMixStore.fromContext(getApplication()) }
     private val transitionPreview = TransitionPreview()
     private var automixBpmJob: Job? = null
@@ -1704,11 +1763,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         _uiState.update { st ->
             val consume = st.playbackMode != PlaybackMode.REPEAT_ONE
-            val newUpNext = if (consume && st.upNextQueue.firstOrNull()?.id == nextTrack.id)
-                st.upNextQueue.drop(1) else st.upNextQueue
+            val newUpNext = if (consume) st.upNextQueue.after(nextTrack.id) else st.upNextQueue
             val newSmartDj = if (st.smartDjUpcoming === st.upNextQueue) newUpNext
-                else if (consume && st.smartDjUpcoming.firstOrNull()?.id == nextTrack.id)
-                    st.smartDjUpcoming.drop(1) else st.smartDjUpcoming
+                else if (consume) st.smartDjUpcoming.after(nextTrack.id) else st.smartDjUpcoming
             st.copy(
                 activeTrack = nextTrack,
                 durationMs = effectiveDur,
@@ -1900,7 +1957,22 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    private var playerOpenInApp = false
+    private var playerOnLockScreen = false
+
     fun setPlayerExpanded(expanded: Boolean) {
+        playerOpenInApp = expanded
+        playerVisibilityChanged()
+    }
+
+    /** The lock screen shows the same player, so its deck finishes the start animation too. */
+    fun setLockPlayerVisible(visible: Boolean) {
+        playerOnLockScreen = visible
+        playerVisibilityChanged()
+    }
+
+    private fun playerVisibilityChanged() {
+        val expanded = playerOpenInApp || playerOnLockScreen
         if (isPlayerScreenExpanded == expanded) return
         isPlayerScreenExpanded = expanded
         val st = _uiState.value
@@ -1957,7 +2029,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             syncMediaSession(force = true)
             return
         }
-        if (track.uri != null || st.playbackState is PlaybackState.Paused) {
+        // A song restored at startup is only shown, not loaded. Resuming an empty engine plays nothing.
+        val notLoadedYet = restoredCheckpointPendingStartMs != null && !track.isReferenceTone
+        if (!notLoadedYet && (track.uri != null || st.playbackState is PlaybackState.Paused)) {
             localEngine.resume()
             val playingState = PlaybackState.Playing(st.positionMs, st.durationMs)
             corePlayer.updatePlaybackState(playingState)
@@ -2129,6 +2203,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     reader?.close()
                     null
                 }
+                if (matched == null && app.dazzit.player.stream.isOffline(getApplication())) {
+                    reader?.close()
+                    setTransientStatus("No connection. Try again when you're online.")
+                    return@launch
+                }
                 if (matched == null) {
                     reader?.close()
                     app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
@@ -2182,7 +2261,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             } catch (e: kotlinx.coroutines.CancellationException) {
                 reader?.close()
                 throw e
-            } catch (_: Exception) {
+            } catch (failure: Exception) {
                 reader?.close()
                 // Fallback: verify local library & enabled addon sources before declaring missing.
                 val localFallback = withContext(Dispatchers.IO) { runCatching { localMatch(track) }.getOrNull() }
@@ -2190,6 +2269,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
                     _uiState.update { it.copy(transientStatus = "Playing local") }
                     play(localFallback, null)
+                    return@launch
+                }
+                if (app.dazzit.player.stream.isOffline(getApplication()) ||
+                    app.dazzit.player.stream.isConnectionTrouble(failure)) {
+                    setTransientStatus("Couldn't reach the song. Check your connection and try again.")
                     return@launch
                 }
                 val addonFound = withContext(Dispatchers.IO) {
@@ -2282,8 +2366,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         corePlayer.setDsdDecimating(decimatingRequested)
         val hardwareTargetFormat = hardwareTargetFormatFor(track, stateSnapshot.settings)
         val dspChangesAudio = DspChainComposer.changesAudio(
-            peqEnabled = stateSnapshot.eqEnabled,
-            peqPreset = stateSnapshot.eqPreset,
+            peqEnabled = stateSnapshot.audible().eqEnabled,
+            peqPreset = stateSnapshot.audible().eqPreset,
             extras = stateSnapshot.dspExtras(),
         )
         val strictNative = isDsdSource && dsdMode == DsdOutputMode.NATIVE_RAW
@@ -2495,8 +2579,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val current = _uiState.value
             val isDsd = track.codec.isDsd() && track.format.bitDepth == 1
             val dspChangesAudio = DspChainComposer.changesAudio(
-                peqEnabled = current.eqEnabled,
-                peqPreset = current.eqPreset,
+                peqEnabled = current.audible().eqEnabled,
+                peqPreset = current.audible().eqPreset,
                 extras = current.dspExtras(),
             )
             val wantsTierBDirectPcm = !isDsd &&
@@ -2706,6 +2790,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 onPosition = { pos, dur ->
                     val currentActive = _uiState.value.activeTrack ?: track
                     listening.advance(currentActive.id, pos)
+                    if (unreadableInRow != 0 && pos > 3_000L) unreadableInRow = 0
+                    // With the screen off, once a second is plenty.
+                    if (!visible && !playerOnLockScreen && dur - pos > 1_000L && dur == _uiState.value.durationMs &&
+                        pos - _uiState.value.positionMs in 0L..999L) return@playUri
                     val effectiveDur = if (dur > 0) dur else currentActive.durationMs
                     val liveSt = _uiState.value
                     if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
@@ -2748,6 +2836,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                             )
                         }
                         syncMediaSession(force = true)
+                        skipUnreadable(_uiState.value.activeTrack ?: track)
                     }
                 },
             )
@@ -2774,6 +2863,19 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 animationsEnabled = currentSettings.animationsEnabled,
             )
         }
+    }
+
+    /** One broken file must not end a playlist. Output trouble hits every song, so this gives up after three. */
+    private fun skipUnreadable(track: LibraryTrack) {
+        val settings = _uiState.value.settings
+        if (track.videoId != null || ServerLinks.isServerTrack(track.id) || cast.active || outgoing.get() != null ||
+            settings.tierBUsbExclusiveEnabled || _uiState.value.stopAfterTrackId == track.id) return
+        if (++unreadableInRow > 3) {
+            unreadableInRow = 0
+            return
+        }
+        advancePlayback(manual = true)
+        setTransientStatus("Skipped ${track.title}. The file couldn't be played.")
     }
 
     fun addAndPlayUri(uri: Uri) {
@@ -2898,7 +3000,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             } else {
                 val now = System.currentTimeMillis()
                 indexState = indexState.copy(lastScanEpochMs = now, tracks = existingTracks)
-                statsPersistScope.launch { libraryIndexRepo.save(indexState) }
+                statsPersistScope.launch { saveLibraryIndex() }
                 _uiState.update {
                     it.copy(
                         lastScanEpochMs = now,
@@ -2972,7 +3074,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                                         ),
                                         sourceTag = rec.sourceTag,
                                         lastModifiedMs = rec.lastModifiedMs,
-                                    )
+                                    ).copy(formatRead = info.audioDetected)
                                 }
                             }.awaitAll()
                         }
@@ -2980,7 +3082,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     val finalRecords = refreshed
                     val now = System.currentTimeMillis()
                     indexState = indexState.copy(lastScanEpochMs = now, tracks = finalRecords)
-                    libraryIndexRepo.save(indexState)
+                    saveLibraryIndex()
                     val uiTracks = finalRecords.map { it.toLibraryTrack() }
                     _uiState.update {
                         it.copy(
@@ -3038,7 +3140,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         feature = "Library Scan (${depth.title})",
                         durationMs = (System.nanoTime() - scanStartNs) / 1_000_000f,
                     )
-                    val finalRecords = outcome.tracks
+                    val shown = currentPersisted.mapTo(HashSet()) { it.id }
+                    val finalRecords = outcome.tracks.filterNot { it.id in indexState.hiddenCopies && it.id !in shown }
+                    val added = (outcome.addedCount - (outcome.tracks.size - finalRecords.size)).coerceAtLeast(0)
                     val now = System.currentTimeMillis()
                     indexState = indexState.copy(
                         folderEntries = foldersOverride,
@@ -3046,14 +3150,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         lastScanEpochMs = now,
                         tracks = finalRecords,
                     )
-                    libraryIndexRepo.save(indexState)
+                    saveLibraryIndex()
 
                     val uiTracks = finalRecords.map { it.toLibraryTrack() }
                     val byId = uiTracks.associateBy { it.id }
                     val realCount = uiTracks.count { !it.isReferenceTone }
                     val summaryMsg = when {
                         silent -> null
-                        outcome.addedCount > 0 -> "$reasonLabel · +${outcome.addedCount} ($realCount tracks)"
+                        added > 0 -> "$reasonLabel · +$added ($realCount tracks)"
                         else -> "$reasonLabel · $realCount tracks"
                     }
                     _uiState.update { state ->
@@ -3106,21 +3210,27 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
+    /** Reports a full disk instead of silently losing the scan. */
+    private suspend fun saveLibraryIndex() {
+        try {
+            libraryIndexRepo.save(indexState)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            setTransientStatus("Could not save the library. Check free space.")
+        }
+    }
+
     private fun persistCurrentQueueSnapshot() {
         val records = buildPersistedFromCurrentQueue()
         indexState = indexState.copy(tracks = records)
-        statsPersistScope.launch { libraryIndexRepo.save(indexState) }
+        statsPersistScope.launch { saveLibraryIndex() }
     }
 
     private fun buildPersistedFromCurrentQueue(): List<PersistedLibraryTrack> {
         val prevById = indexState.tracks.associateBy { it.id }
         return _uiState.value.queue.asSequence().filter { it.uri != null && it.videoId == null && !it.id.startsWith("byos:") }.map { track ->
-            val old = prevById[track.id]
-            PersistedLibraryTrack.fromLibraryTrack(
-                track = track,
-                sourceTag = old?.sourceTag ?: "manual",
-                lastModifiedMs = old?.lastModifiedMs ?: 0L,
-            )
+            PersistedLibraryTrack.keeping(prevById[track.id], track)
         }.toList()
     }
 
@@ -3161,7 +3271,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun playTrackList(tracks: List<LibraryTrack>, startIndex: Int = 0, shuffle: Boolean = false) {
         if (tracks.isEmpty()) return
         val state = _uiState.value
-        val ordered = if (shuffle) state.playableTracks(tracks).shuffled()
+        val ordered = if (shuffle) onePerRecording(state.playableTracks(tracks)).shuffled()
             else state.playableTracks(tracks.drop(startIndex.coerceIn(0, tracks.lastIndex)))
         val first = ordered.firstOrNull() ?: return
         val remaining = ordered.drop(1)
@@ -3489,6 +3599,21 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 if (activeResolved != null && _uiState.value.settings.autoRomanizeLyrics) {
                     LyricsRomanizer.romanizeLines(activeResolved.lines.map { it.text })
                 }
+                // The lines are already on screen. Word timing arrives behind them and swaps in quietly.
+                if (onlineEnabled && resolved != null && activeResolved === resolved) {
+                    val timed = LyricsResolver.findWordTimed(
+                        context = getApplication(),
+                        track = track,
+                        current = resolved,
+                        providers = providers,
+                        force = forceOnlineOnly,
+                    )
+                    if (timed != null) _uiState.update { st ->
+                        if (!st.localOnly && sameSong(st.activeTrack, track) && st.activeLyrics === resolved) {
+                            st.copy(activeLyrics = timed)
+                        } else st
+                    }
+                }
             }
         }
     }
@@ -3530,10 +3655,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (pool.isEmpty()) return
 
         smartDjMoodPivot += moodPivotDelta
+        val best = bestCopies(pool)
+        val songs = pool.distinctBy { it.id }.filter { best[it.id] == it.id }
         val djSet = SmartAudioEngine.buildSmartDjSet(
-            pool = pool,
-            currentTrack = state.activeTrack,
-            memory = smartMemory,
+            pool = songs,
+            // A copy of the playing song counts as the playing song.
+            currentTrack = state.activeTrack?.let { active -> songs.firstOrNull { it.id == best[active.id] } ?: active },
+            memory = smartMemory.copy(recentTrackIds = smartMemory.recentTrackIds.map { best[it] ?: it }.distinct()),
             moodPivot = smartDjMoodPivot,
         )
         val lead = djSet.queue.firstOrNull() ?: return
@@ -4144,11 +4272,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun shufflePlay() {
         val state = _uiState.value
         if (state.queue.isEmpty()) return
-        val chosen = SmartAudioEngine.pickNextSmartShuffle(
-            queue = state.playableLibrary(),
-            currentTrack = state.activeTrack,
-            memory = smartMemory,
-        ) ?: return
+        val chosen = LibraryShuffle.pick(state, smartMemory) ?: return
         _uiState.update {
             it.copy(
                 playbackMode = PlaybackMode.SMART_SHUFFLE,
@@ -4426,15 +4550,28 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun sortUpNextByAutomixHarmony() {
-        val st = _uiState.value
-        if (st.upNextQueue.size <= 1) return
-        val remaining = st.upNextQueue.toMutableList()
+        val before = _uiState.value.upNextQueue
+        if (before.size <= 1) return
+        val active = _uiState.value.activeTrack
+        viewModelScope.launch {
+            val ordered = withContext(Dispatchers.Default) { harmonyOrder(before, active) }
+            _uiState.update {
+                if (it.upNextQueue !== before) it
+                else it.copy(upNextQueue = ordered, transientStatus = "Queue ordered by BPM & Camelot key")
+            }
+        }
+    }
+
+    private fun harmonyOrder(queue: List<LibraryTrack>, active: LibraryTrack?): List<LibraryTrack> {
+        val profiles = queue.associate { it.uri to app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(it.uri) }
+        val remaining = queue.toMutableList()
         val ordered = mutableListOf<LibraryTrack>()
-        var current = st.activeTrack ?: remaining.removeAt(0).also { ordered.add(it) }
+        var current = active ?: remaining.removeAt(0).also { ordered.add(it) }
         while (remaining.isNotEmpty()) {
-            val curProf = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(current.uri)
-            val bestIdx = remaining.indices.maxByOrNull { idx ->
-                val candProf = app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(remaining[idx].uri)
+            val curProf = profiles[current.uri] ?: app.dazzit.player.core.AutomixBpmAnalyzer.getCachedProfile(current.uri)
+            // Nearest songs first keeps a huge queue quick to sort.
+            val bestIdx = (0 until minOf(remaining.size, 400)).maxByOrNull { idx ->
+                val candProf = profiles[remaining[idx].uri]
                 val keyScore = app.dazzit.player.core.camelotCompatibility(curProf?.key, candProf?.key)
                 val bpmDiff = if (curProf != null && candProf != null) {
                     kotlin.math.abs(curProf.bpm - candProf.bpm) / maxOf(curProf.bpm, candProf.bpm, 60f)
@@ -4445,7 +4582,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             ordered.add(picked)
             current = picked
         }
-        _uiState.update { it.copy(upNextQueue = ordered, transientStatus = "Queue ordered by BPM & Camelot key") }
+        return ordered
     }
 
     private fun onTrackFinished() {
@@ -4537,6 +4674,49 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun setTuning432(tuning: Tuning432Settings) = equalizer.setTuning432(tuning)
     fun setTubeAmp(tubeAmp: TubeAmpSettings) = equalizer.setTubeAmp(tubeAmp)
     fun setR2rDac(r2rDac: app.dazzit.player.core.dsp.R2rDacSettings) = equalizer.setR2rDac(r2rDac)
+    fun setPureMode(enabled: Boolean) = equalizer.setPureMode(enabled)
+    fun setCrossfeed(level: app.dazzit.player.core.dsp.CrossfeedLevel) = equalizer.setCrossfeed(level)
+    fun setImpulse(enabled: Boolean, name: String = _uiState.value.settings.impulseName) =
+        equalizer.setImpulse(enabled, name)
+
+    fun refreshImpulses() {
+        viewModelScope.launch(Dispatchers.IO) { _impulseNames.value = impulses.names() }
+    }
+
+    fun importImpulse(uri: Uri, onResult: (String?) -> Unit) {
+        viewModelScope.launch {
+            val added = withContext(Dispatchers.IO) {
+                runCatching {
+                    val resolver = getApplication<Application>().contentResolver
+                    val label = resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }.orEmpty()
+                    val limit = app.dazzit.player.core.dsp.ImpulseWave.MAX_FILE_BYTES
+                    val bytes = checkNotNull(resolver.openInputStream(uri)) { "Can't open this file" }.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(65_536)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            check(out.size() + read <= limit) { "This file is too large" }
+                            out.write(buffer, 0, read)
+                        }
+                        out.toByteArray()
+                    }
+                    impulses.add(label, bytes).also { _impulseNames.value = impulses.names() }
+                }
+            }
+            added.onSuccess { setImpulse(true, it) }
+            onResult(added.exceptionOrNull()?.let { it.message ?: "Can't use this file" })
+        }
+    }
+
+    fun deleteImpulse(name: String) {
+        if (_uiState.value.settings.impulseName == name) setImpulse(false, "")
+        viewModelScope.launch(Dispatchers.IO) {
+            impulses.remove(name)
+            _impulseNames.value = impulses.names()
+        }
+    }
     fun setChannelBalance(balance: Float) = equalizer.setChannelBalance(balance)
 
     fun handleDiscordOAuthRedirect(uri: android.net.Uri?) {
@@ -4563,6 +4743,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun setTrackArtworkVideoEnabled(enabled: Boolean) {
         _uiState.update { it.copy(settings = it.settings.copy(trackArtworkVideoEnabled = enabled)) }
         viewModelScope.launch { settingsRepo.setTrackArtworkVideoEnabled(enabled) }
+        resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
+    }
+
+    fun setArtworkVideoNetworks(mobileData: Boolean, meteredWifi: Boolean) {
+        _uiState.update {
+            it.copy(settings = it.settings.copy(artworkVideoOnMobileData = mobileData, artworkVideoOnMeteredWifi = meteredWifi))
+        }
+        viewModelScope.launch { settingsRepo.setArtworkVideoNetworks(mobileData, meteredWifi) }
+        resolveArtworkVideo(_uiState.value.activeTrack)
     }
 
     fun setPlayAlongsideOtherApps(enabled: Boolean) {
@@ -4717,6 +4906,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             )
         }
         val settings = _uiState.value.settings
+        if (prevType != info.deviceType && settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
+            syncDspChain()
+        }
         if (autoApplyEq && settings.autoSwitchEqByDevice && (routeChanged || prevType != info.deviceType)) {
             applyDeviceEqBindingIfPresent(info.deviceType, settings)
         }
@@ -4782,6 +4974,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun setStartupPageMode(mode: StartupPageMode) = appearance.setStartupPageMode(mode)
+    fun setStartPlace(place: app.dazzit.player.data.StartPlace) = appearance.setStartPlace(place)
     fun recordActiveNavTab(tab: PrimaryNavTab) = appearance.recordActiveNavTab(tab)
     fun setLastSettingsCategory(category: SettingsCategory) = appearance.setLastSettingsCategory(category)
     fun setPlayerUiStyle(style: PlayerUiStyle) = appearance.setPlayerUiStyle(style)
@@ -4913,6 +5106,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         _uiState.update { state ->
             state.copy(
                 activeSpotifyCanvasUrl = null,
+                artworkVideoUrl = null,
                 isSyncingYoutubePlaylists = false,
                 isScanningConflicts = false,
                 isLoadingLyrics = false,
@@ -4993,6 +5187,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private fun syncReplayGainAndReevaluateFidelity() {
         syncDspChain()
+    }
+
+    fun setTranslationOnTop(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(translationOnTop = enabled)) }
+        viewModelScope.launch { settingsRepo.setTranslationOnTop(enabled) }
     }
 
     fun setLyricTranslation(enabled: Boolean, language: String) {
@@ -5888,78 +6087,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
 
-    fun buildBackupJson(selected: Set<app.dazzit.player.core.BackupSection>): String {
-        val st = _uiState.value
-        val s = st.settings
-        val settingsSnap = app.dazzit.player.core.BackupSettingsSnapshot(
-            deepPerformanceMode = s.deepPerformanceMode,
-            seamlessQualityUpgradeEnabled = s.seamlessQualityUpgradeEnabled,
-            directSourceStreamEnabled = s.directSourceStreamEnabled,
-            smartLyricSyncEnabled = s.smartLyricSyncEnabled,
-            smartLyricEnabledModels = s.smartLyricEnabledModels.toList().sorted(),
-            displayRefreshRateTarget = s.displayRefreshRateTarget.name,
-            githubUpdaterRepoSlug = s.githubUpdaterRepoSlug,
-            widditDisplayName = s.widditDisplayName,
-        )
-        val themeSnap = app.dazzit.player.core.BackupThemeSnapshot(
-            activeThemePackName = s.activeThemePackName,
-            themePackJson = app.dazzit.player.data.DeclarativeThemePack.exportJson(
-                app.dazzit.player.data.DeclarativeThemePack.fromCurrentSettings(s),
-            ),
-        )
-        val eqSnap = app.dazzit.player.core.BackupEqualizerSnapshot(
-            eqEnabled = st.eqEnabled,
-            eqPresetJson = "${st.eqPreset.name}|${st.eqPreset.preampDb}",
-        )
-        return app.dazzit.player.core.BackupBundleCodec.encode(
-            selectedSections = selected,
-            appVersion = app.dazzit.player.BuildConfig.VERSION_NAME,
-            listeningHistoryJson = st.listeningStatsData.toString(),
-            appDataJson = "{\"queueCount\":${st.queue.size}}",
-            settings = settingsSnap,
-            playlistsJson = st.customPlaylists.joinToString(",") { it.name },
-            equalizer = eqSnap,
-            themes = themeSnap,
-            pinnedArtistsJson = app.dazzit.player.data.StanShelfStore.exportJson(getApplication()),
-        )
-    }
-
-    fun applyBackupJson(
-        rawJson: String,
-        requested: Set<app.dazzit.player.core.BackupSection>,
-    ): Result<app.dazzit.player.core.BackupRestoreSummary> {
-        val decoded = app.dazzit.player.core.BackupBundleCodec.decode(rawJson)
-            .getOrElse { return Result.failure(it) }
-        val summary = app.dazzit.player.core.BackupBundleCodec.summarizeRestore(decoded, requested)
-        viewModelScope.launch {
-            if (app.dazzit.player.core.BackupSection.SETTINGS in summary.restoredSections) {
-                decoded.settings?.let { snap ->
-                    settingsRepo.setDeepPerformanceMode(snap.deepPerformanceMode)
-                    settingsRepo.setSeamlessQualityUpgradeEnabled(snap.seamlessQualityUpgradeEnabled)
-                    settingsRepo.setDirectSourceStreamEnabled(snap.directSourceStreamEnabled)
-                    settingsRepo.setSmartLyricSyncEnabled(snap.smartLyricSyncEnabled)
-                    settingsRepo.setSmartLyricEnabledModels(snap.smartLyricEnabledModels.toSet())
-                    settingsRepo.setDisplayRefreshRateTarget(
-                        app.dazzit.player.data.DisplayRefreshRateTarget.fromStoredName(snap.displayRefreshRateTarget),
-                    )
-                    settingsRepo.setGithubUpdaterRepoSlug(snap.githubUpdaterRepoSlug)
-                    if (snap.widditDisplayName.isNotBlank()) {
-                        settingsRepo.setWidditDisplayName(snap.widditDisplayName)
-                    }
-                }
-            }
-            if (app.dazzit.player.core.BackupSection.THEMES in summary.restoredSections) {
-                decoded.themes?.themePackJson?.let { rawPack ->
-                    app.dazzit.player.data.DeclarativeThemePack.parseAndValidate(rawPack)
-                        .getOrNull()
-                        ?.let { applyDeclarativeThemePack(it) }
-                }
-            }
-            if (app.dazzit.player.core.BackupSection.APP_DATA in summary.restoredSections) {
-                app.dazzit.player.data.StanShelfStore.importJson(getApplication(), decoded.pinnedArtistsJson)
-            }
+    val backups by lazy {
+        BackupActions(getApplication<Application>(), viewModelScope, _uiState, settingsRepo, statsRepo,
+            playlistRepo, playlistWriteLock, linkedTrackStore, peqLibrary, appearance, { playlistsRestored }) { enabled, preset ->
+            clearActiveEarmagination()
+            _uiState.update { it.copy(eqEnabled = enabled, eqPreset = preset, eqError = null, eqAudition = null) }
+            syncDspChain()
+            syncMediaSession(force = true)
         }
-        return Result.success(summary)
     }
 
     // ---- Online Metadata, Cover Art & Library Diagnostics Tools ----
@@ -6176,22 +6311,39 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val group = _uiState.value.potentialDuplicates.firstOrNull { it.groupId == groupId } ?: return
         val dropIds = group.entries.map { it.track.id }.filterNot { it == keepTrackId }.toSet()
         if (dropIds.isNotEmpty()) {
-            playlists.change { state ->
-                val updatedQueue = state.queue.filterNot { it.id in dropIds }
-                val updatedUpNext = state.upNextQueue.filterNot { it.id in dropIds }
-                val updatedPlaylists = state.customPlaylists.map { pl ->
-                    pl.copy(trackIds = pl.trackIds.filterNot { it in dropIds })
-                }
+            removeLibraryCopies(dropIds.associateWith { keepTrackId })
+            _uiState.update { state ->
                 state.copy(
-                    queue = updatedQueue,
-                    homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
-                    upNextQueue = updatedUpNext,
-                    smartDjUpcoming = updatedUpNext,
-                    customPlaylists = updatedPlaylists,
                     potentialDuplicates = state.potentialDuplicates.filterNot { it.groupId == groupId },
                     transientStatus = "Kept best copy · removed ${dropIds.size}",
                 )
             }
+        }
+    }
+
+    /** Takes extra copies out of every list and returns the way back. The files themselves stay. */
+    private fun removeLibraryCopies(keepInstead: Map<String, String>): () -> Unit {
+        fun lists(state: DazzitUiState) =
+            app.dazzit.player.core.LibraryLists(state.queue, state.upNextQueue, state.customPlaylists)
+        fun show(state: DazzitUiState, lists: app.dazzit.player.core.LibraryLists) = state.copy(
+            queue = lists.queue,
+            homePlaylists = SmartAudioEngine.generateHomePlaylists(lists.queue),
+            upNextQueue = lists.upNext,
+            smartDjUpcoming = lists.upNext,
+            customPlaylists = lists.playlists,
+        )
+        var before = lists(_uiState.value)
+        var after = before
+        playlists.change { state ->
+            before = lists(state)
+            after = before.withoutCopies(keepInstead)
+            show(state, after)
+        }
+        indexState = indexState.copy(hiddenCopies = indexState.hiddenCopies + keepInstead.keys)
+        persistCurrentQueueSnapshot()
+        return {
+            playlists.change { state -> show(state, lists(state).withCopiesBack(before, after, keepInstead.keys)) }
+            indexState = indexState.copy(hiddenCopies = indexState.hiddenCopies - keepInstead.keys)
             persistCurrentQueueSnapshot()
         }
     }
@@ -6214,26 +6366,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun massCleanPotentialDuplicates() {
         val groups = _uiState.value.potentialDuplicates.toList()
         if (groups.isEmpty()) return
-        val dropIds = groups.flatMap { grp ->
-            grp.entries.map { it.track.id }.filterNot { it == grp.recommendedKeepTrackId }
-        }.toSet()
-        playlists.change { state ->
-            val updatedQueue = state.queue.filterNot { it.id in dropIds }
-            val updatedUpNext = state.upNextQueue.filterNot { it.id in dropIds }
-            val updatedPlaylists = state.customPlaylists.map { pl ->
-                pl.copy(trackIds = pl.trackIds.filterNot { it in dropIds })
-            }
-            state.copy(
-                queue = updatedQueue,
-                homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
-                upNextQueue = updatedUpNext,
-                smartDjUpcoming = updatedUpNext,
-                customPlaylists = updatedPlaylists,
-                potentialDuplicates = emptyList(),
-                transientStatus = "Cleaned ${dropIds.size} duplicate track(s)",
-            )
+        val swaps = groups.flatMap { grp ->
+            grp.entries.map { it.track.id }.filterNot { it == grp.recommendedKeepTrackId }.map { it to grp.recommendedKeepTrackId }
+        }.toMap()
+        removeLibraryCopies(swaps)
+        _uiState.update {
+            it.copy(potentialDuplicates = emptyList(), transientStatus = "Cleaned ${swaps.size} duplicate track(s)")
         }
-        persistCurrentQueueSnapshot()
     }
 
     fun massRejectPotentialDuplicates() {
@@ -7143,6 +7282,47 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         track: LibraryTrack?,
         explicitSpotifyTrackId: String? = null,
     ) {
+        resolveCanvas(track, explicitSpotifyTrackId)
+        resolveArtworkVideo(track)
+    }
+
+    private fun mayDownloadArtworkVideo(): Boolean {
+        val settings = _uiState.value.settings
+        return !_uiState.value.localOnly && settings.trackArtworkVideoEnabled && app.dazzit.player.hardware.videoAllowed(
+            app.dazzit.player.hardware.ArtworkVideo.network(getApplication()),
+            onMobile = settings.artworkVideoOnMobileData,
+            onMeteredWifi = settings.artworkVideoOnMeteredWifi,
+        )
+    }
+
+    /** Puts a silent clip in place of the cover, when the switch and the connection both allow it. */
+    private fun resolveArtworkVideo(track: LibraryTrack?) {
+        artworkVideoJob?.cancel()
+        _uiState.update { if (it.artworkVideoUrl == null) it else it.copy(artworkVideoUrl = null) }
+        if (track == null || track.isReferenceTone || track.needsTagFix || _uiState.value.localOnly ||
+            !_uiState.value.settings.trackArtworkVideoEnabled) return
+        val canvas = spotifyCanvasJob
+        artworkVideoJob = onlineScope.launch {
+            canvas?.join()
+            val url = app.dazzit.player.hardware.ArtworkVideo.find(
+                context = getApplication(),
+                track = track,
+                canvasUrl = _uiState.value.activeSpotifyCanvasUrl,
+                mayDownload = ::mayDownloadArtworkVideo,
+            )
+            ensureActive()
+            _uiState.update {
+                if (it.localOnly || it.activeTrack?.id != track.id || !it.settings.trackArtworkVideoEnabled) it
+                else it.copy(artworkVideoUrl = url)
+            }
+            if (url?.startsWith("http") != true) return@launch
+            // This one streams while it loops, so it ends when the connection changes to one you switched off.
+            app.dazzit.player.hardware.ArtworkVideo.untilBlocked(getApplication(), ::mayDownloadArtworkVideo)
+            _uiState.update { if (it.artworkVideoUrl == url) it.copy(artworkVideoUrl = null) else it }
+        }
+    }
+
+    private fun resolveCanvas(track: LibraryTrack?, explicitSpotifyTrackId: String?) {
         spotifyCanvasJob?.cancel()
         val settings = _uiState.value.settings
         if (_uiState.value.localOnly || !settings.spotifyUnofficialEnabled) {
@@ -7153,7 +7333,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         val anyCanvasEnabled = settings.spotifyCanvasEnabled ||
             settings.canvasOnNowPlayingPoster ||
-            settings.canvasOnHomeHero
+            settings.canvasOnHomeHero ||
+            mayDownloadArtworkVideo()
         if (track == null || track.isReferenceTone || !spotify.isSignedIn || !anyCanvasEnabled) {
             if (_uiState.value.activeSpotifyCanvasUrl != null) {
                 _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
@@ -7162,7 +7343,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         val derivedSpotifyId = explicitSpotifyTrackId
             ?: track.id.takeIf { it.startsWith("spotify:") }?.removePrefix("spotify:")
-        if (derivedSpotifyId == null && !settings.spotifyCanvasMatchAllTracks) {
+        if (derivedSpotifyId == null && !settings.spotifyCanvasMatchAllTracks && !settings.trackArtworkVideoEnabled) {
             if (_uiState.value.activeSpotifyCanvasUrl != null) {
                 _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
             }
@@ -7602,6 +7783,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun setCustomDownloadFolderUri(uri: Uri?) = storageCommands.setCustomDownloadFolderUri(uri)
     fun setCustomCacheFolderUri(uri: Uri?) = storageCommands.setCustomCacheFolderUri(uri)
     fun setDownloadIncludeArt(enabled: Boolean) = storageCommands.setDownloadIncludeArt(enabled)
+    fun setDownloadFolders(enabled: Boolean) = storageCommands.setDownloadFolders(enabled)
+    fun setPreferCdQuality(enabled: Boolean) = storageCommands.setPreferCdQuality(enabled)
     fun setDownloadIncludeMetadata(enabled: Boolean) = storageCommands.setDownloadIncludeMetadata(enabled)
     fun setDownloadIncludeLyrics(enabled: Boolean) = storageCommands.setDownloadIncludeLyrics(enabled)
     fun refreshStorageSummary() = storageCommands.refreshStorageSummary()
@@ -7612,6 +7795,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun batchDownloadTracks(tracks: List<LibraryTrack>) {
         if (!_uiState.value.localOnly) storageCommands.batchDownloadTracks(tracks.map(::downloadTarget))
     }
+
+    /** Songs from one album or playlist, saved into its own folder when that is turned on. */
+    fun downloadCollection(name: String, source: String, tracks: List<LibraryTrack>, inOrder: List<LibraryTrack> = tracks) {
+        if (_uiState.value.localOnly) return
+        storageCommands.batchDownloadTracks(tracks.map(::downloadTarget), name, inOrder.map(::downloadTarget), source)
+    }
+
+    internal fun musicSources(prefs: app.dazzit.player.core.AudioUiEnhancementSettings): List<MusicSource> =
+        musicSources(_uiState.value.settings, prefs, musicLogin.session, spotify, moduleSecurityRepo)
 
     // ---- Batch Selection Actions ----
 

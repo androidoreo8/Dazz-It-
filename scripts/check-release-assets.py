@@ -274,6 +274,15 @@ def validate_signer_identity(digests_by_abi: Mapping[str, Sequence[str]]) -> str
     return identities["armv8"][0]
 
 
+# Every published APK carries this certificate. Android refuses updates signed with another one.
+RELEASE_SIGNER_SHA256 = "7083a06cdeb4582571d9d97d7edf7bf6f9c70a4d0ddbd786ea695b5ec18acf9b"
+
+
+def require_release_signer(identity: str) -> None:
+    if identity.replace(":", "").lower() != RELEASE_SIGNER_SHA256:
+        raise ValidationError(f"APKs are signed with {identity}, not the established release key")
+
+
 def apk_signer_digests(apk_path: Path, apksigner: str) -> tuple[str, ...]:
     try:
         proc = subprocess.run(
@@ -319,6 +328,7 @@ def stage_apks(
             for abi in EXPECTED_ABIS
         }
         signer_identity = validate_signer_identity(digests)
+        require_release_signer(signer_identity)
 
     out_dir.mkdir(parents=True, exist_ok=True)
     staged: dict[str, Path] = {}
@@ -572,6 +582,12 @@ def run_dry_run() -> int:
         == "aa:bb:cc"
     )
     ok("signer fingerprint parsing and matching identity accepted")
+    require_release_signer(RELEASE_SIGNER_SHA256)
+    expect_validation_error(
+        lambda: require_release_signer("aa:bb:cc"),
+        "not the established release key",
+        "rejected APKs signed with a different key",
+    )
     expect_validation_error(
         lambda: validate_signer_identity(
             {"armv7": ("aa:bb:cc",), "armv8": ("dd:ee:ff",)}

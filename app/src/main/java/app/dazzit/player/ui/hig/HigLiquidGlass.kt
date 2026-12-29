@@ -65,6 +65,7 @@ import app.dazzit.player.data.WoodGrain
 import app.dazzit.player.data.resolveWoodPalette
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.LocalAppUiShell
+import app.dazzit.player.ui.components.litByVideo
 import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import dev.chrisbanes.haze.ExperimentalHazeApi
@@ -719,6 +720,7 @@ fun Modifier.higLiquidGlass(
         return@composed plate
             .then(innerEdge)
             .border(hairline.coerceAtLeast(1.dp), rim, shape)
+            .litByVideo(shape)
     }
 
     val woodPalette = remember(woodConfig, accent) {
@@ -844,7 +846,7 @@ fun Modifier.higLiquidGlass(
 
     // Keep large overlays crisp and light while preserving optical depth and rim.
     if (isOverlay && (finish == SurfaceFinish.ACRYLIC || finish == SurfaceFinish.FROST)) {
-        return@composed baseLayer.border(borderWidth, rimBrush, shape)
+        return@composed baseLayer.border(borderWidth, rimBrush, shape).litByVideo(shape)
     }
 
     baseLayer
@@ -1073,6 +1075,7 @@ fun Modifier.higLiquidGlass(
             }
         }
         .border(borderWidth, rimBrush, shape)
+        .then(if (finish.isOpaquePhysical) Modifier else Modifier.litByVideo(shape))
 }
 
 private fun Modifier.trackGlassLight(glint: androidx.compose.runtime.MutableFloatState) = pointerInput(glint) {

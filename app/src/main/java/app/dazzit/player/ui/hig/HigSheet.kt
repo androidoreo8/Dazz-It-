@@ -47,6 +47,7 @@ fun HigSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (blockedByLock(onDismissRequest)) return
     val colors = rememberHigColors()
     val policy = rememberHigSurfacePolicy()
     val sheetContainerColor = remember(colors.isDark, policy) {
@@ -125,6 +126,7 @@ fun HigOverlayDialog(
     properties: DialogProperties = DialogProperties(usePlatformDefaultWidth = true),
     content: @Composable (progress: Float) -> Unit,
 ) {
+    if (blockedByLock(onDismissRequest)) return
     val policy = rememberHigSurfacePolicy()
     val liquid = liquidSurfaceActive()
     val scale = remember { Animatable(if (policy.animateMotion) 0.94f else 1f) }

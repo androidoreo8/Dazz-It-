@@ -22,12 +22,12 @@ enum class LyricsWindowStyle(
         subtitle = "Full-height lyrics side-by-side with artwork, expanding top to bottom when controls fade",
     ),
     SPOTIFY(
-        title = "Spotify",
+        title = "Groove",
         badge = "",
         subtitle = "Matte dominant color card, crisp white active text & snappy scroll",
     ),
     YOUTUBE_MUSIC(
-        title = "YouTube Music",
+        title = "Pulse",
         badge = "",
         subtitle = "Clean dark editorial column with active pill highlight & sub-line",
     ),

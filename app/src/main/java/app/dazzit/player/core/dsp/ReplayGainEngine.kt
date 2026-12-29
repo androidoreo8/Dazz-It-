@@ -272,21 +272,37 @@ object ReplayGainEngine {
 class ReplayGainProcessor {
     @Volatile private var enabled: Boolean = false
     @Volatile private var linearGain: Float = 1.0f
+    @Volatile private var jump = true
+    private var current = 1.0f
 
-    fun configure(enabled: Boolean, gainDb: Float) {
+    /** With [glide], a playing song moves to the new level over about half a second. */
+    fun configure(enabled: Boolean, gainDb: Float, glide: Boolean = false) {
+        val next = if (enabled) ReplayGainEngine.dbToLinear(gainDb) else 1.0f
+        // Being told the same level again must not cut a glide short.
+        if (!glide && next != linearGain) jump = true
+        this.linearGain = next
         this.enabled = enabled
-        this.linearGain = if (enabled) ReplayGainEngine.dbToLinear(gainDb) else 1.0f
     }
 
     fun isActive(): Boolean = enabled
 
     fun processInPlace(samples: FloatArray, count: Int = samples.size) {
-        if (!enabled) return
-        val g = linearGain
-        if (g == 1.0f) return
+        val target = linearGain
+        if (jump) {
+            jump = false
+            current = target
+        }
+        var g = current
+        if (g == target && g == 1.0f) return
         val limit = count.coerceAtMost(samples.size)
         for (i in 0 until limit) {
+            if (g != target) {
+                g += (target - g) * 0.00005f
+                // Below this a float step rounds to nothing and the glide would never arrive.
+                if (kotlin.math.abs(target - g) < 1.5e-3f * maxOf(1f, g)) g = target
+            }
             samples[i] = (samples[i] * g).coerceIn(-1.0f, 1.0f)
         }
+        current = g
     }
 }

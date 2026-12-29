@@ -314,8 +314,14 @@ object LibraryScanner {
                             !prev.uriString.isNullOrBlank() &&
                             (cand.lastModifiedMs <= 0L || prev.lastModifiedMs == cand.lastModifiedMs)
 
+                        // Android's own index has no rate or depth, so each file is asked once.
+                        suspend fun PersistedLibraryTrack.withRealFormat() = if (formatRead) this else inspectSemaphore.withPermit {
+                            val info = runCatching { localEngine.inspectUri(cand.uri, cand.displayName, cand.mimeType) }.getOrNull()
+                            withFormat(info?.takeIf { it.audioDetected }?.format)
+                        }
+
                         val trackRecord = if (canReuseCached && prev != null) {
-                            prev.copy(sourceTag = cand.sourceTag)
+                            prev.copy(sourceTag = cand.sourceTag).withRealFormat()
                         } else {
                             val fastCodec = LocalCodec.fromMimeOrExtension(cand.mimeType, cand.displayName)
                             val fromMediaStore = cand.sourceTag.startsWith("mediastore:")
@@ -367,9 +373,15 @@ object LibraryScanner {
                                     track = track,
                                     sourceTag = cand.sourceTag,
                                     lastModifiedMs = cand.lastModifiedMs,
-                                )
+                                ).copy(formatRead = true)
                             } else {
-                                buildFastTrackFromCandidate(cand)
+                                // An album image is kept as its songs, so ask the first of them.
+                                val slice = existingById["$id#cue-01"]?.takeIf {
+                                    it.formatRead && (cand.lastModifiedMs <= 0L || it.lastModifiedMs == cand.lastModifiedMs)
+                                }
+                                val fast = buildFastTrackFromCandidate(cand)
+                                if (slice == null) fast.withRealFormat()
+                                else fast.withFormat(AudioFormat(slice.sampleRate, slice.bitDepth, slice.channels))
                             }
                         }
 

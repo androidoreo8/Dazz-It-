@@ -47,7 +47,14 @@ data class PersistedLibraryTrack(
     val needsTagFix: Boolean = false,
     val genres: List<String> = emptyList(),
     val releaseDate: String = "",
+    /** False while rate and depth are only a guess from the file type. */
+    val formatRead: Boolean = false,
 ) {
+    /** The rate, depth and channels the file itself states. A file that can't say keeps the guess. */
+    fun withFormat(real: AudioFormat?): PersistedLibraryTrack =
+        if (real == null || real.sampleRate <= 0) copy(formatRead = true)
+        else copy(sampleRate = real.sampleRate, bitDepth = real.bitDepth, channels = real.channels, formatRead = true)
+
     fun toLibraryTrack(): LibraryTrack {
         val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.FLAC
         return LibraryTrack(
@@ -76,6 +83,13 @@ data class PersistedLibraryTrack(
     }
 
     companion object {
+        /** [track] as it is now, with what earlier scans learned about its file. */
+        fun keeping(old: PersistedLibraryTrack?, track: LibraryTrack): PersistedLibraryTrack = fromLibraryTrack(
+            track = track,
+            sourceTag = old?.sourceTag ?: "manual",
+            lastModifiedMs = old?.lastModifiedMs ?: 0L,
+        ).copy(formatRead = old?.formatRead == true)
+
         fun fromLibraryTrack(
             track: LibraryTrack,
             sourceTag: String = "manual",
@@ -120,6 +134,8 @@ data class LibraryIndexState(
     val includeAllStorage: Boolean = false,
     val lastScanEpochMs: Long = 0L,
     val tracks: List<PersistedLibraryTrack> = emptyList(),
+    /** Extra copies taken out of the library. The files are still there, so a scan would bring them back. */
+    val hiddenCopies: Set<String> = emptySet(),
 )
 
 internal const val LEGACY_TONE_ID = "ref-tone-96"
@@ -185,8 +201,9 @@ class LibraryIndexRepository(private val context: Context) {
                     }
                     tmp.delete()
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 runCatching { File(context.filesDir, "library_index.json.tmp").delete() }
+                throw e
             }
         }
     }
