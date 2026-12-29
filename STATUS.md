@@ -24,6 +24,24 @@ Redraws happen on a song, button, setting, size or day change. A progress bar mo
 
 Written without a build: the Android compile, tests and every device check are still open. To check on the Surfans: reading a 2x2 and a 4x1, buttons after the app was closed, and Add widget with the launcher in use.
 
+### Lyric timing
+
+Line-timed lyrics are given word timing on the device by listening to the song: one step, no extra model and no upload. Supplied word timing is never replaced. Estimated timing is labelled as estimated and falls back to the line when the match is unsure.
+
+### Home Wi-Fi safety
+
+DAC It!, Discord sign-in, UPnP, WebDAV and Widdit now check who they talk to, limit sizes and attempts, and stay on the address they started with. DAC It! sound over Wi-Fi is not encrypted, and the app says so.
+
+### Motion
+
+Sheets, menus, reordering, library stages, the dock and Dazzle lyrics can be caught and redirected mid-move. A second pass for the decks, lyrics and remaining screens is under way.
+
+### Small screens
+
+On 480×640 the Add and Scan choices stack, the lyrics tools fold into one row, long sheets scroll above the keyboard, and dialog buttons wrap. A song without a cover shows a note once the cover is known to be missing.
+
+Built by: Claude Opus 5.6 (coordination, playback, memory and storage work, F20 navigation, tab bar, widgets, merges, review), GPT-6.3 Astra (lyric timing), Gemini Helium (F20 gaps, lyric timing fixes, Wi-Fi safety, motion, small screens), DeepSeek V4.1 Flash Free (device sync plan).
+
 ## v1.0.17-nightly.1 (151) — release candidate
 
 New sound tools: Pure Mode, Crossfeed, correction files (WAV) and a rebuilt DazzU blind test with equal loudness and repeat checks. Results from the old DazzU should not be trusted.
