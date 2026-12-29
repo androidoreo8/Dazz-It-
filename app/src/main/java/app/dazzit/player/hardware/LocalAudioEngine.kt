@@ -2129,6 +2129,7 @@ class LocalAudioEngine(
             var currentSmoothedGain = if (fadeInMs > 0L) 0.05f else managedGain()
             var lastPosEmitMs = 0L
             var started = false
+            var draining = false
             val fadeInFrames = ((fadeInMs / 1000.0) * sampleRate).toLong().coerceAtLeast(1L)
 
             while (!stopRequested.get()) {
@@ -2138,8 +2139,6 @@ class LocalAudioEngine(
                     }
                     isPausedFlag.awaitResume { stopRequested.get() }
                     continue
-                } else if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                    outTrack.play()
                 }
 
                 val pendingSeek = seekRequestMs.getAndSet(null)
@@ -2149,11 +2148,19 @@ class LocalAudioEngine(
                     val landed = runCatching { decoder.seekMs(pendingSeek.coerceAtLeast(0L).toULong()).toLong() }
                         .getOrDefault(pendingSeek.coerceAtLeast(0L))
                     playedFrames = 0L
+                    draining = false
                     effects.afterSeek()
                     outTrack.play()
                     onPosition(landed, durationMs)
                     lastPosEmitMs = SystemClock.elapsedRealtime()
                     continue
+                }
+                if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING) outTrack.play()
+                if (draining) {
+                    // A late pause or seek interrupts the drain. Handle it without queuing the tail again.
+                    letFinish(outTrack, playedFrames)
+                    if (isPausedFlag.get() || seekRequestMs.get() != null) continue
+                    break
                 }
 
                 val wanted = rustReadFrames(sampleRate, fadingIn = fadeInMs > 0L && playedFrames < fadeInFrames)
@@ -2162,7 +2169,17 @@ class LocalAudioEngine(
                     if (!started) return false
                     throw java.io.IOException("Could not continue decoding this track.", it)
                 }
-                if (stopRequested.get() || chunk.isEmpty()) break
+                if (stopRequested.get()) break
+                if (seekRequestMs.get() != null) continue
+                if (chunk.isEmpty()) {
+                    effects.takeTail(replayGainProcessor)?.let { tail ->
+                        for (i in tail.indices) tail[i] *= currentSmoothedGain
+                        writePcmBlock(tail.size) { at, n -> outTrack.write(tail, at, n, AudioTrack.WRITE_BLOCKING) }
+                        playedFrames += tail.size / channels
+                    }
+                    draining = true
+                    continue
+                }
 
                 val floatSamples = pcmReader.read(
                     ByteBuffer.wrap(chunk).order(ByteOrder.LITTLE_ENDIAN), chunk.size, AndroidFormat.ENCODING_PCM_FLOAT,
@@ -2211,14 +2228,6 @@ class LocalAudioEngine(
                 }
             }
 
-            if (!stopRequested.get()) {
-                effects.takeTail(replayGainProcessor)?.let { tail ->
-                    for (i in tail.indices) tail[i] *= currentSmoothedGain
-                    writePcmBlock(tail.size) { at, n -> outTrack.write(tail, at, n, AudioTrack.WRITE_BLOCKING) }
-                    playedFrames += tail.size / channels
-                }
-                letFinish(outTrack, playedFrames)
-            }
             if (!stopRequested.get()) {
                 onCompleted()
             }
