@@ -61,6 +61,8 @@ internal class DeckMoment(
 }
 
 internal fun DrawScope.deck(face: WidgetFace, moment: DeckMoment, at: Rect, outline: Path) {
+    // A very small widget has no room left for a picture.
+    if (at.width < 1f || at.height < 1f) return
     when (face) {
         WidgetFace.WHEEL -> wheel(moment, at)
         WidgetFace.DAZZLE -> dazzle(moment, at)

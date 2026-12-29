@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 
 /** Draws every face and layout for real, so a face that throws is caught before a home screen shows it. */
 @RunWith(RobolectricTestRunner::class)
@@ -40,7 +41,18 @@ class WidgetRenderTest {
         assertTrue(name, hasInk(drawing.bitmap))
         assertTrue(name, drawing.touches.size in 1..WidgetViews.MAX_TOUCHES)
         assertTrue(name, drawing.touches.all { it.label.isNotBlank() })
+        keepPicture(name + (if (content === empty) " empty" else "") + " ${config.controls} ${config.stats} ${config.progress} ${config.backdrop} ${config.accent} ${config.woodSpecies}") {
+            WidgetRenderer.draw(context, kind, config, size, 2f, content).bitmap
+        }
         return drawing
+    }
+
+    /** With DAZZIT_WIDGET_SHOTS set, every drawing is also saved, so people can look at it. */
+    private fun keepPicture(name: String, picture: () -> Bitmap) {
+        val folder = System.getenv("DAZZIT_WIDGET_SHOTS")?.let(::File) ?: return
+        folder.mkdirs()
+        val file = File(folder, name.replace(Regex("[^A-Za-z0-9]+"), "-") + ".png")
+        if (!file.exists()) file.outputStream().use { picture().compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun hasInk(bitmap: Bitmap): Boolean {
