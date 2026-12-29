@@ -29,8 +29,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
@@ -61,6 +63,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val LABEL_FRACTION = 0.42f
+
+/** Label size of a flow record against its whole width, for drawing one outside this file. */
+internal const val FLOW_DISC_LABEL = LABEL_FRACTION
 private const val LEAN_DEGREES = 16f
 private const val SPIN_DEGREES_PER_SLOT = -48f
 private const val FLOOR_FRACTION = 0.29f
@@ -380,33 +385,39 @@ internal fun FlowDisc(
         }
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
-                val radius = this.size.minDimension / 2f
-                val middle = Offset(this.size.width / 2f, this.size.height / 2f)
-                val shine = Color.White.copy(alpha = if (lightMode) 0.30f else 0.18f)
-                val sheen = Brush.sweepGradient(
-                    0.00f to Color.Transparent,
-                    0.12f to shine,
-                    0.24f to Color.Transparent,
-                    0.62f to shine,
-                    0.76f to Color.Transparent,
-                    1.00f to Color.Transparent,
-                    center = middle,
-                )
-                // The sheen lies on the vinyl only, never over the printed label.
-                val band = radius * (1f - LABEL_FRACTION)
-                val sheenStroke = Stroke(width = band)
-                val rimStroke = Stroke(width = 1.dp.toPx())
-                val glowStroke = Stroke(width = 2.dp.toPx())
-                val rim = if (lightMode) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.20f)
-                onDrawBehind {
-                    drawCircle(sheen, radius = radius - band / 2f, center = middle, style = sheenStroke)
-                    drawCircle(rim, radius = radius - rimStroke.width / 2f, center = middle, style = rimStroke)
-                    drawCircle(Color.Black.copy(alpha = 0.55f), radius = radius * LABEL_FRACTION, center = middle, style = rimStroke)
-                    drawCircle(Color.White.copy(alpha = 0.85f), radius = radius * 0.034f, center = middle)
-                    drawCircle(Color(0xFF15171C), radius = radius * 0.022f, center = middle)
-                    if (glow) drawCircle(accent, radius = radius - glowStroke.width / 2f, center = middle, style = glowStroke)
-                }
+                val sheen = FlowDiscSheen(this.size, density, lightMode)
+                onDrawBehind { sheen.draw(this, if (glow) accent else null) }
             },
         )
+    }
+}
+
+/** The still light on a spinning record: sheen on the vinyl only, rim, label edge and spindle. */
+internal class FlowDiscSheen(size: Size, density: Float, lightMode: Boolean) {
+    private val radius = size.minDimension / 2f
+    private val middle = Offset(size.width / 2f, size.height / 2f)
+    private val shine = Color.White.copy(alpha = if (lightMode) 0.30f else 0.18f)
+    private val sheen = Brush.sweepGradient(
+        0.00f to Color.Transparent,
+        0.12f to shine,
+        0.24f to Color.Transparent,
+        0.62f to shine,
+        0.76f to Color.Transparent,
+        1.00f to Color.Transparent,
+        center = middle,
+    )
+    private val band = radius * (1f - LABEL_FRACTION)
+    private val sheenStroke = Stroke(width = band)
+    private val rimStroke = Stroke(width = density)
+    private val glowStroke = Stroke(width = 2f * density)
+    private val rim = if (lightMode) Color.Black.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.20f)
+
+    fun draw(scope: DrawScope, glow: Color?) = with(scope) {
+        drawCircle(sheen, radius = radius - band / 2f, center = middle, style = sheenStroke)
+        drawCircle(rim, radius = radius - rimStroke.width / 2f, center = middle, style = rimStroke)
+        drawCircle(Color.Black.copy(alpha = 0.55f), radius = radius * LABEL_FRACTION, center = middle, style = rimStroke)
+        drawCircle(Color.White.copy(alpha = 0.85f), radius = radius * 0.034f, center = middle)
+        drawCircle(Color(0xFF15171C), radius = radius * 0.022f, center = middle)
+        if (glow != null) drawCircle(glow, radius = radius - glowStroke.width / 2f, center = middle, style = glowStroke)
     }
 }

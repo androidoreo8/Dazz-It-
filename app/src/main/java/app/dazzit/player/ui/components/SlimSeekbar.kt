@@ -59,24 +59,7 @@ internal fun SlimSeekbar(
         Canvas(Modifier.fillMaxSize()) {
             val shown = progress.coerceIn(0f, 1f)
             val buffered = bufferedFraction.coerceIn(shown, 1f)
-            when (style) {
-                SeekbarStyle.DAZZLE -> {
-                    val inset = 6.dp.toPx() * (1f - grip)
-                    bar(inset, (7f + 6f * grip).dp.toPx(), shown, buffered, ink.copy(alpha = 0.22f + 0.06f * grip), ink.copy(alpha = 0.78f + 0.22f * grip), ink)
-                }
-                SeekbarStyle.GROOVE -> {
-                    val inset = 6.dp.toPx()
-                    val fill = androidx.compose.ui.graphics.lerp(ink, accent, grip.coerceIn(0f, 1f))
-                    bar(inset, 4.dp.toPx(), shown, buffered, ink.copy(alpha = 0.26f), fill, ink)
-                    handle(inset, shown, (6f + 2f * grip).dp.toPx(), ink)
-                }
-                SeekbarStyle.PULSE -> {
-                    val inset = 6.dp.toPx()
-                    bar(inset, (2.5f + 1.5f * grip).dp.toPx(), shown, buffered, ink.copy(alpha = 0.22f), accent, ink)
-                    handle(inset, shown, (6f + 4f * grip).dp.toPx(), accent)
-                }
-                else -> Unit
-            }
+            drawSlimSeekbar(style, shown, buffered, ink, accent, grip)
         }
     }
 }
@@ -119,6 +102,35 @@ internal fun SwellLevelBar(
     ) {
         val inset = 6.dp.toPx() * (1f - grip)
         bar(inset, (7f + 6f * grip).dp.toPx(), current, current, ink.copy(alpha = 0.22f + 0.06f * grip), ink.copy(alpha = 0.78f + 0.22f * grip), ink)
+    }
+}
+
+/** The three quiet bars. [grip] is how firmly the bar is held; widgets always draw it at rest. */
+internal fun DrawScope.drawSlimSeekbar(
+    style: SeekbarStyle,
+    shown: Float,
+    buffered: Float,
+    ink: Color,
+    accent: Color,
+    grip: Float,
+) {
+    when (style) {
+        SeekbarStyle.DAZZLE -> {
+            val inset = 6.dp.toPx() * (1f - grip)
+            bar(inset, (7f + 6f * grip).dp.toPx(), shown, buffered, ink.copy(alpha = 0.22f + 0.06f * grip), ink.copy(alpha = 0.78f + 0.22f * grip), ink)
+        }
+        SeekbarStyle.GROOVE -> {
+            val inset = 6.dp.toPx()
+            val fill = androidx.compose.ui.graphics.lerp(ink, accent, grip.coerceIn(0f, 1f))
+            bar(inset, 4.dp.toPx(), shown, buffered, ink.copy(alpha = 0.26f), fill, ink)
+            handle(inset, shown, (6f + 2f * grip).dp.toPx(), ink)
+        }
+        SeekbarStyle.PULSE -> {
+            val inset = 6.dp.toPx()
+            bar(inset, (2.5f + 1.5f * grip).dp.toPx(), shown, buffered, ink.copy(alpha = 0.22f), accent, ink)
+            handle(inset, shown, (6f + 4f * grip).dp.toPx(), accent)
+        }
+        else -> Unit
     }
 }
 

@@ -14,4 +14,16 @@
     <string name="action_export_eq">Export APO</string>
     <string name="notification_channel_playback">Playback</string>
     <string name="notification_channel_playback_desc">Lock screen and background audio playback controls</string>
+    <string name="widget_player_name">Now Playing</string>
+    <string name="widget_player_description">The song on any deck, with your buttons.</string>
+    <string name="widget_library_name">Library</string>
+    <string name="widget_library_description">Covers that play or open with one tap.</string>
+    <string name="widget_controls_name">Controls</string>
+    <string name="widget_controls_description">Any buttons in any order, or the volume.</string>
+    <string name="widget_stats_name">Dazz Wazz It</string>
+    <string name="widget_stats_description">Your listening today and this week.</string>
+    <string name="widget_home_name">Home</string>
+    <string name="widget_home_description">The song and quick jumps into the app.</string>
+    <string name="widget_trip_name">Rive</string>
+    <string name="widget_trip_description">The song, the time left and Rive playlists.</string>
 </resources>

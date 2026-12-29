@@ -1825,6 +1825,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (!active) {
             pauseRecapPreview(explicit = false)
             persistPlaybackCheckpoint(force = true)
+            app.dazzit.player.widget.WidgetUpdater.appHidden(getApplication())
         }
         if (active) maybePromptForUsb()
     }
@@ -3417,6 +3418,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             )
         }
         viewModelScope.launch { settingsRepo.toggleTrackLiked(target.id) }
+        syncMediaSession(force = true)
     }
 
     fun deletePlaylist(playlistId: String) {
@@ -4546,6 +4548,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         localEngine.setVolume(clamped)
         _uiState.update { it.copy(volume = clamped) }
+        app.dazzit.player.widget.WidgetUpdater.volumeChanged(getApplication(), clamped.takeIf { direct })
         val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
         if (autoRules.pauseOnVolumeZero && clamped <= 0.001f && state.isPlaying) {
             togglePlayPause()
@@ -4570,6 +4573,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 )
             }
         }
+        syncMediaSession(force = true)
     }
 
     fun toggleLyrics() {
@@ -5018,6 +5022,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 positionMs = st.positionMs,
                 durationMs = st.durationMs,
                 outputStatus = st.outputStatus,
+                liked = maskedTrack != null && maskedTrack.id in st.settings.likedTrackIds,
+                playbackMode = st.playbackMode.name,
+                upNext = if (maskedTrack == null) null else st.upNextQueue.firstOrNull(),
             ),
         )
     }

@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.widget.widgetGallery
 import dev.chrisbanes.haze.rememberHazeState
 
 /**
@@ -105,7 +106,7 @@ fun HigGalleryScreen(
                         verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
                     ) {
                         HigSegmentedControl(
-                            options = listOf("All", "Controls", "Surfaces"),
+                            options = listOf("All", "Controls", "Surfaces", "Widgets"),
                             selectedIndex = selectedTab,
                             onSelect = { selectedTab = it },
                         )
@@ -294,6 +295,8 @@ fun HigGalleryScreen(
                         }
                     }
                 }
+
+                if (selectedTab == 3) widgetGallery()
 
                 if (selectedTab == 0) {
                     item(key = "typography") {

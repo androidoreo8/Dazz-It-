@@ -1619,7 +1619,7 @@ fun VinylNowPlayingScreen(
     }
 }
 
-private fun DrawScope.drawTonearmGeometry(
+internal fun DrawScope.drawTonearmGeometry(
     pivot: Offset,
     scale: Float,
     primaryAccent: Color,

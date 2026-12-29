@@ -120,6 +120,18 @@
             android:launchMode="singleTop"
             android:showOnLockScreen="true" />
 
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:label="@string/app_name"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <service
             android:name=".hardware.PlaybackService"
             android:exported="false"
@@ -139,7 +151,7 @@
         <receiver
             android:name=".widget.DazzWazzItWidgetProvider"
             android:exported="false"
-            android:label="Dazz Wazzit!">
+            android:label="@string/widget_stats_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -150,7 +162,7 @@
         <receiver
             android:name=".widget.DazzitHomeWidgetProvider"
             android:exported="false"
-            android:label="Dazz It! Home">
+            android:label="@string/widget_home_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -161,7 +173,7 @@
         <receiver
             android:name=".widget.DazzitPlayerWidgetProvider"
             android:exported="false"
-            android:label="Dazz It! Player">
+            android:label="@string/widget_player_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -172,7 +184,7 @@
         <receiver
             android:name=".widget.DazzitLibraryWidgetProvider"
             android:exported="false"
-            android:label="Dazz It! Library">
+            android:label="@string/widget_library_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -183,12 +195,9 @@
         <receiver
             android:name=".widget.DazzitVolumeWidgetProvider"
             android:exported="false"
-            android:label="Dazz It! Volume">
+            android:label="@string/widget_controls_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="app.dazzit.player.widget.VOL_UP" />
-                <action android:name="app.dazzit.player.widget.VOL_DOWN" />
-                <action android:name="app.dazzit.player.widget.VOL_MUTE" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -197,7 +206,7 @@
         <receiver
             android:name=".widget.DazzitTripWidgetProvider"
             android:exported="false"
-            android:label="Dazz It! Rive Playlist">
+            android:label="@string/widget_trip_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

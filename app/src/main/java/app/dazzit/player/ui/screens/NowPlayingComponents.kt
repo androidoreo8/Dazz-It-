@@ -2857,121 +2857,131 @@ private fun StyledAudiophileSeekbar(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val midY = size.height * 0.5f
-            val w = size.width
-            val padX = 6.dp.toPx()
-            val span = (w - padX * 2).coerceAtLeast(1f)
-            val fillX = padX + span * clamped
+            drawStyledSeekbar(style, clamped, accent, trackMuted)
+        }
+    }
+}
 
-            when (style) {
-                SeekbarStyle.GLOW_BEAM -> {
-                    drawLine(
-                        color = trackMuted,
-                        start = Offset(padX, midY),
-                        end = Offset(w - padX, midY),
-                        strokeWidth = 3.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    if (clamped > 0.005f) {
-                        drawLine(
-                            color = accent.copy(alpha = 0.28f),
-                            start = Offset(padX, midY),
-                            end = Offset(fillX, midY),
-                            strokeWidth = 9.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                        drawLine(
-                            color = accent,
-                            start = Offset(padX, midY),
-                            end = Offset(fillX, midY),
-                            strokeWidth = 3.2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    drawCircle(
-                        color = androidx.compose.ui.graphics.Color.White,
-                        radius = 4.5.dp.toPx(),
-                        center = Offset(fillX, midY),
-                    )
-                }
+/** Shared with the home screen widgets, which draw the same bars at rest. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStyledSeekbar(
+    style: SeekbarStyle,
+    clamped: Float,
+    accent: androidx.compose.ui.graphics.Color,
+    trackMuted: androidx.compose.ui.graphics.Color,
+) {
+    val midY = size.height * 0.5f
+    val w = size.width
+    val padX = 6.dp.toPx()
+    val span = (w - padX * 2).coerceAtLeast(1f)
+    val fillX = padX + span * clamped
 
-                SeekbarStyle.TAPE_SPOOL -> {
-                    val ticks = 42
-                    for (i in 0 until ticks) {
-                        val frac = i / (ticks - 1).toFloat()
-                        val x = padX + span * frac
-                        val tall = (i % 5 == 0)
-                        val halfH = if (tall) 7.5.dp.toPx() else 3.8.dp.toPx()
-                        drawLine(
-                            color = if (frac <= clamped) accent else trackMuted,
-                            start = Offset(x, midY - halfH),
-                            end = Offset(x, midY + halfH),
-                            strokeWidth = if (tall) 1.8.dp.toPx() else 1.2.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                    drawLine(
-                        color = androidx.compose.ui.graphics.Color.White,
-                        start = Offset(fillX, midY - 11.dp.toPx()),
-                        end = Offset(fillX, midY + 11.dp.toPx()),
-                        strokeWidth = 2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                }
+    when (style) {
+        SeekbarStyle.GLOW_BEAM -> {
+            drawLine(
+                color = trackMuted,
+                start = Offset(padX, midY),
+                end = Offset(w - padX, midY),
+                strokeWidth = 3.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+            if (clamped > 0.005f) {
+                drawLine(
+                    color = accent.copy(alpha = 0.28f),
+                    start = Offset(padX, midY),
+                    end = Offset(fillX, midY),
+                    strokeWidth = 9.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = accent,
+                    start = Offset(padX, midY),
+                    end = Offset(fillX, midY),
+                    strokeWidth = 3.2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+            drawCircle(
+                color = androidx.compose.ui.graphics.Color.White,
+                radius = 4.5.dp.toPx(),
+                center = Offset(fillX, midY),
+            )
+        }
 
-                SeekbarStyle.DOT_MATRIX -> {
-                    val dots = 32
-                    for (i in 0 until dots) {
-                        val frac = i / (dots - 1).toFloat()
-                        val x = padX + span * frac
-                        val active = frac <= clamped
-                        drawCircle(
-                            color = if (active) accent else trackMuted,
-                            radius = if (active) 3.1.dp.toPx() else 2.2.dp.toPx(),
-                            center = Offset(x, midY),
-                        )
-                    }
-                }
+        SeekbarStyle.TAPE_SPOOL -> {
+            val ticks = 42
+            for (i in 0 until ticks) {
+                val frac = i / (ticks - 1).toFloat()
+                val x = padX + span * frac
+                val tall = (i % 5 == 0)
+                val halfH = if (tall) 7.5.dp.toPx() else 3.8.dp.toPx()
+                drawLine(
+                    color = if (frac <= clamped) accent else trackMuted,
+                    start = Offset(x, midY - halfH),
+                    end = Offset(x, midY + halfH),
+                    strokeWidth = if (tall) 1.8.dp.toPx() else 1.2.dp.toPx(),
+                    cap = StrokeCap.Round,
+                )
+            }
+            drawLine(
+                color = androidx.compose.ui.graphics.Color.White,
+                start = Offset(fillX, midY - 11.dp.toPx()),
+                end = Offset(fillX, midY + 11.dp.toPx()),
+                strokeWidth = 2.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
 
-                SeekbarStyle.ARC_RIBBON -> {
-                    val sag = 8.dp.toPx()
-                    val trackPath = androidx.compose.ui.graphics.Path().apply {
-                        moveTo(padX, midY - sag * 0.4f)
-                        quadraticTo(w * 0.5f, midY + sag, w - padX, midY - sag * 0.4f)
-                    }
-                    drawPath(
-                        path = trackPath,
-                        color = trackMuted,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(
-                            width = 3.dp.toPx(),
-                            cap = StrokeCap.Round,
-                        ),
-                    )
-                    val steps = 40
-                    val activeSteps = (steps * clamped).toInt().coerceAtLeast(1)
-                    if (clamped > 0.005f) {
-                        val progPath = androidx.compose.ui.graphics.Path().apply {
-                            for (i in 0..activeSteps) {
-                                val t = (i / steps.toFloat()).coerceIn(0f, clamped)
-                                val inv = 1f - t
-                                val x = inv * inv * padX + 2 * inv * t * (w * 0.5f) + t * t * (w - padX)
-                                val y = inv * inv * (midY - sag * 0.4f) + 2 * inv * t * (midY + sag) + t * t * (midY - sag * 0.4f)
-                                if (i == 0) moveTo(x, y) else lineTo(x, y)
-                            }
-                        }
-                        drawPath(
-                            path = progPath,
-                            color = accent,
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                                width = 3.4.dp.toPx(),
-                                cap = StrokeCap.Round,
-                            ),
-                        )
-                    }
-                }
-
-                else -> Unit
+        SeekbarStyle.DOT_MATRIX -> {
+            val dots = 32
+            for (i in 0 until dots) {
+                val frac = i / (dots - 1).toFloat()
+                val x = padX + span * frac
+                val active = frac <= clamped
+                drawCircle(
+                    color = if (active) accent else trackMuted,
+                    radius = if (active) 3.1.dp.toPx() else 2.2.dp.toPx(),
+                    center = Offset(x, midY),
+                )
             }
         }
+
+        SeekbarStyle.ARC_RIBBON -> {
+            val sag = 8.dp.toPx()
+            val trackPath = androidx.compose.ui.graphics.Path().apply {
+                moveTo(padX, midY - sag * 0.4f)
+                quadraticTo(w * 0.5f, midY + sag, w - padX, midY - sag * 0.4f)
+            }
+            drawPath(
+                path = trackPath,
+                color = trackMuted,
+                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = 3.dp.toPx(),
+                    cap = StrokeCap.Round,
+                ),
+            )
+            val steps = 40
+            val activeSteps = (steps * clamped).toInt().coerceAtLeast(1)
+            if (clamped > 0.005f) {
+                val progPath = androidx.compose.ui.graphics.Path().apply {
+                    for (i in 0..activeSteps) {
+                        val t = (i / steps.toFloat()).coerceIn(0f, clamped)
+                        val inv = 1f - t
+                        val x = inv * inv * padX + 2 * inv * t * (w * 0.5f) + t * t * (w - padX)
+                        val y = inv * inv * (midY - sag * 0.4f) + 2 * inv * t * (midY + sag) + t * t * (midY - sag * 0.4f)
+                        if (i == 0) moveTo(x, y) else lineTo(x, y)
+                    }
+                }
+                drawPath(
+                    path = progPath,
+                    color = accent,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(
+                        width = 3.4.dp.toPx(),
+                        cap = StrokeCap.Round,
+                    ),
+                )
+            }
+        }
+
+        else -> Unit
     }
 }

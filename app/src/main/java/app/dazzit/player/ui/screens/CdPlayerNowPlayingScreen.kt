@@ -1446,79 +1446,13 @@ internal fun CompactDiscSurfaceContent(
                 .fillMaxSize()
                 .then(if (fullDiscArtwork) overlayZMod else Modifier),
         ) {
-            val c = Offset(size.width * 0.5f, size.height * 0.5f)
-            val r = size.minDimension * 0.5f
-            val sheen = rainbowSheenIntensity.coerceIn(0f, 1.6f)
-
-            if (!fullDiscArtwork) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0.000f to Color.Transparent,
-                        0.170f to Color.Transparent,
-                        0.175f to Color(0xFFD2E1E8).copy(alpha = 0.18f),
-                        0.230f to Color(0xFFA0B2BC).copy(alpha = 0.28f),
-                        0.240f to Color(0xFFEBF4F8).copy(alpha = 0.92f),
-                        0.550f to Color(0xFFCDDAE1).copy(alpha = 0.95f),
-                        0.960f to Color(0xFFB6C6CE).copy(alpha = 0.92f),
-                        0.990f to Color(0xFFF0F8FC).copy(alpha = 0.85f),
-                        1.000f to Color.Transparent,
-                        center = c,
-                        radius = r,
-                    ),
-                    radius = r,
-                    center = c,
-                )
-            }
-
-            // Conic rainbow diffraction sheen (.cd-rainbow)
-            if (sheen > 0.02f) {
-                val baseGain = (if (fullDiscArtwork) 0.55f else 1.0f) * sheen
-                rotate(20f, pivot = c) {
-                    drawCircle(
-                        brush = Brush.sweepGradient(
-                            0.00f to colorScheme.primary.copy(alpha = (0.34f * baseGain).coerceIn(0f, 0.55f)),
-                            0.106f to colorScheme.secondary.copy(alpha = (0.28f * baseGain).coerceIn(0f, 0.50f)),
-                            0.211f to colorScheme.tertiary.copy(alpha = (0.24f * baseGain).coerceIn(0f, 0.45f)),
-                            0.306f to Color.White.copy(alpha = (0.42f * baseGain).coerceIn(0f, 0.58f)),
-                            0.431f to colorScheme.primary.copy(alpha = (0.16f * baseGain).coerceIn(0f, 0.35f)),
-                            0.569f to colorScheme.secondary.copy(alpha = (0.32f * baseGain).coerceIn(0f, 0.50f)),
-                            0.689f to colorScheme.tertiary.copy(alpha = (0.24f * baseGain).coerceIn(0f, 0.45f)),
-                            0.819f to Color.White.copy(alpha = (0.45f * baseGain).coerceIn(0f, 0.60f)),
-                            1.00f to colorScheme.primary.copy(alpha = (0.34f * baseGain).coerceIn(0f, 0.55f)),
-                            center = c,
-                        ),
-                        radius = r,
-                        center = c,
-                    )
-                }
-            }
-
-            if (discLight != null) pressedSurface(Pressing.OPTICAL, c, r * 0.53f, r * 0.987f, if (fullDiscArtwork) 0.28f else 1f, sheen, discLight)
-            // Concentric optical microgroove rings (.cd-microgrooves)
-            var tr = r * 0.28f
-            val step = (3.dp.toPx()).coerceAtLeast(2.2f)
-            var idx = 0
-            while (tr < r - 2.dp.toPx()) {
-                drawCircle(
-                    color = if (idx % 2 == 0) {
-                        Color.White.copy(alpha = if (fullDiscArtwork) 0.06f else 0.08f)
-                    } else {
-                        Color(0xFF0F1415).copy(alpha = 0.07f)
-                    },
-                    radius = tr,
-                    center = c,
-                    style = Stroke(width = 0.8.dp.toPx()),
-                )
-                tr += step
-                idx++
-            }
-
-            // Crisp polycarbonate rim highlight
-            drawCircle(
-                color = Color.White.copy(alpha = 0.35f),
-                radius = r - 0.5.dp.toPx(),
-                center = c,
-                style = Stroke(width = 1.dp.toPx()),
+            drawCompactDiscOptics(
+                primary = colorScheme.primary,
+                secondary = colorScheme.secondary,
+                tertiary = colorScheme.tertiary,
+                light = discLight,
+                fullDiscArtwork = fullDiscArtwork,
+                rainbowSheenIntensity = rainbowSheenIntensity,
             )
         }
 
@@ -1592,6 +1526,91 @@ internal fun CompactDiscSurfaceContent(
             }
         }
     }
+}
+
+/** Polycarbonate, rainbow and microgrooves of a disc. Shared with the home screen widgets. */
+internal fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCompactDiscOptics(
+    primary: Color,
+    secondary: Color,
+    tertiary: Color,
+    light: app.dazzit.player.ui.components.DeckLight?,
+    fullDiscArtwork: Boolean,
+    rainbowSheenIntensity: Float,
+) {
+    val c = Offset(size.width * 0.5f, size.height * 0.5f)
+    val r = size.minDimension * 0.5f
+    val sheen = rainbowSheenIntensity.coerceIn(0f, 1.6f)
+
+    if (!fullDiscArtwork) {
+        drawCircle(
+            brush = Brush.radialGradient(
+                0.000f to Color.Transparent,
+                0.170f to Color.Transparent,
+                0.175f to Color(0xFFD2E1E8).copy(alpha = 0.18f),
+                0.230f to Color(0xFFA0B2BC).copy(alpha = 0.28f),
+                0.240f to Color(0xFFEBF4F8).copy(alpha = 0.92f),
+                0.550f to Color(0xFFCDDAE1).copy(alpha = 0.95f),
+                0.960f to Color(0xFFB6C6CE).copy(alpha = 0.92f),
+                0.990f to Color(0xFFF0F8FC).copy(alpha = 0.85f),
+                1.000f to Color.Transparent,
+                center = c,
+                radius = r,
+            ),
+            radius = r,
+            center = c,
+        )
+    }
+
+    // Conic rainbow diffraction sheen (.cd-rainbow)
+    if (sheen > 0.02f) {
+        val baseGain = (if (fullDiscArtwork) 0.55f else 1.0f) * sheen
+        rotate(20f, pivot = c) {
+            drawCircle(
+                brush = Brush.sweepGradient(
+                    0.00f to primary.copy(alpha = (0.34f * baseGain).coerceIn(0f, 0.55f)),
+                    0.106f to secondary.copy(alpha = (0.28f * baseGain).coerceIn(0f, 0.50f)),
+                    0.211f to tertiary.copy(alpha = (0.24f * baseGain).coerceIn(0f, 0.45f)),
+                    0.306f to Color.White.copy(alpha = (0.42f * baseGain).coerceIn(0f, 0.58f)),
+                    0.431f to primary.copy(alpha = (0.16f * baseGain).coerceIn(0f, 0.35f)),
+                    0.569f to secondary.copy(alpha = (0.32f * baseGain).coerceIn(0f, 0.50f)),
+                    0.689f to tertiary.copy(alpha = (0.24f * baseGain).coerceIn(0f, 0.45f)),
+                    0.819f to Color.White.copy(alpha = (0.45f * baseGain).coerceIn(0f, 0.60f)),
+                    1.00f to primary.copy(alpha = (0.34f * baseGain).coerceIn(0f, 0.55f)),
+                    center = c,
+                ),
+                radius = r,
+                center = c,
+            )
+        }
+    }
+
+    if (light != null) pressedSurface(Pressing.OPTICAL, c, r * 0.53f, r * 0.987f, if (fullDiscArtwork) 0.28f else 1f, sheen, light)
+    // Concentric optical microgroove rings (.cd-microgrooves)
+    var tr = r * 0.28f
+    val step = (3.dp.toPx()).coerceAtLeast(2.2f)
+    var idx = 0
+    while (tr < r - 2.dp.toPx()) {
+        drawCircle(
+            color = if (idx % 2 == 0) {
+                Color.White.copy(alpha = if (fullDiscArtwork) 0.06f else 0.08f)
+            } else {
+                Color(0xFF0F1415).copy(alpha = 0.07f)
+            },
+            radius = tr,
+            center = c,
+            style = Stroke(width = 0.8.dp.toPx()),
+        )
+        tr += step
+        idx++
+    }
+
+    // Crisp polycarbonate rim highlight
+    drawCircle(
+        color = Color.White.copy(alpha = 0.35f),
+        radius = r - 0.5.dp.toPx(),
+        center = c,
+        style = Stroke(width = 1.dp.toPx()),
+    )
 }
 
 /**

@@ -672,12 +672,30 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(widgetDestination.value) {
                 val destination = widgetDestination.value ?: return@LaunchedEffect
                 navController.currentBackStackEntryFlow.first()
-                if (destination == "recap") {
-                    isPlayerExpanded = false
-                    navController.navigate(DazzWazzItRoute) { launchSingleTop = true }
-                } else {
-                    LibraryCategory.entries.firstOrNull { "library:${it.name}" == destination }
-                        ?.let { handleViewLocalMetadata(it, "") }
+                when {
+                    destination == "recap" -> {
+                        isPlayerExpanded = false
+                        navController.navigate(DazzWazzItRoute) { launchSingleTop = true }
+                    }
+                    destination == "search" -> {
+                        isPlayerExpanded = false
+                        navController.navigate(ExploreSearchRoute()) { launchSingleTop = true }
+                    }
+                    destination.startsWith("find:") ->
+                        handleViewLocalMetadata(LibraryCategory.SONGS, destination.removePrefix("find:"))
+                    destination.startsWith("library:") -> {
+                        val parts = destination.split(":", limit = 3)
+                        val category = LibraryCategory.entries.firstOrNull { it.name == parts[1] }
+                        val item = parts.getOrNull(2)
+                        if (category != null && item == null) {
+                            handleViewLocalMetadata(category, "")
+                        } else if (category != null) {
+                            app.dazzit.player.ui.screens.LibraryOpenRequest.place.value =
+                                app.dazzit.player.ui.screens.LibraryPlace(category, item)
+                            isPlayerExpanded = false
+                            navigateTopLevel(PrimaryNavTab.LIBRARY)
+                        }
+                    }
                 }
                 widgetDestination.value = null
             }
