@@ -1,0 +1,271 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Every widget: one drawn picture with see-through places to tap on top. WidgetViews moves the
+     places by their padding, because that works on every Android version the app supports. The
+     background id and clipToOutline keep the launcher from cutting its own corners into the picture. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToOutline="true"
+    tools:targetApi="31">
+
+    <ImageView
+        android:id="@+id/widget_face"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitXY" />
+
+    <FrameLayout
+        android:id="@+id/widget_slot_1"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_1"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_2"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_2"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_3"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_3"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_4"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_4"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_5"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_5"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_6"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_6"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_7"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_7"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_8"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_8"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_9"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_9"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_10"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_10"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_11"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_11"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_12"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_12"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_13"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_13"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_14"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_14"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_15"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_15"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_16"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_16"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_17"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_17"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+
+    <FrameLayout
+        android:id="@+id/widget_slot_18"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/widget_hit_18"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="@drawable/widget_hit"
+            android:contentDescription="@string/app_name" />
+    </FrameLayout>
+</FrameLayout>

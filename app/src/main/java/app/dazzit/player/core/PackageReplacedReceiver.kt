@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.edit
 import app.dazzit.player.MainActivity
 import app.dazzit.player.R
+import app.dazzit.player.widget.WidgetStore
 
 /**
  * Re-opens Dazz It! automatically after an in-app self-update completes
@@ -20,6 +21,7 @@ import app.dazzit.player.R
 class PackageReplacedReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        runCatching { WidgetStore.migrate(context) }
 
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val pending = prefs.getBoolean(KEY_PENDING_REOPEN, false)

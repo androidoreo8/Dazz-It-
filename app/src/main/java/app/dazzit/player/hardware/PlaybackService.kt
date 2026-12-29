@@ -56,6 +56,10 @@ data class MediaSessionSnapshot(
     val outputStatus: OutputStatus,
     val buffering: Boolean = false,
     val route: String? = null,
+    /** Only the home-screen widgets show these; the media session has its own way to like and shuffle. */
+    val liked: Boolean = false,
+    val playbackMode: String = "",
+    val upNext: LibraryTrack? = null,
 ) {
     val needsForeground: Boolean get() = route != null || (track != null && (isPlaying || (buffering && !isPaused)))
 }
