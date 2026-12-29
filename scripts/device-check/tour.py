@@ -151,9 +151,9 @@ def play_something():
     tap("Library", need=False)
     time.sleep(4)
     shot("library")
+    # The default view shows one cover at a time, so the wanted song may not be on screen.
     if not tap("Third Rail", need=False, wait=8):
-        tap("Songs", need=False)
-        tap("Third Rail")
+        tap("Resume playback")
     time.sleep(5)
     first = state()
     time.sleep(4)
