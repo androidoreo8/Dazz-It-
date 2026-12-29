@@ -15,6 +15,8 @@ import app.dazzit.player.ui.screens.DazuOsuVisualizerScreen
 import app.dazzit.player.ui.screens.VinylNowPlayingScreen
 import app.dazzit.player.ui.screens.XmbNowPlayingScreen
 
+private val NeverCovered: () -> Boolean = { false }
+
 /**
  * Single source of truth for dispatching the active [PlayerUiStyle] deck.
  * Replaces the two duplicated ~400-line `when (uiState.settings.playerUiStyle)` blocks
@@ -52,6 +54,7 @@ fun NowPlayingDeckHost(
         app.dazzit.player.ui.screens.LocalToggleStopAfterTrack provides vm::toggleStopAfterTrack,
         app.dazzit.player.ui.screens.LocalSortQueueByHarmony provides vm::sortUpNextByAutomixHarmony,
         app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs provides uiState.activeTrackLyricsOffsetMs,
+        LocalPlayerCovers provides NeverCovered, // the player is the one in front
         LocalArtworkVideo provides PlayingArtworkVideo(uiState.artworkVideoUrl, uiState.isPlaying && !uiState.showLyrics),
     ) {
     FreeformDeckEditHost(

@@ -3,12 +3,6 @@ package app.dazzit.player.ui.components
 import android.net.Uri
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,22 +13,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.LiveAudioTelemetryBus
-import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.data.PlayerBackdropStyle
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.rememberArtworkPalette
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
@@ -57,8 +49,8 @@ fun AmbientAlbumMeshBackdrop(
     energyHint: Float? = null,
 ) {
     val motion = LocalDazzitMotion.current
-    val context = LocalContext.current
-    val weakChip = remember(context) { LowEndChipsetProfile.detect(context).disableHeavyBlur }
+    val weakChip = rememberWeakChip()
+    val covered = LocalPlayerCovers.current
     val deepPerf = LocalDeepPerformanceMode.current
     val surfaceColor = MaterialTheme.colorScheme.surface
     val palette = rememberArtworkPalette(
@@ -99,42 +91,30 @@ fun AmbientAlbumMeshBackdrop(
     }
 
     var liveEnergy by remember { mutableFloatStateOf(energyHint?.coerceIn(0f, 1f) ?: 0f) }
-    LaunchedEffect(animate, isPlaying, isCider, energyHint) {
-        if (!animate || !isPlaying || !isCider) {
+    var driftPhase by remember { mutableFloatStateOf(0f) }
+    val turnMs = when {
+        isCider && isPlaying -> (11000f / tempoScale).toInt().coerceIn(7200, 19000)
+        isCider -> 24000
+        isPlaying -> 26000
+        else -> 40000
+    }
+    // One clock for drift and energy. Paused or on a weak chip this blurred wash needs only half the frames.
+    LaunchedEffect(animate, isPlaying, isCider, energyHint, turnMs, weakChip) {
+        val followsMusic = animate && isPlaying && isCider
+        if (!followsMusic) {
             liveEnergy = (energyHint ?: 0f).coerceIn(0f, 1f) * if (isPlaying) 0.45f else 0.1f
-            return@LaunchedEffect
         }
-        var smoothed = liveEnergy
-        while (true) {
-            withFrameNanos {
+        if (!animate) return@LaunchedEffect
+        val fullTurn = (2.0 * PI).toFloat()
+        runAmbientFrames(relaxed = { weakChip || !isPlaying }, hidden = covered) { seconds ->
+            driftPhase = (driftPhase + fullTurn * seconds * 1000f / turnMs) % fullTurn
+            if (followsMusic) {
                 val rms = LiveAudioTelemetryBus.currentRmsLevel().coerceIn(0f, 1f)
                 val target = maxOf(rms * 1.45f, (energyHint ?: 0f) * 0.55f).coerceIn(0f, 1f)
-                val alpha = if (target > smoothed) 0.16f else 0.05f
-                smoothed += (target - smoothed) * alpha
-                liveEnergy = smoothed
+                val perFrame = if (target > liveEnergy) 0.16f else 0.05f
+                liveEnergy += (target - liveEnergy) * (1f - (1f - perFrame).pow(seconds * 60f))
             }
         }
-    }
-
-    val phaseState = if (animate) {
-        val driftTransition = rememberInfiniteTransition(label = "ambientMeshDrift")
-        val durationMs = when {
-            isCider && isPlaying -> (11000f / tempoScale).toInt().coerceIn(7200, 19000)
-            isCider -> 24000
-            isPlaying -> 26000
-            else -> 40000
-        }
-        driftTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = (2.0 * PI).toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = durationMs, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "ambientMeshPhase",
-        )
-    } else {
-        null
     }
 
     val blurMod = if (!deepPerf && !weakChip && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -154,7 +134,7 @@ fun AmbientAlbumMeshBackdrop(
     ) {
         val w = size.width
         val h = size.height
-        val phase = phaseState?.value ?: 0.72f
+        val phase = if (animate) driftPhase else 0.72f
         if (w <= 0f || h <= 0f) return@Canvas
         val maxDim = size.maxDimension
 

@@ -395,13 +395,14 @@ class MainActivity : ComponentActivity() {
             player.handleDiscordOAuthRedirect(data)
         }
         if (savedInstanceState == null) app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
+        val firstState = player.uiState.value
         setContent {
             val vm = player
-            val originalState by vm.uiState.collectAsStateWithLifecycle()
+            // The position moves many times a second. Only the open player and the mini player follow it.
+            val originalState by vm.screenState.collectAsStateWithLifecycle(firstState)
+            val songPosition = vm.songPosition.collectAsStateWithLifecycle(firstState.positionMs)
             val performance = app.dazzit.player.ui.screens.PlayerControls.performance(this@MainActivity)
-            val uiState = if (!performance.value) originalState else originalState.copy(
-                settings = originalState.settings.copy(animationsEnabled = false,
-                    showArtworkWaveOverlay = false, lyricsCanvasBackdrop = false))
+            val uiState = remember(originalState, performance.value) { originalState.withPerformance(performance.value) }
             val navController = rememberNavController()
             val coroutineScope = rememberCoroutineScope()
             var isPlayerExpanded by rememberSaveable { mutableStateOf(false) }
@@ -903,6 +904,8 @@ class MainActivity : ComponentActivity() {
                         label = "splashRevealAlpha",
                     )
 
+                    val playerSettled = remember { mutableStateOf(false) }
+                    val playerCovers = remember { { isPlayerExpanded && playerSettled.value } }
                     val railSource = app.dazzit.player.ui.components.LocalRailBackdrop.current
                     val wallpaper = Modifier.fillMaxSize().then(
                         if (railSource != null) Modifier.higBlurSource(railSource) else Modifier
@@ -912,6 +915,7 @@ class MainActivity : ComponentActivity() {
                             pageIndex = xmbPageIndex,
                             darkTheme = uiState.settings.darkTheme,
                             isPlaying = uiState.isPlaying,
+                            covered = playerCovers,
                             waveState = waveState,
                             xmbColorTheme = uiState.settings.xmbColorTheme,
                             xmbGradientVariant = uiState.settings.xmbGradientVariant,
@@ -1045,13 +1049,12 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    val playerSettled = remember { mutableStateOf(false) }
-                    val playerCovers = remember { { isPlayerExpanded && playerSettled.value } }
                     CompositionLocalProvider(
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
                         app.dazzit.player.ui.components.LocalDockCollapse provides app.dazzit.player.ui.components.rememberScrollChromeCollapseState(),
                         LocalPopupHost provides androidx.compose.ui.platform.LocalView.current,
                         app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
+                        app.dazzit.player.ui.components.LocalSongPosition provides songPosition,
                         LocalPlayerExtraActions provides playerExtraActions,
                         LocalSharedPlayerTransition provides SharedPlayerTransitionContext(
                             sharedTransitionScope = this@SharedTransitionLayout,
@@ -1059,8 +1062,6 @@ class MainActivity : ComponentActivity() {
                             activeSourceTab = activeTopTab,
                             playerUiStyle = uiState.settings.playerUiStyle,
                             morphProgressProvider = { playerArtworkMorphProgress },
-                            discAngleProvider = { paintDropletState.targetDiscAngleDeg },
-                            onDiscAngleChanged = { deg -> paintDropletState.targetDiscAngleDeg = deg },
                             transitionStyle = uiState.settings.miniplayerTransitionStyle,
                             paintDropletState = paintDropletState,
                             onMiniplayerArtworkBoundsChanged = { rect ->
@@ -1132,8 +1133,8 @@ class MainActivity : ComponentActivity() {
                             popEnterTransition = { motion.tabEnter() },
                             popExitTransition = { motion.sheetDownExit() },
                         ) {
-                            app.dazzit.player.ui.components.NowPlayingDeckHost(
-                                uiState = uiState,
+                            LiveState(vm, performance.value) { live -> app.dazzit.player.ui.components.NowPlayingDeckHost(
+                                uiState = live,
                                 vm = vm,
                                 onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
                                 onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
@@ -1149,7 +1150,7 @@ class MainActivity : ComponentActivity() {
                                 onNavigateProbe = { navController.navigate(ProbeRoute) },
                                 onNavigateSettings = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
                                 onViewLocalMetadata = handleViewLocalMetadata,
-                            )
+                            ) }
                         }
 
                         composable<LibraryRoute> {
@@ -1338,8 +1339,8 @@ class MainActivity : ComponentActivity() {
                             LaunchedEffect(Unit) {
                                 vm.refreshStreamNetworkAndUsb()
                             }
-                            StreamReceiverScreen(
-                                uiState = uiState,
+                            LiveState(vm, performance.value) { live -> StreamReceiverScreen(
+                                uiState = live,
                                 onBack = { navController.popBackStack() },
                                 onStartReceiver = { vm.startStreamReceiver() },
                                 onStopReceiver = vm::stopStreamReceiver,
@@ -1357,7 +1358,7 @@ class MainActivity : ComponentActivity() {
                             onControlDacIt = vm::controlDacIt,
                             onSeekDacIt = vm::seekTo,
                                 onShowTransientStatus = vm::setTransientStatus,
-                            )
+                            ) }
                         }
 
                         composable<PlayerUiStudioRoute>(
@@ -1702,8 +1703,8 @@ class MainActivity : ComponentActivity() {
                                     sheetDragOffsetY.animateTo(0f, motion.smoothSpringSpec())
                                 }
                             }
-                            app.dazzit.player.ui.components.NowPlayingDeckHost(
-                                uiState = uiState,
+                            LiveState(vm, performance.value) { live -> app.dazzit.player.ui.components.NowPlayingDeckHost(
+                                uiState = live,
                                 vm = vm,
                                 onOpenAudioFile = { pickSingleAudio.launch(arrayOf("audio/*")) },
                                 onLoadLrcFile = { pickLrcFile.launch(arrayOf("*/*")) },
@@ -1734,7 +1735,7 @@ class MainActivity : ComponentActivity() {
                                 onSheetDragDelta = handleSheetDragDelta,
                                 onSheetDragEnd = handleSheetDragEnd,
                                 onSheetDragCancel = handleSheetDragCancel,
-                            )
+                            ) }
                         }
                     }
 
@@ -2032,6 +2033,22 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+}
+
+/** What the player's performance switch turns off. */
+private fun app.dazzit.player.ui.DazzitUiState.withPerformance(on: Boolean) = if (!on) this else copy(
+    settings = settings.copy(animationsEnabled = false, showArtworkWaveOverlay = false, lyricsCanvasBackdrop = false),
+)
+
+/** Follows the song position inside [content] only, so its ticks never redraw the app around it. */
+@androidx.compose.runtime.Composable
+private fun LiveState(
+    vm: DazzitViewModel,
+    performance: Boolean,
+    content: @androidx.compose.runtime.Composable (app.dazzit.player.ui.DazzitUiState) -> Unit,
+) {
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    content(remember(state, performance) { state.withPerformance(performance) })
 }
 
 private fun applyPreferredRefreshRate(

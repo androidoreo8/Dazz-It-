@@ -8,6 +8,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -442,10 +444,8 @@ fun ObbyFloatingMiniplayer(
     val latestDismiss by rememberUpdatedState(onDismissMiniplayer)
 
     val safeDuration = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
-    val progress = if (safeDuration > 0L) (positionMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) else 0f
-    val bufferedFraction = if (safeDuration > 0L && bufferedMs > 0L) {
-        (bufferedMs.toFloat() / safeDuration.toFloat()).coerceIn(progress, 1f)
-    } else progress
+    val played = rememberPlayedFraction(positionMs, safeDuration)
+    val bufferedFraction = if (safeDuration > 0L) (bufferedMs.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f) else 0f
 
     Box(
         modifier = modifier.fillMaxWidth(),
@@ -613,24 +613,33 @@ fun ObbyFloatingMiniplayer(
                     )
                 }
             }
-            if (mpCfg.showProgressBar && mpCfg.showBufferedSegment && bufferedFraction > progress + 0.002f) {
-                HigProgressBar(
-                    progress = bufferedFraction,
-                    height = 2.5.dp,
-                    trackColor = Color.Transparent,
-                    fillColor = colors.label.copy(alpha = 0.28f),
-                    modifier = Modifier.align(Alignment.BottomStart),
-                )
-            }
-            if (mpCfg.showProgressBar && progress > 0.002f) {
-                HigProgressBar(
-                    progress = progress,
-                    height = 2.5.dp,
-                    trackColor = Color.Transparent,
-                    fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
-                    modifier = Modifier.align(Alignment.BottomStart),
-                )
+            if (mpCfg.showProgressBar) {
+                ObbyMiniplayerProgress(played, if (mpCfg.showBufferedSegment) bufferedFraction else 0f)
             }
         }
+    }
+}
+
+/** Kept apart so a position tick updates this bar and nothing else in the mini player. */
+@Composable
+private fun BoxScope.ObbyMiniplayerProgress(played: State<Float>, buffered: Float) {
+    val progress = played.value
+    if (buffered > progress + 0.002f) {
+        HigProgressBar(
+            progress = buffered,
+            height = 2.5.dp,
+            trackColor = Color.Transparent,
+            fillColor = rememberHigColors().label.copy(alpha = 0.28f),
+            modifier = Modifier.align(Alignment.BottomStart),
+        )
+    }
+    if (progress > 0.002f) {
+        HigProgressBar(
+            progress = progress,
+            height = 2.5.dp,
+            trackColor = Color.Transparent,
+            fillColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.9f),
+            modifier = Modifier.align(Alignment.BottomStart),
+        )
     }
 }

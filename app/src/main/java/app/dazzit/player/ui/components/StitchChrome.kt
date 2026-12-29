@@ -30,6 +30,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
@@ -74,7 +75,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -118,6 +121,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -855,8 +859,6 @@ data class SharedPlayerTransitionContext(
     val paintDropletState: PaintDropletTransitionState? = null,
     val onMiniplayerArtworkBoundsChanged: (Rect) -> Unit = {},
     val onPlayerArtworkBoundsChanged: (Rect) -> Unit = {},
-    val discAngleProvider: () -> Float = { 0f },
-    val onDiscAngleChanged: (Float) -> Unit = {},
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -864,6 +866,53 @@ val LocalSharedPlayerTransition = compositionLocalOf<SharedPlayerTransitionConte
 
 /** True while the open player fully hides the screen behind it, so that screen can rest. */
 val LocalPlayerCovers = androidx.compose.runtime.staticCompositionLocalOf<() -> Boolean> { { false } }
+
+/** The live song position. Read it in the smallest piece that shows it: every reader updates on each tick. */
+internal val LocalSongPosition = androidx.compose.runtime.staticCompositionLocalOf<State<Long>?> { null }
+
+/**
+ * How much of the song has played, in steps of one screen pixel, so a bar updates only when it would move.
+ * [positionMs] is used where no live position is provided.
+ */
+@Composable
+internal fun rememberPlayedFraction(positionMs: Long, durationMs: Long): State<Float> {
+    val live = LocalSongPosition.current
+    val given = rememberUpdatedState(positionMs)
+    val duration = rememberUpdatedState(durationMs)
+    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
+    val steps = with(LocalDensity.current) { screenWidth.toPx() }.coerceAtLeast(240f)
+    return remember(live, steps) {
+        derivedStateOf {
+            val total = duration.value
+            if (total <= 0L) {
+                0f
+            } else {
+                val played = ((live?.value ?: given.value).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                (played * steps).toInt() / steps
+            }
+        }
+    }
+}
+
+/** The mini player's progress. Kept apart so a tick updates these two bars and nothing else. */
+@Composable
+private fun BoxScope.MiniplayerSeekFill(played: State<Float>, scrub: State<Float?>, fillModifier: Modifier = Modifier) {
+    val progress = scrub.value ?: played.value
+    if (progress <= 0.002f) return
+    Box(
+        modifier = fillModifier
+            .fillMaxHeight()
+            .fillMaxWidth(progress)
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+    )
+    Box(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .height(2.dp)
+            .fillMaxWidth(progress)
+            .background(MaterialTheme.colorScheme.primary),
+    )
+}
 
 /**
  * Computes the continuously interpolated corner radius (in pixels) for the shared artwork overlay
@@ -1213,12 +1262,8 @@ fun StitchMiniplayerCard(
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
     val canShareMorph = shareTransitionEnabled && sharedCtx != null && (ownerTab == null || sharedCtx.activeSourceTab == ownerTab)
 
-    val liveProgress = remember(positionMs, durationMs, track?.durationMs) {
-        val dur = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
-        if (dur > 0L) (positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-    }
+    val played = rememberPlayedFraction(positionMs, if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L))
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
-    val displayProgress = scrubProgressState.value ?: liveProgress
 
     @Composable
     fun MiniplayerCardBody(animatedVisibilityScope: AnimatedVisibilityScope?) {
@@ -1336,22 +1381,7 @@ fun StitchMiniplayerCard(
                         .testTag("miniplayer_body"),
                 ) {
                     // Subtle full-body seekbar progress fill behind track metadata
-                    if (displayProgress > 0.002f) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxHeight()
-                                .fillMaxWidth(displayProgress)
-                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f))
-                                .testTag("miniplayer_seek_fill"),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .height(2.dp)
-                                .fillMaxWidth(displayProgress)
-                                .background(MaterialTheme.colorScheme.primary),
-                        )
-                    }
+                    MiniplayerSeekFill(played, scrubProgressState, Modifier.testTag("miniplayer_seek_fill"))
 
                     AnimatedContent(
                         targetState = track,
@@ -2079,12 +2109,8 @@ private fun StitchCompactNavMiniplayer(
     val latestDurationMs by rememberUpdatedState(durationMs.takeIf { it > 0L } ?: (track?.durationMs ?: 0L))
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
-    val liveProgress = remember(positionMs, durationMs, track?.durationMs) {
-        val dur = if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L)
-        if (dur > 0L) (positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-    }
+    val played = rememberPlayedFraction(positionMs, if (durationMs > 0L) durationMs else (track?.durationMs ?: 0L))
     val scrubProgressState = remember { mutableStateOf<Float?>(null) }
-    val displayProgress = scrubProgressState.value ?: liveProgress
     val cardShape = CircleShape
     val compactPillHeight = 42.dp
     val compactPadding = 4.dp
@@ -2175,21 +2201,7 @@ private fun StitchCompactNavMiniplayer(
                 }
                 .testTag("nav_morphed_miniplayer_body"),
         ) {
-            if (displayProgress > 0.002f) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(displayProgress)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .height(2.dp)
-                        .fillMaxWidth(displayProgress)
-                        .background(MaterialTheme.colorScheme.primary),
-                )
-            }
+            MiniplayerSeekFill(played, scrubProgressState)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

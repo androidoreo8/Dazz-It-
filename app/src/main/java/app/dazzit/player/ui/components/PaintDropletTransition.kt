@@ -84,7 +84,6 @@ class PaintDropletTransitionState {
     )
     var style by mutableStateOf(MiniplayerTransitionStyle.PAINT_DROPLET)
     var playerUiStyle by mutableStateOf(PlayerUiStyle.DEFAULT)
-    var targetDiscAngleDeg by mutableFloatStateOf(0f)
 
     fun isDropletRevealRunning(): Boolean =
         style == MiniplayerTransitionStyle.PAINT_DROPLET && isActive && progress < 0.995f

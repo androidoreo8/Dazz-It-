@@ -1079,10 +1079,10 @@ fun LibraryScreen(
                                     }
 
                                     Box(modifier = Modifier.padding(start = 2.dp, end = 6.dp)) {
-                                        VerticalAzRail(
+                                        LiveScrollRail(
                                             items = catItems,
                                             activeIndex = activeIndex.coerceIn(0, catItems.lastIndex),
-                                            scrollPos = liveScrollPos,
+                                            scrollPos = { liveScrollPos },
                                             onSelectIndex = { idx ->
                                                 handleSelectionChanged(idx)
                                                 if (currentTheme == LibraryTheme.WALL_3D) {
@@ -2120,17 +2120,6 @@ private fun LibraryDrillDownOverlay(
                     )
                 }
             }
-            val drillScrollPos by remember(drillListState, displayedDrillTracks.size) {
-                derivedStateOf {
-                    val info = drillListState.layoutInfo
-                    val firstIdx = drillListState.firstVisibleItemIndex.toFloat()
-                    val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
-                    val itemFraction = (drillListState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
-                    val visibleCount = info.visibleItemsInfo.size.coerceAtLeast(1)
-                    val span = (displayedDrillTracks.size - visibleCount).coerceAtLeast(1)
-                    ((firstIdx + itemFraction) / span.toFloat()).coerceIn(0f, 1f) * (displayedDrillTracks.size - 1)
-                }
-            }
             Row(
                 modifier = Modifier
                     .weight(1f)
@@ -2232,10 +2221,9 @@ private fun LibraryDrillDownOverlay(
                     }
                 }
                 if (drillBrowserItems.size > 1) {
-                    VerticalAzRail(
+                    DrillScrollRail(
                         items = drillBrowserItems,
-                        activeIndex = drillListState.firstVisibleItemIndex.coerceIn(0, drillBrowserItems.lastIndex),
-                        scrollPos = drillScrollPos,
+                        listState = drillListState,
                         onSelectIndex = { idx ->
                             drillScope.launch { drillListState.scrollToItem(idx) }
                         },
@@ -2245,6 +2233,54 @@ private fun LibraryDrillDownOverlay(
             }
         }
     }
+}
+
+/** Reads the scroll position on its own, so scrolling moves the rail without rebuilding the view beside it. */
+@Composable
+private fun LiveScrollRail(
+    items: List<LibraryBrowserItem>,
+    activeIndex: Int,
+    scrollPos: () -> Float,
+    onSelectIndex: (Int) -> Unit,
+    onToggleSort: () -> Unit,
+    onLongPressSort: () -> Unit,
+) {
+    VerticalAzRail(
+        items = items,
+        activeIndex = activeIndex,
+        scrollPos = scrollPos(),
+        onSelectIndex = onSelectIndex,
+        onToggleSort = onToggleSort,
+        onLongPressSort = onLongPressSort,
+    )
+}
+
+/** The same for an opened album, artist or playlist. */
+@Composable
+private fun DrillScrollRail(
+    items: List<LibraryBrowserItem>,
+    listState: androidx.compose.foundation.lazy.LazyListState,
+    onSelectIndex: (Int) -> Unit,
+    onToggleSort: () -> Unit,
+) {
+    val scrollPos by remember(listState, items.size) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val firstIdx = listState.firstVisibleItemIndex.toFloat()
+            val firstSize = info.visibleItemsInfo.firstOrNull()?.size?.coerceAtLeast(1) ?: 1
+            val itemFraction = (listState.firstVisibleItemScrollOffset.toFloat() / firstSize).coerceIn(0f, 1f)
+            val visibleCount = info.visibleItemsInfo.size.coerceAtLeast(1)
+            val span = (items.size - visibleCount).coerceAtLeast(1)
+            ((firstIdx + itemFraction) / span.toFloat()).coerceIn(0f, 1f) * (items.size - 1)
+        }
+    }
+    VerticalAzRail(
+        items = items,
+        activeIndex = listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex),
+        scrollPos = scrollPos,
+        onSelectIndex = onSelectIndex,
+        onToggleSort = onToggleSort,
+    )
 }
 
 @Composable
