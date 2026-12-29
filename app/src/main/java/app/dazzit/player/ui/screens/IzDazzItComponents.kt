@@ -367,12 +367,13 @@ private fun IzHudMetric(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        val snappyFade = if (animate) app.dazzit.player.ui.hig.higSnappySpring<Float>() else snap()
         AnimatedContent(
             targetState = value,
             transitionSpec = {
                 if (animate) {
-                    (slideInVertically { -it / 2 } + fadeIn(tween(150))) togetherWith
-                        (slideOutVertically { it / 2 } + fadeOut(tween(120)))
+                    (slideInVertically { -it / 2 } + fadeIn(snappyFade)) togetherWith
+                        (slideOutVertically { it / 2 } + fadeOut(snappyFade))
                 } else {
                     fadeIn(snap()) togetherWith fadeOut(snap())
                 }

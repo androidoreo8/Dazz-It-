@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.TrackLyrics
-import app.dazzit.player.ui.theme.AppleEntranceEase
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.higSpringStiffness
 import java.util.Locale
@@ -323,7 +322,7 @@ private fun Word(item: PlacedWord, shown: Boolean, ink: Color, moving: Boolean, 
     val landed = remember(item) { Animatable(0f) }
     LaunchedEffect(landed, shown, moving) {
         if (!moving || !shown) landed.snapTo(if (shown) 1f else 0f)
-        else landed.animateTo(1f, tween(motion.duration(300), easing = AppleEntranceEase))
+        else landed.animateTo(1f, spring(dampingRatio = 0.88f, stiffness = higSpringStiffness(0.24f, motion.clampedSpeed)))
     }
     val softness = item.layout.size.height * 0.16f
     Spacer(

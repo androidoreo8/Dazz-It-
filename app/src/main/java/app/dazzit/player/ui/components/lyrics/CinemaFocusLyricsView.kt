@@ -1,10 +1,13 @@
 package app.dazzit.player.ui.components.lyrics
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,10 +48,13 @@ fun CinemaFocusLyricsView(
             letterSpacing = 0.6.sp,
             modifier = Modifier.padding(bottom = 18.dp),
         )
+        val motion = LocalDazzitMotion.current
+        val deepPerf = LocalDeepPerformanceMode.current
         AnimatedContent(
             targetState = state.activeLine,
             transitionSpec = {
-                fadeIn(tween(420)) togetherWith fadeOut(tween(340))
+                if (motion.enabled && !deepPerf) fadeIn(tween(420)) togetherWith fadeOut(tween(340))
+                else fadeIn(snap()) togetherWith fadeOut(snap())
             },
             label = "cinema_focus_line",
         ) { line ->

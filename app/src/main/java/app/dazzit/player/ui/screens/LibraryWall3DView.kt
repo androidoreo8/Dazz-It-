@@ -1074,19 +1074,20 @@ fun Wall3DLibraryStage(
         }
 
         // Track Info Card smoothly slides in from the left edge without shifting the 3D wall
+        val animatePanel = motion.enabled && !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
         val panelSlideSpec = motion.springSpec<IntOffset>(dampingRatio = 0.86f, baseStiffness = 280f)
         val panelFadeSpec = motion.tweenSpec<Float>(220)
         AnimatedVisibility(
             visible = showLeftSidebar,
-            enter = if (motion.enabled) {
+            enter = if (animatePanel) {
                 slideInHorizontally(animationSpec = panelSlideSpec) { fullW -> -fullW - 48 } + fadeIn(panelFadeSpec)
             } else {
-                fadeIn(motion.tweenSpec(0))
+                fadeIn(androidx.compose.animation.core.snap())
             },
-            exit = if (motion.enabled) {
+            exit = if (animatePanel) {
                 slideOutHorizontally(animationSpec = panelSlideSpec) { fullW -> -fullW - 48 } + fadeOut(panelFadeSpec)
             } else {
-                fadeOut(motion.tweenSpec(0))
+                fadeOut(androidx.compose.animation.core.snap())
             },
             modifier = Modifier
                 .align(Alignment.CenterStart)

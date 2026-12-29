@@ -494,10 +494,11 @@ fun DazzWazzItScreen(
                 )
             }
 
+            val snappyFade = if (canAnimate) app.dazzit.player.ui.hig.higSnappySpring<Float>() else snap()
             AnimatedVisibility(
                 visible = inTopTrackStory && recapAudioState != RecapStoryAudioState.Idle,
-                enter = if (canAnimate) fadeIn(tween(180)) else fadeIn(snap()),
-                exit = if (canAnimate) fadeOut(tween(140)) else fadeOut(snap()),
+                enter = fadeIn(snappyFade),
+                exit = fadeOut(snappyFade),
             ) {
                 RecapPreviewAudioPill(
                     state = recapAudioState,
@@ -525,11 +526,7 @@ fun DazzWazzItScreen(
                 AnimatedContent(
                     targetState = activeTab,
                     transitionSpec = {
-                        if (canAnimate) {
-                            fadeIn(tween(180)) togetherWith fadeOut(tween(140))
-                        } else {
-                            fadeIn(snap()) togetherWith fadeOut(snap())
-                        }
+                        fadeIn(snappyFade) togetherWith fadeOut(snappyFade)
                     },
                     label = "dazzWazzItMode",
                 ) { tab ->

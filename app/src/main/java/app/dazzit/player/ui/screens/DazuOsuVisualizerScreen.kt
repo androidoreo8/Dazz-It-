@@ -3,7 +3,6 @@ package app.dazzit.player.ui.screens
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -296,15 +295,32 @@ internal fun VisualizerAlbumArtBackdrop(
     dimAlpha: Float,
     modifier: Modifier = Modifier,
 ) {
+    val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateBackdrop = motion.enabled && !deepPerf
     val shouldBlur = !autoBlurOnSongStart || isSongStarted
     val animatedBlur by animateDpAsState(
         targetValue = if (shouldBlur) blurStrengthDp.dp else 0.dp,
-        animationSpec = tween(durationMillis = 750),
+        animationSpec = if (animateBackdrop) {
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.92f,
+                stiffness = app.dazzit.player.ui.theme.higSpringStiffness(0.55f, motion.clampedSpeed),
+            )
+        } else {
+            androidx.compose.animation.core.snap()
+        },
         label = "visualizerArtBlur",
     )
     val animatedDim by animateFloatAsState(
         targetValue = if (shouldBlur) dimAlpha else (dimAlpha * 0.25f).coerceAtMost(0.18f),
-        animationSpec = tween(durationMillis = 750),
+        animationSpec = if (animateBackdrop) {
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.92f,
+                stiffness = app.dazzit.player.ui.theme.higSpringStiffness(0.55f, motion.clampedSpeed),
+            )
+        } else {
+            androidx.compose.animation.core.snap()
+        },
         label = "visualizerArtDim",
     )
     val accent = MaterialTheme.colorScheme.primary
@@ -895,10 +911,10 @@ private fun DazuPlayfieldStage(
     }
 
     val controlsVisible = LocalPlayerControlsVisible.current
-    val stagePadH by animateDpAsState(if (controlsVisible) 10.dp else 0.dp, tween(280), label = "dazuPadH")
-    val stagePadV by animateDpAsState(if (controlsVisible) 6.dp else 0.dp, tween(280), label = "dazuPadV")
-    val stageCorner by animateDpAsState(if (controlsVisible) 22.dp else 0.dp, tween(280), label = "dazuCorner")
-    val borderAlpha by animateFloatAsState(if (controlsVisible) 0.45f else 0f, tween(280), label = "dazuBorderAlpha")
+    val stagePadH by animateDpAsState(if (controlsVisible) 10.dp else 0.dp, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazuPadH")
+    val stagePadV by animateDpAsState(if (controlsVisible) 6.dp else 0.dp, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazuPadV")
+    val stageCorner by animateDpAsState(if (controlsVisible) 22.dp else 0.dp, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazuCorner")
+    val borderAlpha by animateFloatAsState(if (controlsVisible) 0.45f else 0f, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazuBorderAlpha")
 
     Box(
         modifier = Modifier

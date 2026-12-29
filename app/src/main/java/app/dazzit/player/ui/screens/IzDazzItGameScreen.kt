@@ -10,7 +10,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -1378,14 +1377,15 @@ internal fun IzDazzItGameScreen(
                 )
 
                 // Track reveal + round scoring & streak feedback
+                val snappyFade = if (animate) higSnappySpring<Float>() else snap()
                 AnimatedVisibility(
                     visible = revealed,
                     enter = if (animate) {
-                        fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = higSnappySpring())
+                        fadeIn(snappyFade) + scaleIn(initialScale = 0.94f, animationSpec = snappyFade)
                     } else {
                         fadeIn(snap())
                     },
-                    exit = if (animate) fadeOut(tween(120)) else fadeOut(snap()),
+                    exit = fadeOut(snappyFade),
                 ) {
                     IzRevealFeedbackCard(
                         title = currentTrack.title,
@@ -1459,8 +1459,8 @@ internal fun IzDazzItGameScreen(
 
                 AnimatedVisibility(
                     visible = autocompleteMatches.isNotEmpty(),
-                    enter = if (animate) expandVertically(higSmoothSpring()) + fadeIn(tween(140)) else fadeIn(snap()),
-                    exit = if (animate) shrinkVertically(higSmoothSpring()) + fadeOut(tween(100)) else fadeOut(snap()),
+                    enter = if (animate) expandVertically(higSmoothSpring()) + fadeIn(snappyFade) else fadeIn(snap()),
+                    exit = if (animate) shrinkVertically(higSmoothSpring()) + fadeOut(snappyFade) else fadeOut(snap()),
                 ) {
                     val menuShape = ContinuousRoundedShape(HigRadius.group)
                     Column(

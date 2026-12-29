@@ -381,8 +381,8 @@ fun AppleMusicNowPlayingScreen(
         val roomForMiniLyrics = !split || maxHeight >= 440.dp
         var controlsHeight by remember { mutableStateOf(0) }
         val artworkFloor = remember { androidx.compose.animation.core.Animatable(0f) }
-        LaunchedEffect(controlsHeight) {
-            if (artworkFloor.value == 0f) artworkFloor.snapTo(controlsHeight.toFloat())
+        LaunchedEffect(controlsHeight, isPerformance, motion.enabled) {
+            if (artworkFloor.value == 0f || isPerformance || !motion.enabled) artworkFloor.snapTo(controlsHeight.toFloat())
             else artworkFloor.animateTo(controlsHeight.toFloat(), motion.smoothSpringSpec())
         }
         val floorKnown by remember { derivedStateOf { artworkFloor.value > 0f } }

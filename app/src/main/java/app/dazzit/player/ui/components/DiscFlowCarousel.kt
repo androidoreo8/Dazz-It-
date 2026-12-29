@@ -122,6 +122,7 @@ internal fun DiscFlowCarousel(
     }
     LaunchedEffect(safeActive, animate, items.size) {
         if (!gesture.dragging && gesture.target != safeActive && abs(position.value - safeActive) > 0.004f) {
+            gesture.target = null
             if (animate) position.animateTo(safeActive.toFloat(), motion.smoothSpringSpec())
             else position.snapTo(safeActive.toFloat())
         }

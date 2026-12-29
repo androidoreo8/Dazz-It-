@@ -2,6 +2,8 @@
 
 ## v1.0.17-nightly.2 (152) — in progress
 
+Interruptible animations (second pass): Vinyl, Edge Vinyl, CD Discman, CD Tray, Cassette, Portable Walkman and Open Reel now accept taps mid-animation — pressing open/close/eject reverses from where the door, lid or tray is, and rapid next/previous taps coalesce so only the last song's disc lands with no stale sounds or queued swaps. Fixed-duration UI animations in lyrics, games, recap, visualizers and wave backdrop now use damped springs and honor Deep Performance Mode; Disc Flow clears stale snap targets. Source review only (not compiled or run yet).
+
 Tab bar: the selected pill now slides, stretches, runs slightly past its tab and settles, in every shell and in the landscape rail. One pill is shared by all main screens (`LocalNavPill`), because each screen draws its own bar and the pill used to restart there. It can be redirected at any moment. The lifting lens and its shader were removed at the owner's request. Not compiled or seen on a device yet.
 
 Fixed old audio surviving a seek or quick skip, short output writes, replay after a late decoder error, and pause or seek during the Rust player's final drain. Library and backup writes now swap complete files only. Startup cleanup skips recent cover and lyric writes. Download fixes cover cancellation, metered network changes, model replacement and stale vocal renders. The screen filter preserves playback duration changes.

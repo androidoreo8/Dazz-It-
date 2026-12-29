@@ -3,7 +3,6 @@ package app.dazzit.player.ui.screens
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -661,10 +660,10 @@ private fun DazhuRunnerStage(
     val scrollWindowMs = (2400f / scrollSpeed).toLong().coerceIn(1100L, 4200L)
 
     val controlsVisible = LocalPlayerControlsVisible.current
-    val stagePadH by animateDpAsState(if (controlsVisible) 10.dp else 0.dp, tween(280), label = "dazhuPadH")
-    val stagePadV by animateDpAsState(if (controlsVisible) 6.dp else 0.dp, tween(280), label = "dazhuPadV")
-    val stageCorner by animateDpAsState(if (controlsVisible) 22.dp else 0.dp, tween(280), label = "dazhuCorner")
-    val borderAlpha by animateFloatAsState(if (controlsVisible) 0.45f else 0f, tween(280), label = "dazhuBorderAlpha")
+    val stagePadH by animateDpAsState(if (controlsVisible) 10.dp else 0.dp, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazhuPadH")
+    val stagePadV by animateDpAsState(if (controlsVisible) 6.dp else 0.dp, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazhuPadV")
+    val stageCorner by animateDpAsState(if (controlsVisible) 22.dp else 0.dp, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazhuCorner")
+    val borderAlpha by animateFloatAsState(if (controlsVisible) 0.45f else 0f, app.dazzit.player.ui.hig.higSnappySpring(), label = "dazhuBorderAlpha")
 
     Box(
         modifier = Modifier
