@@ -1,5 +1,13 @@
 # Status
 
+## Widgets — `feature/widgets`, not built yet
+
+New home-screen widgets, drawn by one engine from the app's own decks, finishes and seekbars. Six kinds: Now Playing (12 faces), Library, Controls (buttons or volume), Dazz Wazz It, Home and Rive. Each widget keeps its own look, whatever the app is set to. Settings has a new **Widgets UI** tab right of Library Interface: placed widgets, Add widget, saved looks and every option with a live preview. A launcher's own widget setup opens the same options. Widgets placed before this keep working and take the new default look; a volume widget stays a volume widget.
+
+Redraws happen on a song, button, setting, size or day change. A progress bar moves every 30 seconds (60 on weak chips), and only while playing with the screen on. No new permissions.
+
+Written without a build: the Android compile, tests and every device check are still open. To check on the Surfans: reading a 2x2 and a 4x1, buttons after the app was closed, and Add widget with the launcher in use.
+
 ## v1.0.17-nightly.1 (151) — in testing
 
 New sound tools: Pure Mode, Crossfeed, correction files (WAV) and a rebuilt DazzU blind test with equal loudness and repeat checks. Results from the old DazzU should not be trusted.
