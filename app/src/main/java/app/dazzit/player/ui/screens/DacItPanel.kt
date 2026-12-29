@@ -378,7 +378,7 @@ private fun ConnectionAutomation(prefs: android.content.SharedPreferences) {
     var attach by remember { mutableStateOf(prefs.getBoolean("attachAndroid", false)) }
     var role by remember { mutableStateOf(prefs.getString("attachRole", "Last")) }
     var mode by remember { mutableStateOf(prefs.getString("attachMode", "Last")) }
-    HorizontalDivider()
+    HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline())
     Text("Automatic connections", style = MaterialTheme.typography.titleSmall)
     Option("Reconnect after a drop", retry) { retry = it; prefs.edit().putBoolean("retry", it).apply() }
     Option("Restore last connection at launch", start) { start = it; prefs.edit().putBoolean("start", it).apply() }

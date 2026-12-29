@@ -22,7 +22,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -108,6 +107,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -121,7 +121,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import app.dazzit.player.data.LibraryScanDepth
 import app.dazzit.player.data.LibraryTheme
 import app.dazzit.player.data.PinKind
@@ -136,6 +135,7 @@ import app.dazzit.player.ui.hig.HigSheet
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.derivedStateOf
 import app.dazzit.player.ui.components.EmbeddedArtCache
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.PlaylistNameDialog
@@ -174,8 +174,10 @@ import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.higBlurSource
+import app.dazzit.player.ui.components.stitchActionPillOffset
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
 import app.dazzit.player.ui.hig.NavigationGlass
@@ -498,11 +500,14 @@ fun LibraryScreen(
             !adaptive.useNavigationRail &&
             !hideBottomChromeForKeyboard &&
             appUiShell.supportsCollapsedNavMiniplayer
-    val collapseFraction by animateFloatAsState(
+    val collapseFraction = animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
         animationSpec = motion.smoothSpringSpec(),
         label = "libraryCollapseFraction",
     )
+    val shareMiniplayer by remember(collapseFraction) {
+        derivedStateOf { collapseFraction.value < 0.5f }
+    }
 
     val extraActions = LocalPlayerExtraActions.current
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
@@ -593,7 +598,8 @@ fun LibraryScreen(
         }
 
         val density = LocalDensity.current
-        var shadowSurfaceHeightPx by remember(adaptive.isLandscape) { mutableIntStateOf(0) }
+        val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
+        val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
 
         Box(
@@ -798,8 +804,10 @@ fun LibraryScreen(
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f))
                                     .clickable { showFilterSheet = true }
+                                    .defaultMinSize(minHeight = HigSpacing.minTouch)
                                     .padding(horizontal = 12.dp, vertical = 5.dp)
                                     .testTag("library_active_filter_chip"),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
                                     text = "Filtered · ${filteredQueue.size} tracks",
@@ -1252,7 +1260,6 @@ fun LibraryScreen(
             var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, adaptive.isShortWindow)
             val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty(), isSingleTrackCategory) {
                 val hasMiddleButton = selectedCategory == LibraryCategory.PLAYLISTS ||
                     (isSingleTrackCategory && items.isNotEmpty())
@@ -1264,7 +1271,7 @@ fun LibraryScreen(
                 fallbackPillWidthDp
             }
             val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (showFloatingPill) measuredPillWidthDp + 8.dp else 0.dp,
+                targetValue = if (showFloatingPill && !searchExpanded) measuredPillWidthDp + 8.dp else 0.dp,
                 animationSpec = motion.smoothSpringSpec(),
                 label = "libraryPillReserveWidth",
             )
@@ -1303,7 +1310,7 @@ fun LibraryScreen(
                     durationMs = uiState.durationMs,
                     onSeekTo = onSeekTo,
                     ownerTab = PrimaryNavTab.LIBRARY,
-                    shareTransitionEnabled = collapseFraction < 0.5f,
+                    shareTransitionEnabled = shareMiniplayer,
                 )
             }
             val addToLibrary: @Composable () -> Unit = {
@@ -1564,8 +1571,9 @@ fun LibraryScreen(
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(if (adaptive.isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
-                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
+                    .onSizeChanged { measuredDockHeight.intValue = it.height },
             ) {
+                val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction.value, adaptive.isShortWindow)
                 val placement = if (adaptive.isLandscape) {
                     val cornerMargins = rememberPortraitPlaySwipeCornerMargins()
                     Modifier.align(Alignment.BottomEnd)
@@ -1651,7 +1659,7 @@ fun LibraryScreen(
 
                     if (!hideBottomChromeForKeyboard && adaptive.isLandscape) {
                         if (isEmptyUnfilteredLibrary) addToLibrary()
-                        if (showFloatingPill) actionDock(Modifier)
+                        if (showFloatingPill && !searchExpanded) actionDock(Modifier)
                         if (uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary) {
                             if (showFloatingPill) Spacer(Modifier.height(HigSpacing.x1))
                             miniplayer()
@@ -1717,7 +1725,7 @@ fun LibraryScreen(
                                 previousTab = uiState.previousNavTab,
                                 hideStatusBar = uiState.settings.hideStatusBar,
                                 batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
-                                collapseFraction = collapseFraction,
+                                collapseProgress = collapseFraction,
                                 collapsedMiniplayerVisible = uiState.isMiniplayerVisible && !isEmptyUnfilteredLibrary,
                                 miniplayerTrack = activeOrFirst,
                                 isPlaying = uiState.isPlaying,
@@ -1736,47 +1744,44 @@ fun LibraryScreen(
             }
 
             if (!adaptive.isLandscape && showFloatingPill && !hideBottomChromeForKeyboard) {
-                val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
-                val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
-                val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
-                val expandedCenterOffsetPx = if (uiState.isMiniplayerVisible && miniplayerSlotHeightPx > 0 && pillHeightPx > 0) {
-                    val bodyH = (miniplayerSlotHeightPx - footerGapPx).coerceAtLeast(pillHeightPx.toFloat())
-                    lowerChromeHeightPx + footerGapPx +
-                        ((bodyH - pillHeightPx) * 0.5f).coerceAtLeast(0f)
-                } else {
-                    collapsedPillBottomOffsetPx
-                }
-                val pillBottomOffsetPx = if (uiState.isMiniplayerVisible) {
-                    lerp(expandedCenterOffsetPx, collapsedPillBottomOffsetPx, collapseFraction)
-                } else {
-                    collapsedPillBottomOffsetPx
-                }
-
                 if (uiState.settings.miniplayerManualToggleEnabled && canMorphMiniplayer) {
                     app.dazzit.player.ui.components.MiniplayerManualToggleButton(
                         isCollapsed = collapseState.isCollapsed,
                         onToggle = { collapseState.toggle() },
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = hPad, bottom = with(density) { shadowSurfaceHeightPx.toDp() } + 10.dp),
+                            .padding(end = hPad, bottom = 10.dp)
+                            .offset { IntOffset(0, -measuredDockHeight.intValue) },
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .widthIn(max = adaptive.contentMaxWidth)
-                        .padding(horizontal = hPad),
-                    contentAlignment = Alignment.BottomStart,
-                ) {
-                    actionDock(
-                        Modifier.offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
-                            .onSizeChanged {
-                                pillWidthPx = it.width
-                                pillHeightPx = it.height
-                            },
-                    )
+                if (!searchExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .widthIn(max = adaptive.contentMaxWidth)
+                            .padding(horizontal = hPad),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        actionDock(
+                            Modifier.offset {
+                                stitchActionPillOffset(
+                                    lowerHeight = lowerChromeHeightPx,
+                                    slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
+                                    pillHeight = pillHeightPx,
+                                    footerSpacing = adaptive.footerSpacing,
+                                    compact = isCompactVertical,
+                                    short = adaptive.isShortWindow,
+                                    fraction = collapseFraction.value,
+                                )
+                            }
+                                .onSizeChanged {
+                                    pillWidthPx = it.width
+                                    pillHeightPx = it.height
+                                },
+                        )
+                    }
                 }
             }
         }
@@ -2386,7 +2391,11 @@ private fun LibraryDrillDownOverlay(
                     contentPadding = PaddingValues(top = 4.dp, bottom = 4.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    itemsIndexed(drillReorder.items, key = { _, row -> row.first }) { idx, (rowKey, track) ->
+                    itemsIndexed(
+                        drillReorder.items,
+                        key = { _, row -> row.first },
+                        contentType = { _, _ -> "drill_track" },
+                    ) { idx, (rowKey, track) ->
                         val isPlayingTrack = track.id == activeTrackId
                         val actualIdx = if (drillReverseSort) (tracks.lastIndex - idx) else idx
                         val isMissingStream = track.needsMatch(unavailable, recovery?.savedMatchId(track))
@@ -2426,7 +2435,7 @@ private fun LibraryDrillDownOverlay(
                             StitchTrackArtwork(
                                 uri = track.uri,
                                 contentDescription = "${track.title} artwork",
-                                maxDimPx = 336,
+                                maxDimPx = 192,
                                 coverUrl = track.coverUrl,
                                 isUnavailable = isMissingStream,
                                 modifier = Modifier
@@ -2545,7 +2554,11 @@ private fun DrillScrollRail(
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
 ) {
+    if (items.isEmpty()) return
     val wheel = usingDapKeys()
+    val activeIndex by remember(listState, items.size) {
+        derivedStateOf { listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex) }
+    }
     var showLetterPicker by remember { mutableStateOf(false) }
     val scrollPos by remember(listState, items.size) {
         derivedStateOf {
@@ -2565,7 +2578,7 @@ private fun DrillScrollRail(
         Box(Modifier.weight(1f)) {
             VerticalAzRail(
                 items = items,
-                activeIndex = listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex),
+                activeIndex = activeIndex,
                 scrollPos = scrollPos,
                 onSelectIndex = onSelectIndex,
                 onToggleSort = onToggleSort,
@@ -2575,7 +2588,7 @@ private fun DrillScrollRail(
     if (showLetterPicker) {
         KeyLetterPickerSheet(
             items = items,
-            activeIndex = listState.firstVisibleItemIndex.coerceIn(0, items.lastIndex),
+            activeIndex = activeIndex,
             onSelectIndex = { idx ->
                 showLetterPicker = false
                 onSelectIndex(idx)
@@ -2721,9 +2734,10 @@ private fun LibraryCategoryTabs(
 
 @Composable
 private fun XmbVerticalGuideArcs(modifier: Modifier = Modifier) {
+    if (LocalDeepPerformanceMode.current) return
     val primary = MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)
     val secondary = MaterialTheme.colorScheme.secondary.copy(alpha = 0.18f)
-    Canvas(modifier = modifier) {
+    Spacer(modifier.drawWithCache {
         val w = size.width
         val h = size.height
         val p1 = Path().apply {
@@ -2734,9 +2748,13 @@ private fun XmbVerticalGuideArcs(modifier: Modifier = Modifier) {
             moveTo(w * 0.22f, -h * 0.02f)
             cubicTo(w * 0.56f, h * 0.27f, w * 0.56f, h * 0.72f, w * 0.22f, h * 1.02f)
         }
-        drawPath(p1, primary, style = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(p2, secondary, style = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round))
-    }
+        val primaryStroke = Stroke(width = 1.25.dp.toPx(), cap = StrokeCap.Round)
+        val secondaryStroke = Stroke(width = 0.75.dp.toPx(), cap = StrokeCap.Round)
+        onDrawBehind {
+            drawPath(p1, primary, style = primaryStroke)
+            drawPath(p2, secondary, style = secondaryStroke)
+        }
+    })
 }
 
 @Composable

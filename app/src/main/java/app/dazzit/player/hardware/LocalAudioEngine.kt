@@ -100,6 +100,7 @@ class PlaybackFailure(
     val trackId: String,
     val message: String,
     val decoder: Boolean,
+    val outputLost: Boolean = false,
 ) {
     private val generation = Thread.currentThread()
 
@@ -127,8 +128,21 @@ class LocalAudioEngine(
     private val context: Context,
     private val audioManager: AudioManager,
 ) {
-    @Volatile var nativeRouteId: Int? = null
-        private set
+    // Keep route observations scoped to this request, even if an older worker
+    // takes longer to close than stop() waits for.
+    internal val nativeRouteId: Int?
+        get() = activeRequest.get()?.nativeRoute?.let { it() ?: 0 }
+    // A paused native stream can die without an Android removal callback.
+    internal val canResumePlayback: Boolean
+        get() {
+            val request = activeRequest.get() ?: return false
+            val native = request.nativeRoute
+            return !request.stopRequested.get() && (native == null || native() != null)
+        }
+    internal val directDsdDeviceId: Int?
+        get() = activeRequest.get()?.dsdDeviceId
+    internal val mainRoutes: MainRouteHistory?
+        get() = activeRequest.get()?.mainRoutes
     private val activeRequest = AtomicReference<PlayRequest?>(null)
     private val isPausedFlag = app.dazzit.player.core.PlaybackPause()
     private val eqPresetRef = AtomicReference<PeqPreset?>(null)
@@ -505,12 +519,18 @@ class LocalAudioEngine(
         wakeUsbPause()
     }
 
-    fun stop() {
+    // Retire a disconnected sink immediately. The next play/stop still joins
+    // the worker, but a device callback need not wait for USB cleanup.
+    internal fun invalidateOutput() {
         activeRequest.getAndSet(null)?.stopRequested?.set(true)
         manualMix.clear()
         isPausedFlag.set(false)
         wakeUsbPause()
         LiveAudioTelemetryBus.markIdle()
+    }
+
+    fun stop() {
+        invalidateOutput()
         playbackThread?.join(500)
         playbackThread = null
     }
@@ -684,6 +704,9 @@ class LocalAudioEngine(
     ) {
         // A blocked decoder can outlive stop's bounded join. Starting another song must never
         // clear the old stop flag or let the old decoder consume the new song's seek.
+        val mainRoutes = MainRouteHistory()
+        @Volatile var nativeRoute: (() -> Int?)? = null
+        @Volatile var dsdDeviceId: Int? = null
         val stopRequested = AtomicBoolean(false)
         val seekRequestMs = AtomicReference<Long?>(null)
         val pcmReader = PcmFloatReader()
@@ -777,6 +800,12 @@ class LocalAudioEngine(
         }
         playbackThread = thread
         thread.start()
+    }
+
+    // Opening, seeking and closing a USB device can span a pause or stop.
+    private fun PlayRequest.canWriteAndroid(): Boolean {
+        if (isPausedFlag.get()) isPausedFlag.awaitResume { stopRequested.get() }
+        return !stopRequested.get()
     }
 
     private fun PlayRequest.play() {
@@ -968,7 +997,7 @@ class LocalAudioEngine(
                     }
                 if (usbOut != null) created.preferredDevice = usbOut
                 DapDirectOutput.configureAudioTrack(context, audioManager, created, usbOut != null)
-                created.play()
+                if (canWriteAndroid()) created.play()
                 track = created
                 trackFrames = 0L
                 lastAppliedVarispeedRate = sr
@@ -1266,7 +1295,7 @@ class LocalAudioEngine(
                             outBytes = ditherByteBuf,
                             shape = ditherSettingsRef.get().shape,
                         )
-                        outTrack.writeAll(ditherByteBuf, writtenBytes)
+                        if (canWriteAndroid()) outTrack.writeAll(ditherByteBuf, writtenBytes)
                     }
                     AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
                         val needed = outSamples.size * 3
@@ -1279,10 +1308,10 @@ class LocalAudioEngine(
                             outBytes = ditherByteBuf,
                             shape = ditherSettingsRef.get().shape,
                         )
-                        outTrack.writeAll(ditherByteBuf, writtenBytes)
+                        if (canWriteAndroid()) outTrack.writeAll(ditherByteBuf, writtenBytes)
                     }
                     else -> {
-                        outTrack.writeAll(outSamples)
+                        if (canWriteAndroid()) outTrack.writeAll(outSamples)
                     }
                 }
             }
@@ -1321,7 +1350,7 @@ class LocalAudioEngine(
                     dspOrGainActive = dspOrGainActive,
                 )
                 val outSamples = hold?.convert(floatSamples) ?: floatSamples
-                if (outSamples.isEmpty()) return
+                if (outSamples.isEmpty() || !canWriteAndroid()) return
                 val outTrack = ensureAudioTrack(
                     outRate,
                     channels,
@@ -1730,7 +1759,7 @@ class LocalAudioEngine(
                         out.pause()
                         out.flush()
                         trackFrames = 0L
-                        if (mixHold == null) out.play()
+                        if (mixHold == null && canWriteAndroid()) out.play()
                     }
                     mixHold?.let { held ->
                         // A jump is the moment to go back to the song's own rate.
@@ -1894,6 +1923,10 @@ class LocalAudioEngine(
                                     sampleRateHz = sampleRate,
                                     channels = channels,
                                 )
+                                if (!canWriteAndroid()) {
+                                    mc.releaseOutputBuffer(outIdx, false)
+                                    break
+                                }
                                 val outTrack = ensureAudioTrack(sampleRate, channels, tierABitPerfectEncoding, bitPerfectMode = true)
                                 val bytesPerSample = when (pcmEncoding) {
                                     AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
@@ -1902,7 +1935,7 @@ class LocalAudioEngine(
                                 }
                                 playedFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
                                 trackFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
-                                outTrack.writeAll(outBuf, bufferInfo.size)
+                                if (canWriteAndroid()) outTrack.writeAll(outBuf, bufferInfo.size)
                             } else {
                                 val floatSamples = pcmReader.read(outBuf, bufferInfo.size, pcmEncoding)
                                 val currentTuning = tuning432Ref.get()
@@ -2086,7 +2119,7 @@ class LocalAudioEngine(
                 uri = uri,
                 sourceCodec = sourceCodec,
                 startPositionMs = startPositionMs,
-                onRoute = { nativeRouteId = it },
+                onRoute = { nativeRoute = it },
                 weakDevice = app.dazzit.player.core.AppPowerPolicy.state.value.weakChipset,
                 peqPreset = eqPresetRef.get(),
                 crossfeedLevel = PcmEffects.globalCrossfeed.ordinal,
@@ -2104,10 +2137,14 @@ class LocalAudioEngine(
                 onTierChanged = onTierChanged,
                 onPosition = onPosition,
                 onCompleted = onCompleted,
+                onOutputLost = {
+                    onError(PlaybackFailure(activeTrackId, "Output disconnected", decoder = false, outputLost = true))
+                },
             )
         ) {
             return true
         }
+        if (!canWriteAndroid()) return true
         val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return false
         val hintExt = RustAudioEngineBridge.hintExtForCodec(sourceCodec)
         val fd = pfd.detachFd()
@@ -2152,6 +2189,7 @@ class LocalAudioEngine(
             if (startPositionMs > 0L) {
                 runCatching { decoder.seekMs(startPositionMs.toULong()) }
             }
+            if (!canWriteAndroid()) return true
             outTrack.play()
 
             val effects = PcmEffects()
@@ -2182,12 +2220,13 @@ class LocalAudioEngine(
                     playedFrames = 0L
                     draining = false
                     effects.afterSeek()
+                    if (!canWriteAndroid()) break
                     outTrack.play()
                     onPosition(landed, durationMs)
                     lastPosEmitMs = SystemClock.elapsedRealtime()
                     continue
                 }
-                if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING) outTrack.play()
+                if (outTrack.playState != AudioTrack.PLAYSTATE_PLAYING && canWriteAndroid()) outTrack.play()
                 if (draining) {
                     // A late pause or seek interrupts the drain. Handle it without queuing the tail again.
                     letFinish(outTrack, playedFrames)
@@ -2206,7 +2245,7 @@ class LocalAudioEngine(
                 if (chunk.isEmpty()) {
                     effects.takeTail(replayGainProcessor)?.let { tail ->
                         for (i in tail.indices) tail[i] *= currentSmoothedGain
-                        outTrack.writeAll(tail)
+                        if (canWriteAndroid()) outTrack.writeAll(tail)
                         playedFrames += tail.size / channels
                     }
                     draining = true
@@ -2249,7 +2288,7 @@ class LocalAudioEngine(
                     channels = channels,
                 )
 
-                outTrack.writeAll(floatSamples)
+                if (canWriteAndroid()) outTrack.writeAll(floatSamples)
                 started = true
                 playedFrames += (floatSamples.size / channels)
 
@@ -2300,6 +2339,7 @@ class LocalAudioEngine(
         fun releaseDirect(drain: Boolean, retain: Boolean = false) {
             val active = direct ?: return
             direct = null
+            dsdDeviceId = null
             var success = false
             try {
                 onDsdReport(active.finish(drain))
@@ -2366,7 +2406,7 @@ class LocalAudioEngine(
                     created.preferredDevice = usbOut
                 }
                 DapDirectOutput.configureAudioTrack(context, audioManager, created, usbOut != null)
-                created.play()
+                if (canWriteAndroid()) created.play()
                 return created
             }
 
@@ -2419,7 +2459,7 @@ class LocalAudioEngine(
                     track?.let { out ->
                         out.pause()
                         out.flush()
-                        out.play()
+                        if (canWriteAndroid()) out.play()
                     }
                     dopOddMarker = false
                     lastPosReport = -1L
@@ -2445,7 +2485,10 @@ class LocalAudioEngine(
                         null
                     }
                     if (strict) check(direct?.stream?.nativeMode() == true) { "Native DSD unavailable." }
+                    if (stopRequested.get()) break
                     tryDirect = direct != null
+                    dsdDeviceId = direct?.lease?.deviceId
+                    dsdDeviceId?.let(mainRoutes::onDirectUsb)
                     direct?.stream?.let { usb ->
                         onUsbDsd(if (usb.nativeMode()) "Native DSD" else "DoP", usb.clockHz().toInt(), usb.bits().toInt())
                     }
@@ -2500,12 +2543,12 @@ class LocalAudioEngine(
                             val needed = dopSampleCount * 3
                             if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
                             val written = DopPacker.writeDopI32AsPacked24Le(dopPacked.samplesMsbI32, dopSampleCount, outByteBuf)
-                            outTrack.writeAll(outByteBuf, written)
+                            if (canWriteAndroid()) outTrack.writeAll(outByteBuf, written)
                         } else {
                             val needed = dopSampleCount * 4
                             if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
                             val written = DopPacker.writeDopI32As32Le(dopPacked.samplesMsbI32, dopSampleCount, outByteBuf)
-                            outTrack.writeAll(outByteBuf, written)
+                            if (canWriteAndroid()) outTrack.writeAll(outByteBuf, written)
                         }
                     }
                 } else {
@@ -2584,7 +2627,7 @@ class LocalAudioEngine(
                                 outBytes = outByteBuf,
                                 shape = curDither.shape,
                             )
-                            outTrack.writeAll(outByteBuf, written)
+                            if (canWriteAndroid()) outTrack.writeAll(outByteBuf, written)
                         }
                         AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
                             val needed = floatSamples.size * 3
@@ -2597,10 +2640,10 @@ class LocalAudioEngine(
                                 outBytes = outByteBuf,
                                 shape = curDither.shape,
                             )
-                            outTrack.writeAll(outByteBuf, written)
+                            if (canWriteAndroid()) outTrack.writeAll(outByteBuf, written)
                         }
                         else -> {
-                            outTrack.writeAll(floatSamples)
+                            if (canWriteAndroid()) outTrack.writeAll(floatSamples)
                         }
                     }
                 }

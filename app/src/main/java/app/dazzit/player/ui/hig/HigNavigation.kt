@@ -78,11 +78,17 @@ fun HigLargeTitleBar(
     val f = if (LocalDazzitAdaptive.current.isShortWindow) 1f else collapseFraction.coerceIn(0f, 1f)
     val (largeAlpha, inlineAlpha) = higTitleAlphas(f)
     val activeHaze = hazeState ?: LocalHigHazeState.current
+    val showBackdrop = f > 0.001f
     Box(modifier.fillMaxWidth()) {
-        // Fade only the backing material as the large title collapses.
-        if (f > 0f) {
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = f }
-                .higMaterial(HigMaterial.Thin, RectangleShape, activeHaze, blurProgress = f))
+        // Keep the material / Haze modifier structure stable across scroll frames
+        // and fade purely on the compositor via graphicsLayer alpha (no per-frame blur thrash).
+        if (showBackdrop) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .graphicsLayer { alpha = f }
+                    .higMaterial(HigMaterial.Thin, RectangleShape, activeHaze, blurProgress = 1f),
+            )
         }
         Column(Modifier.fillMaxWidth()) {
             Box(
@@ -132,7 +138,8 @@ fun HigLargeTitleBar(
             }
             HorizontalDivider(
                 thickness = higHairline(),
-                color = colors.separator.copy(alpha = colors.separator.alpha * f),
+                color = colors.separator,
+                modifier = Modifier.graphicsLayer { alpha = f },
             )
         }
     }

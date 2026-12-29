@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.cardVeil
+import app.dazzit.player.ui.hig.higHairline
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -455,7 +456,7 @@ fun ExploreSearchScreen(
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
                                         .defaultMinSize(minHeight = 48.dp)
-                                        .border(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), MetaPillShape)
+                                        .border(higHairline(), MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), MetaPillShape)
                                         .clip(MetaPillShape)
                                         .clickable { submitQuery(suggestion) },
                                 ) {

@@ -292,6 +292,7 @@ internal fun VerificationCockpitCard(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             if (phase == VerificationPhase.P4_1_STREAMING) {
                                 HorizontalDivider(
+                                    thickness = app.dazzit.player.ui.hig.higHairline(),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                                 )
                                 Column(
@@ -338,6 +339,7 @@ internal fun VerificationCockpitCard(
                             }
                             phaseItems.forEach { item ->
                                 HorizontalDivider(
+                                    thickness = app.dazzit.player.ui.hig.higHairline(),
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
                                 )
                                 val result = CheckResult.fromStoredName(stored[item.id])

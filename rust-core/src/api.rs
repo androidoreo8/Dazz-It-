@@ -850,6 +850,63 @@ mod tests {
     use std::sync::{Arc, Mutex as StdMutex};
 
     #[test]
+    fn snippet_contract_handles_errors_and_keeps_pcm_for_fallback() {
+        let player = RustSnippetPlayer::new();
+        let status = || serde_json::from_str::<serde_json::Value>(&player.status_json()).unwrap();
+        assert_eq!(status()["ready"], false);
+        assert!(player.play_slice(0, 10).is_err());
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/audio/tiny.wav");
+        let info: serde_json::Value =
+            serde_json::from_str(&player.prepare_file(path.into(), 0, 30_000, false).unwrap())
+                .unwrap();
+        assert_eq!(
+            info,
+            serde_json::json!({
+                "sample_rate": 44100, "channels": 2, "loaded_ms": 20,
+                "audible_offset_ms": 0, "track_duration_ms": 20,
+            })
+        );
+        assert_eq!(status()["ready"], true);
+        assert_eq!(status()["loaded_ms"], 20);
+        for (start, end) in [(5, 5), (10, 0), (10, 21), (0, u64::MAX)] {
+            assert!(player.play_slice(start, end).is_err());
+            assert!(player.slice_pcm16_bytes(start, end).is_err());
+        }
+        #[cfg(not(target_os = "android"))]
+        assert!(matches!(
+            player.play_slice(0, 10),
+            Err(PlayerError::Output { .. })
+        ));
+        assert!(status()["last_error"].is_string());
+        player.stop();
+        let pcm = player.slice_pcm16_bytes(10, 20).unwrap();
+        assert_eq!(pcm.len(), (441 + 2205) * 4);
+        assert!(pcm[..441 * 4].iter().any(|&b| b != 0));
+        assert!(pcm[441 * 4..].iter().all(|&b| b == 0));
+        assert!(player.prepare_file(path.into(), 100, 10, true).is_err());
+        assert_eq!(status()["ready"], false);
+        player.clear();
+        assert!(status()["last_error"].is_null());
+        assert!(player.slice_pcm16_bytes(0, 10).is_err());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    #[test]
+    fn snippet_proc_fd_does_not_take_ownership() {
+        use std::os::fd::AsRawFd;
+        let file =
+            std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/audio/tiny.wav"))
+                .unwrap();
+        let player = RustSnippetPlayer::new();
+        player
+            .prepare_file(format!("/proc/self/fd/{}", file.as_raw_fd()), 0, 10, false)
+            .unwrap();
+        assert_eq!(player.slice_pcm16_bytes(0, 10).unwrap().len(), 2646 * 4);
+        player.clear();
+        assert!(file.metadata().is_ok());
+    }
+
+    #[test]
     fn cue_preview_parses_android_ids_and_usb_topology() {
         assert_eq!(
             cue_route_target("aaudio", 17, 1, 2).unwrap(),
@@ -2289,6 +2346,59 @@ pub struct NativeOutputFacts {
     pub frames_per_burst: u32,
     pub buffer_size_frames: u32,
     pub is_aaudio: bool,
+}
+
+/// In-memory, managed-output previews. Slice times are relative to the loaded window.
+#[derive(uniffi::Object, Default)]
+pub struct RustSnippetPlayer {
+    inner: Mutex<crate::engine::snippet_player::SnippetPlayer>,
+}
+
+#[uniffi::export]
+impl RustSnippetPlayer {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn prepare_file(
+        &self,
+        path: String,
+        search_start_ms: u64,
+        max_window_ms: u64,
+        skip_leading_silence: bool,
+    ) -> Result<String, PlayerError> {
+        crate::engine::snippet_player::SnippetPlayer::prepare_file(
+            &self.inner,
+            &path,
+            search_start_ms,
+            max_window_ms,
+            skip_leading_silence,
+        )
+    }
+
+    pub fn play_slice(&self, start_ms: u64, end_ms: u64) -> Result<(), PlayerError> {
+        self.inner.lock().unwrap().play_slice(start_ms, end_ms)
+    }
+
+    pub fn stop(&self) {
+        self.inner.lock().unwrap().stop();
+    }
+
+    pub fn clear(&self) {
+        self.inner.lock().unwrap().clear();
+    }
+
+    pub fn status_json(&self) -> String {
+        self.inner.lock().unwrap().status_json()
+    }
+
+    pub fn slice_pcm16_bytes(&self, start_ms: u64, end_ms: u64) -> Result<Vec<u8>, PlayerError> {
+        self.inner
+            .lock()
+            .unwrap()
+            .slice_pcm16_bytes(start_ms, end_ms)
+    }
 }
 
 #[derive(uniffi::Object)]

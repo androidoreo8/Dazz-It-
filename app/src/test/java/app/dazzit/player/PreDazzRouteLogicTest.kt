@@ -214,6 +214,21 @@ class PreDazzRouteLogicTest {
     }
 
     @Test
+    fun staleOrAmbiguousDevicesInvalidateCueEvenWhenMainIsUnchanged() {
+        val main = aaudio("main", 7)
+        val cue = directUsb("cue", bus = 1, addr = 3)
+        val android = aaudio("other", 42)
+        for (output in listOf(cue, android)) {
+            assertTrue(canUsePreDazzCue(main, output, listOf(main, output)))
+            assertFalse(canUsePreDazzCue(main, output, listOf(main)))
+            assertFalse(canUsePreDazzCue(main, output, listOf(output)))
+            assertFalse(canUsePreDazzCue(main, output, listOf(main, output, output)))
+        }
+        assertFalse(canUsePreDazzCue(main, cue, listOf(main, cue.copy(needsPermission = true))))
+        assertFalse(canUsePreDazzCue(main, android, listOf(main, android.copy(deviceId = 43))))
+    }
+
+    @Test
     fun formatComboLabels() {
         assertEquals("USB DAC → Android Audio", formatPreDazzComboLabel("DirectUsbMainAndAaudioCue"))
         assertEquals("Android Audio → USB DAC", formatPreDazzComboLabel("AaudioMainAndDirectUsbCue"))

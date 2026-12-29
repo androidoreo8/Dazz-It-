@@ -33,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -256,6 +257,8 @@ private fun VerticalArcLibraryStage(
 
     Box(modifier = modifier.fillMaxSize()) {
         if (config.showArcPath) {
+            val p1 = remember { Path() }
+            val p2 = remember { Path() }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
                 val sy = size.height / 760f
@@ -267,28 +270,26 @@ private fun VerticalArcLibraryStage(
                 val anchorX2 = if (!isRightAnchored) 85f else 305f
                 val ctrlX2 = if (!isRightAnchored) anchorX2 + curveDelta else anchorX2 - curveDelta
 
-                val p1 = Path().apply {
-                    moveTo(anchorX1 * sx + ox, -20f * sy + oy)
-                    cubicTo(
-                        ctrlX1 * sx + ox,
-                        200f * sy + oy,
-                        ctrlX1 * sx + ox,
-                        560f * sy + oy,
-                        anchorX1 * sx + ox,
-                        780f * sy + oy,
-                    )
-                }
-                val p2 = Path().apply {
-                    moveTo(anchorX2 * sx + ox, -20f * sy + oy)
-                    cubicTo(
-                        ctrlX2 * sx + ox,
-                        200f * sy + oy,
-                        ctrlX2 * sx + ox,
-                        560f * sy + oy,
-                        anchorX2 * sx + ox,
-                        780f * sy + oy,
-                    )
-                }
+                p1.rewind()
+                p1.moveTo(anchorX1 * sx + ox, -20f * sy + oy)
+                p1.cubicTo(
+                    ctrlX1 * sx + ox,
+                    200f * sy + oy,
+                    ctrlX1 * sx + ox,
+                    560f * sy + oy,
+                    anchorX1 * sx + ox,
+                    780f * sy + oy,
+                )
+                p2.rewind()
+                p2.moveTo(anchorX2 * sx + ox, -20f * sy + oy)
+                p2.cubicTo(
+                    ctrlX2 * sx + ox,
+                    200f * sy + oy,
+                    ctrlX2 * sx + ox,
+                    560f * sy + oy,
+                    anchorX2 * sx + ox,
+                    780f * sy + oy,
+                )
                 drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
                 drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
             }
@@ -557,57 +558,57 @@ private fun HorizontalArcLibraryStage(
 
     Box(modifier = modifier.fillMaxSize()) {
         if (config.showArcPath) {
+            val p1 = remember { Path() }
+            val p2 = remember { Path() }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
                 val sy = size.height / 760f
                 val ox = config.offsetXDp.dp.toPx()
                 val oy = config.offsetYDp.dp.toPx()
                 val bend = 165f * config.curvature
-                val p1 = Path().apply {
-                    if (!isBottomAnchored) {
-                        moveTo(-20f * sx + ox, 145f * sy + oy)
-                        cubicTo(
-                            115f * sx + ox,
-                            (145f + bend) * sy + oy,
-                            275f * sx + ox,
-                            (145f + bend) * sy + oy,
-                            410f * sx + ox,
-                            145f * sy + oy,
-                        )
-                    } else {
-                        moveTo(-20f * sx + ox, 430f * sy + oy)
-                        cubicTo(
-                            115f * sx + ox,
-                            (430f - bend) * sy + oy,
-                            275f * sx + ox,
-                            (430f - bend) * sy + oy,
-                            410f * sx + ox,
-                            430f * sy + oy,
-                        )
-                    }
+                p1.rewind()
+                if (!isBottomAnchored) {
+                    p1.moveTo(-20f * sx + ox, 145f * sy + oy)
+                    p1.cubicTo(
+                        115f * sx + ox,
+                        (145f + bend) * sy + oy,
+                        275f * sx + ox,
+                        (145f + bend) * sy + oy,
+                        410f * sx + ox,
+                        145f * sy + oy,
+                    )
+                } else {
+                    p1.moveTo(-20f * sx + ox, 430f * sy + oy)
+                    p1.cubicTo(
+                        115f * sx + ox,
+                        (430f - bend) * sy + oy,
+                        275f * sx + ox,
+                        (430f - bend) * sy + oy,
+                        410f * sx + ox,
+                        430f * sy + oy,
+                    )
                 }
-                val p2 = Path().apply {
-                    if (!isBottomAnchored) {
-                        moveTo(-20f * sx + ox, 118f * sy + oy)
-                        cubicTo(
-                            115f * sx + ox,
-                            (118f + bend) * sy + oy,
-                            275f * sx + ox,
-                            (118f + bend) * sy + oy,
-                            410f * sx + ox,
-                            118f * sy + oy,
-                        )
-                    } else {
-                        moveTo(-20f * sx + ox, 457f * sy + oy)
-                        cubicTo(
-                            115f * sx + ox,
-                            (457f - bend) * sy + oy,
-                            275f * sx + ox,
-                            (457f - bend) * sy + oy,
-                            410f * sx + ox,
-                            457f * sy + oy,
-                        )
-                    }
+                p2.rewind()
+                if (!isBottomAnchored) {
+                    p2.moveTo(-20f * sx + ox, 118f * sy + oy)
+                    p2.cubicTo(
+                        115f * sx + ox,
+                        (118f + bend) * sy + oy,
+                        275f * sx + ox,
+                        (118f + bend) * sy + oy,
+                        410f * sx + ox,
+                        118f * sy + oy,
+                    )
+                } else {
+                    p2.moveTo(-20f * sx + ox, 457f * sy + oy)
+                    p2.cubicTo(
+                        115f * sx + ox,
+                        (457f - bend) * sy + oy,
+                        275f * sx + ox,
+                        (457f - bend) * sy + oy,
+                        410f * sx + ox,
+                        457f * sy + oy,
+                    )
                 }
                 drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
                 drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
@@ -1068,21 +1069,21 @@ private fun PovCylinderLibraryStage(
             contentAlignment = Alignment.Center,
         ) {
             if (config.showArcPath) {
+                val pFirst = remember { Path() }
+                val pSecond = remember { Path() }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val sx = size.width / 390f
                     val sy = size.height / 760f
                     val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
                     if (!isVertical) {
-                        val pTop = Path().apply {
-                            moveTo(-30f * sx, 130f * sy)
-                            quadraticTo(195f * sx, 210f * sy, 420f * sx, 130f * sy)
-                        }
-                        val pBot = Path().apply {
-                            moveTo(-30f * sx, 560f * sy)
-                            quadraticTo(195f * sx, 480f * sy, 420f * sx, 560f * sy)
-                        }
-                        drawPath(pTop, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                        drawPath(pBot, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        pFirst.rewind()
+                        pFirst.moveTo(-30f * sx, 130f * sy)
+                        pFirst.quadraticTo(195f * sx, 210f * sy, 420f * sx, 130f * sy)
+                        pSecond.rewind()
+                        pSecond.moveTo(-30f * sx, 560f * sy)
+                        pSecond.quadraticTo(195f * sx, 480f * sy, 420f * sx, 560f * sy)
+                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
                         drawLine(
                             color = primaryColor.copy(alpha = 0.45f),
                             start = Offset(195f * sx, 80f * sy),
@@ -1090,16 +1091,14 @@ private fun PovCylinderLibraryStage(
                             strokeWidth = 1.5.dp.toPx(),
                         )
                     } else {
-                        val pLeft = Path().apply {
-                            moveTo(55f * sx, 40f * sy)
-                            quadraticTo(105f * sx, 380f * sy, 55f * sx, 720f * sy)
-                        }
-                        val pRight = Path().apply {
-                            moveTo(335f * sx, 40f * sy)
-                            quadraticTo(285f * sx, 380f * sy, 335f * sx, 720f * sy)
-                        }
-                        drawPath(pLeft, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                        drawPath(pRight, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        pFirst.rewind()
+                        pFirst.moveTo(55f * sx, 40f * sy)
+                        pFirst.quadraticTo(105f * sx, 380f * sy, 55f * sx, 720f * sy)
+                        pSecond.rewind()
+                        pSecond.moveTo(335f * sx, 40f * sy)
+                        pSecond.quadraticTo(285f * sx, 380f * sy, 335f * sx, 720f * sy)
+                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
                         drawLine(
                             color = primaryColor.copy(alpha = 0.45f),
                             start = Offset(28f * sx, 380f * sy),
@@ -1355,11 +1354,17 @@ internal fun VerticalAzRail(
 
     val itemLetters = remember(items) { items.map { it.letter } }
     val rawLetters = remember(itemLetters) { itemLetters.distinct() }
-    val continuousIdx = remember(scrollPos, items.size) {
-        if (items.isEmpty()) 0
-        else {
-            val rounded = if (scrollPos.isNaN()) 0 else scrollPos.roundToInt()
-            ((rounded % items.size) + items.size) % items.size
+    val latestScrollPos by rememberUpdatedState(scrollPos)
+    val latestItemCount by rememberUpdatedState(items.size)
+    val continuousIdx by remember {
+        derivedStateOf {
+            val size = latestItemCount
+            if (size <= 0) 0
+            else {
+                val pos = latestScrollPos
+                val rounded = if (pos.isNaN()) 0 else pos.roundToInt()
+                ((rounded % size) + size) % size
+            }
         }
     }
     LaunchedEffect(pendingJumpTargetIdx, scrollPos, isScrubbing) {

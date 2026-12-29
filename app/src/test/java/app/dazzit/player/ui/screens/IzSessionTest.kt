@@ -1,7 +1,10 @@
 package app.dazzit.player.ui.screens
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,14 +24,14 @@ class IzSessionTest {
     @Test
     fun winUpdatesSessionWithoutMutatingOriginal() {
         val initial = IzSession()
-        val won = initial.finish(won = true, stepIndex = 2, stepCount = 6)
+        val won = initial.finish(won = true, stepIndex = 2, stepCount = 9)
 
         assertEquals(1, won.rounds)
         assertEquals(1, won.correct)
         assertEquals(1, won.streak)
         assertEquals(1, won.bestStreak)
         assertEquals(listOf(3), won.history)
-        assertTrue(won.score > 0)
+        assertEquals(15, won.score)
 
         assertNotSame(initial, won)
         assertEquals(0, initial.rounds)
@@ -40,28 +43,35 @@ class IzSessionTest {
     }
 
     @Test
-    fun earlierWinScoresMoreThanLaterWin() {
-        val early = IzSession().finish(won = true, stepIndex = 0, stepCount = 6)
-        val late = IzSession().finish(won = true, stepIndex = 5, stepCount = 6)
+    fun nineTierPointCurveStrictlyDecreases() {
+        assertEquals(9, IZ_SNIPPET_STEPS_MS.size)
+        assertEquals(9, IZ_SNIPPET_LABELS.size)
+        assertEquals(9, IZ_SNIPPET_SHORT_LABELS.size)
+        assertEquals(9, IZ_TIER_BASE_POINTS.size)
 
-        assertTrue(early.score > late.score)
-        assertEquals(listOf(1), early.history)
-        assertEquals(listOf(6), late.history)
+        val scores = (0 until 9).map { idx ->
+            IzSession().finish(won = true, stepIndex = idx, stepCount = 9).score
+        }
+        assertEquals(listOf(25, 20, 15, 12, 9, 7, 5, 3, 2), scores)
+        for (i in 0 until scores.lastIndex) {
+            assertTrue("Expected tier $i (${scores[i]}) > tier ${i + 1} (${scores[i + 1]})", scores[i] > scores[i + 1])
+        }
     }
 
     @Test
     fun consecutiveWinsRewardStreakAndMissResetsIt() {
-        val first = IzSession().finish(won = true, stepIndex = 1, stepCount = 6)
-        val second = first.finish(won = true, stepIndex = 1, stepCount = 6)
+        val first = IzSession().finish(won = true, stepIndex = 1, stepCount = 9)
+        val second = first.finish(won = true, stepIndex = 1, stepCount = 9)
 
         assertEquals(2, second.rounds)
         assertEquals(2, second.correct)
         assertEquals(2, second.streak)
         assertEquals(2, second.bestStreak)
-        assertTrue(second.score - first.score > first.score)
+        assertEquals(20, first.score)
+        assertEquals(60, second.score)
         assertEquals(listOf(2, 2), second.history)
 
-        val missed = second.finish(won = false, stepIndex = 3, stepCount = 6)
+        val missed = second.finish(won = false, stepIndex = 3, stepCount = 9)
 
         assertEquals(3, missed.rounds)
         assertEquals(2, missed.correct)
@@ -75,7 +85,7 @@ class IzSessionTest {
         assertEquals(2, second.streak)
         assertEquals(listOf(2, 2), second.history)
 
-        val rebuilt = missed.finish(won = true, stepIndex = 1, stepCount = 6)
+        val rebuilt = missed.finish(won = true, stepIndex = 1, stepCount = 9)
         assertEquals(1, rebuilt.streak)
         assertEquals(2, rebuilt.bestStreak)
         assertEquals(3, rebuilt.correct)
@@ -87,10 +97,197 @@ class IzSessionTest {
     fun winningStepIsClampedAndMissRecordsZero() {
         val start = IzSession()
 
-        assertEquals(listOf(1), start.finish(won = true, stepIndex = -4, stepCount = 6).history)
-        assertEquals(listOf(6), start.finish(won = true, stepIndex = 99, stepCount = 6).history)
+        assertEquals(listOf(1), start.finish(won = true, stepIndex = -4, stepCount = 9).history)
+        assertEquals(listOf(9), start.finish(won = true, stepIndex = 99, stepCount = 9).history)
         assertEquals(listOf(1), start.finish(won = true, stepIndex = 0, stepCount = 0).history)
-        assertEquals(listOf(0), start.finish(won = false, stepIndex = 2, stepCount = 6).history)
+        assertEquals(listOf(0), start.finish(won = false, stepIndex = 2, stepCount = 9).history)
+    }
+
+    @Test
+    fun scoreFollowsWeightedNineTierTimesStreakFormula() {
+        var godRun = IzSession()
+        repeat(5) {
+            godRun = godRun.finish(won = true, stepIndex = 0, stepCount = 9)
+        }
+        assertEquals(25 * 15, godRun.score)
+        assertEquals(5, godRun.bestStreak)
+        assertEquals(listOf(1, 1, 1, 1, 1), godRun.history)
+
+        var buzzerRun = IzSession()
+        repeat(5) {
+            buzzerRun = buzzerRun.finish(won = true, stepIndex = 8, stepCount = 9)
+        }
+        assertEquals(2 * 15, buzzerRun.score)
+        assertTrue(godRun.score > buzzerRun.score * 10)
+
+        // 30s (2 * 1) + 0.01s (25 * 2) = 52
+        val mixed = IzSession()
+            .finish(won = true, stepIndex = 8, stepCount = 9)
+            .finish(won = true, stepIndex = 0, stepCount = 9)
+        assertEquals(52, mixed.score)
+    }
+
+    @Test
+    fun gradeCurveRewardsSniperSolvesOverLateSolves() {
+        assertEquals("S+", computeIzDazzItGrade(5, 5, 0f))
+        assertEquals("S+", computeIzDazzItGrade(5, 5, 1f))
+        assertEquals("S", computeIzDazzItGrade(5, 5, 2f))
+        assertEquals("A+", computeIzDazzItGrade(5, 5, 4f))
+        assertEquals("A", computeIzDazzItGrade(5, 5, 6f))
+        assertEquals("B", computeIzDazzItGrade(5, 5, 8f))
+        assertEquals("C", computeIzDazzItGrade(3, 5, 8f))
+        assertEquals("D", computeIzDazzItGrade(0, 5, 8f))
+        assertEquals("—", computeIzDazzItGrade(0, 0, 0f))
+
+        val godSession = IzSession(rounds = 5, correct = 5, history = listOf(1, 1, 1, 1, 1))
+        val buzzerSession = IzSession(rounds = 5, correct = 5, history = listOf(9, 9, 9, 9, 9))
+        assertEquals("S+", gradeForSession(godSession))
+        assertEquals("B", gradeForSession(buzzerSession))
+        assertTrue(IZ_GRADE_ORDER.indexOf(gradeForSession(godSession)) > IZ_GRADE_ORDER.indexOf(gradeForSession(buzzerSession)))
+    }
+
+    @Test
+    fun recapClassifierCoversAllOutcomeVariations() {
+        assertEquals(
+            IzRecapTier.GODLIKE,
+            classifyIzRecap(IzSession(rounds = 5, correct = 5, history = listOf(1, 1, 1, 1, 1))).tier,
+        )
+        assertEquals(
+            IzRecapTier.SUB_SECOND_SAVANT,
+            classifyIzRecap(IzSession(rounds = 5, correct = 5, history = listOf(1, 2, 2, 1, 2))).tier,
+        )
+        assertEquals(
+            IzRecapTier.PERFECT_SNIPER,
+            classifyIzRecap(IzSession(rounds = 5, correct = 5, history = listOf(2, 4, 5, 6, 3))).tier,
+        )
+        assertEquals(
+            IzRecapTier.BUZZER_SWEEP,
+            classifyIzRecap(IzSession(rounds = 5, correct = 5, history = listOf(9, 9, 9, 9, 9))).tier,
+        )
+        assertEquals(
+            IzRecapTier.PERFECT,
+            classifyIzRecap(IzSession(rounds = 5, correct = 5, history = listOf(3, 4, 5, 6, 7))).tier,
+        )
+        val great = classifyIzRecap(IzSession(rounds = 5, correct = 4, history = listOf(1, 4, 0, 5, 6)))
+        assertEquals(IzRecapTier.GREAT, great.tier)
+        assertNotNull(great.callout)
+
+        val clutch = classifyIzRecap(IzSession(rounds = 5, correct = 1, history = listOf(0, 0, 9, 0, 0)))
+        assertEquals(IzRecapTier.CLUTCH_PARTIAL, clutch.tier)
+        assertNotNull(clutch.callout)
+
+        assertEquals(
+            IzRecapTier.ZERO,
+            classifyIzRecap(IzSession(rounds = 5, correct = 0, history = listOf(0, 0, 0, 0, 0))).tier,
+        )
+    }
+
+    @Test
+    fun dailyAntiCheatPolicyHandlesAllTransitionsAndNextDayReset() {
+        val today = "2026-12-29"
+        val tomorrow = "2026-12-30"
+
+        // Fresh day
+        val fresh = IzDailyAttemptPolicy.resolveForLobby(null, IzDailyAttemptState.NOT_STARTED, today)
+        assertEquals(IzDailyAttemptState.NOT_STARTED, fresh.state)
+        assertFalse(fresh.didForfeitOnReopen)
+        assertTrue(fresh.canRecordScore)
+        assertNull(fresh.notice)
+
+        // Begin fresh attempt -> IN_PROGRESS + scored
+        val (startedState, isScored) = IzDailyAttemptPolicy.beginAttempt(null, IzDailyAttemptState.NOT_STARTED, today)
+        assertEquals(IzDailyAttemptState.IN_PROGRESS, startedState)
+        assertTrue(isScored)
+
+        // Force-exit / killed app mid-run -> reopening lobby forfeits immediately
+        val reopenedAfterKill = IzDailyAttemptPolicy.resolveForLobby(today, IzDailyAttemptState.IN_PROGRESS, today)
+        assertEquals(IzDailyAttemptState.FORFEITED, reopenedAfterKill.state)
+        assertTrue(reopenedAfterKill.didForfeitOnReopen)
+        assertFalse(reopenedAfterKill.canRecordScore)
+        assertNotNull(reopenedAfterKill.notice)
+
+        // Replaying after forfeit is unscored practice
+        val (replayState, replayScored) = IzDailyAttemptPolicy.beginAttempt(today, IzDailyAttemptState.FORFEITED, today)
+        assertEquals(IzDailyAttemptState.FORFEITED, replayState)
+        assertFalse(replayScored)
+
+        // Confirmed manual exit during scored Daily forfeits
+        assertEquals(
+            IzDailyAttemptState.FORFEITED,
+            IzDailyAttemptPolicy.confirmExit(IzDailyAttemptState.IN_PROGRESS, isDailyMode = true, isScoredRun = true),
+        )
+        // Confirmed manual exit during unscored practice does NOT change state
+        assertEquals(
+            IzDailyAttemptState.COMPLETED,
+            IzDailyAttemptPolicy.confirmExit(IzDailyAttemptState.COMPLETED, isDailyMode = true, isScoredRun = false),
+        )
+        // Confirmed manual exit during non-daily mode does NOT forfeit
+        assertEquals(
+            IzDailyAttemptState.IN_PROGRESS,
+            IzDailyAttemptPolicy.confirmExit(IzDailyAttemptState.IN_PROGRESS, isDailyMode = false, isScoredRun = true),
+        )
+
+        // Completing scored run -> COMPLETED
+        assertEquals(
+            IzDailyAttemptState.COMPLETED,
+            IzDailyAttemptPolicy.completeAttempt(IzDailyAttemptState.IN_PROGRESS, isDailyMode = true, isScoredRun = true),
+        )
+        // Completing practice after forfeit keeps FORFEITED
+        assertEquals(
+            IzDailyAttemptState.FORFEITED,
+            IzDailyAttemptPolicy.completeAttempt(IzDailyAttemptState.FORFEITED, isDailyMode = true, isScoredRun = false),
+        )
+
+        // Replay after completion is unscored practice
+        val completedCheck = IzDailyAttemptPolicy.resolveForLobby(today, IzDailyAttemptState.COMPLETED, today)
+        assertEquals(IzDailyAttemptState.COMPLETED, completedCheck.state)
+        assertFalse(completedCheck.canRecordScore)
+        assertNotNull(completedCheck.notice)
+        val (postCompleteState, postCompleteScored) = IzDailyAttemptPolicy.beginAttempt(today, IzDailyAttemptState.COMPLETED, today)
+        assertEquals(IzDailyAttemptState.COMPLETED, postCompleteState)
+        assertFalse(postCompleteScored)
+
+        // Next day cleanly resets even if yesterday was FORFEITED or IN_PROGRESS
+        val nextDay = IzDailyAttemptPolicy.resolveForLobby(today, IzDailyAttemptState.FORFEITED, tomorrow)
+        assertEquals(IzDailyAttemptState.NOT_STARTED, nextDay.state)
+        assertFalse(nextDay.didForfeitOnReopen)
+        assertTrue(nextDay.canRecordScore)
+        assertNull(nextDay.notice)
+
+        val nextDayAfterStaleProgress = IzDailyAttemptPolicy.resolveForLobby(today, IzDailyAttemptState.IN_PROGRESS, tomorrow)
+        assertEquals(IzDailyAttemptState.NOT_STARTED, nextDayAfterStaleProgress.state)
+        assertTrue(nextDayAfterStaleProgress.canRecordScore)
+
+        assertEquals(IzDailyAttemptState.NOT_STARTED, IzDailyAttemptState.fromStored("GARBAGE"))
+        assertEquals(IzDailyAttemptState.FORFEITED, IzDailyAttemptState.fromStored("FORFEITED"))
+    }
+
+    @Test
+    fun scoreSaturatesInsteadOfOverflowing() {
+        val hugeStep = IzSession(streak = 1)
+            .finish(won = true, stepIndex = 0, stepCount = Int.MAX_VALUE)
+        assertEquals(Int.MAX_VALUE, hugeStep.score)
+        assertEquals(2, hugeStep.streak)
+        assertEquals(2, hugeStep.bestStreak)
+
+        val nearMax = IzSession(score = Int.MAX_VALUE - 2)
+            .finish(won = true, stepIndex = 0, stepCount = 9)
+        assertEquals(Int.MAX_VALUE, nearMax.score)
+    }
+
+    @Test
+    fun extremeStepIndexClampsWithoutOverflow() {
+        val start = IzSession()
+        val maxIdx = start.finish(won = true, stepIndex = Int.MAX_VALUE, stepCount = 9)
+        val minIdx = start.finish(won = true, stepIndex = Int.MIN_VALUE, stepCount = 9)
+        val negSteps = start.finish(won = true, stepIndex = 3, stepCount = -5)
+
+        assertEquals(listOf(9), maxIdx.history)
+        assertEquals(2, maxIdx.score)
+        assertEquals(listOf(1), minIdx.history)
+        assertEquals(25, minIdx.score)
+        assertEquals(listOf(1), negSteps.history)
+        assertEquals(1, negSteps.score)
     }
 
     @Test
@@ -135,50 +332,6 @@ class IzSessionTest {
         assertTrue(variations.any { it != base })
         assertTrue(variations.any { it != ids.take(5) })
         assertEquals(variations, (1..31).map { izDailyOrder(ids, "day-$it") })
-    }
-
-    @Test
-    fun scoreFollowsExactBaseTimesStreakFormula() {
-        var session = IzSession()
-        repeat(5) {
-            session = session.finish(won = true, stepIndex = 0, stepCount = 6)
-        }
-        assertEquals(90, session.score)
-        assertEquals(5, session.bestStreak)
-        assertEquals(listOf(1, 1, 1, 1, 1), session.history)
-
-        val mixed = IzSession()
-            .finish(won = true, stepIndex = 5, stepCount = 6)
-            .finish(won = true, stepIndex = 0, stepCount = 6)
-        assertEquals(13, mixed.score)
-    }
-
-    @Test
-    fun scoreSaturatesInsteadOfOverflowing() {
-        val hugeStep = IzSession(streak = 1)
-            .finish(won = true, stepIndex = 0, stepCount = Int.MAX_VALUE)
-        assertEquals(Int.MAX_VALUE, hugeStep.score)
-        assertEquals(2, hugeStep.streak)
-        assertEquals(2, hugeStep.bestStreak)
-
-        val nearMax = IzSession(score = Int.MAX_VALUE - 2)
-            .finish(won = true, stepIndex = 0, stepCount = 6)
-        assertEquals(Int.MAX_VALUE, nearMax.score)
-    }
-
-    @Test
-    fun extremeStepIndexClampsWithoutOverflow() {
-        val start = IzSession()
-        val maxIdx = start.finish(won = true, stepIndex = Int.MAX_VALUE, stepCount = 6)
-        val minIdx = start.finish(won = true, stepIndex = Int.MIN_VALUE, stepCount = 6)
-        val negSteps = start.finish(won = true, stepIndex = 3, stepCount = -5)
-
-        assertEquals(listOf(6), maxIdx.history)
-        assertEquals(1, maxIdx.score)
-        assertEquals(listOf(1), minIdx.history)
-        assertEquals(6, minIdx.score)
-        assertEquals(listOf(1), negSteps.history)
-        assertEquals(1, negSteps.score)
     }
 
     @Test

@@ -3,12 +3,15 @@ package app.dazzit.player.ui.screens
 import android.net.Uri
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +28,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -33,27 +38,40 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.EmojiEvents
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.SentimentNeutral
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.SkipNext
+import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.compositeOver
@@ -63,6 +81,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -89,8 +108,17 @@ import app.dazzit.player.ui.hig.higSnappySpring
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.SourceCodeProFontFamily
 import coil.compose.AsyncImage
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal const val IZ_SKIP_SENTINEL = "SKIPPED"
+private val IzDestructiveRed = Color(0xFFFF453A)
+private val IzGold = Color(0xFFFFD166)
+private val IzElectricCyan = Color(0xFF38BDF8)
+private val IzPrismaticPink = Color(0xFFF472B6)
+private val IzViolet = Color(0xFFA78BFA)
 
 internal data class IzDailyBest(
     val date: String,
@@ -111,7 +139,7 @@ private fun izContrastRatio(a: Color, b: Color): Float {
 private fun izWorstCardBg(colors: HigColors): Color =
     if (colors.isDark) colors.secondaryGroupedBackground else colors.groupedBackground
 
-private fun izReadableColor(
+internal fun izReadableColor(
     foreground: Color,
     background: Color,
     minRatio: Float = 4.5f,
@@ -129,7 +157,7 @@ private fun izReadableColor(
 private fun izSecondaryInk(colors: HigColors, background: Color): Color =
     izReadableColor(colors.secondaryLabel, background, 5.5f)
 
-private fun izTertiaryInk(colors: HigColors, background: Color): Color =
+internal fun izTertiaryInk(colors: HigColors, background: Color): Color =
     izReadableColor(colors.tertiaryLabel, background, 4.5f)
 
 internal fun izAccentOnColor(accent: Color): Color {
@@ -141,7 +169,7 @@ internal fun izAccentOnColor(accent: Color): Color {
 internal fun izGradeColor(grade: String, colors: HigColors): Color {
     val bg = izWorstCardBg(colors)
     val base = when (grade) {
-        "S+", "S" -> if (colors.isDark) Color(0xFFFFD166) else Color(0xFFB36B00)
+        "S+", "S" -> if (colors.isDark) IzGold else Color(0xFFB36B00)
         "A+", "A" -> colors.systemGreen
         "B" -> colors.accent
         "C" -> if (colors.isDark) Color(0xFFB8A1FF) else Color(0xFF6D28D9)
@@ -151,15 +179,42 @@ internal fun izGradeColor(grade: String, colors: HigColors): Color {
     return izReadableColor(base, bg)
 }
 
+internal fun izCelebrationColor(tier: IzCelebrationTier, accent: Color, colors: HigColors): Color =
+    when (tier) {
+        IzCelebrationTier.MYTHIC -> IzGold
+        IzCelebrationTier.INSANE -> IzElectricCyan
+        IzCelebrationTier.FAST -> colors.systemGreen
+        IzCelebrationTier.MID -> accent
+        IzCelebrationTier.CLUTCH -> Color(0xFFFBBF24)
+    }
+
+internal fun izRecapPalette(tier: IzRecapTier, colors: HigColors): Pair<Color, ImageVector> =
+    when (tier) {
+        IzRecapTier.GODLIKE -> IzGold to Icons.Outlined.AutoAwesome
+        IzRecapTier.SUB_SECOND_SAVANT -> IzElectricCyan to Icons.Outlined.Bolt
+        IzRecapTier.PERFECT_SNIPER -> IzPrismaticPink to Icons.Outlined.Star
+        IzRecapTier.BUZZER_SWEEP -> Color(0xFFFBBF24) to Icons.Outlined.Timer
+        IzRecapTier.PERFECT -> colors.systemGreen to Icons.Outlined.EmojiEvents
+        IzRecapTier.GREAT -> colors.accent to Icons.Outlined.Check
+        IzRecapTier.CLUTCH_PARTIAL -> IzViolet to Icons.Outlined.Shield
+        IzRecapTier.ZERO -> colors.secondaryLabel to Icons.Outlined.SentimentNeutral
+    }
+
 internal fun izBuildSpoilerFreeShare(
     modeLabel: String,
     session: IzSession,
     grade: String,
     stepLabels: List<String>,
     stepCount: Int,
+    unscoredTag: String? = null,
 ): String = buildString {
     append("Iz Dazz It? · ")
     append(modeLabel)
+    if (!unscoredTag.isNullOrBlank()) {
+        append(" [")
+        append(unscoredTag)
+        append(']')
+    }
     append('\n')
     append("Score ")
     append(session.score)
@@ -236,7 +291,7 @@ internal fun IzActionButton(
                 onClick = onClick,
                 enabled = enabled,
                 role = Role.Button,
-                pressedScale = 0.96f,
+                pressedScale = 0.95f,
             )
             .padding(horizontal = if (isTiny) HigSpacing.x1 + 2.dp else HigSpacing.x2, vertical = HigSpacing.x1),
         horizontalArrangement = Arrangement.spacedBy(HigSpacing.half + 2.dp, Alignment.CenterHorizontally),
@@ -257,6 +312,110 @@ internal fun IzActionButton(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+/**
+ * Matches [app.dazzit.player.ui.hig.HigArmAndConfirmButton]:
+ * - Idle: compact icon circle (`Close` in Lobby, `ArrowBack` in active game/recap).
+ * - Armed (5,000 ms): Apple red `#FF453A` pill with horizontal shake (`-5f..5f`, `72ms` reverse)
+ *   showing `"Forfeit?"` during a scored Daily run or `"Tap to exit"` otherwise.
+ */
+@Composable
+internal fun IzConfirmExitButton(
+    armed: Boolean,
+    isActiveGame: Boolean,
+    armedLabel: String,
+    colors: HigColors,
+    animate: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (armed) IzDestructiveRed else colors.fill,
+        animationSpec = if (animate) higSmoothSpring() else snap(),
+        label = "izExitBg",
+    )
+    val fgColor by animateColorAsState(
+        targetValue = if (armed) Color.White else colors.label,
+        animationSpec = if (animate) higSmoothSpring() else snap(),
+        label = "izExitFg",
+    )
+    val shakeTransition = rememberInfiniteTransition(label = "izExitShake")
+    val shakeOffsetPx by if (armed && animate) {
+        shakeTransition.animateFloat(
+            initialValue = -5f,
+            targetValue = 5f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 72, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "izExitShakeX",
+        )
+    } else {
+        remember { mutableStateOf(0f) }
+    }
+    val popScale = remember { Animatable(1f) }
+    val snappy = higSnappySpring<Float>()
+    LaunchedEffect(armed, animate) {
+        if (armed && animate) {
+            popScale.snapTo(0.92f)
+            popScale.animateTo(1f, snappy)
+        } else {
+            popScale.snapTo(1f)
+        }
+    }
+
+    Row(
+        modifier = modifier
+            .defaultMinSize(minWidth = HigSpacing.minTouch, minHeight = HigSpacing.minTouch)
+            .graphicsLayer {
+                translationX = if (armed) shakeOffsetPx else 0f
+                scaleX = popScale.value
+                scaleY = popScale.value
+            }
+            .clip(CircleShape)
+            .background(bgColor, CircleShape)
+            .border(
+                width = higHairline(),
+                color = if (armed) IzDestructiveRed.copy(alpha = 0.85f) else colors.separator.copy(alpha = 0.3f),
+                shape = CircleShape,
+            )
+            .higPressable(
+                onClick = onClick,
+                role = Role.Button,
+                pressedScale = 0.94f,
+            )
+            .padding(horizontal = if (armed) 14.dp else 10.dp, vertical = 8.dp)
+            .semantics {
+                contentDescription = when {
+                    armed -> "$armedLabel Tap again to confirm exit."
+                    isActiveGame -> "Back to modes"
+                    else -> "Close Iz Dazz It?"
+                }
+            },
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = when {
+                armed -> Icons.Outlined.WarningAmber
+                isActiveGame -> Icons.AutoMirrored.Outlined.ArrowBack
+                else -> Icons.Outlined.Close
+            },
+            contentDescription = null,
+            tint = fgColor,
+            modifier = Modifier.size(if (armed) 18.dp else 20.dp),
+        )
+        if (armed) {
+            Text(
+                text = armedLabel,
+                style = HigType.caption1.copy(fontWeight = FontWeight.Bold),
+                color = fgColor,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 
@@ -282,7 +441,7 @@ internal fun IzHudStrip(
             .border(higHairline(), colors.separator.copy(alpha = 0.45f), shape)
             .padding(
                 horizontal = if (isTiny) HigSpacing.x1 else HigSpacing.x2,
-                vertical = if (isTiny) HigSpacing.x1 else 10.dp,
+                vertical = if (isTiny) HigSpacing.half + 2.dp else 10.dp,
             ),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -408,25 +567,32 @@ internal fun IzDailyHeroCard(
     availableCount: Int,
     stepCount: Int,
     dailyBest: IzDailyBest?,
+    dailyAttemptState: IzDailyAttemptState,
+    dailyNotice: String?,
     isTiny: Boolean,
     colors: HigColors,
     onPlayDaily: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = ContinuousRoundedShape(HigRadius.sheet)
-    val accentTint = colors.accent.copy(alpha = if (colors.isDark) 0.14f else 0.08f)
+    val isForfeited = dailyAttemptState == IzDailyAttemptState.FORFEITED
+    val isCompleted = dailyAttemptState == IzDailyAttemptState.COMPLETED
+    val isPractice = isForfeited || isCompleted
+    val heroAccent = if (isForfeited) IzDestructiveRed else colors.accent
+    val accentTint = heroAccent.copy(alpha = if (colors.isDark) 0.14f else 0.08f)
     val cardBg = accentTint.compositeOver(colors.secondaryGroupedBackground)
-    val accentInk = izReadableColor(colors.accent, cardBg)
+    val accentInk = izReadableColor(heroAccent, cardBg)
     val secondaryInk = izSecondaryInk(colors, cardBg)
-    val iconBg = colors.accent.copy(alpha = 0.18f).compositeOver(cardBg)
-    val iconInk = izReadableColor(colors.accent, iconBg)
+    val iconBg = heroAccent.copy(alpha = 0.18f).compositeOver(cardBg)
+    val iconInk = izReadableColor(heroAccent, iconBg)
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
             .background(colors.secondaryGroupedBackground, shape)
             .background(accentTint, shape)
-            .border(higHairline(), colors.accent.copy(alpha = 0.45f), shape)
+            .border(higHairline(), heroAccent.copy(alpha = 0.45f), shape)
             .padding(if (isTiny) HigSpacing.x1 + 4.dp else HigSpacing.x2),
         verticalArrangement = Arrangement.spacedBy(if (isTiny) HigSpacing.x1 else 12.dp),
     ) {
@@ -439,11 +605,11 @@ internal fun IzDailyHeroCard(
                 modifier = Modifier
                     .size(if (isTiny) 40.dp else 46.dp)
                     .clip(ContinuousRoundedShape(HigRadius.control))
-                    .background(colors.accent.copy(alpha = 0.18f)),
+                    .background(heroAccent.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Outlined.LibraryMusic,
+                    imageVector = if (isForfeited) Icons.Outlined.WarningAmber else Icons.Outlined.LibraryMusic,
                     contentDescription = null,
                     tint = iconInk,
                     modifier = Modifier.size(if (isTiny) 20.dp else 24.dp),
@@ -459,7 +625,7 @@ internal fun IzDailyHeroCard(
                                 color = accentInk,
                             ),
                         ) {
-                            append("DAILY CHALLENGE")
+                            append(if (isForfeited) "DAILY FORFEITED" else "DAILY CHALLENGE")
                         }
                         append("  ")
                         withStyle(SpanStyle(color = secondaryInk)) {
@@ -479,7 +645,7 @@ internal fun IzDailyHeroCard(
                 )
                 Text(
                     text = if (availableCount > 0) {
-                        "$availableCount offline song${if (availableCount == 1) "" else "s"} · same order all day"
+                        "$availableCount offline song${if (availableCount == 1) "" else "s"} · 9 tiers (0.01s–30s)"
                     } else {
                         "Scan local music to unlock today's challenge"
                     },
@@ -487,6 +653,33 @@ internal fun IzDailyHeroCard(
                     color = secondaryInk,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        if (!dailyNotice.isNullOrBlank()) {
+            val noticeTint = if (isForfeited) IzDestructiveRed.copy(alpha = 0.14f) else colors.tertiaryGroupedBackground
+            val noticeBg = noticeTint.compositeOver(cardBg)
+            val noticeInk = if (isForfeited) izReadableColor(IzDestructiveRed, noticeBg) else izSecondaryInk(colors, noticeBg)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ContinuousRoundedShape(HigRadius.control))
+                    .background(noticeTint)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (isForfeited) Icons.Outlined.WarningAmber else Icons.Outlined.Shield,
+                    contentDescription = null,
+                    tint = noticeInk,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = dailyNotice,
+                    style = HigType.caption1.copy(fontWeight = FontWeight.Medium),
+                    color = noticeInk,
                 )
             }
         }
@@ -499,76 +692,49 @@ internal fun IzDailyHeroCard(
                 .clip(ContinuousRoundedShape(HigRadius.control))
                 .background(bestBoxTint)
                 .padding(horizontal = 10.dp, vertical = 8.dp)
-            if (isTiny) {
-                Column(
-                    modifier = bestModifier,
-                    verticalArrangement = Arrangement.spacedBy(HigSpacing.half + 2.dp),
-                ) {
-                    Column {
-                        Text(
-                            text = "Best today",
-                            style = HigType.caption2.copy(fontWeight = FontWeight.Medium),
-                            color = izTertiaryInk(colors, bestBoxBg),
-                        )
-                        Text(
-                            text = "${dailyBest.score} pts · ${dailyBest.correct}/${dailyBest.rounds} · ${dailyBest.grade}",
-                            style = HigType.footnote.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = colors.label,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IzRoundHistoryDots(
-                        history = dailyBest.history,
-                        stepCount = stepCount,
-                        colors = colors,
-                        compact = true,
-                    )
-                }
-            } else {
+            Column(
+                modifier = bestModifier,
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.half + 2.dp),
+            ) {
                 Row(
-                    modifier = bestModifier,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Best today",
-                            style = HigType.caption2.copy(fontWeight = FontWeight.Medium),
-                            color = izTertiaryInk(colors, bestBoxBg),
-                        )
-                        Text(
-                            text = "${dailyBest.score} pts · ${dailyBest.correct}/${dailyBest.rounds} · ${dailyBest.grade}",
-                            style = HigType.footnote.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontFeatureSettings = "tnum",
-                            ),
-                            color = colors.label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    IzRoundHistoryDots(
-                        history = dailyBest.history,
-                        stepCount = stepCount,
-                        colors = colors,
-                        compact = true,
+                    Text(
+                        text = "Scored today",
+                        style = HigType.caption2.copy(fontWeight = FontWeight.Medium),
+                        color = izTertiaryInk(colors, bestBoxBg),
+                    )
+                    Text(
+                        text = "${dailyBest.score} pts · ${dailyBest.correct}/${dailyBest.rounds} · ${dailyBest.grade}",
+                        style = HigType.footnote.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colors.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                IzRoundHistoryDots(
+                    history = dailyBest.history,
+                    stepCount = stepCount,
+                    colors = colors,
+                    compact = true,
+                )
             }
         }
 
         IzActionButton(
-            text = if (dailyBest != null) "Replay Today" else "Play Daily",
-            leadingIcon = if (dailyBest != null) Icons.Outlined.Refresh else Icons.Outlined.PlayArrow,
+            text = if (isPractice) "Play Practice (Unscored)" else "Play Daily",
+            leadingIcon = if (isPractice) Icons.Outlined.Refresh else Icons.Outlined.PlayArrow,
             onClick = onPlayDaily,
-            accent = colors.accent,
+            accent = if (isForfeited) colors.accent else heroAccent,
             enabled = availableCount > 0,
             isTiny = isTiny,
-            isFilled = true,
+            isFilled = !isPractice,
+            isTinted = isPractice,
             modifier = Modifier.fillMaxWidth(),
         )
     }
@@ -598,7 +764,7 @@ internal fun IzModeListSection(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = if (isTiny) 54.dp else 62.dp)
+                    .heightIn(min = if (isTiny) 54.dp else 60.dp)
                     .higPressable(
                         onClick = { onSelectMode(mode) },
                         role = Role.Button,
@@ -679,137 +845,227 @@ internal fun IzGuessHistory(
     winningSlotIndex: Int,
     accent: Color,
     shakeOffsetX: Float,
+    wrongFlashAlpha: Float,
+    isTiny: Boolean,
+    compactGrid: Boolean,
+    colors: HigColors,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val slotShape = ContinuousRoundedShape(HigRadius.control)
+    val outerModifier = modifier
+        .fillMaxWidth()
+        .graphicsLayer { translationX = shakeOffsetX }
+        .then(
+            if (wrongFlashAlpha > 0.01f) {
+                Modifier.border(1.5.dp, IzDestructiveRed.copy(alpha = wrongFlashAlpha), slotShape)
+            } else {
+                Modifier
+            },
+        )
+
+    if (compactGrid) {
+        // Two-column compact grid for Landscape so all 9 tiers fit comfortably without cutting off.
+        val rows = stepLabels.indices.chunked(2)
+        Column(
+            modifier = outerModifier,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            rows.forEach { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    pair.forEach { slot ->
+                        IzGuessSlotRow(
+                            slot = slot,
+                            totalSlots = stepLabels.size,
+                            label = stepLabels[slot],
+                            entry = guessHistory.getOrNull(slot),
+                            isActiveSlot = slot == guessHistory.size && !revealed,
+                            isCorrectSlot = revealed && won && slot == winningSlotIndex,
+                            correctTitle = correctTitle,
+                            accent = accent,
+                            isTiny = true,
+                            colors = colors,
+                            animate = animate,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (pair.size == 1) {
+                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier = outerModifier,
+            verticalArrangement = Arrangement.spacedBy(if (isTiny) 4.dp else 5.dp),
+        ) {
+            stepLabels.forEachIndexed { slot, label ->
+                IzGuessSlotRow(
+                    slot = slot,
+                    totalSlots = stepLabels.size,
+                    label = label,
+                    entry = guessHistory.getOrNull(slot),
+                    isActiveSlot = slot == guessHistory.size && !revealed,
+                    isCorrectSlot = revealed && won && slot == winningSlotIndex,
+                    correctTitle = correctTitle,
+                    accent = accent,
+                    isTiny = isTiny,
+                    colors = colors,
+                    animate = animate,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IzGuessSlotRow(
+    slot: Int,
+    totalSlots: Int,
+    label: String,
+    entry: String?,
+    isActiveSlot: Boolean,
+    isCorrectSlot: Boolean,
+    correctTitle: String?,
+    accent: Color,
     isTiny: Boolean,
     colors: HigColors,
     animate: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val slotShape = ContinuousRoundedShape(HigRadius.control)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer { translationX = shakeOffsetX },
-        verticalArrangement = Arrangement.spacedBy(if (isTiny) HigSpacing.half + 1.dp else 6.dp),
-    ) {
-        stepLabels.forEachIndexed { slot, label ->
-            val entry = guessHistory.getOrNull(slot)
-            val isActiveSlot = slot == guessHistory.size && !revealed
-            val isCorrectSlot = revealed && won && slot == winningSlotIndex
-            val isSkipped = entry == IZ_SKIP_SENTINEL
-            val isWrong = entry != null && !isSkipped && !isCorrectSlot
+    val isSkipped = entry == IZ_SKIP_SENTINEL
+    val isWrong = entry != null && !isSkipped && !isCorrectSlot
 
-            val targetBorder = when {
-                isCorrectSlot -> colors.systemGreen
-                isActiveSlot -> accent
-                isWrong -> colors.systemRed.copy(alpha = 0.60f)
-                else -> colors.separator.copy(alpha = 0.35f)
-            }
-            val targetFill = when {
-                isCorrectSlot -> colors.systemGreen.copy(alpha = 0.14f)
-                isActiveSlot -> accent.copy(alpha = if (colors.isDark) 0.10f else 0.08f)
-                isWrong -> colors.systemRed.copy(alpha = 0.08f)
-                entry != null -> colors.tertiaryGroupedBackground.copy(alpha = 0.7f)
-                else -> colors.secondaryGroupedBackground.copy(alpha = 0.55f)
-            }
-            val colorSpec = if (animate) higSnappySpring<Color>() else snap()
-            val borderColor by animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "izSlotBorder_$slot")
-            val fillColor by animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "izSlotFill_$slot")
-            val resolvedRowBg = targetFill.compositeOver(colors.secondaryGroupedBackground)
-            val greenInk = izReadableColor(colors.systemGreen, resolvedRowBg)
-            val redInk = izReadableColor(colors.systemRed, resolvedRowBg)
-            val accentInk = izReadableColor(accent, resolvedRowBg)
-            val secondaryInk = izSecondaryInk(colors, resolvedRowBg)
-            val tertiaryInk = izTertiaryInk(colors, resolvedRowBg)
+    val targetBorder = when {
+        isCorrectSlot -> colors.systemGreen
+        isActiveSlot -> accent
+        isWrong -> colors.systemRed.copy(alpha = 0.60f)
+        else -> colors.separator.copy(alpha = 0.35f)
+    }
+    val targetFill = when {
+        isCorrectSlot -> colors.systemGreen.copy(alpha = 0.16f)
+        isActiveSlot -> accent.copy(alpha = if (colors.isDark) 0.11f else 0.08f)
+        isWrong -> colors.systemRed.copy(alpha = 0.09f)
+        entry != null -> colors.tertiaryGroupedBackground.copy(alpha = 0.7f)
+        else -> colors.secondaryGroupedBackground.copy(alpha = 0.55f)
+    }
+    val colorSpec = if (animate) higSnappySpring<Color>() else snap()
+    val borderColor by animateColorAsState(targetValue = targetBorder, animationSpec = colorSpec, label = "izSlotBorder_$slot")
+    val fillColor by animateColorAsState(targetValue = targetFill, animationSpec = colorSpec, label = "izSlotFill_$slot")
+    val resolvedRowBg = targetFill.compositeOver(colors.secondaryGroupedBackground)
+    val greenInk = izReadableColor(colors.systemGreen, resolvedRowBg)
+    val redInk = izReadableColor(colors.systemRed, resolvedRowBg)
+    val accentInk = izReadableColor(accent, resolvedRowBg)
+    val secondaryInk = izSecondaryInk(colors, resolvedRowBg)
+    val tertiaryInk = izTertiaryInk(colors, resolvedRowBg)
 
-            val rowDescription = when {
-                isCorrectSlot -> "Attempt ${slot + 1} at $label: correct, ${correctTitle.orEmpty()}"
-                isSkipped -> "Attempt ${slot + 1} at $label: skipped"
-                isWrong -> "Attempt ${slot + 1} at $label: incorrect guess $entry"
-                isActiveSlot -> "Attempt ${slot + 1} of ${stepLabels.size}: listening to $label"
-                else -> "Attempt ${slot + 1} locked, $label"
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = if (isTiny) 36.dp else 44.dp)
-                    .clip(slotShape)
-                    .background(fillColor, slotShape)
-                    .border(higHairline(), borderColor, slotShape)
-                    .padding(horizontal = if (isTiny) 10.dp else 12.dp, vertical = 4.dp)
-                    .semantics(mergeDescendants = true) { contentDescription = rowDescription },
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-            ) {
-                when {
-                    isCorrectSlot -> Icon(
-                        imageVector = Icons.Outlined.Check,
-                        contentDescription = null,
-                        tint = greenInk,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    isWrong -> Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = null,
-                        tint = redInk,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    isSkipped -> Icon(
-                        imageVector = Icons.Outlined.SkipNext,
-                        contentDescription = null,
-                        tint = tertiaryInk,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    else -> Text(
-                        text = "${slot + 1}",
-                        style = HigType.caption2.copy(
-                            fontWeight = if (isActiveSlot) FontWeight.Bold else FontWeight.Medium,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = if (isActiveSlot) accentInk else tertiaryInk,
-                        modifier = Modifier.sizeIn(minWidth = 16.dp, minHeight = 16.dp),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-
-                Text(
-                    text = when {
-                        isCorrectSlot -> correctTitle.orEmpty()
-                        isSkipped -> "Skipped"
-                        isWrong -> entry.orEmpty()
-                        isActiveSlot -> "Guess #${slot + 1}"
-                        else -> ""
-                    },
-                    style = (if (isTiny) HigType.footnote else HigType.subheadline).copy(
-                        fontWeight = if (isCorrectSlot || isActiveSlot) FontWeight.SemiBold else FontWeight.Normal,
-                    ),
-                    color = when {
-                        isCorrectSlot -> greenInk
-                        isWrong -> colors.label
-                        isSkipped -> tertiaryInk
-                        isActiveSlot -> secondaryInk
-                        else -> tertiaryInk
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-
-                Text(
-                    text = label,
-                    style = HigType.caption2.copy(
-                        fontWeight = if (isActiveSlot || isCorrectSlot) FontWeight.SemiBold else FontWeight.Normal,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = when {
-                        isCorrectSlot -> greenInk
-                        isActiveSlot -> accentInk
-                        else -> tertiaryInk
-                    },
-                    maxLines = 1,
-                )
-            }
+    val winPop = remember { Animatable(1f) }
+    LaunchedEffect(isCorrectSlot, animate) {
+        if (isCorrectSlot && animate) {
+            winPop.snapTo(0.95f)
+            winPop.animateTo(1f, spring(dampingRatio = 0.58f, stiffness = 420f))
+        } else {
+            winPop.snapTo(1f)
         }
+    }
+
+    val rowDescription = when {
+        isCorrectSlot -> "Attempt ${slot + 1} at $label: correct, ${correctTitle.orEmpty()}"
+        isSkipped -> "Attempt ${slot + 1} at $label: skipped"
+        isWrong -> "Attempt ${slot + 1} at $label: incorrect guess $entry"
+        isActiveSlot -> "Attempt ${slot + 1} of $totalSlots: listening to $label"
+        else -> "Attempt ${slot + 1} locked, $label"
+    }
+
+    Row(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = winPop.value
+                scaleY = winPop.value
+            }
+            .heightIn(min = if (isTiny) 32.dp else 38.dp)
+            .clip(slotShape)
+            .background(fillColor, slotShape)
+            .border(higHairline(), borderColor, slotShape)
+            .padding(horizontal = if (isTiny) 8.dp else 12.dp, vertical = 3.dp)
+            .semantics(mergeDescendants = true) { contentDescription = rowDescription },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (isTiny) 6.dp else HigSpacing.x1),
+    ) {
+        when {
+            isCorrectSlot -> Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = null,
+                tint = greenInk,
+                modifier = Modifier.size(if (isTiny) 14.dp else 16.dp),
+            )
+            isWrong -> Icon(
+                imageVector = Icons.Outlined.Close,
+                contentDescription = null,
+                tint = redInk,
+                modifier = Modifier.size(if (isTiny) 14.dp else 16.dp),
+            )
+            isSkipped -> Icon(
+                imageVector = Icons.Outlined.SkipNext,
+                contentDescription = null,
+                tint = tertiaryInk,
+                modifier = Modifier.size(if (isTiny) 14.dp else 16.dp),
+            )
+            else -> Text(
+                text = "${slot + 1}",
+                style = HigType.caption2.copy(
+                    fontWeight = if (isActiveSlot) FontWeight.Bold else FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = if (isActiveSlot) accentInk else tertiaryInk,
+                modifier = Modifier.sizeIn(minWidth = 14.dp, minHeight = 14.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
+
+        Text(
+            text = when {
+                isCorrectSlot -> correctTitle.orEmpty()
+                isSkipped -> "Skipped"
+                isWrong -> entry.orEmpty()
+                isActiveSlot -> if (isTiny) "Try #${slot + 1}" else "Guess #${slot + 1}"
+                else -> ""
+            },
+            style = (if (isTiny) HigType.caption1 else HigType.subheadline).copy(
+                fontWeight = if (isCorrectSlot || isActiveSlot) FontWeight.SemiBold else FontWeight.Normal,
+            ),
+            color = when {
+                isCorrectSlot -> greenInk
+                isWrong -> colors.label
+                isSkipped -> tertiaryInk
+                isActiveSlot -> secondaryInk
+                else -> tertiaryInk
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+
+        Text(
+            text = label,
+            style = HigType.caption2.copy(
+                fontSize = if (isTiny) 10.sp else HigType.caption2.fontSize,
+                fontWeight = if (isActiveSlot || isCorrectSlot) FontWeight.SemiBold else FontWeight.Normal,
+                fontFeatureSettings = "tnum",
+            ),
+            color = when {
+                isCorrectSlot -> greenInk
+                isActiveSlot -> accentInk
+                else -> tertiaryInk
+            },
+            maxLines = 1,
+        )
     }
 }
 
@@ -819,10 +1075,13 @@ internal fun IzProgressiveTimeline(
     stepLabels: List<String>,
     shortLabels: List<String>,
     stepIndex: Int,
+    skipPulseToken: Int,
     revealed: Boolean,
     won: Boolean,
     activePlaybackMs: Long,
     activeClipProgress: Float,
+    isPreparing: Boolean,
+    isAudioReady: Boolean,
     isBuffering: Boolean,
     isPlayingSnippet: Boolean,
     showStartToggle: Boolean,
@@ -842,27 +1101,49 @@ internal fun IzProgressiveTimeline(
     val greenInk = izReadableColor(colors.systemGreen, cardBg)
     val secondaryInk = izSecondaryInk(colors, cardBg)
     val tertiaryInk = izTertiaryInk(colors, cardBg)
-    val labels = if (isTiny) shortLabels else stepLabels
+    val compactLabels = isTiny || LocalDensity.current.fontScale > 1.15f
+    val labels = if (compactLabels || stepsMs.size > 6) shortLabels else stepLabels
+    val fullLabel = stepLabels.lastOrNull().orEmpty()
     val statusText = when {
         isBuffering -> "Buffering…"
         isPlayingSnippet -> "Playing clip"
-        revealed -> "Full 10s unlocked"
+        isPreparing -> "Preparing…"
+        revealed -> "Full $fullLabel unlocked"
+        isAudioReady -> "Ready · ${stepLabels.getOrElse(stepIndex) { "" }}"
         else -> "Unlocked ${stepLabels.getOrElse(stepIndex) { "" }}"
+    }
+
+    val skipPulse = remember { Animatable(0f) }
+    LaunchedEffect(skipPulseToken, animate) {
+        if (skipPulseToken > 0 && animate) {
+            skipPulse.snapTo(1f)
+            skipPulse.animateTo(0f, tween(340, easing = FastOutSlowInEasing))
+        } else {
+            skipPulse.snapTo(0f)
+        }
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                val s = 1f + 0.015f * skipPulse.value
+                scaleX = s
+                scaleY = s
+            }
             .clip(containerShape)
             .background(cardBg, containerShape)
-            .border(higHairline(), colors.separator.copy(alpha = 0.45f), containerShape)
-            .padding(horizontal = if (isTiny) 10.dp else 12.dp, vertical = if (isTiny) 8.dp else 12.dp),
+            .border(
+                width = if (skipPulse.value > 0.05f) 1.2.dp else higHairline(),
+                color = lerp(colors.separator.copy(alpha = 0.45f), accent.copy(alpha = 0.85f), skipPulse.value),
+                shape = containerShape,
+            )
+            .padding(horizontal = if (isTiny) 8.dp else 12.dp, vertical = if (isTiny) 8.dp else 12.dp),
         verticalArrangement = Arrangement.spacedBy(if (isTiny) 6.dp else 8.dp),
     ) {
-        // Equal widths keep short clip labels readable.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.Bottom,
         ) {
             stepsMs.forEachIndexed { idx, stepEndMs ->
@@ -882,7 +1163,7 @@ internal fun IzProgressiveTimeline(
                 }
                 val segBaseColor = when {
                     isWinningSeg -> colors.systemGreen.copy(alpha = 0.25f)
-                    isActiveSeg -> accent.copy(alpha = 0.24f)
+                    isActiveSeg -> accent.copy(alpha = 0.24f + 0.22f * skipPulse.value)
                     isUnlocked -> accent.copy(alpha = 0.14f)
                     else -> colors.fill.copy(alpha = 0.45f)
                 }
@@ -898,12 +1179,12 @@ internal fun IzProgressiveTimeline(
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = HigSpacing.minTouch)
-                        .clip(ContinuousRoundedShape(6.dp))
+                        .clip(ContinuousRoundedShape(5.dp))
                         .higPressable(
                             onClick = { onPlaySegment(idx) },
                             enabled = isUnlocked && !isBuffering,
                             role = Role.Button,
-                            pressedScale = 0.96f,
+                            pressedScale = 0.94f,
                         )
                         .semantics(mergeDescendants = true) {
                             contentDescription = if (isUnlocked) {
@@ -918,25 +1199,30 @@ internal fun IzProgressiveTimeline(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (isTiny) 10.dp else 12.dp)
-                            .clip(ContinuousRoundedShape(4.dp))
+                            .height(if (isTiny) 9.dp else 11.dp)
+                            .clip(ContinuousRoundedShape(3.dp))
                             .background(segBaseColor),
                     ) {
                         if (segFill > 0f && isUnlocked) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth(segFill)
-                                    .height(if (isTiny) 10.dp else 12.dp)
-                                    .clip(ContinuousRoundedShape(4.dp))
+                                    .height(if (isTiny) 9.dp else 11.dp)
+                                    .clip(ContinuousRoundedShape(3.dp))
                                     .background(segFillColor),
                             )
                         }
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = labels[idx],
+                        text = if (compactLabels) labels[idx].removeSuffix("s") else labels[idx],
                         style = HigType.caption2.copy(
-                            fontSize = 10.sp,
+                            fontSize = when {
+                                compactLabels -> 8.sp
+                                stepsMs.size > 6 -> 9.sp
+                                else -> 10.sp
+                            },
+                            letterSpacing = (-0.2).sp,
                             fontWeight = if (isActiveSeg || isWinningSeg) FontWeight.Bold else FontWeight.Normal,
                             fontFeatureSettings = "tnum",
                         ),
@@ -954,7 +1240,6 @@ internal fun IzProgressiveTimeline(
             }
         }
 
-        // Control row: Start/Preview toggle | Play/Stop Orb with live arc | Unlocked duration
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1025,7 +1310,7 @@ internal fun IzProgressiveTimeline(
                     }
                 } else {
                     Text(
-                        text = if (isBuffering) "Buffering…" else "30s clip",
+                        text = if (isBuffering) "Buffering…" else if (isPreparing) "Caching…" else "30s clip",
                         style = HigType.caption1,
                         color = secondaryInk,
                         maxLines = 1,
@@ -1037,14 +1322,14 @@ internal fun IzProgressiveTimeline(
             val orbSize = if (isTiny) 50.dp else 56.dp
             val onAccent = izAccentOnColor(accent)
             Box(
-                modifier = Modifier.size(orbSize + 10.dp),
+                modifier = Modifier.size(orbSize + 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (isPlayingSnippet && animate) {
                     val pulse = rememberInfiniteTransition(label = "izOrbPulse")
                     val pScale by pulse.animateFloat(
                         initialValue = 1f,
-                        targetValue = 1.32f,
+                        targetValue = 1.34f,
                         animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
                         label = "izPulseScale",
                     )
@@ -1095,18 +1380,23 @@ internal fun IzProgressiveTimeline(
                 Box(
                     modifier = Modifier
                         .size(orbSize)
+                        .graphicsLayer {
+                            val boost = 1f + 0.08f * skipPulse.value
+                            scaleX = boost
+                            scaleY = boost
+                        }
                         .clip(CircleShape)
                         .background(accent)
                         .higPressable(
                             onClick = onPlayStop,
                             role = Role.Button,
-                            pressedScale = 0.92f,
+                            pressedScale = 0.91f,
                         )
                         .semantics {
                             contentDescription = when {
                                 isBuffering -> "Buffering, tap to cancel"
                                 isPlayingSnippet -> "Stop snippet"
-                                revealed -> "Play revealed 10 second clip"
+                                revealed -> "Play revealed $fullLabel clip"
                                 else -> "Play ${stepLabels.getOrElse(stepIndex) { "" }} snippet"
                             }
                         },
@@ -1136,7 +1426,7 @@ internal fun IzProgressiveTimeline(
                 horizontalAlignment = Alignment.End,
             ) {
                 Text(
-                    text = if (revealed) stepLabels.last() else stepLabels.getOrElse(stepIndex) { "" },
+                    text = if (revealed) fullLabel else stepLabels.getOrElse(stepIndex) { "" },
                     style = HigType.subheadline.copy(
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
@@ -1145,13 +1435,137 @@ internal fun IzProgressiveTimeline(
                     maxLines = 1,
                 )
                 Text(
-                    text = if (isTiny && !isBuffering && !isPlayingSnippet && !revealed) "Unlocked" else statusText,
+                    text = statusText,
                     style = HigType.caption2,
                     color = secondaryInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+        }
+    }
+}
+
+/**
+ * Tier-scaled dopamine burst overlay on correct guess (`Canvas` + `graphicsLayer`).
+ * Honors `LocalDazzitMotion` and `LocalDeepPerformanceMode`.
+ */
+@Composable
+internal fun IzWinBurstOverlay(
+    triggerToken: Int,
+    tier: IzCelebrationTier,
+    points: Int,
+    accent: Color,
+    colors: HigColors,
+    animate: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember { Animatable(1f) }
+    LaunchedEffect(triggerToken, animate) {
+        if (triggerToken > 0 && animate) {
+            progress.snapTo(0f)
+            val dur = when (tier) {
+                IzCelebrationTier.MYTHIC -> 1_150
+                IzCelebrationTier.INSANE -> 900
+                IzCelebrationTier.FAST -> 720
+                IzCelebrationTier.MID -> 580
+                IzCelebrationTier.CLUTCH -> 640
+            }
+            progress.animateTo(1f, tween(dur, easing = FastOutSlowInEasing))
+        } else {
+            progress.snapTo(1f)
+        }
+    }
+
+    val p = progress.value
+    if (p >= 0.999f || !animate || triggerToken <= 0) return
+
+    val primary = izCelebrationColor(tier, accent, colors)
+    val particleCount = when (tier) {
+        IzCelebrationTier.MYTHIC -> 28
+        IzCelebrationTier.INSANE -> 20
+        IzCelebrationTier.FAST -> 14
+        IzCelebrationTier.MID -> 8
+        IzCelebrationTier.CLUTCH -> 10
+    }
+    val badgeText = when (tier) {
+        IzCelebrationTier.MYTHIC -> "MYTHIC +$points"
+        IzCelebrationTier.INSANE -> "INSANE +$points"
+        IzCelebrationTier.FAST -> "FAST +$points"
+        IzCelebrationTier.MID -> "+$points pts"
+        IzCelebrationTier.CLUTCH -> "CLUTCH +$points"
+    }
+    val fade = (1f - ((p - 0.35f) / 0.65f).coerceIn(0f, 1f))
+
+    Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val center = Offset(size.width * 0.5f, size.height * 0.42f)
+            val maxR = size.minDimension * 0.48f
+
+            // Primary shockwave
+            drawCircle(
+                color = primary.copy(alpha = (1f - p) * 0.55f),
+                radius = maxR * (0.12f + p * 0.92f),
+                center = center,
+                style = Stroke(width = (8f * (1f - p) + 2f).dp.toPx()),
+            )
+
+            // Secondary prismatic wave for Mythic / Insane
+            if (tier == IzCelebrationTier.MYTHIC || tier == IzCelebrationTier.INSANE) {
+                val p2 = ((p - 0.14f) / 0.86f).coerceIn(0f, 1f)
+                val secColor = if (tier == IzCelebrationTier.MYTHIC) IzPrismaticPink else IzGold
+                drawCircle(
+                    color = secColor.copy(alpha = (1f - p2) * 0.48f),
+                    radius = maxR * (0.08f + p2 * 0.85f),
+                    center = center,
+                    style = Stroke(width = (5f * (1f - p2) + 1.5f).dp.toPx()),
+                )
+            }
+
+            // Radial particles
+            for (i in 0 until particleCount) {
+                val angle = (2.0 * PI * i / particleCount) + p * 0.25
+                val distScale = 0.20f + (0.78f * p) * (if (i % 2 == 0) 1f else 0.72f)
+                val px = center.x + cos(angle).toFloat() * maxR * distScale
+                val py = center.y + sin(angle).toFloat() * maxR * distScale
+                val dotColor = when {
+                    tier == IzCelebrationTier.MYTHIC && i % 3 == 0 -> IzPrismaticPink
+                    tier == IzCelebrationTier.MYTHIC && i % 3 == 1 -> IzElectricCyan
+                    tier == IzCelebrationTier.INSANE && i % 2 == 0 -> IzGold
+                    else -> primary
+                }
+                val r = (if (i % 2 == 0) 5.dp else 3.dp).toPx() * (1f - p * 0.55f)
+                drawCircle(
+                    color = dotColor.copy(alpha = (1f - p) * 0.9f),
+                    radius = r,
+                    center = Offset(px, py),
+                )
+            }
+        }
+
+        // Floating tier + points badge
+        Box(
+            modifier = Modifier
+                .graphicsLayer {
+                    translationY = -72.dp.toPx() * p
+                    val sc = 0.82f + (0.28f * (1f - (1f - p) * (1f - p)))
+                    scaleX = sc
+                    scaleY = sc
+                    alpha = fade
+                }
+                .clip(CircleShape)
+                .background(primary)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = badgeText,
+                style = HigType.subheadline.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.6.sp,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = izAccentOnColor(primary),
+            )
         }
     }
 }
@@ -1312,7 +1726,12 @@ internal fun IzRoundHistoryDots(
     ) {
         history.forEachIndexed { idx, step ->
             val solved = step in 1..stepCount
-            val tint = if (solved) colors.systemGreen else colors.systemRed
+            val tint = when {
+                !solved -> colors.systemRed
+                step == 1 -> IzGold
+                step == 2 -> IzElectricCyan
+                else -> colors.systemGreen
+            }
             val dotAlpha = if (solved) 0.18f else 0.14f
             val dotBg = tint.copy(alpha = dotAlpha).compositeOver(colors.secondaryGroupedBackground)
             val dotInk = izReadableColor(tint, dotBg)
@@ -1326,7 +1745,7 @@ internal fun IzRoundHistoryDots(
                     .border(higHairline(), tint.copy(alpha = 0.55f), dotShape)
                     .semantics {
                         contentDescription = if (solved) {
-                            "Round ${idx + 1} solved on step $step"
+                            "Round ${idx + 1} solved on tier $step"
                         } else {
                             "Round ${idx + 1} missed"
                         }
@@ -1352,13 +1771,19 @@ internal fun IzRecapCard(
     dateLabel: String?,
     session: IzSession,
     grade: String,
+    descriptor: IzRecapDescriptor,
     isDaily: Boolean,
+    dailyIsScoredRun: Boolean,
+    dailyAttemptState: IzDailyAttemptState,
     dailyBest: IzDailyBest?,
     isNewDailyBest: Boolean,
     stepCount: Int,
     sharePreview: String,
+    recapRevealToken: Int,
     colors: HigColors,
     isTiny: Boolean,
+    isLandscape: Boolean,
+    animate: Boolean,
     onShare: () -> Unit,
     onReplay: () -> Unit,
     onBackToModes: () -> Unit,
@@ -1366,216 +1791,355 @@ internal fun IzRecapCard(
 ) {
     val shape = ContinuousRoundedShape(HigRadius.sheet)
     val cardBg = colors.secondaryGroupedBackground
-    val accentInk = izReadableColor(colors.accent, cardBg)
+    val (tierColor, tierIcon) = izRecapPalette(descriptor.tier, colors)
+    val tierInk = izReadableColor(tierColor, cardBg)
     val secondaryInk = izSecondaryInk(colors, cardBg)
     val tertiaryInk = izTertiaryInk(colors, cardBg)
-    val greenPillBg = colors.systemGreen.copy(alpha = 0.16f).compositeOver(cardBg)
-    val greenPillInk = izReadableColor(colors.systemGreen, greenPillBg)
     val statLabelSpacing = if (isTiny) 0.2.sp else 0.8.sp
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(cardBg, shape)
-            .border(higHairline(), colors.separator.copy(alpha = 0.45f), shape)
-            .padding(if (isTiny) HigSpacing.x1 + 4.dp else HigSpacing.x2 + 4.dp),
-        verticalArrangement = Arrangement.spacedBy(if (isTiny) HigSpacing.x1 + 2.dp else HigSpacing.x2),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = if (isDaily) "DAILY COMPLETE" else "SESSION COMPLETE",
-                style = HigType.caption2.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.0.sp),
-                color = accentInk,
+
+    // Animated score counter roll
+    val scoreAnim = remember { Animatable(if (animate) 0f else session.score.toFloat()) }
+    LaunchedEffect(session.score, recapRevealToken, animate) {
+        if (animate && session.score > 0) {
+            scoreAnim.snapTo(0f)
+            scoreAnim.animateTo(
+                targetValue = session.score.toFloat(),
+                animationSpec = tween(durationMillis = 760, easing = FastOutSlowInEasing),
             )
-            Text(
-                text = buildString {
-                    append(modeLabel)
-                    if (!dateLabel.isNullOrBlank()) {
-                        append(" · ")
-                        append(dateLabel)
-                    }
-                },
-                style = HigType.footnote,
-                color = secondaryInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        } else {
+            scoreAnim.snapTo(session.score.toFloat())
         }
+    }
 
-        if (isNewDailyBest && isDaily) {
-            Box(
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(colors.systemGreen.copy(alpha = 0.16f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) {
-                Text(
-                    text = "New best today",
-                    style = HigType.caption2.copy(fontWeight = FontWeight.SemiBold),
-                    color = greenPillInk,
-                )
-            }
+    // Celebratory / sympathetic recap motion
+    val burstProgress = remember { Animatable(1f) }
+    val zeroWobble = remember { Animatable(0f) }
+    LaunchedEffect(recapRevealToken, descriptor.tier, animate) {
+        if (!animate) {
+            burstProgress.snapTo(1f)
+            zeroWobble.snapTo(0f)
+            return@LaunchedEffect
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(HigSpacing.half),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "SCORE",
-                    style = HigType.caption2.copy(letterSpacing = statLabelSpacing),
-                    color = tertiaryInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${session.score}",
-                    style = (if (isTiny) HigType.title2 else HigType.title1).copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+        if (descriptor.tier == IzRecapTier.ZERO) {
+            zeroWobble.snapTo(0f)
+            for (offset in listOf(-8f, 8f, -5f, 5f, -2f, 0f)) {
+                zeroWobble.animateTo(offset, tween(80, easing = LinearEasing))
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "GRADE",
-                    style = HigType.caption2.copy(letterSpacing = statLabelSpacing),
-                    color = tertiaryInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = grade,
-                    style = (if (isTiny) HigType.title2 else HigType.title1).copy(fontWeight = FontWeight.Bold),
-                    color = izGradeColor(grade, colors),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Text(
-                    "ACCURACY",
-                    style = HigType.caption2.copy(letterSpacing = statLabelSpacing),
-                    color = tertiaryInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${session.correct}/${session.rounds}",
-                    style = (if (isTiny) HigType.title2 else HigType.title1).copy(
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                    color = colors.label,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        } else {
+            burstProgress.snapTo(0f)
+            burstProgress.animateTo(1f, tween(1_150, easing = FastOutSlowInEasing))
         }
+    }
 
-        if (session.history.isNotEmpty()) {
-            IzRoundHistoryDots(
-                history = session.history,
-                stepCount = stepCount,
-                colors = colors,
-                compact = false,
-            )
-        }
+    val statusBadge: Pair<String, Color>? = when {
+        isDaily && !dailyIsScoredRun && dailyAttemptState == IzDailyAttemptState.FORFEITED ->
+            "Score Forfeited" to IzDestructiveRed
+        isDaily && !dailyIsScoredRun ->
+            "Unscored Practice" to colors.secondaryLabel
+        isDaily && isNewDailyBest ->
+            "New best today" to colors.systemGreen
+        else -> null
+    }
 
-        Text(
-            text = buildString {
-                append("Best streak ")
-                append(session.bestStreak)
-                if (isDaily && dailyBest != null) {
-                    append(" · Best today ")
-                    append(dailyBest.score)
-                    append(" pts (")
-                    append(dailyBest.grade)
-                    append(')')
-                }
-            },
-            style = HigType.footnote.copy(fontFeatureSettings = "tnum"),
-            color = secondaryInk,
-            textAlign = TextAlign.Center,
-        )
-
-        // Spoiler-free share preview box
+    val summaryPane: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(ContinuousRoundedShape(HigRadius.control))
-                .background(colors.tertiaryGroupedBackground)
-                .border(higHairline(), colors.separator.copy(alpha = 0.35f), ContinuousRoundedShape(HigRadius.control))
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .graphicsLayer { translationX = zeroWobble.value },
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(if (isTiny) HigSpacing.x1 else 12.dp),
         ) {
-            Text(
-                text = "SPOILER-FREE SHARE",
-                style = HigType.caption2.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp),
-                color = izTertiaryInk(colors, colors.tertiaryGroupedBackground),
-            )
-            Text(
-                text = sharePreview,
-                style = HigType.caption1.copy(
-                    fontFamily = SourceCodeProFontFamily,
-                    lineHeight = 16.sp,
-                ),
-                color = colors.label,
-            )
-        }
+            Box(
+                modifier = Modifier.size(if (isTiny) 56.dp else 68.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (animate && descriptor.tier != IzRecapTier.ZERO && burstProgress.value < 0.99f) {
+                    val bp = burstProgress.value
+                    Canvas(modifier = Modifier.size(110.dp)) {
+                        val c = Offset(size.width / 2f, size.height / 2f)
+                        drawCircle(
+                            color = tierColor.copy(alpha = (1f - bp) * 0.50f),
+                            radius = size.minDimension * (0.20f + bp * 0.45f),
+                            center = c,
+                            style = Stroke(width = (5f * (1f - bp) + 1.5f).dp.toPx()),
+                        )
+                        val count = when (descriptor.tier) {
+                            IzRecapTier.GODLIKE, IzRecapTier.SUB_SECOND_SAVANT -> 16
+                            IzRecapTier.PERFECT_SNIPER, IzRecapTier.PERFECT -> 12
+                            else -> 8
+                        }
+                        for (i in 0 until count) {
+                            val ang = 2.0 * PI * i / count
+                            val r = size.minDimension * (0.22f + bp * 0.36f)
+                            drawCircle(
+                                color = tierColor.copy(alpha = (1f - bp) * 0.9f),
+                                radius = 3.dp.toPx() * (1f - bp * 0.5f),
+                                center = Offset(
+                                    c.x + cos(ang).toFloat() * r,
+                                    c.y + sin(ang).toFloat() * r,
+                                ),
+                            )
+                        }
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(if (isTiny) 50.dp else 60.dp)
+                        .clip(CircleShape)
+                        .background(tierColor.copy(alpha = 0.18f))
+                        .border(higHairline(), tierColor.copy(alpha = 0.65f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = tierIcon,
+                        contentDescription = null,
+                        tint = tierInk,
+                        modifier = Modifier.size(if (isTiny) 24.dp else 30.dp),
+                    )
+                }
+            }
 
-        // Single primary CTA + Tinted Share + Gray Modes
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-        ) {
-            IzActionButton(
-                text = if (isDaily) "Replay Today" else "Play Again",
-                leadingIcon = Icons.Outlined.Refresh,
-                onClick = onReplay,
-                accent = colors.accent,
-                isTiny = isTiny,
-                isFilled = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = descriptor.title,
+                    style = (if (isTiny) HigType.headline else HigType.title3).copy(
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.4.sp,
+                    ),
+                    color = tierInk,
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = buildString {
+                        append(modeLabel)
+                        if (!dateLabel.isNullOrBlank()) {
+                            append(" · ")
+                            append(dateLabel)
+                        }
+                    },
+                    style = HigType.caption1,
+                    color = secondaryInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = descriptor.subtitle,
+                    style = HigType.footnote,
+                    color = secondaryInk,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            if (statusBadge != null || descriptor.callout != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (statusBadge != null) {
+                        val (text, badgeColor) = statusBadge
+                        val pillBg = badgeColor.copy(alpha = 0.16f).compositeOver(cardBg)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(badgeColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = text,
+                                style = HigType.caption2.copy(fontWeight = FontWeight.SemiBold),
+                                color = izReadableColor(badgeColor, pillBg),
+                            )
+                        }
+                    }
+                    if (descriptor.callout != null) {
+                        val pillBg = tierColor.copy(alpha = 0.16f).compositeOver(cardBg)
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(tierColor.copy(alpha = 0.16f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = descriptor.callout,
+                                style = HigType.caption2.copy(fontWeight = FontWeight.SemiBold),
+                                color = izReadableColor(tierColor, pillBg),
+                            )
+                        }
+                    }
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                horizontalArrangement = Arrangement.spacedBy(HigSpacing.half),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("SCORE", style = HigType.caption2.copy(letterSpacing = statLabelSpacing), color = tertiaryInk)
+                    Text(
+                        text = "${scoreAnim.value.roundToInt()}",
+                        style = (if (isTiny) HigType.title2 else HigType.title1).copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colors.label,
+                        maxLines = 1,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("GRADE", style = HigType.caption2.copy(letterSpacing = statLabelSpacing), color = tertiaryInk)
+                    Text(
+                        text = grade,
+                        style = (if (isTiny) HigType.title2 else HigType.title1).copy(fontWeight = FontWeight.Bold),
+                        color = izGradeColor(grade, colors),
+                        maxLines = 1,
+                    )
+                }
+                Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("ACCURACY", style = HigType.caption2.copy(letterSpacing = statLabelSpacing), color = tertiaryInk)
+                    Text(
+                        text = "${session.correct}/${session.rounds}",
+                        style = (if (isTiny) HigType.title2 else HigType.title1).copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colors.label,
+                        maxLines = 1,
+                    )
+                }
+            }
+
+            if (session.history.isNotEmpty()) {
+                IzRoundHistoryDots(
+                    history = session.history,
+                    stepCount = stepCount,
+                    colors = colors,
+                    compact = isTiny,
+                )
+            }
+
+            Text(
+                text = buildString {
+                    append("Best streak ")
+                    append(session.bestStreak)
+                    if (isDaily && dailyBest != null) {
+                        append(" · Best today ")
+                        append(dailyBest.score)
+                        append(" pts (")
+                        append(dailyBest.grade)
+                        append(')')
+                    }
+                },
+                style = HigType.footnote.copy(fontFeatureSettings = "tnum"),
+                color = secondaryInk,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+
+    val shareAndActionsPane: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(HigSpacing.x1 + 2.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(ContinuousRoundedShape(HigRadius.control))
+                    .background(colors.tertiaryGroupedBackground)
+                    .border(higHairline(), colors.separator.copy(alpha = 0.35f), ContinuousRoundedShape(HigRadius.control))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "SPOILER-FREE SHARE",
+                    style = HigType.caption2.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.8.sp),
+                    color = izTertiaryInk(colors, colors.tertiaryGroupedBackground),
+                )
+                Text(
+                    text = sharePreview,
+                    style = HigType.caption1.copy(
+                        fontFamily = SourceCodeProFontFamily,
+                        lineHeight = 15.sp,
+                    ),
+                    color = colors.label,
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {
                 IzActionButton(
-                    text = "Share",
-                    leadingIcon = Icons.Outlined.Share,
-                    onClick = onShare,
+                    text = if (isDaily) "Play Practice (Unscored)" else "Play Again",
+                    leadingIcon = Icons.Outlined.Refresh,
+                    onClick = onReplay,
                     accent = colors.accent,
                     isTiny = isTiny,
-                    isFilled = false,
-                    isTinted = true,
-                    modifier = Modifier.weight(1f),
+                    isFilled = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                IzActionButton(
-                    text = "Modes",
-                    onClick = onBackToModes,
-                    accent = colors.accent,
-                    isTiny = isTiny,
-                    isFilled = false,
-                    isTinted = false,
-                    modifier = Modifier.weight(1f),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+                ) {
+                    IzActionButton(
+                        text = "Share",
+                        leadingIcon = Icons.Outlined.Share,
+                        onClick = onShare,
+                        accent = colors.accent,
+                        isTiny = isTiny,
+                        isFilled = false,
+                        isTinted = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IzActionButton(
+                        text = "Modes",
+                        onClick = onBackToModes,
+                        accent = colors.accent,
+                        isTiny = isTiny,
+                        isFilled = false,
+                        isTinted = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        lerp(cardBg, tierColor, if (colors.isDark) 0.08f else 0.05f),
+                        cardBg,
+                    ),
+                ),
+                shape,
+            )
+            .border(higHairline(), tierColor.copy(alpha = 0.40f), shape)
+            .padding(if (isTiny) HigSpacing.x1 + 4.dp else HigSpacing.x2 + 4.dp),
+    ) {
+        if (isLandscape) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(HigSpacing.x2),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(modifier = Modifier.weight(0.52f)) { summaryPane() }
+                Box(modifier = Modifier.weight(0.48f)) { shareAndActionsPane() }
+            }
+        } else {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(if (isTiny) HigSpacing.x1 + 2.dp else HigSpacing.x2),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                summaryPane()
+                shareAndActionsPane()
             }
         }
     }

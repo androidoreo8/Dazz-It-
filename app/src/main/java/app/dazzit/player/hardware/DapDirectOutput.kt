@@ -117,6 +117,15 @@ object DapDirectOutput {
     // Android port IDs only describe the current connection. Never persist them across boots.
     private var selectedPort: Int? = null
     private var currentTrack: WeakReference<AudioTrack>? = null
+    // Observe USB-preferred tracks too, without letting DAP controls retarget them.
+    private var mainTrack: WeakReference<AudioTrack>? = null
+
+    @Synchronized
+    internal fun mainPortIds(): Set<Int> = runCatching {
+        val track = mainTrack?.get() ?: return emptySet()
+        if (Build.VERSION.SDK_INT >= 36) track.routedDevices.map { it.id }.toSet()
+        else setOfNotNull(track.routedDevice?.id)
+    }.getOrDefault(emptySet())
 
     @Synchronized
     fun routedDevice(): AudioDeviceInfo? = runCatching { currentTrack?.get()?.routedDevice }.getOrNull()
@@ -251,7 +260,8 @@ object DapDirectOutput {
         track: AudioTrack,
         hasUsbPreferred: Boolean,
     ): Boolean {
-        currentTrack = if (hasUsbPreferred) null else WeakReference(track)
+        mainTrack = WeakReference(track)
+        currentTrack = if (hasUsbPreferred) null else mainTrack
         if (hasUsbPreferred) return false
         val target = findPreferredInternalDapDevice(audioManager, context)
         val accepted = target != null && runCatching { track.setPreferredDevice(target) }.getOrDefault(false)

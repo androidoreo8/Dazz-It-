@@ -666,7 +666,7 @@ fun DixxitMixerSheet(
                             config = config.copy(preset = DixxitPreset.CUSTOM, song1Mutes = m)
                         },
                     )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                    HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                     BandMuteRow(
                         label = "Song 2",
                         accent = MaterialTheme.colorScheme.tertiary,

@@ -140,6 +140,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -178,7 +179,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.data.ArcLibraryConfig
 import app.dazzit.player.data.CardDeckConfig
@@ -246,8 +246,10 @@ import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.higBlurSource
+import app.dazzit.player.ui.components.stitchActionPillOffset
 import app.dazzit.player.ui.components.stitchDockTopPadding
 import app.dazzit.player.ui.components.supportsCollapsedNavMiniplayer
 import app.dazzit.player.ui.hig.NavigationGlass
@@ -447,7 +449,11 @@ fun SettingsScreen(
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val density = LocalDensity.current
-    val telemetry by PerformanceTelemetry.snapshot.collectAsStateWithLifecycle()
+    // Subscribe once. Only the open backup sheet reads the status.
+    val backupProgress = remember(backups) {
+        backups?.status ?: kotlinx.coroutines.flow.MutableStateFlow(app.dazzit.player.ui.BackupStatus())
+    }
+    val backupStatus by backupProgress.collectAsStateWithLifecycle()
     val clipboardManager = LocalClipboardManager.current
     val collapseState = rememberScrollChromeCollapseState()
     androidx.compose.runtime.LaunchedEffect(uiState.settings.miniplayerManualToggleEnabled) {
@@ -464,11 +470,14 @@ fun SettingsScreen(
         !adaptive.useNavigationRail &&
         !hideBottomChromeForKeyboard &&
         appUiShell.supportsCollapsedNavMiniplayer
-    val collapseFraction by animateFloatAsState(
+    val collapseFraction = animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
         animationSpec = motion.smoothSpringSpec(),
         label = "settingsCollapseFraction",
     )
+    val shareMiniplayer by remember(collapseFraction) {
+        derivedStateOf { collapseFraction.value < 0.5f }
+    }
 
     if (searchExpanded) {
         BackHandler {
@@ -496,7 +505,8 @@ fun SettingsScreen(
             )
         }
 
-        var shadowSurfaceHeightPx by remember(adaptive.isLandscape) { mutableIntStateOf(0) }
+        val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
+        val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
         val dockInset = if (adaptive.isLandscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
 
@@ -2305,11 +2315,14 @@ fun SettingsScreen(
                                                                         )
                                                                         checkingUpdate = false
                                                                         dl.onSuccess { apkFile ->
-                                                                            settingsDlProgress = 100
-                                                                            settingsDlStatus = "Opening installer…"
-                                                                            updateMsg = "Opening installer for ${rel.latestVersion}…"
-                                                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)
-                                                                            pendingRelease = null
+                                                                            if (app.dazzit.player.core.InAppApkInstaller.launchInstaller(updaterCtx, apkFile)) {
+                                                                                pendingRelease = null
+                                                                                updateMsg = "Installer opened"
+                                                                            } else {
+                                                                                settingsDlProgress = null
+                                                                                settingsDlStatus = "Installer unavailable. Download the APK from GitHub."
+                                                                                updateMsg = settingsDlStatus
+                                                                            }
                                                                         }.onFailure { err ->
                                                                             settingsDlProgress = null
                                                                             settingsDlStatus = err.message ?: "Download failed"
@@ -2344,7 +2357,6 @@ fun SettingsScreen(
                                                 var selectedSections by rememberSaveable {
                                                     mutableStateOf(app.dazzit.player.core.BackupSection.entries.toSet())
                                                 }
-                                                val backupStatus = backups?.status?.collectAsStateWithLifecycle()?.value
                                                 val exportLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                                                     contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
                                                 ) { uri ->
@@ -2357,8 +2369,8 @@ fun SettingsScreen(
                                                 }
                                                 app.dazzit.player.ui.components.SelectableBackupSettingsCard(
                                                     selectedSections = selectedSections,
-                                                    statusMessage = backupStatus?.message,
-                                                    enabled = backupStatus?.busy == false,
+                                                    statusMessage = backupStatus.message,
+                                                    enabled = backups != null && !backupStatus.busy,
                                                     onToggleSection = { section, checked ->
                                                         selectedSections = if (checked) {
                                                             selectedSections + section
@@ -2434,14 +2446,10 @@ fun SettingsScreen(
                                                     tag = "settings_open_source_licences",
                                                 )
                                             }
-                                            SettingsSubmenuGroupCard(
-                                                title = "Diagnostics",
-                                                valueBadge = "${telemetry.totalFramesRecorded} frames",
-                                                icon = Icons.Outlined.Analytics,
+                                            DiagnosticsSubmenu(
                                                 expanded = expandedSubmenuId == "diagnostics",
-                                                tag = "settings_group_diagnostics",
                                                 onClick = { handleSubmenuTap("diagnostics") },
-                                            ) {
+                                            ) { telemetry ->
                                                 SettingsSwitchRow(
                                                     icon = Icons.Outlined.Analytics,
                                                     title = "Telemetry",
@@ -2630,14 +2638,13 @@ fun SettingsScreen(
             var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, isShort)
             val measuredPillWidthDp = if (pillWidthPx > 0) {
                 with(density) { pillWidthPx.toDp() }
             } else {
                 56.dp
             }
             val pillReserveWidthDp by animateDpAsState(
-                targetValue = measuredPillWidthDp + 8.dp,
+                targetValue = if (!searchExpanded) measuredPillWidthDp + 8.dp else 0.dp,
                 animationSpec = motion.smoothSpringSpec(),
                 label = "settingsPillReserveWidth",
             )
@@ -2675,7 +2682,7 @@ fun SettingsScreen(
                     durationMs = uiState.durationMs,
                     onSeekTo = onSeekTo,
                     ownerTab = PrimaryNavTab.SETTINGS,
-                    shareTransitionEnabled = collapseFraction < 0.5f,
+                    shareTransitionEnabled = shareMiniplayer,
                 )
             }
             val actionDock: @Composable (Modifier) -> Unit = { placement ->
@@ -2730,8 +2737,9 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(if (adaptive.isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
-                    .onSizeChanged { shadowSurfaceHeightPx = it.height },
+                    .onSizeChanged { measuredDockHeight.intValue = it.height },
             ) {
+                val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction.value, isShort)
                 val placement = if (adaptive.isLandscape) {
                     val cornerMargins = rememberPortraitPlaySwipeCornerMargins()
                     Modifier.align(Alignment.BottomEnd)
@@ -2813,7 +2821,7 @@ fun SettingsScreen(
                     }
 
                     if (!hideBottomChromeForKeyboard && adaptive.isLandscape) {
-                        actionDock(Modifier)
+                        if (!searchExpanded) actionDock(Modifier)
                         if (uiState.isMiniplayerVisible) {
                             Spacer(Modifier.height(HigSpacing.x1))
                             miniplayer()
@@ -2874,7 +2882,7 @@ fun SettingsScreen(
                                 previousTab = uiState.previousNavTab,
                                 hideStatusBar = settings.hideStatusBar,
                                 batteryBarEnabled = settings.batteryBarIndicatorEnabled,
-                                collapseFraction = collapseFraction,
+                                collapseProgress = collapseFraction,
                                 collapsedMiniplayerVisible = uiState.isMiniplayerVisible && showSettingsMiniplayer,
                                 miniplayerTrack = activeOrFirst,
                                 isPlaying = uiState.isPlaying,
@@ -2893,48 +2901,45 @@ fun SettingsScreen(
             }
 
             if (!adaptive.isLandscape && !hideBottomChromeForKeyboard && showSettingsMiniplayer) {
-            val floatingClearGapPx = with(density) { (surfaceTopPadding + 10.dp).toPx() }
-            val collapsedPillBottomOffsetPx = lowerChromeHeightPx + floatingClearGapPx
-            val footerGapPx = with(density) { adaptive.footerSpacing.toPx() }
-            val expandedCenterOffsetPx = if (uiState.isMiniplayerVisible && miniplayerSlotHeightPx > 0 && pillHeightPx > 0) {
-                val bodyH = (miniplayerSlotHeightPx - footerGapPx).coerceAtLeast(pillHeightPx.toFloat())
-                lowerChromeHeightPx + footerGapPx +
-                    ((bodyH - pillHeightPx) * 0.5f).coerceAtLeast(0f)
-            } else {
-                collapsedPillBottomOffsetPx
-            }
-            val pillBottomOffsetPx = if (uiState.isMiniplayerVisible) {
-                lerp(expandedCenterOffsetPx, collapsedPillBottomOffsetPx, collapseFraction)
-            } else {
-                collapsedPillBottomOffsetPx
-            }
+                if (uiState.settings.miniplayerManualToggleEnabled && canMorphMiniplayer) {
+                    app.dazzit.player.ui.components.MiniplayerManualToggleButton(
+                        isCollapsed = collapseState.isCollapsed,
+                        onToggle = { collapseState.toggle() },
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = adaptive.horizontalPadding, bottom = 10.dp)
+                            .offset { IntOffset(0, -measuredDockHeight.intValue) },
+                    )
+                }
 
-            if (uiState.settings.miniplayerManualToggleEnabled && canMorphMiniplayer) {
-                app.dazzit.player.ui.components.MiniplayerManualToggleButton(
-                    isCollapsed = collapseState.isCollapsed,
-                    onToggle = { collapseState.toggle() },
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = adaptive.horizontalPadding, bottom = with(density) { shadowSurfaceHeightPx.toDp() } + 10.dp),
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .widthIn(max = adaptive.contentMaxWidth)
-                    .padding(horizontal = adaptive.horizontalPadding),
-                contentAlignment = Alignment.BottomStart,
-            ) {
-                actionDock(
-                    Modifier.offset { IntOffset(0, -pillBottomOffsetPx.roundToInt()) }
-                        .onSizeChanged {
-                            pillWidthPx = it.width
-                            pillHeightPx = it.height
-                        },
-                )
-            }
+                if (!searchExpanded) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .widthIn(max = adaptive.contentMaxWidth)
+                            .padding(horizontal = adaptive.horizontalPadding),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        actionDock(
+                            Modifier.offset {
+                                stitchActionPillOffset(
+                                    lowerHeight = lowerChromeHeightPx,
+                                    slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
+                                    pillHeight = pillHeightPx,
+                                    footerSpacing = adaptive.footerSpacing,
+                                    compact = isCompactVertical,
+                                    short = adaptive.isShortWindow,
+                                    fraction = collapseFraction.value,
+                                )
+                            }
+                                .onSizeChanged {
+                                    pillWidthPx = it.width
+                                    pillHeightPx = it.height
+                                },
+                        )
+                    }
+                }
             }
         }
     }
@@ -3516,6 +3521,25 @@ internal fun SettingsGroup(header: String?, content: @Composable () -> Unit) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DiagnosticsSubmenu(
+    expanded: Boolean,
+    onClick: () -> Unit,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.(TelemetrySnapshot) -> Unit,
+) {
+    val telemetry by PerformanceTelemetry.snapshot.collectAsStateWithLifecycle()
+    SettingsSubmenuGroupCard(
+        title = "Diagnostics",
+        valueBadge = "${telemetry.totalFramesRecorded} frames",
+        icon = Icons.Outlined.Analytics,
+        expanded = expanded,
+        tag = "settings_group_diagnostics",
+        onClick = onClick,
+    ) {
+        content(telemetry)
     }
 }
 

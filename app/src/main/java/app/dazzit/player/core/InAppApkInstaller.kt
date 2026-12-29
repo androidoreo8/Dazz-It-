@@ -9,6 +9,8 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import android.os.SystemClock
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -63,6 +65,17 @@ object InAppApkInstaller {
         }
     }
 
+    private val downloads = Mutex()
+
+    internal fun reusableApk(file: File, expected: String, validate: (File) -> Unit): Boolean {
+        if (expected.length != 64 || !file.isFile) return false
+        return runCatching {
+            if (!fileSha256(file).equals(expected, ignoreCase = true)) return false
+            validate(file)
+            true
+        }.getOrDefault(false)
+    }
+
     suspend fun downloadApk(
         context: Context,
         apkUrl: String,
@@ -70,48 +83,53 @@ object InAppApkInstaller {
         sha256: String = "",
         onProgress: (percent: Int) -> Unit = {},
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            val dir = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
-            dir.listFiles().orEmpty().forEach { old -> runCatching { old.delete() } }
-            val safeName = versionTag.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val dest = File(dir, "dazzit-$safeName.apk")
+        downloads.withLock {
+            runCatching {
+                val dir = File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }
+                val safeName = versionTag.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                val dest = File(dir, "dazzit-$safeName.apk")
 
-            // Probe once to resolve CDN redirect and check Accept-Ranges support.
-            val (resolvedUrl, contentLength, supportsRanges) = runCatching {
-                val headReq = Request.Builder()
-                    .url(apkUrl)
-                    .head()
-                    .header("User-Agent", "Dazzit-Android-Updater")
-                    .header("Accept-Encoding", "identity")
-                    .build()
-                httpClient.newCall(headReq).execute().use { resp ->
-                    if (!resp.isSuccessful) return@use Triple(apkUrl, -1L, false)
-                    val finalUrl = resp.request.url.toString()
-                    val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
-                    val ranges = resp.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
-                    Triple(finalUrl, len, ranges && len >= MIN_PARALLEL_BYTES)
+                // A retry after leaving the system installer must still pass every APK check.
+                if (reusableApk(dest, sha256) { checkApk(context, it) }) return@runCatching dest
+                dir.listFiles().orEmpty().forEach { old -> runCatching { old.delete() } }
+
+                // Probe once to resolve CDN redirect and check Accept-Ranges support.
+                val (resolvedUrl, contentLength, supportsRanges) = runCatching {
+                    val headReq = Request.Builder()
+                        .url(apkUrl)
+                        .head()
+                        .header("User-Agent", "Dazzit-Android-Updater")
+                        .header("Accept-Encoding", "identity")
+                        .build()
+                    httpClient.newCall(headReq).execute().use { resp ->
+                        if (!resp.isSuccessful) return@use Triple(apkUrl, -1L, false)
+                        val finalUrl = resp.request.url.toString()
+                        val len = resp.header("Content-Length")?.toLongOrNull() ?: -1L
+                        val ranges = resp.header("Accept-Ranges")?.contains("bytes", ignoreCase = true) == true
+                        Triple(finalUrl, len, ranges && len >= MIN_PARALLEL_BYTES)
+                    }
+                }.getOrDefault(Triple(apkUrl, -1L, false))
+
+                val parallelOk = supportsRanges && runCatching {
+                    downloadParallelRanges(resolvedUrl, dest, contentLength, onProgress)
+                    true
+                }.getOrDefault(false)
+
+                if (!parallelOk) {
+                    downloadSingleStream(resolvedUrl, dest, onProgress)
                 }
-            }.getOrDefault(Triple(apkUrl, -1L, false))
-
-            val parallelOk = supportsRanges && runCatching {
-                downloadParallelRanges(resolvedUrl, dest, contentLength, onProgress)
-                true
-            }.getOrDefault(false)
-
-            if (!parallelOk) {
-                downloadSingleStream(resolvedUrl, dest, onProgress)
-            }
-            try {
-                require(contentLength <= 0L || dest.length() == contentLength) { "The download is incomplete. Try again." }
-                require(sha256.isBlank() || fileSha256(dest).equals(sha256, ignoreCase = true)) {
-                    "The download is damaged. Try again."
+                try {
+                    require(contentLength <= 0L || dest.length() == contentLength) { "The download is incomplete. Try again." }
+                    require(sha256.isBlank() || fileSha256(dest).equals(sha256, ignoreCase = true)) {
+                        "The download is damaged. Try again."
+                    }
+                    checkApk(context, dest)
+                } catch (e: Exception) {
+                    dest.delete()
+                    throw e
                 }
-                checkApk(context, dest)
-            } catch (e: Exception) {
-                dest.delete()
-                throw e
+                dest
             }
-            dest
         }
     }
 
@@ -270,12 +288,6 @@ object InAppApkInstaller {
             return false
         }
         return runCatching {
-            // Mark that this update was initiated in-app so PackageReplacedReceiver re-opens the app.
-            context.getSharedPreferences(PackageReplacedReceiver.PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(PackageReplacedReceiver.KEY_PENDING_REOPEN, true)
-                .putLong(PackageReplacedReceiver.KEY_REQUESTED_AT_MS, System.currentTimeMillis())
-                .apply()
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",
@@ -287,6 +299,12 @@ object InAppApkInstaller {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
+            // Mark that this update was initiated in-app so PackageReplacedReceiver re-opens the app.
+            context.getSharedPreferences(PackageReplacedReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(PackageReplacedReceiver.KEY_PENDING_REOPEN, true)
+                .putLong(PackageReplacedReceiver.KEY_REQUESTED_AT_MS, System.currentTimeMillis())
+                .apply()
             true
         }.getOrDefault(false)
     }

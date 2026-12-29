@@ -66,7 +66,7 @@ fun HigButton(
         HigButtonStyle.Plain -> Color.Transparent
     }
     val contentColor = when (style) {
-        HigButtonStyle.Filled -> Color.White
+        HigButtonStyle.Filled -> app.dazzit.player.ui.theme.contrastingInk(tint)
         HigButtonStyle.Tinted,
         HigButtonStyle.Gray,
         HigButtonStyle.Plain,

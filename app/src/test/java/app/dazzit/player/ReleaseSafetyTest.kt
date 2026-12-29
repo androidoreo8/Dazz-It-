@@ -13,6 +13,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.GitHubReleasePayload
 import app.dazzit.player.core.GitHubReleaseUpdater
+import app.dazzit.player.core.GitHubReleaseAsset
 import app.dazzit.player.core.InAppApkInstaller
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.UpdateChannel
@@ -54,7 +55,7 @@ class ReleaseSafetyTest {
     @Test fun eachChannelOnlyOffersItsOwnReleasesOrSteadierOnes() {
         fun release(tag: String, draft: Boolean = false) =
             GitHubReleasePayload(tag_name = tag, prerelease = "-" in tag, draft = draft)
-        val all = listOf("v1.0.16", "v2.0.0-beta.2", "v1.0.17-nightly.9", "v2.0.1-nightly.1", "experiment-9").map { release(it) } +
+        val all = listOf("v1.0.16", "v2.0.0-beta.2", "v1.0.17-nightly.9", "v2.0.1-nightly.1", "experiment-9", "v9.0.0-nightly.10", "v9.0.0-beta.0").map { release(it) } +
             release("v9.0.0", draft = true)
         assertEquals("v1.0.16", GitHubReleaseUpdater.newest(all, UpdateChannel.STABLE)?.tag_name)
         assertEquals("v2.0.0-beta.2", GitHubReleaseUpdater.newest(all, UpdateChannel.BETA)?.tag_name)
@@ -62,6 +63,17 @@ class ReleaseSafetyTest {
         val promoted = all + release("v2.0.1")
         assertEquals("v2.0.1", GitHubReleaseUpdater.newest(promoted, UpdateChannel.NIGHTLY)?.tag_name)
         assertEquals("v2.0.1", GitHubReleaseUpdater.newest(promoted, UpdateChannel.STABLE)?.tag_name)
+    }
+
+    @Test fun installerUsesOnlyTheMatchingBuildAndSupportedArchitecture() {
+        val v7 = GitHubReleaseAsset("DazzIt.-v1.0.17-nightly.5-armv7-Android8+.apk")
+        val v8 = GitHubReleaseAsset("DazzIt.-v1.0.17-nightly.5-armv8-Android8+.apk")
+        val stale = v8.copy(name = v8.name.replace("nightly.5", "nightly.4"))
+        val release = GitHubReleasePayload(tag_name = "v1.0.17-nightly.5", assets = listOf(stale, v7, v8))
+        assertEquals(v8, GitHubReleaseUpdater.compatibleApk(release, listOf("arm64-v8a", "armeabi-v7a")))
+        assertEquals(v7, GitHubReleaseUpdater.compatibleApk(release, listOf("armeabi-v7a")))
+        assertEquals(null, GitHubReleaseUpdater.compatibleApk(release, listOf("x86_64")))
+        assertEquals(null, GitHubReleaseUpdater.compatibleApk(release.copy(assets = listOf(stale, v7)), listOf("arm64-v8a")))
     }
 
     @Suppress("DEPRECATION")
@@ -83,6 +95,23 @@ class ReleaseSafetyTest {
         }
         for (version in 150L..151L) assertThrows(IllegalArgumentException::class.java) {
             InAppApkInstaller.requireValidUpdate(version, 151, ours, ours)
+        }
+    }
+
+    @Test fun retryOnlyReusesAnUnchangedApkThatStillPassesInstallerChecks() {
+        val apk = File.createTempFile("cached", ".apk")
+        try {
+            apk.writeText("first")
+            val digest = InAppApkInstaller.fileSha256(apk)
+            var checks = 0
+            assertTrue(InAppApkInstaller.reusableApk(apk, digest) { checks++ })
+            assertEquals(1, checks)
+            assertFalse(InAppApkInstaller.reusableApk(apk, digest) { error("wrong app") })
+            assertFalse(InAppApkInstaller.reusableApk(apk, "") {})
+            apk.writeText("changed")
+            assertFalse(InAppApkInstaller.reusableApk(apk, digest) {})
+        } finally {
+            apk.delete()
         }
     }
 

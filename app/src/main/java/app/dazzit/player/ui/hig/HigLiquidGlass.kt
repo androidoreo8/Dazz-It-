@@ -153,6 +153,7 @@ internal fun velocityToLightTilt(
     vy: Float,
     maxSpeedPxPerSec: Float = 2400f,
 ): Offset {
+    if (vx == 0f && vy == 0f) return Offset.Zero
     val scale = maxSpeedPxPerSec.coerceAtLeast(1f)
     val tx = vx / scale
     val ty = vy / scale
@@ -455,6 +456,16 @@ internal fun createLiquidLensShader(): RuntimeShader? {
 @Volatile
 private var cachedIconShadowEffect: androidx.compose.ui.graphics.RenderEffect? = null
 
+@Volatile
+private var cachedVibrantEffect: androidx.compose.ui.graphics.RenderEffect? = null
+
+/** True when already inside an active blurred Haze surface; prevents stacking redundant nested blurs. */
+internal val LocalInsideHazeSurface = staticCompositionLocalOf { false }
+
+/** Half-resolution Haze blur input cuts GPU fragment work by 4x during scrolling while lens/rim/text stay native. */
+@OptIn(ExperimentalHazeApi::class)
+internal val HalfHazeInputScale: HazeInputScale = HazeInputScale.Fixed(0.5f)
+
 // Pages are transparent over the shell. Fill gaps in the captured scene with the same
 // color as the host so blurring text never exposes an unrelated gray surface behind it.
 @Composable
@@ -577,6 +588,7 @@ fun Modifier.liquidGlass(
  *
  * Automatically drops blur, glints, and textures under [LocalDeepPerformanceMode] or when disabled.
  */
+@OptIn(ExperimentalHazeApi::class)
 fun Modifier.higLiquidGlass(
     style: LiquidGlassStyle,
     shape: Shape,
@@ -589,6 +601,7 @@ fun Modifier.higLiquidGlass(
     val colors = rememberHigColors()
     val hairline = higHairline()
     val activeHaze = hazeState ?: LocalHigHazeState.current
+    val policy = rememberHigSurfacePolicy()
     val deepPerf = LocalDeepPerformanceMode.current
     val ctx = LocalContext.current
     val weakChip = remember(ctx) {
@@ -606,8 +619,8 @@ fun Modifier.higLiquidGlass(
     val base = palette.surface
 
     val solidFallback = !glassEnabled || deepPerf || finish.isSolid
-    val skipBlur = solidFallback || weakChip || !finish.usesBlur
-    val hasBackdrop = activeHaze != null && !skipBlur
+    val nestedInBlur = LocalInsideHazeSurface.current || LocalInPopupGlass.current
+    val canBlur = activeHaze != null && glassEnabled && finish.usesBlur && !policy.skipBlur && !nestedInBlur
     val boost = glintBoost.coerceIn(0f, 1f)
 
     val baseTintAlpha = if (colors.isDark) style.darkTintAlpha else style.lightTintAlpha
@@ -615,7 +628,7 @@ fun Modifier.higLiquidGlass(
         finish = finish,
         baseTintAlpha = baseTintAlpha,
         transparency = glassTransparency,
-        hasBackdrop = hasBackdrop,
+        hasBackdrop = canBlur,
         isSolidFallback = solidFallback,
     ).let { if (isOverlay && !solidFallback) cardOpacity(it, cardTransparency) else it }
 
@@ -631,18 +644,24 @@ fun Modifier.higLiquidGlass(
         val rim = liquidRimBrush(colors.isDark)
         val clipped = clip(shape)
         val plate = when {
-            hasBackdrop && activeHaze != null -> clipped.hazeEffect(state = activeHaze) {
-                backgroundColor = scene
-                blurRadius = blurRadiusForFinish(finish, style, isOverlay)
-                noiseFactor = 0f
-                tints = listOf(HazeTint(face))
-                fallbackTint = HazeTint(base.copy(alpha = 0.80f))
+            canBlur && activeHaze != null -> {
+                val blurDp = blurRadiusForFinish(finish, style, isOverlay)
+                val faceTints = remember(face) { listOf(HazeTint(face)) }
+                val fallback = remember(base) { HazeTint(base.copy(alpha = 0.80f)) }
+                clipped.hazeEffect(state = activeHaze) {
+                    inputScale = HalfHazeInputScale
+                    backgroundColor = scene
+                    blurRadius = blurDp
+                    noiseFactor = 0f
+                    tints = faceTints
+                    fallbackTint = fallback
+                }
             }
-            // Zero-overhead fallback on weak DAPs or without backdrop: translucent tint + directional hairline.
+            // Zero-overhead fallback on weak DAPs, nested blur surfaces, or without backdrop.
             weakChip -> clipped.background(lerp(base, face.copy(alpha = 1f), adaptiveAlpha).copy(alpha = 0.82f))
             else -> clipped.background(face)
         }
-        val innerEdge = if (!weakChip && hasBackdrop) {
+        val innerEdge = if (canBlur) {
             Modifier.drawWithCache {
                 val strokeWidth = (LIQUID_INNER_SHADOW_DP * 2f).dp.toPx().coerceAtLeast(1f)
                 val shadowStroke = Stroke(width = strokeWidth)
@@ -675,16 +694,27 @@ fun Modifier.higLiquidGlass(
     val woodPalette = remember(woodConfig, accent) {
         resolveWoodPalette(woodConfig, accent.toArgb().toLong() and 0xFFFFFFFFL)
     }
-    val finishColors = FinishColors(
-        isDark = colors.isDark,
-        surface = base,
-        onSurface = palette.onSurface,
-        surfaceContainer = palette.surfaceContainer,
-        surfaceContainerHigh = palette.surfaceContainerHigh,
-        accent = accent,
-        tertiary = palette.tertiary,
-        wood = woodPalette,
-    )
+    val finishColors = remember(
+        colors.isDark,
+        base,
+        palette.onSurface,
+        palette.surfaceContainer,
+        palette.surfaceContainerHigh,
+        accent,
+        palette.tertiary,
+        woodPalette,
+    ) {
+        FinishColors(
+            isDark = colors.isDark,
+            surface = base,
+            onSurface = palette.onSurface,
+            surfaceContainer = palette.surfaceContainer,
+            surfaceContainerHigh = palette.surfaceContainerHigh,
+            accent = accent,
+            tertiary = palette.tertiary,
+            wood = woodPalette,
+        )
+    }
     val tint = finishTint(finish, finishColors, tintAlpha)
 
     val resolvedTint = when {
@@ -699,14 +729,16 @@ fun Modifier.higLiquidGlass(
     val noise = noiseFactorForFinish(finish)
     val flatRim = palette.onSurface.copy(alpha = if (finish == SurfaceFinish.TRANSLUCENT) 0.16f else 0.12f)
 
-    val baseLayer = if (hasBackdrop && activeHaze != null) {
+    val baseLayer = if (canBlur && activeHaze != null) {
+        val resolvedTints = remember(resolvedTint) { listOf(HazeTint(resolvedTint)) }
         this
             .clip(shape)
             .hazeEffect(state = activeHaze) {
+                inputScale = HalfHazeInputScale
                 backgroundColor = base
                 blurRadius = radius
                 noiseFactor = noise
-                tints = listOf(HazeTint(resolvedTint))
+                tints = resolvedTints
             }
     } else {
         this
@@ -814,7 +846,8 @@ internal fun NavigationGlass(
 ) {
     val liquid = liquidSurfaceActive()
     val colors = rememberHigColors()
-    val live = liquid && hazeState != null && !rememberHigSurfacePolicy().skipBlur
+    val nestedInBlur = LocalInsideHazeSurface.current || LocalInPopupGlass.current
+    val live = liquid && hazeState != null && !rememberHigSurfacePolicy().skipBlur && !nestedInBlur
     val shell = when {
         live -> modifier.clip(shape).border(1.2.dp, liquidRimBrush(colors.isDark), shape)
         !liquid && fallback != null -> modifier.then(fallback)
@@ -824,11 +857,23 @@ internal fun NavigationGlass(
         if (live && hazeState != null) {
             GlassBackdrop(Modifier.matchParentSize(), hazeState, shape, corner, style, lightVelocity)
         }
-        if (liquid) {
-            CompositionLocalProvider(LocalTextStyle provides LocalTextStyle.current.copy(shadow = GlassTextShadow)) {
+        when {
+            live && liquid -> CompositionLocalProvider(
+                LocalInsideHazeSurface provides true,
+                LocalTextStyle provides LocalTextStyle.current.copy(shadow = GlassTextShadow),
+            ) {
                 content()
             }
-        } else content()
+            live -> CompositionLocalProvider(LocalInsideHazeSurface provides true) {
+                content()
+            }
+            liquid -> CompositionLocalProvider(
+                LocalTextStyle provides LocalTextStyle.current.copy(shadow = GlassTextShadow),
+            ) {
+                content()
+            }
+            else -> content()
+        }
     }
 }
 
@@ -854,27 +899,32 @@ private fun GlassBackdrop(
         Build.VERSION.SDK_INT >= 31 -> modifier.vibrantBackdrop()
         else -> modifier
     }
-    val tintList = if (lens != null) {
-        // AGSL applies the 12%–18% adaptive luminance tint per pixel; skip double-tint wash.
-        emptyList()
-    } else {
-        val adaptiveAlpha = adaptiveLiquidTintAlpha(
-            luminance = if (colors.isDark) 0.55f else 0.45f,
-            isDark = colors.isDark,
-            transparency = transparency,
-        )
-        val tintColor = if (colors.isDark) Color(0xFF0A0A0F) else Color(0xFFF7F7FC)
-        listOf(HazeTint(tintColor.copy(alpha = adaptiveAlpha)))
+    val hasLens = lens != null
+    val tintList = remember(hasLens, colors.isDark, transparency) {
+        if (hasLens) {
+            // AGSL applies the 12%–18% adaptive luminance tint per pixel; skip double-tint wash.
+            emptyList()
+        } else {
+            val adaptiveAlpha = adaptiveLiquidTintAlpha(
+                luminance = if (colors.isDark) 0.55f else 0.45f,
+                isDark = colors.isDark,
+                transparency = transparency,
+            )
+            val tintColor = if (colors.isDark) Color(0xFF0A0A0F) else Color(0xFFF7F7FC)
+            listOf(HazeTint(tintColor.copy(alpha = adaptiveAlpha)))
+        }
     }
-    val input = remember(overlay) { if (overlay) HazeInputScale.Fixed(0.5f) else HazeInputScale.None }
+    val fallback = remember(base) { HazeTint(base.copy(alpha = 0.80f)) }
+    val blurDp = blurRadiusForFinish(SurfaceFinish.LIQUID, style, overlay)
     Box(layer.hazeEffect(state = source) {
-        // Only downsample the blurred scene. The lens, rim and content stay at native resolution.
-        inputScale = input
+        // Downsample the blurred scene to half-res (4x less GPU fillrate during scroll).
+        // The AGSL lens, rim and foreground content remain at native resolution.
+        inputScale = HalfHazeInputScale
         backgroundColor = base
-        blurRadius = blurRadiusForFinish(SurfaceFinish.LIQUID, style, overlay)
+        blurRadius = blurDp
         noiseFactor = 0f
         tints = tintList
-        fallbackTint = HazeTint(base.copy(alpha = 0.80f))
+        fallbackTint = fallback
     })
 }
 
@@ -882,10 +932,12 @@ private fun GlassBackdrop(
 @Composable
 internal fun Modifier.vibrantBackdrop(): Modifier {
     val saturation = remember {
-        val matrix = android.graphics.ColorMatrix().apply { setSaturation(GlassSaturation) }
-        android.graphics.RenderEffect.createColorFilterEffect(
-            android.graphics.ColorMatrixColorFilter(matrix),
-        ).asComposeRenderEffect()
+        cachedVibrantEffect ?: run {
+            val matrix = android.graphics.ColorMatrix().apply { setSaturation(GlassSaturation) }
+            android.graphics.RenderEffect.createColorFilterEffect(
+                android.graphics.ColorMatrixColorFilter(matrix),
+            ).asComposeRenderEffect().also { cachedVibrantEffect = it }
+        }
     }
     return graphicsLayer { renderEffect = saturation }
 }

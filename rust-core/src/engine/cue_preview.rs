@@ -11,12 +11,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::api::PlayerError;
 use crate::decode::{DecodeSession, DecodedFormat};
 use crate::output::{
     open_best_output, AudioOutputConfig, AudioOutputSink, DirectUsbAudioSink, GrantedOutputFacts,
+    OutputBackendKind,
 };
 
 const CUE_BLOCK_FRAMES: usize = 1_024;
@@ -328,8 +329,10 @@ impl ProducerContext {
         }
     }
 
-    fn run(mut self) {
+    fn run(mut self, cue_route: CueRouteTarget) {
         let ring = self.sink.ring();
+        let android = matches!(cue_route, CueRouteTarget::Aaudio { .. });
+        let mut tail = None;
         let wait_dur = Duration::from_millis(PRODUCER_WAIT_MS);
         let ch = usize::from(self.track.format.channels.max(1));
         let needed = CUE_BLOCK_FRAMES * ch;
@@ -351,32 +354,54 @@ impl ProducerContext {
                 break;
             }
 
+            // Recheck before feeding or resuming an Android sink, even if the
+            // stream never disconnected. A mirrored route is also unknown.
+            if let CueRouteTarget::Aaudio { device_id } = cue_route {
+                if self.sink.granted_facts().device_id != device_id {
+                    ring.set_paused(true);
+                    let _ = self.sink.pause();
+                    let _ = self.sink.flush();
+                    let mut mb = lock_unpoison(&self.shared.mailbox);
+                    mb.last_error = Some("Cue output changed or unavailable".into());
+                    break;
+                }
+            }
+
             if let Some(req) = seek_req {
+                if android && !self.paused_applied {
+                    if let Err(e) = self.sink.pause() {
+                        lock_unpoison(&self.shared.mailbox).last_error = Some(e.to_string());
+                        break;
+                    }
+                    self.paused_applied = true;
+                }
                 self.handle_seek(req, &ring);
+                tail = None;
+                // Recheck the live route and mailbox before resuming.
+                continue;
             }
 
             if paused != self.paused_applied {
                 self.paused_applied = paused;
                 if paused {
+                    tail = None;
                     if let Err(e) = self.sink.pause() {
                         let mut mb = lock_unpoison(&self.shared.mailbox);
                         mb.last_error = Some(e.to_string());
+                        break;
                     }
                 } else if let Err(e) = self.sink.resume() {
                     let mut mb = lock_unpoison(&self.shared.mailbox);
                     mb.last_error = Some(e.to_string());
+                    break;
                 }
             }
 
             if self.sink.is_disconnected() {
-                let error = self.sink.stop().err();
-                let mut mb = lock_unpoison(&self.shared.mailbox);
-                if !self.decoder_eof || error.is_some() {
-                    mb.last_error = Some("cue output device disconnected".into());
+                if android || !self.decoder_eof {
+                    lock_unpoison(&self.shared.mailbox).last_error =
+                        Some("cue output device disconnected".into());
                 }
-                mb.running = false;
-                mb.paused = true;
-                mb.state = CuePlaybackState::Stopped;
                 break;
             }
 
@@ -403,8 +428,39 @@ impl ProducerContext {
 
             if self.decoder_eof {
                 ring.set_eof(true);
-                self.shared.is_eof.store(true, Ordering::Release);
                 self.update_stats();
+                // USB signals completion through its bridge after the final
+                // transfers retire. An empty ring alone cannot end that stream.
+                if android && ring.queued_samples() == 0 {
+                    let played = self.sink.frames_played();
+                    let (target, started) = *tail.get_or_insert_with(|| {
+                        let facts = self.sink.granted_facts();
+                        // The last pop may still be in the callback. Let the
+                        // endpoint consume one full granted buffer plus a burst.
+                        let remaining = if facts.backend == OutputBackendKind::Aaudio {
+                            u64::from(facts.buffer_size_frames) + u64::from(facts.frames_per_burst)
+                        } else {
+                            0 // A mock has no hardware queue.
+                        };
+                        (played.saturating_add(remaining), Instant::now())
+                    });
+                    if played >= target || started.elapsed() >= Duration::from_secs(2) {
+                        let mut mb = lock_unpoison(&self.shared.mailbox);
+                        if mb.paused || mb.pending_seek.is_some() {
+                            continue;
+                        }
+                        // Atomically close the window for new seeks before cleanup.
+                        mb.running = false;
+                        if played < target {
+                            mb.last_error = Some("Cue output stalled at track end".into());
+                        } else if mb.last_error.is_none() && self.track.duration_ms > 0 {
+                            self.shared
+                                .position_ms
+                                .store(self.track.duration_ms, Ordering::Release);
+                        }
+                        break;
+                    }
+                }
                 self.wait_briefly(wait_dur);
                 continue;
             }
@@ -423,7 +479,6 @@ impl ProducerContext {
                 Ok(0) => {
                     self.decoder_eof = true;
                     ring.set_eof(true);
-                    self.shared.is_eof.store(true, Ordering::Release);
                 }
                 Ok(frames_read) => {
                     let sample_count = frames_read * ch;
@@ -444,15 +499,23 @@ impl ProducerContext {
                     mb.last_error = Some(e.to_string());
                     self.decoder_eof = true;
                     ring.set_eof(true);
-                    self.shared.is_eof.store(true, Ordering::Release);
                 }
             }
 
             self.update_stats();
         }
 
-        let _ = self.sink.stop();
+        let stop_error = self.sink.stop().err();
+        drop(self.sink);
+        drop(self.track);
         let mut mb = lock_unpoison(&self.shared.mailbox);
+        if let Some(error) = stop_error {
+            mb.last_error.get_or_insert_with(|| error.to_string());
+        }
+        self.shared.is_eof.store(
+            self.decoder_eof && mb.last_error.is_none(),
+            Ordering::Release,
+        );
         mb.running = false;
         mb.paused = true;
         mb.state = CuePlaybackState::Stopped;
@@ -471,8 +534,10 @@ impl ProducerContext {
             .session
             .seek_ms(clamped)
             .map_err(|e| CuePreviewError::Decode { msg: e.to_string() })
-            .inspect(|&pos_ms| {
-                let _ = self.sink.flush();
+            .and_then(|pos_ms| {
+                self.sink
+                    .flush()
+                    .map_err(|e| CuePreviewError::Output { msg: e.to_string() })?;
                 ring.clear();
                 self.pending_offset = 0;
                 self.pending_len = 0;
@@ -481,12 +546,15 @@ impl ProducerContext {
                 self.seek_base_ms = pos_ms;
                 self.base_sink_frame = self.sink.frames_played();
                 self.shared.position_ms.store(pos_ms, Ordering::Release);
-                self.shared
-                    .is_eof
-                    .store(self.decoder_eof, Ordering::Release);
+                self.shared.is_eof.store(false, Ordering::Release);
+                Ok(pos_ms)
             });
 
         let mut mb = lock_unpoison(&self.shared.mailbox);
+        if let Err(CuePreviewError::Output { msg }) = &result {
+            mb.last_error = Some(msg.clone());
+            mb.running = false;
+        }
         mb.seek_result = result;
         mb.seek_completed_seq = req.seq;
         self.shared.cv.notify_all();
@@ -673,7 +741,7 @@ impl CuePreviewEngine {
         // Only the selected Android port has passed the physical route checks.
         // A fallback to any other port (including an unknown ID) is unsafe.
         if let CueRouteTarget::Aaudio { device_id } = cue_route {
-            if device_id > 0 && facts.device_id != device_id {
+            if device_id <= 0 || facts.device_id != device_id {
                 let _ = sink.stop();
                 let msg = format!(
                     "platform granted device {} instead of {device_id}, blocked to prevent cue leak", facts.device_id
@@ -717,7 +785,7 @@ impl CuePreviewEngine {
         let ctx = ProducerContext::new(Arc::clone(&self.shared), track, sink, initial_pos_ms);
         match thread::Builder::new()
             .name("dazzit-cue-preview".into())
-            .spawn(move || ctx.run())
+            .spawn(move || ctx.run(cue_route))
         {
             Ok(handle) => {
                 *lock_unpoison(&self.worker) = Some(handle);
@@ -862,7 +930,7 @@ mod tests {
     use std::f32::consts::TAU;
     use std::fs;
     use std::path::PathBuf;
-    use std::sync::atomic::AtomicUsize;
+    use std::sync::atomic::{AtomicI32, AtomicUsize};
 
     static TEMP_SEQ: AtomicUsize = AtomicUsize::new(0);
 
@@ -1077,6 +1145,147 @@ mod tests {
         assert_eq!(stopped.position_ms, 0);
         assert!(stopped.granted_facts.is_none());
         assert!(!stopped.is_eof);
+    }
+
+    #[test]
+    fn connected_cue_drains_last_sample_releases_and_replays() {
+        let wav = TempWav::new("end", 48_000, 2, 4_800, 440.0);
+        let main = CueRouteTarget::Aaudio { device_id: 10 };
+        let cue = CueRouteTarget::Aaudio { device_id: 22 };
+        let slot = Arc::new(Mutex::new(None));
+        let capture = Arc::clone(&slot);
+        let engine = CuePreviewEngine::new(Arc::new(move |_, cfg, _| {
+            let sink = MockAudioSink::new(cfg);
+            *lock_unpoison(&capture) = Some(sink.ring());
+            Ok(Box::new(sink))
+        }));
+
+        // The controller reopens the selected source on replay.
+        for _ in 0..2 {
+            engine.load(&wav.path, main, cue).unwrap();
+            assert!(!engine.status().is_eof);
+            engine.play().unwrap();
+            let ring = lock_unpoison(&slot).take().unwrap();
+            assert!(wait_until(500, || ring.is_eof()));
+            assert_eq!(ring.pop(&mut [0.0; 9_598]), 9_598);
+            assert_eq!(engine.status().state, CuePlaybackState::Playing);
+            assert!(!engine.status().is_eof);
+            assert_eq!(ring.pop(&mut [0.0; 2]), 2);
+            assert!(wait_until(350, || engine.status().state == CuePlaybackState::Stopped));
+            let end = engine.status();
+            assert!(end.is_eof && end.last_error.is_none());
+            assert_eq!(end.position_ms, 100);
+            assert!(end.granted_facts.is_none() && ring.is_paused());
+            assert_eq!(engine.play(), Err(CuePreviewError::NotLoaded));
+        }
+    }
+
+    // Keep endpoint progress independent of the callback emptying the ring.
+    struct TestEndpoint {
+        sink: MockAudioSink,
+        port: Arc<AtomicI32>,
+        played: Arc<AtomicU64>,
+        polls: Arc<AtomicUsize>,
+    }
+
+    impl AudioOutputSink for TestEndpoint {
+        fn start(&mut self) -> Result<(), PlayerError> {
+            self.sink.start()
+        }
+        fn pause(&mut self) -> Result<(), PlayerError> {
+            self.sink.pause()
+        }
+        fn resume(&mut self) -> Result<(), PlayerError> {
+            self.sink.resume()
+        }
+        fn flush(&mut self) -> Result<(), PlayerError> {
+            assert!(self.sink.ring().is_paused());
+            self.sink.flush()
+        }
+        fn stop(&mut self) -> Result<(), PlayerError> {
+            self.sink.stop()
+        }
+        fn ring(&self) -> Arc<AudioRing> {
+            self.sink.ring()
+        }
+        fn granted_facts(&self) -> GrantedOutputFacts {
+            self.polls.fetch_add(1, Ordering::Relaxed);
+            GrantedOutputFacts {
+                device_id: self.port.load(Ordering::Acquire),
+                backend: OutputBackendKind::Aaudio,
+                ..self.sink.granted_facts()
+            }
+        }
+        fn underrun_count(&self) -> u32 {
+            self.sink.underrun_count()
+        }
+        fn frames_played(&self) -> u64 {
+            self.played.load(Ordering::Acquire)
+        }
+        fn is_disconnected(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn seek_during_hardware_tail_restarts_drain_and_live_port_changes_stop_cue() {
+        let wav = TempWav::new("tail", 48_000, 2, 4_800, 440.0);
+        let main = CueRouteTarget::Aaudio { device_id: 10 };
+        let cue = CueRouteTarget::Aaudio { device_id: 22 };
+        let slot = Arc::new(Mutex::new(None));
+        let capture = Arc::clone(&slot);
+        let engine = CuePreviewEngine::new(Arc::new(move |_, cfg, _| {
+            let sink = TestEndpoint {
+                sink: MockAudioSink::new(cfg),
+                port: Arc::new(AtomicI32::new(22)),
+                played: Arc::new(AtomicU64::new(0)),
+                polls: Arc::new(AtomicUsize::new(0)),
+            };
+            *lock_unpoison(&capture) = Some((
+                sink.ring(),
+                sink.port.clone(),
+                sink.played.clone(),
+                sink.polls.clone(),
+            ));
+            Ok(Box::new(sink))
+        }));
+        for next in [22, 10, -1] {
+            engine.load(&wav.path, main, cue).unwrap();
+            engine.play().unwrap();
+            let (ring, port, played, polls) = lock_unpoison(&slot).take().unwrap();
+            let drain = || {
+                assert!(wait_until(500, || ring.is_eof()));
+                assert!(ring.pop(&mut [0.0; 9_600]) > 0);
+                let before = polls.load(Ordering::Relaxed);
+                assert!(wait_until(500, || polls.load(Ordering::Relaxed) >= before + 3));
+                assert_eq!(engine.status().state, CuePlaybackState::Playing);
+            };
+            drain();
+            if next == 22 {
+                played.store(5_000, Ordering::Release);
+                engine.seek_ms(80).unwrap();
+                drain();
+                engine.pause();
+                assert!(wait_until(500, || ring.is_paused()));
+                played.store(20_000, Ordering::Release);
+                engine.seek_ms(60).unwrap();
+                assert!(!ring.is_eof());
+                engine.play().unwrap();
+                drain();
+                played.store(40_000, Ordering::Release);
+            } else {
+                if next == -1 {
+                    engine.pause();
+                    assert!(wait_until(500, || ring.is_paused()));
+                }
+                port.store(next, Ordering::Release);
+            }
+            assert!(wait_until(500, || engine.status().state == CuePlaybackState::Stopped));
+            let end = engine.status();
+            assert_eq!(end.last_error.is_some(), next != 22);
+            assert_eq!(end.is_eof, next == 22);
+            assert!(end.granted_facts.is_none() && ring.is_paused());
+        }
     }
 
     #[test]

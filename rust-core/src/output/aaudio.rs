@@ -1,9 +1,18 @@
 //! Dynamic `libaaudio.so` backend for Android API 26+.
 //!
 //! Uses `libc::dlopen` / `libc::dlsym` so no new external crates or NDK link
-//! dependencies are required. Optional API 28+ symbols (`setUsage`,
-//! `setContentType`) are resolved as `Option` so Android 8.0/8.1 (API 26–27)
-//! devices still load cleanly.
+//! dependencies are required. API 28+ attributes and API 36+ multi-device
+//! queries are optional so Android 8.0/8.1 (API 26–27) still load cleanly.
+
+// The single-port facts record cannot safely represent a mirrored route.
+#[cfg(any(target_os = "android", test))]
+fn single_device_id(result: i32, count: i32, id: i32) -> i32 {
+    if result == 0 && count == 1 && id > 0 {
+        id
+    } else {
+        -1
+    }
+}
 
 #[cfg(target_os = "android")]
 mod imp {
@@ -44,6 +53,8 @@ mod imp {
     const AAUDIO_CALLBACK_RESULT_CONTINUE: i32 = 0;
     const AAUDIO_CALLBACK_RESULT_STOP: i32 = 1;
 
+    const AAUDIO_STREAM_STATE_PAUSING: i32 = 5;
+    const AAUDIO_STREAM_STATE_FLUSHING: i32 = 7;
     const AAUDIO_STREAM_STATE_DISCONNECTED: i32 = 13;
 
     #[repr(C)]
@@ -77,8 +88,10 @@ mod imp {
         unsafe extern "C" fn(*mut AAudioStreamBuilder, *mut *mut AAudioStream) -> i32;
     type FnStreamOp = unsafe extern "C" fn(*mut AAudioStream) -> i32;
     type FnStreamGetI32 = unsafe extern "C" fn(*mut AAudioStream) -> i32;
+    type FnStreamGetDeviceIds = unsafe extern "C" fn(*mut AAudioStream, *mut i32, *mut i32) -> i32;
     type FnStreamSetI32 = unsafe extern "C" fn(*mut AAudioStream, i32) -> i32;
     type FnStreamGetI64 = unsafe extern "C" fn(*mut AAudioStream) -> i64;
+    type FnWaitForStateChange = unsafe extern "C" fn(*mut AAudioStream, i32, *mut i32, i64) -> i32;
 
     /// Resolved function table for `libaaudio.so`.
     /// The dlopen handle is intentionally kept loaded for the process lifetime so
@@ -111,12 +124,14 @@ mod imp {
         stream_get_format: FnStreamGetI32,
         stream_get_sharing_mode: FnStreamGetI32,
         stream_get_device_id: FnStreamGetI32,
+        stream_get_device_ids: Option<FnStreamGetDeviceIds>,
         stream_get_frames_per_burst: FnStreamGetI32,
         stream_get_buffer_size_in_frames: FnStreamGetI32,
         stream_set_buffer_size_in_frames: FnStreamSetI32,
         stream_get_xrun_count: FnStreamGetI32,
         stream_get_frames_read: FnStreamGetI64,
         stream_get_state: FnStreamGetI32,
+        stream_wait_for_state_change: FnWaitForStateChange,
     }
 
     // All members are immutable C function pointers loaded once from libaaudio.so.
@@ -198,6 +213,7 @@ mod imp {
                 stream_get_format: load_required(handle, b"AAudioStream_getFormat\0")?,
                 stream_get_sharing_mode: load_required(handle, b"AAudioStream_getSharingMode\0")?,
                 stream_get_device_id: load_required(handle, b"AAudioStream_getDeviceId\0")?,
+                stream_get_device_ids: load_sym(handle, b"AAudioStream_getDeviceIds\0"),
                 stream_get_frames_per_burst: load_required(
                     handle,
                     b"AAudioStream_getFramesPerBurst\0",
@@ -213,6 +229,10 @@ mod imp {
                 stream_get_xrun_count: load_required(handle, b"AAudioStream_getXRunCount\0")?,
                 stream_get_frames_read: load_required(handle, b"AAudioStream_getFramesRead\0")?,
                 stream_get_state: load_required(handle, b"AAudioStream_getState\0")?,
+                stream_wait_for_state_change: load_required(
+                    handle,
+                    b"AAudioStream_waitForStateChange\0",
+                )?,
             })
         });
         res.as_ref()
@@ -414,7 +434,6 @@ mod imp {
             let actual_channels = unsafe { (lib.stream_get_channel_count)(stream) }.max(1) as u8;
             let actual_format = unsafe { (lib.stream_get_format)(stream) };
             let actual_sharing = unsafe { (lib.stream_get_sharing_mode)(stream) };
-            let actual_device_id = unsafe { (lib.stream_get_device_id)(stream) };
             let burst = unsafe { (lib.stream_get_frames_per_burst)(stream) }.max(1);
 
             // Reject incompatible format mismatch cleanly rather than writing garbage.
@@ -473,7 +492,7 @@ mod imp {
                 is_float,
                 is_exclusive: actual_sharing == AAUDIO_SHARING_MODE_EXCLUSIVE,
                 sharing_mode: actual_sharing,
-                device_id: actual_device_id,
+                device_id: -1, // Queried live in granted_facts.
                 frames_per_burst: burst as u32,
                 buffer_size_frames: actual_buffer,
                 backend: OutputBackendKind::Aaudio,
@@ -490,6 +509,35 @@ mod imp {
 
         fn callback_state(&self) -> &CallbackState {
             unsafe { &*self.callback_ctx }
+        }
+
+        fn wait_while(&self, state: i32) -> Result<(), PlayerError> {
+            let mut next = state;
+            let rc = unsafe {
+                (self.lib.stream_wait_for_state_change)(self.stream, state, &mut next, 250_000_000)
+            };
+            if rc != AAUDIO_OK {
+                return Err(output_err("waitForStateChange", rc));
+            }
+            Ok(())
+        }
+
+        // Called on the owning thread, never from the real-time callback.
+        fn live_device_id(&self) -> i32 {
+            if self.is_disconnected() {
+                return -1;
+            }
+            if let Some(get_ids) = self.lib.stream_get_device_ids {
+                // API 36+ returns OUT_OF_RANGE and the actual count if more
+                // than one port is active. Never fall back to the first port.
+                let mut id = -1;
+                let mut count = 1;
+                let result = unsafe { get_ids(self.stream, &mut id, &mut count) };
+                super::single_device_id(result, count, id)
+            } else {
+                let id = unsafe { (self.lib.stream_get_device_id)(self.stream) };
+                super::single_device_id(AAUDIO_OK, 1, id)
+            }
         }
     }
 
@@ -529,9 +577,17 @@ mod imp {
 
         fn flush(&mut self) -> Result<(), PlayerError> {
             self.ring.clear();
+            // AAudio rejects flush while still pausing. A paused seek must
+            // also finish flushing before requestStart can resume it.
+            let paused = self.ring.is_paused();
+            if paused {
+                self.wait_while(AAUDIO_STREAM_STATE_PAUSING)?;
+            }
             let rc = unsafe { (self.lib.stream_request_flush)(self.stream) };
             if rc != AAUDIO_OK {
                 Err(output_err("requestFlush", rc))
+            } else if paused {
+                self.wait_while(AAUDIO_STREAM_STATE_FLUSHING)
             } else {
                 Ok(())
             }
@@ -555,7 +611,10 @@ mod imp {
         }
 
         fn granted_facts(&self) -> GrantedOutputFacts {
-            self.granted
+            GrantedOutputFacts {
+                device_id: self.live_device_id(),
+                ..self.granted
+            }
         }
 
         fn underrun_count(&self) -> u32 {
@@ -660,3 +719,23 @@ mod imp {
 }
 
 pub use imp::AaudioSink;
+
+#[cfg(test)]
+mod tests {
+    use super::single_device_id;
+
+    #[test]
+    fn only_one_confirmed_live_port_is_reportable() {
+        assert_eq!(single_device_id(0, 1, 42), 42);
+        for (result, count, id) in [
+            (0, 0, 42),
+            (0, 2, 42),
+            (-1, 2, 42),
+            (-1, 1, 42),
+            (0, 1, 0),
+            (0, 1, -3),
+        ] {
+            assert_eq!(single_device_id(result, count, id), -1);
+        }
+    }
+}

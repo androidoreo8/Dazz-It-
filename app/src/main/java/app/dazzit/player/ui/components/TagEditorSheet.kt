@@ -257,7 +257,7 @@ private fun Matches(state: TagEditorState, session: TagEditorSession) {
                         color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(match.sourceProvider, style = HigType.caption2, color = colors.tertiaryLabel)
+                Text(match.sourceProvider, style = HigType.caption2, color = colors.secondaryLabel)
             }
         }
     }
@@ -322,7 +322,7 @@ private fun TagInput(
         modifier = modifier.semantics { contentDescription = name }.testTag("tag_editor_${field.name.lowercase()}"),
         decorationBox = { inner ->
             Box(Modifier.padding(vertical = 10.dp), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = HigType.body, color = colors.tertiaryLabel)
+                if (value.isEmpty() && placeholder.isNotEmpty()) Text(placeholder, style = HigType.body, color = colors.secondaryLabel)
                 inner()
             }
         },

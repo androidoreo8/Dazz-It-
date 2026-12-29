@@ -14,15 +14,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,6 +41,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.ui.DazzitUiState
@@ -37,8 +50,10 @@ import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.BatchActionPopupHost
 import app.dazzit.player.ui.components.BatchSelectionFloatingBar
+import app.dazzit.player.ui.components.NavMorphKeys
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.SpotlightContextMenuHost
+import app.dazzit.player.ui.components.navMorphElement
 import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
@@ -52,8 +67,11 @@ import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.hig.NavigationGlass
+import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchDockThumbBandHeight
 import app.dazzit.player.ui.components.stitchDockTopPadding
@@ -92,11 +110,9 @@ fun HomeScreen(
     val appUiShell = app.dazzit.player.ui.components.LocalAppUiShell.current
     val isCompactVertical = adaptive.isCompactVertical
     val density = LocalDensity.current
-    var shadowSurfaceHeightPx by remember { mutableIntStateOf(0) }
     val dockBackdrop = rememberDockBackdrop()
     val landscape = adaptive.isLandscape
     val cornerMargins = if (landscape) rememberPortraitPlaySwipeCornerMargins() else null
-    val dockInset = if (landscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
     val extraActions = LocalPlayerExtraActions.current
     val hPad = adaptive.horizontalPadding
     val collapseState = rememberScrollChromeCollapseState()
@@ -104,9 +120,13 @@ fun HomeScreen(
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
     val imeVisible = rememberIsImeVisible()
-    var isSearchFocused by remember { mutableStateOf(false) }
     var spotlightTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
     val batchSelection = rememberBatchTrackSelectionState()
+    var isSearchFocused by remember(landscape, batchSelection.isActive) { mutableStateOf(false) }
+    var homeSearchExpanded by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(batchSelection.isActive, landscape) {
+        if (batchSelection.isActive || landscape) homeSearchExpanded = false
+    }
     var homeFeedTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
     var showHomeHistorySheet by remember { mutableStateOf(false) }
     val speedDial = rememberSpeedDialState()
@@ -145,11 +165,18 @@ fun HomeScreen(
         !adaptive.useNavigationRail &&
         !hideBottomChromeForKeyboard &&
         appUiShell.supportsCollapsedNavMiniplayer
-    val collapseFraction by animateFloatAsState(
+    val collapseFraction = animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
         animationSpec = motion.smoothSpringSpec(),
         label = "homeCollapseFraction",
     )
+    val shareMiniplayer by remember(collapseFraction) {
+        derivedStateOf { collapseFraction.value < 0.5f }
+    }
+
+    val measuredDockHeight = remember(landscape) { mutableIntStateOf(0) }
+    val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
+    val dockInset = if (landscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
 
     val openHomeSpotlight: (LibraryTrack) -> Unit = { track ->
         spotlightTarget = SpotlightMenuTarget(
@@ -216,7 +243,7 @@ fun HomeScreen(
                         if (isObby) {
                             app.dazzit.player.ui.hig.HigLargeTitleBar(
                                 title = "Home",
-                                collapseFraction = collapseFraction,
+                                collapseFraction = 0f,
                                 modifier = Modifier.statusBarsPadding().padding(top = 6.dp),
                             )
                         }
@@ -261,15 +288,15 @@ fun HomeScreen(
                     }
 
                     // In landscape the controls float above the feed, leaving the rail and list usable.
-                    val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction, adaptive.isShortWindow)
                     StitchDockDeck(
                         backdrop = dockBackdrop,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)
                             .align(if (landscape) Alignment.BottomEnd else Alignment.BottomCenter)
-                            .onSizeChanged { shadowSurfaceHeightPx = it.height },
+                            .onSizeChanged { measuredDockHeight.intValue = it.height },
                     ) {
+                        val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction.value, adaptive.isShortWindow)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -297,6 +324,8 @@ fun HomeScreen(
                                     MusicHomeBottomThumbDock(
                                         feedState = feedState,
                                         uiState = uiState,
+                                        initialExpanded = !landscape && homeSearchExpanded,
+                                        onCollapse = { homeSearchExpanded = false },
                                         isFocused = isSearchFocused,
                                         onFocusChanged = { isSearchFocused = it },
                                         onOpenExplore = onOpenExplore,
@@ -305,36 +334,105 @@ fun HomeScreen(
                                 }
                             }
 
-                            if (landscape) SearchOrSelection()
-                            AnimatedVisibility(
-                                visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
-                                enter = motion.expandVerticalEnter(280),
-                                exit = motion.shrinkVerticalExit(220),
-                            ) {
-                                StitchCollapsibleMiniplayerSlot(
-                                    collapseFraction = collapseFraction,
-                                    bottomGap = if (landscape) 0.dp else adaptive.footerSpacing,
-                                    modifier = if (landscape) Modifier.padding(top = HigSpacing.x1) else Modifier,
-                                ) {
-                                    StitchMiniplayerCard(
-                                        track = activeOrFirst,
-                                        isPlaying = uiState.isPlaying,
-                                        onOpenNowPlaying = onOpenNowPlaying,
-                                        onSkipNext = onSkipNext,
-                                        onSkipPrevious = onSkipPrevious,
-                                        onShufflePlay = onShufflePlay,
-                                        onTogglePlayPause = onTogglePlayPause,
-                                        onDismissMiniplayer = onDismissMiniplayer,
-                                        positionMs = uiState.positionMs,
-                                        durationMs = uiState.durationMs,
-                                        onSeekTo = onSeekTo,
-                                        ownerTab = PrimaryNavTab.HOME,
-                                        shareTransitionEnabled = collapseFraction < 0.5f,
-                                    )
-                                }
+                            val miniplayerCard: @Composable () -> Unit = {
+                                StitchMiniplayerCard(
+                                    track = activeOrFirst,
+                                    isPlaying = uiState.isPlaying,
+                                    onOpenNowPlaying = onOpenNowPlaying,
+                                    onSkipNext = onSkipNext,
+                                    onSkipPrevious = onSkipPrevious,
+                                    onShufflePlay = onShufflePlay,
+                                    onTogglePlayPause = onTogglePlayPause,
+                                    onDismissMiniplayer = onDismissMiniplayer,
+                                    positionMs = uiState.positionMs,
+                                    durationMs = uiState.durationMs,
+                                    onSeekTo = onSeekTo,
+                                    ownerTab = PrimaryNavTab.HOME,
+                                    shareTransitionEnabled = shareMiniplayer,
+                                )
                             }
 
-                            if (!landscape) {
+                            if (landscape) {
+                                SearchOrSelection()
+                                AnimatedVisibility(
+                                    visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
+                                    enter = motion.expandVerticalEnter(280),
+                                    exit = motion.shrinkVerticalExit(220),
+                                ) {
+                                    StitchCollapsibleMiniplayerSlot(
+                                        collapseFraction = collapseFraction,
+                                        bottomGap = 0.dp,
+                                        modifier = Modifier.padding(top = HigSpacing.x1),
+                                    ) {
+                                        miniplayerCard()
+                                    }
+                                }
+                            } else if (batchSelection.isActive) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = stitchDockThumbBandHeight(isCompactVertical, adaptive.isShortWindow)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    SearchOrSelection()
+                                }
+                            } else if (!homeSearchExpanded) {
+                                val diameter = if (adaptive.isShortWindow) HigSpacing.minTouch else HigSpacing.x6 + HigSpacing.x1
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    NavigationGlass(
+                                        shape = CircleShape,
+                                        hazeState = dockBackdrop,
+                                        modifier = Modifier
+                                            .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
+                                            .size(diameter),
+                                    ) {
+                                        IconButton(
+                                            onClick = { homeSearchExpanded = true },
+                                            modifier = Modifier
+                                                .size(diameter)
+                                                .navMorphElement(NavMorphKeys.SEARCH_ACTION)
+                                                .testTag("home_search_toggle"),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Search,
+                                                contentDescription = "Search",
+                                                modifier = Modifier.glassIconShadow(),
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.width(HigSpacing.x1))
+                                    Box(modifier = Modifier.weight(1f)) {
+                                        AnimatedVisibility(
+                                            visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
+                                            enter = motion.expandVerticalEnter(280),
+                                            exit = motion.shrinkVerticalExit(220),
+                                        ) {
+                                            StitchCollapsibleMiniplayerSlot(
+                                                collapseFraction = collapseFraction,
+                                                bottomGap = 0.dp,
+                                            ) {
+                                                miniplayerCard()
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                AnimatedVisibility(
+                                    visible = uiState.isMiniplayerVisible && !hideBottomChromeForKeyboard && !batchSelection.isActive,
+                                    enter = motion.expandVerticalEnter(280),
+                                    exit = motion.shrinkVerticalExit(220),
+                                ) {
+                                    StitchCollapsibleMiniplayerSlot(
+                                        collapseFraction = collapseFraction,
+                                        bottomGap = adaptive.footerSpacing,
+                                    ) {
+                                        miniplayerCard()
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -354,7 +452,7 @@ fun HomeScreen(
                                     previousTab = uiState.previousNavTab,
                                     hideStatusBar = uiState.settings.hideStatusBar,
                                     batteryBarEnabled = uiState.settings.batteryBarIndicatorEnabled,
-                                    collapseFraction = collapseFraction,
+                                    collapseProgress = collapseFraction,
                                     collapsedMiniplayerVisible = uiState.isMiniplayerVisible,
                                     miniplayerTrack = activeOrFirst,
                                     isPlaying = uiState.isPlaying,
@@ -378,7 +476,8 @@ fun HomeScreen(
                     onToggle = { collapseState.toggle() },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(end = hPad, bottom = with(density) { shadowSurfaceHeightPx.toDp() } + 10.dp),
+                        .padding(end = hPad, bottom = 10.dp)
+                        .offset { IntOffset(0, -measuredDockHeight.intValue) },
                 )
             }
 

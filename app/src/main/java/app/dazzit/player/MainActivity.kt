@@ -348,7 +348,8 @@ class MainActivity : ComponentActivity() {
                 am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir, 0)
                 val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                 val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
-                app.dazzit.player.ui.components.CustomVolumeHudBus.show(cur.toFloat() / max.toFloat())
+                val direction = if (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
+                app.dazzit.player.ui.components.CustomVolumeHudBus.show(cur.toFloat() / max.toFloat(), direction)
             }
             return true
         }
@@ -872,8 +873,8 @@ class MainActivity : ComponentActivity() {
                         android.util.Log.w("DazzItUpdater", "Startup update check failed: ${err.message}")
                     }
                 }
+                val updateScope = rememberCoroutineScope()
                 launchPendingUpdate?.let { rel ->
-                    val updateScope = rememberCoroutineScope()
                     var dlProgress by remember(rel.latestVersion) { mutableStateOf<Int?>(null) }
                     var dlStatus by remember(rel.latestVersion) { mutableStateOf<String?>(null) }
                     app.dazzit.player.ui.components.GitHubUpdateChangelogDialog(
@@ -901,10 +902,12 @@ class MainActivity : ComponentActivity() {
                                             },
                                         )
                                         dl.onSuccess { apkFile ->
-                                            dlProgress = 100
-                                            dlStatus = "Opening installer…"
-                                            app.dazzit.player.core.InAppApkInstaller.launchInstaller(shellContext, apkFile)
-                                            launchPendingUpdate = null
+                                            if (app.dazzit.player.core.InAppApkInstaller.launchInstaller(shellContext, apkFile)) {
+                                                launchPendingUpdate = null
+                                            } else {
+                                                dlProgress = null
+                                                dlStatus = "Installer unavailable. Download the APK from GitHub."
+                                            }
                                         }.onFailure { err ->
                                             dlProgress = null
                                             dlStatus = err.message ?: "Update download failed"
@@ -1039,6 +1042,24 @@ class MainActivity : ComponentActivity() {
                     val playerCovers = remember {
                         { !power.value.appVisible || !power.value.screenInteractive || (isPlayerExpanded && playerSettled.value) }
                     }
+                    // Pause root XMB wallpaper whenever an opaque detail/sub route or modal covers the window
+                    // while keeping `playerCovers` scoped strictly to the foreground player & app visibility.
+                    val wallpaperObscured = !splashOverlayActive && (
+                        (dest != null && activeTopTab == null) ||
+                            isNowPlayingRoute ||
+                            showOutputHubSheet ||
+                            showPreDazzSheet ||
+                            showDapQueue ||
+                            showDapApps.value ||
+                            uiState.nativePrompt ||
+                            launchPendingUpdate != null ||
+                            showFirstLaunchShellPicker ||
+                            showFirstLaunchTutorial
+                        )
+                    val wallpaperObscuredState = androidx.compose.runtime.rememberUpdatedState(wallpaperObscured)
+                    val wallpaperCovers = remember {
+                        { playerCovers() || wallpaperObscuredState.value }
+                    }
                     val railSource = app.dazzit.player.ui.components.LocalRailBackdrop.current
                     val wallpaper = Modifier.fillMaxSize().then(
                         if (railSource != null) Modifier.higBlurSource(railSource) else Modifier
@@ -1048,7 +1069,7 @@ class MainActivity : ComponentActivity() {
                             pageIndex = xmbPageIndex,
                             darkTheme = uiState.settings.darkTheme,
                             isPlaying = uiState.isPlaying,
-                            covered = playerCovers,
+                            covered = wallpaperCovers,
                             waveState = waveState,
                             xmbColorTheme = uiState.settings.xmbColorTheme,
                             xmbGradientVariant = uiState.settings.xmbGradientVariant,

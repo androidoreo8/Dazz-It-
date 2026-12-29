@@ -243,13 +243,16 @@ impl AudioOutputSink for DirectUsbAudioSink {
     fn stop(&mut self) -> Result<(), PlayerError> {
         self.state.stopping.store(true, Ordering::Release);
         self.state.ring.set_paused(true);
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        if let Some(handle) = &self.handle {
+            handle.stop();
+        }
         let joined = self.bridge.take().map(|bridge| {
             bridge.thread().unpark();
             bridge.join()
         });
         #[cfg(any(target_os = "linux", target_os = "android"))]
         if let Some(handle) = self.handle.take() {
-            handle.stop();
             // Joining the bridge released the only other reference.
             let handle =
                 Arc::into_inner(handle).ok_or_else(|| usb_error("USB cue bridge still running"))?;

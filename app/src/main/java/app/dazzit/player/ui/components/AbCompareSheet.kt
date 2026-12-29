@@ -478,14 +478,14 @@ fun AbCompareSheet(
                             target.label
                         }
                     }
-                    Text("Route A", style = HigType.caption1, color = colors.tertiaryLabel)
+                    Text("Route A", style = HigType.caption1, color = colors.secondaryLabel)
                     HigSegmentedControl(
                         options = routeLabels,
                         selectedIndex = state.routeA.ordinal,
                         onSelect = { idx -> onSelectRouteA(AbRouteTarget.entries[idx]) },
                         modifier = Modifier.fillMaxWidth().testTag("ab_route_a_control"),
                     )
-                    Text("Route B", style = HigType.caption1, color = colors.tertiaryLabel)
+                    Text("Route B", style = HigType.caption1, color = colors.secondaryLabel)
                     HigSegmentedControl(
                         options = routeLabels,
                         selectedIndex = state.routeB.ordinal,

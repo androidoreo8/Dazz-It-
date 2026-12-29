@@ -1049,6 +1049,17 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     override fun close() = Unit
 }
 
+class RustSnippetPlayer() : AutoCloseable {
+    init { missingNativeCore() }
+    fun prepareFile(path: String, searchStartMs: ULong, maxWindowMs: ULong, skipLeadingSilence: Boolean): String = missingNativeCore()
+    fun playSlice(startMs: ULong, endMs: ULong): Unit = missingNativeCore()
+    fun stop(): Unit = missingNativeCore()
+    fun clear(): Unit = missingNativeCore()
+    fun statusJson(): String = missingNativeCore()
+    fun slicePcm16Bytes(startMs: ULong, endMs: ULong): ByteArray = missingNativeCore()
+    override fun close() = Unit
+}
+
 class RustCuePreviewEngine() : AutoCloseable {
     init {
         missingNativeCore()

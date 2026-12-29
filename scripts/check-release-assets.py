@@ -141,36 +141,12 @@ def latest_semver(tags: Iterable[str]) -> str:
 
 
 def select_updater_asset(
-    assets: Sequence[Mapping[str, Any]], is_arm64: bool
+    tag: str, assets: Sequence[Mapping[str, Any]], is_arm64: bool
 ) -> Mapping[str, Any] | None:
-    """Mirror the APK selection in GitHubReleaseUpdater.checkLatestRelease."""
-    apk_assets = [
-        asset
-        for asset in assets
-        if str(asset.get("name", "")).lower().endswith(".apk")
-    ]
-    if is_arm64:
-        return next(
-            (
-                asset
-                for asset in apk_assets
-                if "armv8" in str(asset.get("name", "")).lower()
-                or "arm64" in str(asset.get("name", "")).lower()
-            ),
-            None,
-        )
-    match = next(
-        (
-            asset
-            for asset in apk_assets
-            if "armv7" in str(asset.get("name", "")).lower()
-            or "armeabi" in str(asset.get("name", "")).lower()
-        ),
-        None,
-    )
-    if match is not None:
-        return match
-    return apk_assets[0] if apk_assets else None
+    """Mirror compatibleApk for devices advertising one ARM architecture."""
+    name = release_filename(tag, "armv8" if is_arm64 else "armv7")
+    matches = [asset for asset in assets if asset.get("name") == name]
+    return matches[0] if len(matches) == 1 else None
 
 
 def validate_release_assets(
@@ -640,7 +616,7 @@ def run_dry_run() -> int:
     def updater_link(
         release: Mapping[str, Any], is_arm64: bool
     ) -> tuple[str, Mapping[str, Any] | None]:
-        selected = select_updater_asset(release["assets"], is_arm64)
+        selected = select_updater_asset(release["tag_name"], release["assets"], is_arm64)
         if selected is None:
             return release_page, None
         return str(selected.get("browser_download_url", "")) or release_page, selected
@@ -680,11 +656,10 @@ def run_dry_run() -> int:
     link64, selected64 = updater_link(fixtures["missing_armv7"], True)
     link32, selected32 = updater_link(fixtures["missing_armv7"], False)
     assert selected64 is not None and selected64["name"] == armv8_name
-    assert selected32 is not None and selected32["name"] == armv8_name
-    assert link32 == selected32["browser_download_url"]
+    assert selected32 is None and link32 == release_page
     ok(
         "fixture missing armv7: validation flags missing armv7; arm64 selects "
-        "armv8, existing armv7 fallback selects first APK"
+        "armv8, armv7 falls back to the release page"
     )
 
     missing_both_errors = validate_release_assets(

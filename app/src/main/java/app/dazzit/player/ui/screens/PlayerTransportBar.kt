@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import app.dazzit.player.data.ModeSwipeAction
@@ -70,7 +71,7 @@ import kotlin.math.abs
 /** The round plate under every small player button. It takes its light from a playing clip. */
 internal fun Modifier.playerButtonPlate(ink: Color): Modifier = this
     .background(ink.copy(alpha = 0.12f), CircleShape)
-    .border(0.75.dp, ink.copy(alpha = 0.18f), CircleShape)
+    .border(Dp.Hairline, ink.copy(alpha = 0.18f), CircleShape)
     .litByVideo(CircleShape)
 
 /** Let screen readers and DAP keys operate the same tap as the touch gesture. */

@@ -74,6 +74,8 @@ import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.stableItemKeys
+import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.dragSlideBatchSelection
@@ -177,14 +179,23 @@ fun ArtistDetailScreen(
             .take(10)
     }
 
-    val visibleBatchTracks = remember(selectedSegment, singles, allArtistTracks) {
-        when (ArtistDiscogSegment.entries[selectedSegment]) {
+    val segment = ArtistDiscogSegment.entries[selectedSegment]
+    val visibleBatchTracks = remember(segment, singles, allArtistTracks) {
+        when (segment) {
             ArtistDiscogSegment.SINGLES -> {
                 val list = singles.ifEmpty { allArtistTracks.map { it.title to listOf(it) } }
                 list.map { it.second.first() }
             }
             ArtistDiscogSegment.APPEARS -> allArtistTracks
             else -> allArtistTracks
+        }
+    }
+
+    val trackKeys = remember(visibleBatchTracks, segment) {
+        when (segment) {
+            ArtistDiscogSegment.SINGLES -> stableItemKeys(visibleBatchTracks, "sgl_id_") { it.id }
+            ArtistDiscogSegment.APPEARS -> stableItemKeys(visibleBatchTracks, "app_") { it.id }
+            else -> emptyList()
         }
     }
 
@@ -239,8 +250,7 @@ fun ArtistDetailScreen(
                         keyToTrackId = { key ->
                             val s = key as? String ?: return@dragSlideBatchSelection null
                             when {
-                                s.startsWith("app_") -> s.removePrefix("app_")
-                                s.startsWith("sgl_id_") -> s.removePrefix("sgl_id_")
+                                s.startsWith("app_") || s.startsWith("sgl_id_") -> s.substringAfter(':')
                                 else -> null
                             }
                         },
@@ -274,6 +284,7 @@ fun ArtistDetailScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 alpha = 0.24f,
                                 phaseOffset = 1.1f,
+                                paused = listState.isScrollInProgress,
                             )
                             Box(
                                 modifier = Modifier
@@ -306,7 +317,7 @@ fun ArtistDetailScreen(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                                     modifier = Modifier.border(
-                                        0.75.dp,
+                                        higHairline(),
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                         CircleShape,
                                     ),
@@ -468,7 +479,7 @@ fun ArtistDetailScreen(
                                         modifier = Modifier
                                             .defaultMinSize(minHeight = 48.dp)
                                             .border(
-                                                0.75.dp,
+                                                higHairline(),
                                                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                                 MetaPillShape,
                                             )
@@ -607,7 +618,11 @@ fun ArtistDetailScreen(
                         contentPadding = PaddingValues(horizontal = hPad),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        itemsIndexed(ArtistDiscogSegment.entries) { idx, seg ->
+                        itemsIndexed(
+                            ArtistDiscogSegment.entries,
+                            key = { _, item -> "artist_segment_${item.name}" },
+                            contentType = { _, _ -> "artist_segment" },
+                        ) { idx, seg ->
                             val active = idx == selectedSegment
                             Surface(
                                 shape = MetaPillShape,
@@ -615,7 +630,7 @@ fun ArtistDetailScreen(
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
                                     .border(
-                                        width = if (active) 0.dp else 0.75.dp,
+                                        width = if (active) 0.dp else higHairline(),
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                         shape = MetaPillShape,
                                     )
@@ -653,9 +668,9 @@ fun ArtistDetailScreen(
                         }
                     }
                 } else {
-                    when (ArtistDiscogSegment.entries[selectedSegment]) {
+                    when (segment) {
                         ArtistDiscogSegment.ALBUMS -> {
-                            items(fullAlbums, key = { "alb_${it.first}" }) { (albumTitle, tracks) ->
+                            items(fullAlbums, key = { "alb_${it.first}" }, contentType = { "artist_album" }) { (albumTitle, tracks) ->
                                 val lead = tracks.first()
                                 DiscographyAlbumRow(
                                     title = albumTitle,
@@ -682,9 +697,11 @@ fun ArtistDetailScreen(
                                     modifier = Modifier.padding(horizontal = hPad),
                                 )
                             }
-                            val list = singles.ifEmpty { allArtistTracks.map { it.title to listOf(it) } }
-                            items(list, key = { "sgl_id_${it.second.first().id}" }) { (_, tracks) ->
-                                val lead = tracks.first()
+                            itemsIndexed(
+                                visibleBatchTracks,
+                                key = { index, _ -> trackKeys[index] },
+                                contentType = { _, _ -> "artist_track" },
+                            ) { _, lead ->
                                 val isSelected = batchSelection.isSelected(lead.id)
                                 DiscographyTrackRow(
                                     track = lead,
@@ -780,7 +797,11 @@ fun ArtistDetailScreen(
                                     modifier = Modifier.padding(horizontal = hPad),
                                 )
                             }
-                            items(allArtistTracks, key = { "app_${it.id}" }) { track ->
+                            itemsIndexed(
+                                visibleBatchTracks,
+                                key = { index, _ -> trackKeys[index] },
+                                contentType = { _, _ -> "artist_track" },
+                            ) { _, track ->
                                 val isSelected = batchSelection.isSelected(track.id)
                                 DiscographyTrackRow(
                                     track = track,
@@ -843,7 +864,7 @@ fun ArtistDetailScreen(
                                                     StitchTrackArtwork(
                                                         uri = sample?.uri,
                                                         contentDescription = other,
-                                                        maxDimPx = 480,
+                                                        maxDimPx = 256,
                                                         modifier = Modifier.fillMaxSize(),
                                                     )
                                                 }
@@ -911,7 +932,7 @@ private fun StartHereSpotlightCard(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         modifier = Modifier
             .width(168.dp)
-            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape)
+            .border(higHairline(), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape)
             .applePressScale(0.96f)
             .clip(MixCardShape)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -939,7 +960,7 @@ private fun StartHereSpotlightCard(
                     StitchTrackArtwork(
                         uri = track.uri,
                         contentDescription = title,
-                        maxDimPx = 0,
+                        maxDimPx = 480,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1021,7 +1042,7 @@ private fun DiscographyAlbumRow(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
-            .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
+            .border(higHairline(), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
@@ -1050,7 +1071,7 @@ private fun DiscographyAlbumRow(
                     StitchTrackArtwork(
                         uri = leadTrack.uri,
                         contentDescription = title,
-                        maxDimPx = 336,
+                        maxDimPx = 192,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1124,7 +1145,7 @@ private fun DiscographyTrackRow(
                 StitchTrackArtwork(
                     uri = track.uri,
                     contentDescription = track.title,
-                    maxDimPx = 336,
+                    maxDimPx = 192,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

@@ -1,11 +1,13 @@
 package app.dazzit.player.ui.components
 
 import android.os.Build
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Album
 import androidx.compose.material.icons.outlined.GraphicEq
@@ -15,8 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -27,13 +29,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.core.AudioUiEnhancementPrefs
+import app.dazzit.player.core.GLASS_VOLUME_HUD_FINISHES
 import app.dazzit.player.core.HeadphoneJackOverride
+import app.dazzit.player.core.resolveVolumeHudFinish
 import app.dazzit.player.stream.QobuzClient
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.hig.HigSegmentedControl
 import app.dazzit.player.ui.hig.HigToggleRow
+import app.dazzit.player.ui.hig.LocalSurfaceFinish
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.MonoSmStyle
 import kotlinx.coroutines.launch
@@ -54,7 +59,7 @@ fun AudioPathStatusAndControlsCard(
     val ctx = LocalContext.current
     val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsState()
+    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
 
     val isDirectUsbActive = tierBUsbExclusiveEnabled && usbDacConnected
     val isAndroid14BitPerfect = !isDirectUsbActive && tierABitPerfectEnabled && Build.VERSION.SDK_INT >= 34
@@ -164,7 +169,7 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsState()
+    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -197,6 +202,63 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             },
             modifier = Modifier.testTag("settings_custom_volume_hud_toggle"),
         )
+        val appFinish = LocalSurfaceFinish.current
+        val activeVolumeFinish = resolveVolumeHudFinish(prefs.volumeHudFinish, appFinish)
+        val isMatchAppOpaqueFallback = prefs.volumeHudFinish == null && appFinish !in GLASS_VOLUME_HUD_FINISHES
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (prefs.customVolumeHudEnabled) 1f else 0.55f)
+                .testTag("settings_volume_hud_finish_picker"),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = "Volume Bar Surface",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.label,
+            )
+            Text(
+                text = "Glass finishes only; opaque app textures use Translucent.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryLabel,
+            )
+            if (isMatchAppOpaqueFallback) {
+                Text(
+                    text = "Active: ${activeVolumeFinish.title}",
+                    style = MonoSmStyle,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                HigButton(
+                    text = "Match App",
+                    style = if (prefs.volumeHudFinish == null) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                    size = HigButtonSize.Small,
+                    enabled = prefs.customVolumeHudEnabled,
+                    onClick = {
+                        AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = null) }
+                    },
+                    modifier = Modifier.testTag("settings_volume_hud_finish_match_app"),
+                )
+                GLASS_VOLUME_HUD_FINISHES.forEach { finish ->
+                    HigButton(
+                        text = finish.title,
+                        style = if (prefs.volumeHudFinish == finish) HigButtonStyle.Filled else HigButtonStyle.Gray,
+                        size = HigButtonSize.Small,
+                        enabled = prefs.customVolumeHudEnabled,
+                        onClick = {
+                            AudioUiEnhancementPrefs.update(ctx) { it.copy(volumeHudFinish = finish) }
+                        },
+                        modifier = Modifier.testTag("settings_volume_hud_finish_${finish.name.lowercase()}"),
+                    )
+                }
+            }
+        }
         Text(
             text = "Seekbar Volume Drag Distance · ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
             style = MonoSmStyle,
@@ -240,7 +302,7 @@ fun QobuzStreamingSettingsCard(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsState()
+    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
     var tokenDraft by remember(prefs.qobuzAuthToken) { mutableStateOf(prefs.qobuzAuthToken) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -306,7 +368,7 @@ fun SereinAddonSetupCard(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsState()
+    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
     var urlDraft by remember(prefs.sereinManifestUrl) { mutableStateOf(prefs.sereinManifestUrl) }
     var statusText by remember { mutableStateOf<String?>(null) }
 
@@ -378,7 +440,7 @@ fun TidalStreamingSettingsCard(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val colors = rememberHigColors()
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsState()
+    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
     var tokenDraft by remember(prefs.tidalAccessToken) { mutableStateOf(prefs.tidalAccessToken) }
     var statusText by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
@@ -446,7 +508,7 @@ fun GamingModeCard(modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
     val colors = rememberHigColors()
     remember(ctx) { app.dazzit.player.core.GamingModePrefs.ensureLoaded(ctx) }
-    val cfg by app.dazzit.player.core.GamingModePrefs.state.collectAsState()
+    val cfg by app.dazzit.player.core.GamingModePrefs.state.collectAsStateWithLifecycle()
     var pkgDraft by remember { mutableStateOf("") }
 
     Column(

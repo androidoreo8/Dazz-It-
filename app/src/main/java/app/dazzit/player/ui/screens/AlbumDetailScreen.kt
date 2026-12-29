@@ -81,6 +81,8 @@ import app.dazzit.player.ui.components.SpotlightContextMenuHost
 import app.dazzit.player.ui.components.SpotlightMenuTarget
 import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.stableItemKeys
+import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.buildStandardTrackSpotlightActions
 import app.dazzit.player.ui.components.dragSlideBatchSelection
@@ -227,6 +229,7 @@ fun AlbumDetailScreen(
             query = albumTitle,
         )
     }
+    val trackKeys = remember(tracks) { stableItemKeys(tracks, "alb_t_") { it.id } }
     // Renaming the album moves its songs to a page of their own, so this one has nothing left to show.
     var hadTracks by remember(albumTitle, artistName, uiState.localOnly) { mutableStateOf(false) }
     LaunchedEffect(albumTitle, artistName, uiState.localOnly, tracks.isEmpty()) {
@@ -299,11 +302,7 @@ fun AlbumDetailScreen(
                         orderedTracks = tracks,
                         selectionState = batchSelection,
                         keyToTrackId = { key ->
-                            val s = key as? String ?: return@dragSlideBatchSelection null
-                            if (!s.startsWith("alb_t_")) return@dragSlideBatchSelection null
-                            val idxStr = s.substringAfterLast('_')
-                            val idx = idxStr.toIntOrNull()
-                            if (idx != null) tracks.getOrNull(idx)?.id else null
+                            (key as? String)?.takeIf { it.startsWith("alb_t_") }?.substringAfter(':')
                         },
                         onSingleLongPress = openSpotlight,
                     ),
@@ -335,6 +334,7 @@ fun AlbumDetailScreen(
                                 modifier = Modifier.fillMaxSize(),
                                 alpha = 0.20f,
                                 phaseOffset = 2.2f,
+                                paused = listState.isScrollInProgress,
                             )
                             Box(
                                 modifier = Modifier
@@ -367,7 +367,7 @@ fun AlbumDetailScreen(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                                     modifier = Modifier.border(
-                                        0.75.dp,
+                                        higHairline(),
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                         CircleShape,
                                     ),
@@ -393,7 +393,7 @@ fun AlbumDetailScreen(
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.78f),
                                     modifier = Modifier.border(
-                                        0.75.dp,
+                                        higHairline(),
                                         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                         CircleShape,
                                     ),
@@ -438,7 +438,7 @@ fun AlbumDetailScreen(
                                     StitchTrackArtwork(
                                         uri = lead?.uri,
                                         contentDescription = albumTitle,
-                                        maxDimPx = 0,
+                                        maxDimPx = 512,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }
@@ -478,7 +478,7 @@ fun AlbumDetailScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .border(
-                                            0.75.dp,
+                                            higHairline(),
                                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                             RoundedCornerShape(14.dp),
                                         )
@@ -566,7 +566,7 @@ fun AlbumDetailScreen(
                                         .weight(1f)
                                         .defaultMinSize(minHeight = 48.dp)
                                         .border(
-                                            0.75.dp,
+                                            higHairline(),
                                             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                             MetaPillShape,
                                         )
@@ -607,13 +607,13 @@ fun AlbumDetailScreen(
                         contentPadding = PaddingValues(horizontal = hPad),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(sonicDnaPills, key = { it.first }) { (label, query) ->
+                        items(sonicDnaPills, key = { it.first }, contentType = { "sonic_dna" }) { (label, query) ->
                             Surface(
                                 shape = MetaPillShape,
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 modifier = Modifier
                                     .defaultMinSize(minHeight = 48.dp)
-                                    .border(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), MetaPillShape)
+                                    .border(higHairline(), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), MetaPillShape)
                                     .clip(MetaPillShape)
                                     .clickable { onOpenExploreQuery(query) }
                                     .testTag("album_sonic_dna_${label.lowercase().replace(" ", "_")}"),
@@ -658,7 +658,11 @@ fun AlbumDetailScreen(
                             modifier = Modifier.padding(horizontal = hPad),
                         )
                     }
-                    itemsIndexed(tracks, key = { idx, t -> "alb_t_${t.id}_$idx" }) { idx, track ->
+                    itemsIndexed(
+                        tracks,
+                        key = { index, _ -> trackKeys[index] },
+                        contentType = { _, _ -> "album_track" },
+                    ) { idx, track ->
                         val isCurrent = uiState.activeTrack?.id == track.id
                         val isSelected = batchSelection.isSelected(track.id)
                         val rowBg = when {
@@ -759,7 +763,7 @@ fun AlbumDetailScreen(
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = hPad),
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.24f),
-                                thickness = 0.5.dp,
+                                thickness = higHairline(),
                             )
                         }
                     }

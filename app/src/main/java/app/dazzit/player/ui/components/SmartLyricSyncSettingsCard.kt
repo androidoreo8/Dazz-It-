@@ -174,7 +174,7 @@ fun SmartLyricSyncSettingsCard(
                 exit = if (perfMode) fadeOut() else fadeOut() + shrinkVertically(),
             ) {
                 Column(modifier = Modifier.padding(top = 12.dp)) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                    HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                     Spacer(Modifier.height(8.dp))
 
                     val autoLyricsCtx = androidx.compose.ui.platform.LocalContext.current
@@ -257,7 +257,7 @@ fun SmartLyricSyncSettingsCard(
                                 }
                             }
                         }
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
+                        HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.28f))
                     }
 
                     Spacer(Modifier.height(8.dp))

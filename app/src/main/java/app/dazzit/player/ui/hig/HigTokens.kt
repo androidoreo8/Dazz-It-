@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.litByVideo
 import app.dazzit.player.ui.theme.InterFontFamily
+import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -258,6 +259,7 @@ internal fun resolveHigSurfaceColor(
  * [rememberHigSurfacePolicy]; otherwise falls back cleanly to a consistent tint + hairline border.
  * Optional [blurProgress] (`0f..1f`) scales blur radius and tint smoothly during popup enter/exit.
  */
+@OptIn(ExperimentalHazeApi::class)
 fun Modifier.higMaterial(
     material: HigMaterial,
     shape: Shape,
@@ -269,6 +271,7 @@ fun Modifier.higMaterial(
     val activeHaze = hazeState ?: LocalHigHazeState.current
     val policy = rememberHigSurfacePolicy()
     val finish = LocalSurfaceFinish.current
+    val glassEnabled = LocalLiquidGlassEnabled.current
     if (!finish.usesBlur || finish == app.dazzit.player.data.SurfaceFinish.LIQUID) {
         return@composed this.higLiquidGlass(LiquidGlassStyle.Overlay, shape, activeHaze)
     }
@@ -278,18 +281,22 @@ fun Modifier.higMaterial(
     } else {
         Color.Black.copy(alpha = 0.06f)
     }
-    if (activeHaze != null && !policy.skipBlur) {
+    val nestedInBlur = LocalInsideHazeSurface.current || LocalInPopupGlass.current
+    val canBlur = activeHaze != null && glassEnabled && finish.usesBlur && !policy.skipBlur && !nestedInBlur
+    if (canBlur && activeHaze != null) {
         val step = quantizeBlurStep(progress, 8)
         val stepFraction = step / 8f
         val base = if (colors.isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
         val targetTint = resolveHigSurfaceColor(material, colors.isDark, policy)
         val animatedTint = if (progress >= 0.999f) targetTint else targetTint.copy(alpha = targetTint.alpha * focusCurve(progress))
         val targetRadius = material.blurRadius * stepFraction
+        val hazeTints = remember(animatedTint) { listOf(HazeTint(animatedTint)) }
         this
             .clip(shape)
             .hazeEffect(state = activeHaze) {
+                inputScale = HalfHazeInputScale
                 backgroundColor = if (progress >= 0.999f) base else Color.Transparent
-                tints = listOf(HazeTint(animatedTint))
+                tints = hazeTints
                 blurRadius = targetRadius
             }
             .border(width = hairline, color = borderColor, shape = shape)

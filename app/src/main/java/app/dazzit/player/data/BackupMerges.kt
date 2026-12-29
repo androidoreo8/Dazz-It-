@@ -7,17 +7,27 @@ internal data class PlaylistMerge(val playlists: List<CustomPlaylist>, val ids: 
 internal fun mergeBackupPlaylists(existing: List<CustomPlaylist>, incoming: List<CustomPlaylist>): PlaylistMerge {
     val result = existing.toMutableList()
     val used = existing.mapTo(mutableSetOf()) { it.id }
-    val byContent = existing.associate { (it.name to it.trackIds) to it.id }.toMutableMap()
+    // Reserve exact matches first. Each existing list may satisfy only one incoming
+    // ID, even when several independent lists have the same name and songs.
+    val byId = existing.associateBy { it.id }
+    val exact = incoming.filter { playlist ->
+        val old = byId[playlist.id]
+        old != null && old.name == playlist.name && old.trackIds == playlist.trackIds
+    }.mapTo(mutableSetOf()) { it.id }
+    val byContent = existing.asReversed().filterNot { it.id in exact }
+        .groupByTo(mutableMapOf(), { it.name to it.trackIds }, { it.id })
     val ids = mutableMapOf<String, String>()
     for (playlist in incoming) {
         require(playlist.id.isNotBlank() && playlist.id !in ids && playlist.name.isNotBlank())
-        val content = playlist.name to playlist.trackIds
-        ids[playlist.id] = byContent.getOrPut(content) {
+        val match = if (playlist.id in exact) playlist.id
+            else byContent[playlist.name to playlist.trackIds]?.removeLastOrNull()
+        val target = match ?: run {
             var id = playlist.id
             while (!used.add(id)) id = UUID.randomUUID().toString()
             result.add(playlist.copy(id = id))
             id
         }
+        ids[playlist.id] = target
     }
     return PlaylistMerge(result, ids)
 }

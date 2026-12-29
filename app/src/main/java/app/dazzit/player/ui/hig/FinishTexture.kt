@@ -1,13 +1,13 @@
 package app.dazzit.player.ui.hig
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
@@ -24,7 +24,8 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /** The colours a surface finish is mixed from. Shared by the app chrome and the home screen widgets. */
-internal class FinishColors(
+@Immutable
+internal data class FinishColors(
     val isDark: Boolean,
     val surface: Color,
     val onSurface: Color,
@@ -195,21 +196,11 @@ internal class FinishTexture(
             radius = h * 1.15f,
         )
     } else null
-    // Cached grain / bead-blast point clouds.
-    private val grainPoints = when {
-        finish == SurfaceFinish.ACRYLIC && !simple -> {
-            val rng = Random(27)
-            List((w * h / 220f).toInt().coerceIn(0, 700)) {
-                Offset(rng.nextFloat() * w, rng.nextFloat() * h)
-            }
-        }
-        finish == SurfaceFinish.ANODIZED && !simple -> {
-            val rng = Random(41)
-            List((w * h / 190f).toInt().coerceIn(0, 650)) {
-                Offset(rng.nextFloat() * w, rng.nextFloat() * h)
-            }
-        }
-        else -> emptyList()
+    // Cached tiled grain / bead-blast shader (1 GPU quad instead of per-frame drawPoints FloatArray churn).
+    private val grainBrush = when {
+        finish == SurfaceFinish.ACRYLIC && !simple -> acrylicGrainBrush()
+        finish == SurfaceFinish.ANODIZED && !simple -> anodizedGrainBrush(colors.isDark)
+        else -> null
     }
 
     // Single batched path for brushed aluminum hairlines.
@@ -287,6 +278,12 @@ internal class FinishTexture(
     private val grainContrast = woodGrain.contrast
     private val carbonBrush = if (finish == SurfaceFinish.CARBON) carbonWeaveBrush(colors.isDark) else null
     private val chamferInset = (1.1f * density).coerceAtLeast(1f)
+    private val anodizedChamferColor = white.copy(alpha = if (colors.isDark) 0.18f else 0.38f)
+    private val brushedColor = white.copy(alpha = if (colors.isDark) 0.07f else 0.15f)
+    private val woodFineColor = woodGrainColor.copy(alpha = grainContrast * 0.55f)
+    private val woodPrimaryColor = woodGrainColor.copy(alpha = grainContrast)
+    private val woodChamferColor = woodSheenColor.copy(alpha = 0.28f)
+    private val surfaceWashColor = if (surfaceWash > 0f) colors.surface.copy(alpha = surfaceWash) else Color.Transparent
 
     fun draw(scope: DrawScope, lensX: Float) = with(scope) {
         if (carbonBrush != null) {
@@ -296,16 +293,16 @@ internal class FinishTexture(
 
         when (finish) {
             SurfaceFinish.ACRYLIC -> {
-                if (grainPoints.isNotEmpty()) {
-                    drawPoints(grainPoints, PointMode.Points, white.copy(alpha = 0.09f), 1f)
+                if (grainBrush != null) {
+                    drawRect(brush = grainBrush)
                 }
             }
             SurfaceFinish.ANODIZED -> {
-                if (grainPoints.isNotEmpty()) {
-                    drawPoints(grainPoints, PointMode.Points, white.copy(alpha = if (colors.isDark) 0.06f else 0.14f), 1f)
+                if (grainBrush != null) {
+                    drawRect(brush = grainBrush)
                 }
                 drawLine(
-                    color = white.copy(alpha = if (colors.isDark) 0.18f else 0.38f),
+                    color = anodizedChamferColor,
                     start = Offset(0f, chamferInset),
                     end = Offset(w, chamferInset),
                     strokeWidth = 1f,
@@ -313,18 +310,18 @@ internal class FinishTexture(
             }
             SurfaceFinish.BRUSHED -> {
                 if (brushedPath != null) {
-                    drawPath(brushedPath, white.copy(alpha = if (colors.isDark) 0.07f else 0.15f), style = brushStroke)
+                    drawPath(brushedPath, brushedColor, style = brushStroke)
                 }
             }
             SurfaceFinish.WOOD -> {
                 if (woodFine != null) {
-                    drawPath(woodFine, woodGrainColor.copy(alpha = grainContrast * 0.55f), style = fineStroke)
+                    drawPath(woodFine, woodFineColor, style = fineStroke)
                 }
                 if (woodPrimary != null) {
-                    drawPath(woodPrimary, woodGrainColor.copy(alpha = grainContrast), style = primaryStroke)
+                    drawPath(woodPrimary, woodPrimaryColor, style = primaryStroke)
                 }
                 drawLine(
-                    color = woodSheenColor.copy(alpha = 0.28f),
+                    color = woodChamferColor,
                     start = Offset(0f, chamferInset),
                     end = Offset(w, chamferInset),
                     strokeWidth = 1f,
@@ -333,7 +330,7 @@ internal class FinishTexture(
             else -> Unit
         }
 
-        if (surfaceWash > 0f) drawRect(colors.surface.copy(alpha = surfaceWash))
+        if (surfaceWash > 0f) drawRect(surfaceWashColor)
         if (lens != null) {
             translate(left = lensX) {
                 drawRect(lens, topLeft = Offset(-lensX, 0f), size = size)
@@ -341,6 +338,48 @@ internal class FinishTexture(
         }
     }
 }
+
+@Volatile
+private var cachedAcrylicGrainBrush: ShaderBrush? = null
+
+@Volatile
+private var cachedDarkAnodizedGrainBrush: ShaderBrush? = null
+
+@Volatile
+private var cachedLightAnodizedGrainBrush: ShaderBrush? = null
+
+private fun acrylicGrainBrush(): ShaderBrush? = cachedAcrylicGrainBrush ?: buildSpeckleGrainBrush(
+    seed = 27,
+    speckleCount = 24,
+    alphaByte = 23, // ~0.09f
+)?.also { cachedAcrylicGrainBrush = it }
+
+private fun anodizedGrainBrush(isDark: Boolean): ShaderBrush? {
+    val existing = if (isDark) cachedDarkAnodizedGrainBrush else cachedLightAnodizedGrainBrush
+    if (existing != null) return existing
+    return buildSpeckleGrainBrush(
+        seed = 41,
+        speckleCount = 28,
+        alphaByte = if (isDark) 15 else 36, // ~0.06f dark, ~0.14f light
+    )?.also {
+        if (isDark) cachedDarkAnodizedGrainBrush = it else cachedLightAnodizedGrainBrush = it
+    }
+}
+
+private fun buildSpeckleGrainBrush(seed: Int, speckleCount: Int, alphaByte: Int): ShaderBrush? = runCatching {
+    val tile = 64
+    val pixels = IntArray(tile * tile)
+    val argb = ((alphaByte and 0xFF) shl 24) or 0x00FFFFFF
+    val rng = Random(seed)
+    repeat(speckleCount) {
+        val x = rng.nextInt(tile)
+        val y = rng.nextInt(tile)
+        pixels[y * tile + x] = argb
+    }
+    val bmp = Bitmap.createBitmap(tile, tile, Bitmap.Config.ARGB_8888)
+    bmp.setPixels(pixels, 0, tile, 0, 0, tile, tile)
+    ShaderBrush(ImageShader(bmp.asImageBitmap(), TileMode.Repeated, TileMode.Repeated))
+}.getOrNull()
 
 /** Pure deterministic 2x2 twill carbon weave pixel generator (opaque ARGB Int). */
 fun carbonWeavePixel(x: Int, y: Int, isDark: Boolean): Int {

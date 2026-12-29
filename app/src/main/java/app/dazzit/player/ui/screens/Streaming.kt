@@ -179,6 +179,8 @@ import app.dazzit.player.ui.components.BatchSelectionCheckBadge
 import app.dazzit.player.ui.components.BatchTrackSelectionState
 import app.dazzit.player.ui.components.QuestLoadingIndicator
 import app.dazzit.player.ui.components.StitchTrackArtwork
+import app.dazzit.player.ui.components.stableItemKeys
+import app.dazzit.player.ui.hig.higHairline
 import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.components.dragSlideBatchSelection
 import app.dazzit.player.ui.components.rememberBatchTrackSelectionState
@@ -245,7 +247,7 @@ internal class MusicHomeFeedState(
 internal fun rememberMusicHomeFeedState(
     vm: DazzitViewModel = playerModel(),
 ): MusicHomeFeedState {
-    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val uiState by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     val feedState = remember { MusicHomeFeedState() }
     val session = if (uiState.localOnly) null else vm.musicLogin.session
     val authError = if (uiState.localOnly) null else vm.musicLogin.error
@@ -498,9 +500,8 @@ internal fun MusicHomeFeedList(
     }
 
     var modeMenuExpanded by remember { mutableStateOf(false) }
-    var showIzDazzItSplash by remember { mutableStateOf(false) }
-    var showIzDazzItGame by remember { mutableStateOf(false) }
-    var izDazzItLogoOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Unspecified) }
+    val izOwner = LocalActivity.current as? ComponentActivity
+    val izVm: IzDazzItViewModel = if (izOwner != null) viewModel(viewModelStoreOwner = izOwner) else viewModel()
     var activeVibe by rememberSaveable { mutableStateOf(HomeVibeFilter.ALL) }
 
     val vibeFilteredSongs = remember(displayedSongs, activeVibe, homeQueue) {
@@ -673,7 +674,7 @@ internal fun MusicHomeFeedList(
                                 )
                                 .onGloballyPositioned { coords ->
                                     val pos = coords.positionInWindow()
-                                    izDazzItLogoOrigin = androidx.compose.ui.geometry.Offset(
+                                    izVm.logoOrigin = androidx.compose.ui.geometry.Offset(
                                         x = pos.x + coords.size.width * 0.5f,
                                         y = pos.y + coords.size.height * 0.5f,
                                     )
@@ -681,7 +682,7 @@ internal fun MusicHomeFeedList(
                                 .combinedClickable(
                                     onClick = { modeMenuExpanded = true },
                                     onLongClickLabel = "Play Iz Dazz It?",
-                                    onLongClick = { showIzDazzItSplash = true },
+                                    onLongClick = { izVm.openSplash() },
                                 )
                                 .testTag("home_mode_dropdown_trigger"),
                         ) {
@@ -856,11 +857,16 @@ internal fun MusicHomeFeedList(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.padding(horizontal = horizontalPadding),
                     )
+                    val keys = remember(onRampMixes) { stableItemKeys(onRampMixes, "onramp") { it.id } }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        itemsIndexed(onRampMixes, key = { idx, s -> "onramp_${s.id}_$idx" }) { idx, slide ->
+                        itemsIndexed(
+                            onRampMixes,
+                            key = { index, _ -> keys[index] },
+                            contentType = { _, _ -> "onramp" },
+                        ) { idx, slide ->
                             val lead = slide.tracks.firstOrNull()
                             Surface(
                                 shape = MixCardShape,
@@ -893,7 +899,7 @@ internal fun MusicHomeFeedList(
                                         StitchTrackArtwork(
                                             uri = slide.localCoverUri ?: lead?.uri,
                                             contentDescription = slide.title,
-                                            maxDimPx = 0,
+                                            maxDimPx = 512,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
@@ -1004,11 +1010,12 @@ internal fun MusicHomeFeedList(
                             )
                         }
                     }
+                    val keys = remember(rabbitHoleBridges) { stableItemKeys(rabbitHoleBridges, "rh_bridge") { it.first.id } }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        item(key = "rh_anchor_${rabbitHoleAnchor.id}") {
+                        item(key = "rh_anchor_${rabbitHoleAnchor.id}", contentType = "rh_bridge") {
                             RabbitHoleCard(
                                 track = rabbitHoleAnchor,
                                 badge = "IN CLOUD",
@@ -1018,7 +1025,11 @@ internal fun MusicHomeFeedList(
                                 tag = "home_rabbit_hole_anchor",
                             )
                         }
-                        itemsIndexed(rabbitHoleBridges, key = { idx, pair -> "rh_bridge_${pair.first.id}_$idx" }) { idx, (track, reason) ->
+                        itemsIndexed(
+                            rabbitHoleBridges,
+                            key = { index, _ -> keys[index] },
+                            contentType = { _, _ -> "rh_bridge" },
+                        ) { idx, (track, reason) ->
                             RabbitHoleCard(
                                 track = track,
                                 badge = reason,
@@ -1063,11 +1074,16 @@ internal fun MusicHomeFeedList(
                         )
                     }
 
+                    val keys = remember(recentlyPlayedTracks) { stableItemKeys(recentlyPlayedTracks, "recent") { it.id } }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = horizontalPadding),
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        itemsIndexed(recentlyPlayedTracks, key = { _, track -> "recent_${track.id}" }) { index, track ->
+                        itemsIndexed(
+                            recentlyPlayedTracks,
+                            key = { index, _ -> keys[index] },
+                            contentType = { _, _ -> "recent" },
+                        ) { index, track ->
                             Column(
                                 modifier = Modifier
                                     .width(110.dp)
@@ -1088,7 +1104,7 @@ internal fun MusicHomeFeedList(
                                     StitchTrackArtwork(
                                         uri = track.uri,
                                         contentDescription = track.title,
-                                        maxDimPx = 480,
+                                        maxDimPx = 336,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                     if (index == 0) {
@@ -1251,7 +1267,7 @@ internal fun MusicHomeFeedList(
                         .size(52.dp)
                         .clip(AlbumCoverShape)
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), AlbumCoverShape),
+                        .border(higHairline(), MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), AlbumCoverShape),
                 ) {
                     if (song.coverUrl.isNotBlank()) {
                         AsyncImage(
@@ -1264,7 +1280,7 @@ internal fun MusicHomeFeedList(
                         StitchTrackArtwork(
                             uri = song.uri,
                             contentDescription = song.title,
-                            maxDimPx = 336,
+                            maxDimPx = 192,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
@@ -1331,40 +1347,41 @@ internal fun MusicHomeFeedList(
         }
     }
 
-    if (showIzDazzItGame || showIzDazzItSplash) {
+    if (izVm.showGame || izVm.showSplash) {
         androidx.compose.ui.window.Dialog(
             onDismissRequest = {
-                showIzDazzItSplash = false
-                showIzDazzItGame = false
+                izVm.handleExitOrBackTrigger(vm::stopQuizPlayback)
             },
             properties = androidx.compose.ui.window.DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
             ),
         ) {
-            app.dazzit.player.dap.BindDapWindow({ showIzDazzItSplash = false; showIzDazzItGame = false })
+            app.dazzit.player.dap.BindDapWindow({ izVm.handleExitOrBackTrigger(vm::stopQuizPlayback) })
             Box(modifier = Modifier.fillMaxSize()) {
-                if (showIzDazzItGame) {
+                if (izVm.showGame) {
                     IzDazzItGameScreen(
+                        vm = izVm,
                         localTracks = homeQueue,
                         customPlaylists = uiState.customPlaylists,
                         localOnly = localOnly,
                         onlineFallbackTracks = if (localOnly) emptyList() else displayedSongs,
                         onPlayLibraryTrack = onSelectTrack,
+                        onSeekLibraryTrack = { vm.seekTo(it) },
                         onStopLibraryPlayback = vm::stopQuizPlayback,
                         isLibraryTrackPlaying = { id ->
                             val playback = vm.uiState.value
                             playback.isPlaying && playback.activeTrack?.id == id
                         },
-                        onClose = { showIzDazzItGame = false },
+                        onClose = { izVm.closeGame(vm::stopQuizPlayback) },
                         innerTubeSession = if (localOnly) null else vm.musicLogin.session,
                     )
                 }
-                if (showIzDazzItSplash) {
+                if (izVm.showSplash) {
                     app.dazzit.player.ui.components.IzDazzItSplashOverlay(
-                        originPx = izDazzItLogoOrigin,
-                        onRevealGame = { showIzDazzItGame = true },
-                        onFinished = { showIzDazzItSplash = false },
+                        originPx = izVm.logoOrigin,
+                        onRevealGame = { izVm.revealGameFromSplash() },
+                        onFinished = { izVm.finishSplash() },
                     )
                 }
             }
@@ -1423,7 +1440,7 @@ private fun RabbitHoleCard(
                     StitchTrackArtwork(
                         uri = track.uri,
                         contentDescription = track.title,
-                        maxDimPx = 0,
+                        maxDimPx = 336,
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1477,6 +1494,14 @@ private fun HomeRecommendationCardPage(
             .fillMaxSize()
             .testTag("home_rec_page_$pageIndex"),
     ) {
+        val artworkFade = remember {
+            Brush.verticalGradient(
+                0.0f to Color.Black,
+                0.46f to Color.Black.copy(alpha = 0.80f),
+                0.78f to Color.Black.copy(alpha = 0.28f),
+                1.0f to Color.Transparent,
+            )
+        }
         // Artwork progressively fades transparent toward the bottom (no sharp hard edge cutoff)
         Box(
             modifier = Modifier
@@ -1485,12 +1510,7 @@ private fun HomeRecommendationCardPage(
                 .drawWithContent {
                     drawContent()
                     drawRect(
-                        brush = Brush.verticalGradient(
-                            0.0f to Color.Black,
-                            0.46f to Color.Black.copy(alpha = 0.80f),
-                            0.78f to Color.Black.copy(alpha = 0.28f),
-                            1.0f to Color.Transparent,
-                        ),
+                        brush = artworkFade,
                         blendMode = BlendMode.DstIn,
                     )
                 },
@@ -1506,7 +1526,7 @@ private fun HomeRecommendationCardPage(
                 StitchTrackArtwork(
                     uri = slide.localCoverUri,
                     contentDescription = slide.title,
-                    maxDimPx = 0,
+                    maxDimPx = 512,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -1850,16 +1870,19 @@ internal fun MusicHomeBottomThumbDock(
     onOpenExplore: (String) -> Unit = {},
     onQuickPickArtist: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    initialExpanded: Boolean = false,
+    onCollapse: () -> Unit = {},
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val motion = LocalDazzitMotion.current
     val animate = motion.enabled && !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
     val requester = remember { FocusRequester() }
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable(initialExpanded) { mutableStateOf(initialExpanded) }
     fun collapse() {
         keyboard?.hide()
         onFocusChanged(false)
         expanded = false
+        onCollapse()
     }
     androidx.activity.compose.BackHandler(enabled = expanded) { collapse() }
     val localOnly = uiState?.localOnly == true
@@ -2435,7 +2458,7 @@ private fun AddonSourcesCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
 
             Row(
                 modifier = Modifier

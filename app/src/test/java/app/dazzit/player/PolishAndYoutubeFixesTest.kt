@@ -209,7 +209,15 @@ class PolishAndYoutubeFixesTest {
         )
         assertTrue(state.isCollapsed)
 
-        // Real consumed reverse scroll expands miniplayer
+        // Small reverse jitter must NOT prematurely expand miniplayer (20px hysteresis)
+        state.nestedScrollConnection.onPostScroll(
+            consumed = Offset(0f, 12f),
+            available = Offset.Zero,
+            source = NestedScrollSource.UserInput,
+        )
+        assertTrue(state.isCollapsed)
+
+        // Real consumed reverse scroll past 20px expands miniplayer
         state.nestedScrollConnection.onPostScroll(
             consumed = Offset(0f, 12f),
             available = Offset.Zero,

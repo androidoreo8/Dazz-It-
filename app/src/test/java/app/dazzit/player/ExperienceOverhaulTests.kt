@@ -620,9 +620,11 @@ class ExperienceOverhaulTests {
         assertFalse(collapse.isCollapsed)
         collapse.onScrollDeltaY(-10f)
         assertFalse(collapse.isCollapsed)
-        collapse.onScrollDeltaY(-18f)
+        collapse.onScrollDeltaY(-20f)
         assertTrue(collapse.isCollapsed)
         collapse.onScrollDeltaY(5f)
+        assertTrue(collapse.isCollapsed)
+        collapse.onScrollDeltaY(19f)
         assertFalse(collapse.isCollapsed)
     }
 
