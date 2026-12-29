@@ -240,6 +240,7 @@ fun BottomLyricsCaptionStrip(
             else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
         }
     } ?: return
+    val japaneseReady = rememberJapaneseDictionaryReady()
     val romanized by produceState<String?>(
         initialValue = if (!isLoading && !showPreIntro && autoRomanize) {
             LyricsRomanizer.getCached(displayText, songContext)?.takeIf { it != displayText }
@@ -251,6 +252,7 @@ fun BottomLyricsCaptionStrip(
         autoRomanize,
         isLoading,
         showPreIntro,
+        japaneseReady,
     ) {
         if (isLoading || showPreIntro || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
             value = null
@@ -510,6 +512,7 @@ fun CanvasLyricsStage(
         )
     }
 
+    val japaneseReady = rememberJapaneseDictionaryReady()
     var romanizedLinesMap by remember(lyrics, songLanguageContext) {
         mutableStateOf(
             lyrics?.lines?.mapNotNull { line ->
@@ -518,7 +521,7 @@ fun CanvasLyricsStage(
             }?.toMap().orEmpty(),
         )
     }
-    LaunchedEffect(lyrics, autoRomanize, songLanguageContext) {
+    LaunchedEffect(lyrics, autoRomanize, songLanguageContext, japaneseReady) {
         if (!autoRomanize || lyrics == null || lyrics.lines.isEmpty()) {
             romanizedLinesMap = emptyMap()
         } else {

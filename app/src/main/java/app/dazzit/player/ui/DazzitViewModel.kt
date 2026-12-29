@@ -1170,6 +1170,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     init {
         app.dazzit.player.stream.DiscoveryFilter.load(application)
         app.dazzit.player.net.SecureDns.failureListener = ::setTransientStatus
+        runCatching { app.dazzit.player.hardware.JapaneseDictionary.init(application) }
         runCatching { corePlayer.setObserver(observer) }
         runCatching { UiSoundEngine.init(application) }
         runCatching { app.dazzit.player.core.EasyEqPrefs.ensureLoaded(application) }
@@ -5071,6 +5072,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             } else it.copy(settings = settings)
         }
         onlineScope.setEnabled(!local)
+        app.dazzit.player.hardware.JapaneseDictionary.setOnline(!local)
         runCatching { scrobbleManager.updateConfig(if (local) ScrobbleConfig() else settings.scrobbleConfig) }
         runCatching {
             val config = settings.discordPresenceConfig

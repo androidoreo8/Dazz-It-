@@ -257,7 +257,8 @@ fun AppleMusicNowPlayingScreen(
     val cachedRomanized = remember(activeLine, songContext, autoRomanize) {
         if (autoRomanize && activeLine != null) LyricsRomanizer.getCached(activeLine, songContext) else null
     }
-    val convertedRomanized by produceState<Pair<String, String>?>(null, activeLine, songContext, autoRomanize) {
+    val japaneseReady = app.dazzit.player.ui.components.rememberJapaneseDictionaryReady()
+    val convertedRomanized by produceState<Pair<String, String>?>(null, activeLine, songContext, autoRomanize, japaneseReady) {
         value = if (autoRomanize && activeLine != null && LyricsRomanizer.needsRomanization(activeLine)) {
             activeLine to LyricsRomanizer.romanizeLine(activeLine, songContext)
         } else {
