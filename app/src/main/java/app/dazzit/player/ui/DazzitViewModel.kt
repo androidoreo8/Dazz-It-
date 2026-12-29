@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.stream.dacit.*
 import app.dazzit.player.stream.*
 import app.dazzit.player.stream.spotify.SpotifyManager
@@ -132,6 +133,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -166,6 +169,8 @@ internal class OnlineSessionScope(private val parent: CoroutineScope) : Coroutin
 }
 
 class DazzitViewModel(application: Application) : PlayerSettingsModel(application) {
+
+    init { AppPowerPolicy.initialize(application) }
 
     private val corePlayer = DazzitCorePlayer()
     private val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -276,7 +281,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     val recapStoryAudioState: StateFlow<RecapStoryAudioState> = _recapStoryAudioState.asStateFlow()
     private var recapPreviewSession: RecapPreviewSession? = null
     private var recapPreviewToken: Long = 0L
-    private val checkpoints = PlaybackCheckpoints(settingsRepo::savePlaybackCheckpointSync)
+    private val checkpoints = PlaybackCheckpoints(settingsRepo::savePlaybackCheckpoint)
     private val upNextStore = UpNextStore(java.io.File(application.filesDir, "up_next.json"), checkpoints)
     private val unreadable = UnreadableTracks()
     private var upNextEdited = false
@@ -368,7 +373,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
     private var lastAppliedDeviceType: OutputDeviceType? = null
-    private var lastSessionSyncMs: Long = 0L
+    @Volatile private var lastSessionSyncMs: Long = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     // Ignore the initial device snapshot. An explicit USB launch is an attach event.
@@ -786,6 +791,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
 
         override fun onTrackEnded() {
+            listening.flush()
+            persistPlaybackCheckpoint(force = true)
             appendProbeLog("Core: track ended")
             _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
         }
@@ -989,6 +996,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                         if (active != null && active.id.startsWith("peer:")) {
                             scrobbleManager.onPositionProgress(active, absolute, duration)
                         }
+                        if (skipHiddenPosition(_uiState.value, absolute, duration)) return
                         val playingState = PlaybackState.Playing(absolute, duration)
                         corePlayer.updatePlaybackState(playingState)
                         _uiState.update { cur ->
@@ -1258,11 +1266,17 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
         }
         viewModelScope.launch {
-            observeLyricTiming()
+            AppPowerPolicy.visible.collectLatest { visible -> if (visible) observeLyricTiming() }
         }
         viewModelScope.launch {
-            _uiState.map { Triple(it.activeTrack?.id, it.isPlaying, it.playbackState::class) }
-                .distinctUntilChanged().collect { syncMediaSession(force = true) }
+            _uiState.distinctUntilChanged { a, b ->
+                a.activeTrack?.id == b.activeTrack?.id && a.isPlaying == b.isPlaying &&
+                    a.playbackState::class == b.playbackState::class && a.outputStatus == b.outputStatus &&
+                    a.activeOutputDeviceType == b.activeOutputDeviceType
+            }.collect {
+                AppPowerPolicy.setPlaying(it.isPlaying)
+                syncMediaSession(force = true)
+            }
         }
         runCatching { audioManager.registerAudioDeviceCallback(audioDeviceCallback, mainHandler) }
         runCatching { registerSystemVolumeObserver() }
@@ -1473,6 +1487,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         localEngine.stop()
         usbProbe.stop()
         widditController.leaveOrEndRoom()
+        AppPowerPolicy.setPlaying(false)
         corePlayer.close()
         playlistWrites.close()
         super.onCleared()
@@ -1811,19 +1826,24 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             durMs = effectiveDur,
         )
 
+        persistPlaybackCheckpoint(force = true)
         resolveSpotifyCanvasForTrack(nextTrack)
         prefetchUpcomingStreamTrack()
         scheduleAutomixBpmAnalysis(nextTrack)
         syncMediaSession(force = true)
     }
 
+    fun flushListeningProgress() = listening.flush()
+
     fun setAppVisible(active: Boolean) {
+        AppPowerPolicy.update { it.copy(appVisible = active) }
         if (active) reconnect.start()
         if (active && !visible && !awaitingPermission) askedOnOpen = false
         visible = active
         localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
         if (!active) {
             pauseRecapPreview(explicit = false)
+            listening.flush()
             persistPlaybackCheckpoint(force = true)
             app.dazzit.player.widget.WidgetUpdater.appHidden(getApplication())
         }
@@ -1983,12 +2003,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private var playerOnLockScreen = false
 
     fun setPlayerExpanded(expanded: Boolean) {
+        AppPowerPolicy.update { it.copy(playerExpanded = expanded) }
         playerOpenInApp = expanded
         playerVisibilityChanged()
     }
 
     /** The lock screen shows the same player, so its deck finishes the start animation too. */
     fun setLockPlayerVisible(visible: Boolean) {
+        AppPowerPolicy.update { it.copy(lockscreenVisible = visible) }
         playerOnLockScreen = visible
         playerVisibilityChanged()
     }
@@ -2808,37 +2830,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     }
                     syncMediaSession(force = true)
                 },
-                onStreamStats = { bufMs, underruns ->
-                    mainHandler.post {
-                        corePlayer.reportStreamStats(bufMs, underruns)
-                    }
-                },
-                onPosition = { pos, dur ->
-                    val currentActive = _uiState.value.activeTrack ?: track
-                    listening.advance(currentActive.id, pos)
-                    // With the screen off, once a second is plenty.
-                    if (!visible && !playerOnLockScreen && dur - pos > 1_000L && dur == _uiState.value.durationMs &&
-                        pos - _uiState.value.positionMs in 0L..999L) return@playUri
-                    val effectiveDur = if (dur > 0) dur else currentActive.durationMs
-                    val liveSt = _uiState.value
-                    if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
-                        scrobbleManager.onPositionProgress(currentActive, pos, effectiveDur)
-                        if (pos > 0) prefetchUpcomingStreamTrack(pos, effectiveDur)
-                        val posState = PlaybackState.Playing(pos, effectiveDur)
-                        corePlayer.updatePlaybackState(posState)
-                        _uiState.update {
-                            it.copy(
-                                positionMs = pos,
-                                durationMs = effectiveDur,
-                                playbackState = posState,
-                            )
-                        }
-                        syncMediaSession(force = false)
-                        persistPlaybackCheckpoint(force = false)
-                    } else if (effectiveDur > 0L && liveSt.durationMs != effectiveDur) {
-                        _uiState.update { it.copy(durationMs = effectiveDur) }
-                    }
-                },
+                onStreamStats = ::postStreamStats,
+                onPosition = { pos, dur -> onLocalPosition(track, pos, dur) },
                 onCompleted = ::postPlaybackCompletion,
                 onError = ::postPlaybackFailure,
             )
@@ -2857,6 +2850,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 )
             }
             syncMediaSession(force = true)
+            persistPlaybackCheckpoint(force = true)
         }
         if (shouldGatePlayback && !isPlayerScreenExpanded) {
             scheduleMiniplayerMechanicalGate(
@@ -2865,6 +2859,40 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 animationsEnabled = currentSettings.animationsEnabled,
             )
         }
+    }
+
+    private fun postStreamStats(bufferMs: Int, underruns: Int) {
+        // Keep underrun diagnostics, but don't wake the UI to move an unseen buffer gauge.
+        if (AppPowerPolicy.shouldThrottleBackgroundPosition() && underruns == _uiState.value.streamUnderruns) return
+        mainHandler.post { corePlayer.reportStreamStats(bufferMs, underruns) }
+    }
+
+    private fun skipHiddenPosition(st: DazzitUiState, position: Long, duration: Long): Boolean =
+        AppPowerPolicy.shouldThrottleBackgroundPosition() && st.playbackState is PlaybackState.Playing &&
+            duration == st.durationMs && (duration <= 0L || position < duration) &&
+            position - st.positionMs in 0L..999L
+
+    private fun onLocalPosition(fallback: LibraryTrack, position: Long, reportedDuration: Long) {
+        val st = _uiState.value
+        val track = st.activeTrack ?: fallback
+        val duration = if (reportedDuration > 0) reportedDuration else track.durationMs
+        listening.advance(track.id, position)
+        if (!st.isPlaying || st.isMechanicalGatePending) {
+            if (duration > 0L && st.durationMs != duration) _uiState.update { it.copy(durationMs = duration) }
+            return
+        }
+        // Account for every delta, even between background position updates.
+        scrobbleManager.onPositionProgress(track, position, duration)
+        if (skipHiddenPosition(st, position, duration)) return
+        if (position > 0) prefetchUpcomingStreamTrack(position, duration)
+        val playback = PlaybackState.Playing(position, duration)
+        corePlayer.updatePlaybackState(playback)
+        _uiState.update {
+            if (it.activeTrack?.id != track.id || !it.isPlaying || it.isMechanicalGatePending) it
+            else it.copy(positionMs = position, durationMs = duration, playbackState = playback)
+        }
+        syncMediaSession(force = false)
+        persistPlaybackCheckpoint(force = false)
     }
 
     private fun postPlaybackCompletion() {
@@ -2882,6 +2910,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val track = state.activeTrack ?: return@post
             if (!failure.appliesTo(localEngine.playbackThread, track.id, state.isPlaying) ||
                 outgoing.get() != null || cast.active) return@post
+            listening.flush()
+            persistPlaybackCheckpoint(force = true)
             appendProbeLog("Playback error: ${failure.message}")
             corePlayer.updatePlaybackState(PlaybackState.Stopped)
             _uiState.update {
@@ -3573,6 +3603,17 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     private fun sameSong(a: LibraryTrack?, b: LibraryTrack?): Boolean =
         a?.id == b?.id && a?.title == b?.title && a?.artist == b?.artist && a?.uri == b?.uri
 
+    // Cancel unseen work, restart interrupted requests on return and retire completed ones.
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private fun CoroutineScope.launchVisible(work: suspend CoroutineScope.() -> Unit) = launch {
+        AppPowerPolicy.visible.transformLatest { visible ->
+            if (visible) {
+                coroutineScope(work)
+                emit(Unit)
+            }
+        }.first()
+    }
+
     private fun resolveLyricsForTrack(
         track: LibraryTrack,
         forceOnlineOnly: Boolean = false,
@@ -3584,7 +3625,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             ?: settings.customLrcUris[track.id]?.let { runCatching { Uri.parse(it) }.getOrNull() }
         val onlineEnabled = !_uiState.value.localOnly && settings.onlineLyricsEnabled
         val providers = settings.lyricsProviders
-        lyricsJob = viewModelScope.launch {
+        lyricsJob = viewModelScope.launchVisible {
             _uiState.update { st ->
                     if (!sameSong(st.activeTrack, track)) return@update st
                 st.copy(
@@ -4065,32 +4106,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             ) automixBridge else null,
             startPositionMs = track.cueStartMs,
             endPositionMs = track.cueEndMs,
-            onStreamStats = { bufMs, underruns ->
-                mainHandler.post { corePlayer.reportStreamStats(bufMs, underruns) }
-            },
-            onPosition = { pos, reportedDur ->
-                val currentActive = _uiState.value.activeTrack ?: track
-                listening.advance(currentActive.id, pos)
-                val effectiveDur = if (reportedDur > 0) reportedDur else currentActive.durationMs
-                val liveSt = _uiState.value
-                if (liveSt.isPlaying && !liveSt.isMechanicalGatePending) {
-                    scrobbleManager.onPositionProgress(currentActive, pos, effectiveDur)
-                    if (pos > 0) prefetchUpcomingStreamTrack(pos, effectiveDur)
-                    val posState = PlaybackState.Playing(pos, effectiveDur)
-                    corePlayer.updatePlaybackState(posState)
-                    _uiState.update {
-                        it.copy(
-                            positionMs = pos,
-                            durationMs = effectiveDur,
-                            playbackState = posState,
-                        )
-                    }
-                    syncMediaSession(force = false)
-                    persistPlaybackCheckpoint(force = false)
-                } else if (effectiveDur > 0L && liveSt.durationMs != effectiveDur) {
-                    _uiState.update { it.copy(durationMs = effectiveDur) }
-                }
-            },
+            onStreamStats = ::postStreamStats,
+            onPosition = { pos, dur -> onLocalPosition(track, pos, dur) },
             onCompleted = ::postPlaybackCompletion,
             onError = ::postPlaybackFailure,
         )
@@ -4373,7 +4390,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             }
             return
         }
-        if (cast.active) return cast.seekTo(positionMs)
+        if (cast.active) {
+            cast.seekTo(positionMs)
+            syncMediaSession(force = true)
+            persistPlaybackCheckpoint(force = true)
+            return
+        }
         listening.flush()
         val clamped = positionMs.coerceIn(0L, _uiState.value.durationMs.coerceAtLeast(1L))
         if (recapPreviewSession != null) {
@@ -4441,6 +4463,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             posMs = 0L,
             durMs = _uiState.value.durationMs,
         )
+        persistPlaybackCheckpoint(force = true)
         PlaybackSessionBridge.stopService(getApplication())
     }
 
@@ -4688,6 +4711,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     private fun markQueueStopped() {
+        listening.flush()
+        persistPlaybackCheckpoint(force = true)
         corePlayer.updatePlaybackState(PlaybackState.Stopped)
         _uiState.update { it.copy(isPlaying = false, playbackState = PlaybackState.Stopped) }
         syncMediaSession(force = true)
@@ -5014,24 +5039,31 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     private fun syncMediaSession(force: Boolean) {
         val now = android.os.SystemClock.elapsedRealtime()
-        if (!force && (now - lastSessionSyncMs) < 900L) return
-        lastSessionSyncMs = now
         val st = _uiState.value
         val maskedTrack = if (app.dazzit.player.ui.screens.IzDazzItNotificationGuard.active) {
             null
         } else {
             st.activeTrack
         }
+        val route = when {
+            outgoing.get()?.let { it.playerRoute && !it.closed } == true -> "Sending"
+            dacItRx.get() != null -> "Receiving"
+            cast.active -> "Casting"
+            else -> null
+        }
+        if (!force && now - lastSessionSyncMs < AppPowerPolicy.sessionPositionSyncIntervalMs()) {
+            val last = PlaybackSessionBridge.currentSnapshot()
+            if (last.track?.id == maskedTrack?.id && last.route == route && last.outputStatus == st.outputStatus &&
+                last.isPlaying == st.isPlaying && last.isPaused == (st.playbackState is PlaybackState.Paused) &&
+                last.buffering == (st.playbackState is PlaybackState.Buffering) && last.durationMs == st.durationMs
+            ) return
+        }
+        lastSessionSyncMs = now
         PlaybackSessionBridge.updateSnapshot(
             context = getApplication(),
             snapshot = MediaSessionSnapshot(
                 track = maskedTrack,
-                route = when {
-                    outgoing.get()?.let { it.playerRoute && !it.closed } == true -> "Sending"
-                    dacItRx.get() != null -> "Receiving"
-                    cast.active -> "Casting"
-                    else -> null
-                },
+                route = route,
                 isPlaying = st.isPlaying,
                 buffering = st.playbackState is PlaybackState.Buffering,
                 isPaused = st.playbackState is PlaybackState.Paused,
@@ -6192,6 +6224,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
             for (track in localTracks.take(250)) {
                 ensureActive()
+                AppPowerPolicy.state.first { it.appVisible && it.shouldRunBackgroundEnrichment() }
                 val uri = track.uri ?: continue
                 val facts = MetadataAndArtResolver.inspectTrackFacts(ctx, track)
                 val needsMeta = facts.existingTitleTag == null &&
@@ -6764,6 +6797,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         streamJob?.cancel()
         dacItTx = null
         session.close()
+        persistPlaybackCheckpoint(force = true)
         _uiState.update { it.copy(sendingTrack = null, offlineRoom = null, guestControl = false, muteHost = false, dacItSending = false, wireFormat = null, dacItRtt = null, senderPaused = false, senderIdle = false,
             senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
         PlaybackSessionBridge.stopService(getApplication())
@@ -6792,6 +6826,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             outputStatus = OutputStatus.IDLE, outputFacts = null,
         ) }
         syncMediaSession(force = true)
+        persistPlaybackCheckpoint(force = true)
     }
 
     // ---- Casting to a UPnP speaker ----
@@ -6879,6 +6914,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 isPlaying = playing, playbackState = playback, isMiniplayerVisible = true,
                 outputStatus = OutputStatus.IDLE, outputFacts = null,
             ) }
+            persistPlaybackCheckpoint(force = changed)
             if (changed) discordClient.onPlaybackChanged(track, playing = playing, posMs = positionMs, durMs = durationMs)
             syncMediaSession(force = changed)
         }
@@ -6920,6 +6956,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             playbackState = if (paused) PlaybackState.Paused(it.positionMs)
                 else PlaybackState.Playing(it.positionMs, it.durationMs)) }
         syncMediaSession(force = true)
+        if (paused) persistPlaybackCheckpoint(force = true)
     }
 
     fun skipSenderTrack() = skipNext()
@@ -7210,12 +7247,17 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             try {
                 session.run(getApplication<Application>().contentResolver,
                     engine = { LocalAudioEngine(getApplication<Application>(), audioManager) },
-                    onProgress = { request, ms ->
+                    onProgress = progress@{ request, ms ->
+                        val current = _uiState.value
+                        if (skipHiddenPosition(current, ms, current.durationMs)) return@progress
                         _uiState.update { cur ->
                             if (outgoing.get() !== session || session.selection !== request || !cur.isPlaying) cur
                             else cur.copy(positionMs = ms, playbackState = PlaybackState.Playing(ms, cur.durationMs))
                         }
-                        mainHandler.post { syncMediaSession(force = false) }
+                        mainHandler.post {
+                            syncMediaSession(force = false)
+                            persistPlaybackCheckpoint(force = false)
+                        }
                     },
                     onFinished = { request ->
                         mainHandler.post {
@@ -7367,7 +7409,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         if (track == null || track.isReferenceTone || track.needsTagFix || _uiState.value.localOnly ||
             !_uiState.value.settings.trackArtworkVideoEnabled) return
         val canvas = spotifyCanvasJob
-        artworkVideoJob = onlineScope.launch {
+        artworkVideoJob = onlineScope.launchVisible {
             canvas?.join()
             val url = app.dazzit.player.hardware.ArtworkVideo.find(
                 context = getApplication(),
@@ -7380,7 +7422,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 if (it.localOnly || it.activeTrack?.id != track.id || !it.settings.trackArtworkVideoEnabled) it
                 else it.copy(artworkVideoUrl = url)
             }
-            if (url?.startsWith("http") != true) return@launch
+            if (url?.startsWith("http") != true) return@launchVisible
             // This one streams while it loops, so it ends when the connection changes to one you switched off.
             app.dazzit.player.hardware.ArtworkVideo.untilBlocked(getApplication(), ::mayDownloadArtworkVideo)
             _uiState.update { if (it.artworkVideoUrl == url) it.copy(artworkVideoUrl = null) else it }
@@ -7416,7 +7458,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         _uiState.update { it.copy(activeSpotifyCanvasUrl = null) }
         val trackIdSnapshot = track.id
-        spotifyCanvasJob = onlineScope.launch {
+        spotifyCanvasJob = onlineScope.launchVisible {
             val url = spotify.resolveCanvasUrlForTrack(
                 title = track.title,
                 artist = track.artist,

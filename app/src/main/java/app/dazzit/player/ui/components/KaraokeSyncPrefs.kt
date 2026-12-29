@@ -6,7 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableLongState
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.withFrameNanos
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import androidx.core.content.edit
 import kotlin.math.abs
 
@@ -75,14 +75,16 @@ fun rememberSmoothKaraokePositionMs(
     isPlaying: Boolean,
     globalOffsetMs: Int,
 ): MutableLongState {
-    val deepPerf = LocalDeepPerformanceMode.current
+    val deepPerf = LocalDeepPerformanceMode.current || !LocalDazzitMotion.current.enabled || systemMotionOff()
+    val visible = visualizerVisible()
     val smoothedMs = remember { mutableLongStateOf(effectivePosMs + globalOffsetMs) }
     val anchorPosMs = remember { mutableLongStateOf(effectivePosMs) }
     val anchorNanos = remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(effectivePosMs, globalOffsetMs, deepPerf) {
+    LaunchedEffect(effectivePosMs, globalOffsetMs, deepPerf, visible, isPlaying) {
+        if (!visible) return@LaunchedEffect
         val nowNanos = System.nanoTime()
-        if (deepPerf || KaraokeSyncPrefs.shouldSnapAnchor(anchorPosMs.longValue, effectivePosMs)) {
+        if (!isPlaying || deepPerf || KaraokeSyncPrefs.shouldSnapAnchor(anchorPosMs.longValue, effectivePosMs)) {
             anchorPosMs.longValue = effectivePosMs
             anchorNanos.longValue = nowNanos
             smoothedMs.longValue = (effectivePosMs + globalOffsetMs).coerceAtLeast(0L)
@@ -93,24 +95,20 @@ fun rememberSmoothKaraokePositionMs(
         }
     }
 
-    LaunchedEffect(isPlaying, globalOffsetMs, deepPerf) {
+    LaunchedEffect(isPlaying, globalOffsetMs, deepPerf, visible) {
+        if (!visible) return@LaunchedEffect
         if (!isPlaying || deepPerf) {
             smoothedMs.longValue = (anchorPosMs.longValue + globalOffsetMs).coerceAtLeast(0L)
             return@LaunchedEffect
         }
-        while (true) {
-            withFrameNanos { frameNanos ->
-                if (anchorNanos.longValue <= 0L) {
-                    anchorNanos.longValue = frameNanos
-                }
-                val est = KaraokeSyncPrefs.extrapolatePositionMs(
-                    anchorPosMs = anchorPosMs.longValue,
-                    anchorNanos = anchorNanos.longValue,
-                    nowNanos = frameNanos,
-                    isPlaying = true,
-                )
-                smoothedMs.longValue = (est + globalOffsetMs).coerceAtLeast(0L)
-            }
+        runVisualizerFrames { frameNanos ->
+            val est = KaraokeSyncPrefs.extrapolatePositionMs(
+                anchorPosMs = anchorPosMs.longValue,
+                anchorNanos = anchorNanos.longValue,
+                nowNanos = frameNanos,
+                isPlaying = true,
+            )
+            smoothedMs.longValue = (est + globalOffsetMs).coerceAtLeast(0L)
         }
     }
 

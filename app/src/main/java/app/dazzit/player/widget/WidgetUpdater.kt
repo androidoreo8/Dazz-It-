@@ -1,11 +1,11 @@
 package app.dazzit.player.widget
 
+import app.dazzit.player.core.AppPowerPolicy
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
-import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import app.dazzit.player.data.ListeningStatsData
@@ -15,6 +15,13 @@ import app.dazzit.player.ui.screens.IzDazzItNotificationGuard
 import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -97,7 +104,36 @@ internal object WidgetUpdater {
     private var live: WidgetPlayerState? = null
     private var pushed: WidgetPlayerState? = null
     private var pushedAtMs = 0L
-    private var lookAgainAtMs = 0L
+    // Discover placements once on the widget thread. Provider callbacks maintain the list.
+    @Volatile private var placements: List<PlacedWidget>? = null
+    private var observingScreen = false
+    private var pendingStats: Pair<ListeningStatsData, LocalDate>? = null
+
+    @Synchronized private fun ready(app: Context): Boolean {
+        if (!observingScreen) {
+            observingScreen = true
+            AppPowerPolicy.initialize(app)
+            CoroutineScope(Dispatchers.Default).launch(start = CoroutineStart.UNDISPATCHED) {
+                AppPowerPolicy.state.map { it.screenInteractive }.distinctUntilChanged().drop(1).collect { on ->
+                    if (on && placements?.isEmpty() != true) run(null) {
+                        if (!AppPowerPolicy.state.value.screenInteractive || placed(app).isEmpty()) return@run
+                        live?.takeIf { it.hasTrack }?.let { WidgetStateStore.save(app, it) }
+                        synchronized(this@WidgetUpdater) { pendingStats.also { pendingStats = null } }?.let {
+                            saveStatsIfPlaced(app, it.first, it.second)
+                        }
+                        refresh(app) { _, _ -> true }
+                    }
+                }
+            }
+        }
+        return AppPowerPolicy.state.value.screenInteractive && placements?.isEmpty() != true
+    }
+
+    private fun placed(app: Context): List<PlacedWidget> {
+        placements?.let { return it }
+        val found = WidgetStore.placed(app)
+        return synchronized(this) { placements ?: found.also { placements = it } }
+    }
 
     /** The player's own level while it drives a DAC directly; Android's volume means nothing then. */
     @Volatile
@@ -120,21 +156,15 @@ internal object WidgetUpdater {
         live = state
         val now = SystemClock.elapsedRealtime()
         val app = context.applicationContext
+        if (!ready(app)) return
         val last = pushed
         val every = if (WidgetViews.isWeak(app)) 60_000L else 30_000L
         if (!shouldPushWidgets(last, state, now - pushedAtMs, every)) return
         val onlyTime = last != null && last.copy(positionMs = 0L) == state.copy(positionMs = 0L)
-        if (onlyTime) {
-            // Nobody sees a progress bar move on a dark screen.
-            if (now < lookAgainAtMs) return
-            if (app.getSystemService(PowerManager::class.java)?.isInteractive == false) {
-                lookAgainAtMs = now + 5_000L
-                return
-            }
-        }
         pushed = state
         pushedAtMs = now
         run(null) {
+            if (!ready(app) || placed(app).isEmpty()) return@run
             if (state.hasTrack) WidgetStateStore.save(app, state)
             refresh(app) { kind, _ -> kind.showsSong || !onlyTime && kind == WidgetKind.STATS }
         }
@@ -147,7 +177,9 @@ internal object WidgetUpdater {
     fun volumeChanged(context: Context, level: Float? = null) {
         val app = context.applicationContext
         playerLevel = level
+        if (!ready(app)) return
         run(null) {
+            if (!ready(app) || placed(app).isEmpty()) return@run
             val volume = WidgetViews.volume(app, level)
             if (volume != shownVolume) {
                 shownVolume = volume
@@ -159,7 +191,9 @@ internal object WidgetUpdater {
     /** Leaving the app is when a new theme, like, pin or playlist has to be on the home screen. */
     fun appHidden(context: Context) {
         val app = context.applicationContext
+        if (!ready(app)) return
         run(null) {
+            if (!ready(app) || placed(app).isEmpty()) return@run
             refresh(app) { _, _ -> true }
             WidgetPickerPreviews.publish(app)
         }
@@ -168,32 +202,57 @@ internal object WidgetUpdater {
     /** One widget got a new look. */
     fun configChanged(context: Context, widgetId: Int, kind: WidgetKind) {
         val app = context.applicationContext
-        run(null) { draw(app, AppWidgetManager.getInstance(app) ?: return@run, widgetId, kind) }
+        rememberPlacement(widgetId, kind)
+        if (ready(app)) run(null) {
+            if (ready(app)) draw(app, AppWidgetManager.getInstance(app) ?: return@run, widgetId, kind)
+        }
     }
 
     /** Listening was written down. Stats follow in visible steps, shelves only when another song was played. */
     fun listened(context: Context, stats: ListeningStatsData, today: LocalDate) {
         val app = context.applicationContext
-        val played = stats.playLog.firstOrNull()?.id
-        val another = synchronized(this) { (played != lastPlayId).also { lastPlayId = played } }
-        if (another && WidgetStore.ids(app, WidgetKind.LIBRARY).isNotEmpty()) {
-            run(null) {
-                refresh(app) { kind, config ->
-                    kind == WidgetKind.LIBRARY && (config.source == WidgetSource.RECENT || config.source == WidgetSource.MOST_PLAYED)
-                }
+        synchronized(this) {
+            if (!ready(app)) {
+                if (placements?.none { it.kind == WidgetKind.STATS } != true) pendingStats = stats to today
+                return
             }
         }
-        if (WidgetStore.ids(app, WidgetKind.STATS).isEmpty()) return
         run(null) {
-            val next = widgetStats(stats, today)
-            if (statsWorthDrawing(WidgetStateStore.stats(app).takeIf { it.date.isNotEmpty() }, next)) {
-                WidgetStateStore.saveStats(app, next)
-                refresh(app) { kind, _ -> kind == WidgetKind.STATS }
+            if (!ready(app)) {
+                synchronized(this) { pendingStats = stats to today }
+                return@run
+            }
+            val placed = placed(app)
+            if (placed.isEmpty()) return@run
+            val played = stats.playLog.firstOrNull()?.id
+            val another = played != lastPlayId
+            lastPlayId = played
+            val changed = saveStatsIfPlaced(app, stats, today)
+            if (another || changed) refresh(app) { kind, config ->
+                (changed && kind == WidgetKind.STATS) || (another && kind == WidgetKind.LIBRARY &&
+                    (config.source == WidgetSource.RECENT || config.source == WidgetSource.MOST_PLAYED))
             }
         }
     }
 
-    fun forget(ids: IntArray) = ids.forEach { shown.remove(it) }
+    private fun saveStatsIfPlaced(app: Context, stats: ListeningStatsData, today: LocalDate): Boolean {
+        if (placed(app).none { it.kind == WidgetKind.STATS }) return false
+        val next = widgetStats(stats, today)
+        if (!statsWorthDrawing(WidgetStateStore.stats(app).takeIf { it.date.isNotEmpty() }, next)) return false
+        WidgetStateStore.saveStats(app, next)
+        return true
+    }
+
+    @Synchronized private fun rememberPlacement(id: Int, kind: WidgetKind) {
+        val known = placements ?: return
+        if (known.none { it.id == id }) placements = known + PlacedWidget(id, kind)
+    }
+
+    @Synchronized fun forget(ids: IntArray) {
+        ids.forEach { shown.remove(it) }
+        placements = placements?.filterNot { it.id in ids }
+        if (placements?.isEmpty() == true) pendingStats = null
+    }
 
     /** Draws off the main thread; [pending] keeps a receiving process alive until it is done. */
     fun run(pending: BroadcastReceiver.PendingResult?, work: () -> Unit) {
@@ -212,7 +271,8 @@ internal object WidgetUpdater {
     }
 
     private fun refresh(context: Context, wanted: (WidgetKind, WidgetConfig) -> Boolean) {
-        val placed = WidgetStore.placed(context)
+        if (!ready(context)) return
+        val placed = placed(context)
         if (placed.isEmpty()) return
         watch(context)
         val manager = AppWidgetManager.getInstance(context) ?: return
@@ -225,12 +285,17 @@ internal object WidgetUpdater {
 
     /** Widget thread only. Skips a widget that already looks right, unless the system asked for it. */
     fun draw(context: Context, manager: AppWidgetManager, widgetId: Int, kind: WidgetKind, force: Boolean = false) {
+        if (force || placements?.none { it.id == widgetId } == true) rememberPlacement(widgetId, kind)
+        if (!ready(context.applicationContext)) return
         val config = WidgetStore.load(context, widgetId, kind)
         val sizes = WidgetViews.sizes(manager.getAppWidgetOptions(widgetId), kind)
         val content = runBlocking { WidgetViews.content(context, kind, config, current(context)) }
         val signature = WidgetViews.signature(kind, config, sizes, content)
         if (!force && shown[widgetId] == signature) return
-        manager.updateAppWidget(widgetId, WidgetViews.build(context, widgetId, kind, config, sizes, content))
+        if (!ready(context)) return
+        val views = WidgetViews.build(context, widgetId, kind, config, sizes, content)
+        if (!ready(context)) return
+        manager.updateAppWidget(widgetId, views)
         shown[widgetId] = signature
     }
 
