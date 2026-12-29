@@ -381,7 +381,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
     }
     internal var lastAppliedDeviceType: OutputDeviceType? = null
-    @Volatile private var lastSessionSyncMs: Long = 0L
+    @Volatile internal var lastSessionSyncMs: Long = 0L
 
     internal val mainHandler = Handler(Looper.getMainLooper())
     // Ignore the initial device snapshot. An explicit USB launch is an attach event.

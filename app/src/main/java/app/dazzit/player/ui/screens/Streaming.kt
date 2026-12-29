@@ -533,7 +533,7 @@ internal fun MusicHomeFeedList(
                         accountName = accountName,
                         appUpdate = uiState.appUpdate,
                         onSignInClick = onOpenCookieLogin,
-                        onOpenLeaderboards = onRecap,
+                        onOpenLeaderboards = onOpenRanking,
                         onRefreshProfile = { vm.musicLogin.refreshAccountProfile() },
                         onSignOut = {
                             vm.musicLogin.signOut(clearWebViewCookies = true)

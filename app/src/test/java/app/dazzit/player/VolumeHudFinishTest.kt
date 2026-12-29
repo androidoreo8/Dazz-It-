@@ -7,12 +7,24 @@ import app.dazzit.player.core.resolveVolumeHudFinish
 import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.ui.components.CustomVolumeHudBus
 import app.dazzit.player.ui.components.volumeHudRubberBand
+import app.dazzit.player.ui.components.volumeHudTouchFraction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeHudFinishTest {
+
+    @Test
+    fun touchPositionSetsVolumeDirectlyAcrossTheWholeCapsule() {
+        for (height in listOf(64f, 240f, 768f)) {
+            for (level in listOf(0.25f, 1f, 0.5f, 0f, 0.75f)) {
+                assertEquals(level, volumeHudTouchFraction((1f - level) * height, height), 0.0001f)
+            }
+            assertEquals(1f, volumeHudTouchFraction(-10f, height).coerceIn(0f, 1f), 0f)
+            assertEquals(0f, volumeHudTouchFraction(height + 10f, height).coerceIn(0f, 1f), 0f)
+        }
+    }
 
     @Test
     fun customVolumeHudDefaultsOnWithMatchAppFinish() {

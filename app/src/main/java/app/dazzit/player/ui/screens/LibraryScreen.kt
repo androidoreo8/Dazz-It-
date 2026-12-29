@@ -137,6 +137,7 @@ import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchActionPillOffset
@@ -562,6 +563,11 @@ fun LibraryScreen(
         val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
+        // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.
+        val floatingDock = (adaptive.isLandscape || dockUnderlapsPage()) &&
+            activeDrillDownItem == null && selectedCategory != LibraryCategory.FOLDERS &&
+            items.isNotEmpty() && !searchExpanded
+        val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
 
         Box(
             modifier = Modifier
@@ -1189,7 +1195,11 @@ fun LibraryScreen(
                                         }
                                     }
 
-                                    Box(modifier = Modifier.padding(start = 2.dp, end = 6.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.Top)
+                                            .padding(start = 2.dp, end = 6.dp, bottom = if (floatingDock) dockInset else 0.dp),
+                                    ) {
                                         LiveScrollRail(
                                             items = catItems,
                                             activeIndex = activeIndex.coerceIn(0, catItems.lastIndex),
@@ -1212,7 +1222,7 @@ fun LibraryScreen(
                 }
             }
 
-                Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
+                if (!floatingDock) Spacer(modifier = Modifier.height(dockInset))
             }
 
             val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()

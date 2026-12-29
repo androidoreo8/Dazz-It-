@@ -79,14 +79,8 @@ internal fun renderHomeScreen(
     onShareRecap: () -> Unit,
 ) {
     HomeScreen(
-        onRecap = {
-            openRankingOnNextRecap = false
-            navController.navigate(DazzWazzItRoute)
-        },
-        onOpenRanking = {
-            openRankingOnNextRecap = true
-            navController.navigate(DazzWazzItRoute)
-        },
+        onRecap = { navController.navigate(DazzWazzItRoute()) },
+        onOpenRanking = { navController.navigate(DazzWazzItRoute(leaderboard = true)) },
         onOpenEarmagination = { navController.navigate(EarmaginationRoute) },
         uiState = uiState,
         onOpenNowPlaying = onOpenNowPlaying,

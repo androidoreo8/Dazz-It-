@@ -171,6 +171,10 @@ object CustomVolumeHudBus {
     }
 }
 
+// Keep the unclamped fraction for the elastic end stops. Only the audio level is clamped.
+internal fun volumeHudTouchFraction(y: Float, height: Float): Float =
+    1f - y / height.coerceAtLeast(1f)
+
 /** Apple rubber-band overscroll resistance curve (`DESIGN.md` §12 / `AGENTS.md`). */
 internal fun volumeHudRubberBand(overshoot: Float, dimension: Float): Float {
     if (dimension <= 1f || overshoot == 0f) return 0f
@@ -285,6 +289,7 @@ fun CustomVolumeHudOverlay(
     // Handle incoming hardware volume key events & elastic limit kicks.
     LaunchedEffect(event?.seq) {
         val ev = event ?: return@LaunchedEffect
+        if (isDragging) return@LaunchedEffect
         val wasHidden = !visible && visibilityAnim.value <= 0.01f
         if (wasHidden) {
             showSessionId++
@@ -426,29 +431,16 @@ fun CustomVolumeHudOverlay(
                         if (animate) {
                             scope.launch {
                                 launch { grabScaleX.animateTo(1.12f, grabExpandSpring) }
-                                launch { grabScaleY.animateTo(1.03f, grabExpandSpring) }
+                                launch { grabScaleY.snapTo(1f) }
                             }
                         }
 
-                        val startVol = liveVol
-                        val startY = down.position.y
-                        val trackHeight = pillHeightPx.coerceAtLeast(80f)
-                        var rawVol = startVol
-
+                        val trackHeight = size.height.toFloat().coerceAtLeast(1f)
                         try {
+                            // Apply the down event too, so taps and drags use the same absolute scale.
+                            var change = down
                             while (true) {
-                                val pointerEvent = awaitPointerEvent()
-                                val change = pointerEvent.changes.firstOrNull { it.id == down.id } ?: break
-                                tracker.addPosition(change.uptimeMillis, change.position)
-                                if (!change.pressed) {
-                                    change.consume()
-                                    break
-                                }
-                                val dyTotal = change.position.y - startY
-                                change.consume()
-
-                                // Direct 1:1 finger tracking relative to initial grab point (zero spring lag).
-                                rawVol = startVol - (dyTotal / trackHeight)
+                                val rawVol = volumeHudTouchFraction(change.position.y, trackHeight)
                                 val clampedVol = rawVol.coerceIn(0f, 1f)
                                 liveVol = clampedVol
 
@@ -487,6 +479,11 @@ fun CustomVolumeHudOverlay(
                                 } else if (rawVol in 0.02f..0.98f) {
                                     hitBoundary = 0
                                 }
+
+                                if (!change.pressed) break
+                                change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                tracker.addPosition(change.uptimeMillis, change.position)
+                                change.consume()
                             }
                         } finally {
                             isDragging = false
@@ -544,7 +541,7 @@ fun CustomVolumeHudOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
-                        val fraction = fillAnim.value.coerceIn(0f, 1f)
+                        val fraction = if (isDragging) liveVol else fillAnim.value.coerceIn(0f, 1f)
                         val fillHeight = size.height * fraction
                         if (fillHeight > 0.5f) {
                             val fillTop = size.height - fillHeight
@@ -592,7 +589,7 @@ fun CustomVolumeHudOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        val fillTop = size.height * (1f - fillAnim.value.coerceIn(0f, 1f))
+                        val fillTop = size.height * (1f - if (isDragging) liveVol else fillAnim.value.coerceIn(0f, 1f))
                         if (fillTop > 0.5f) {
                             clipRect(left = 0f, top = 0f, right = size.width, bottom = fillTop) {
                                 this@drawWithContent.drawContent()
@@ -616,7 +613,7 @@ fun CustomVolumeHudOverlay(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawWithContent {
-                        val fillTop = size.height * (1f - fillAnim.value.coerceIn(0f, 1f))
+                        val fillTop = size.height * (1f - if (isDragging) liveVol else fillAnim.value.coerceIn(0f, 1f))
                         if (fillTop < size.height - 0.5f) {
                             clipRect(left = 0f, top = fillTop, right = size.width, bottom = size.height) {
                                 this@drawWithContent.drawContent()

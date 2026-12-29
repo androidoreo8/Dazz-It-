@@ -380,7 +380,7 @@ internal fun HomeAccountAndUpdateControl(
     accountName: String?,
     appUpdate: AppUpdateState,
     onSignInClick: () -> Unit,
-    onOpenLeaderboards: () -> Unit = {},
+    onOpenLeaderboards: () -> Unit,
     onRefreshProfile: () -> Unit,
     onSignOut: () -> Unit,
     onUpdateClick: () -> Unit,
@@ -495,6 +495,7 @@ internal fun HomeAccountAndUpdateControl(
 
         app.dazzit.player.ui.hig.HigPopoverMenu(
             expanded = showAccountMenu,
+            alignEnd = true,
             onDismissRequest = { showAccountMenu = false },
         ) {
             DropdownMenuItem(

@@ -585,7 +585,7 @@ class MainActivity : ComponentActivity() {
                 when {
                     destination == "recap" -> {
                         isPlayerExpanded = false
-                        navController.navigate(DazzWazzItRoute) { launchSingleTop = true }
+                        navController.navigate(DazzWazzItRoute()) { launchSingleTop = true }
                     }
                     destination == "search" -> {
                         isPlayerExpanded = false
@@ -1062,7 +1062,7 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenStats = {
                                 isPlayerExpanded = false
-                                navController.navigate(DazzWazzItRoute)
+                                navController.navigate(DazzWazzItRoute())
                             },
                             onEditTags = vm.tagEditor::open,
                             onOpenDacIt = {

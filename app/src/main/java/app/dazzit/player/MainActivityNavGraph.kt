@@ -58,8 +58,7 @@ object EarmaginationRoute
 object ProbeRoute
 
 @Serializable
-object DazzWazzItRoute
-internal var openRankingOnNextRecap = false
+data class DazzWazzItRoute(val leaderboard: Boolean = false)
 
 @Serializable
 object InnerTubeLoginRoute
@@ -143,7 +142,7 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         exitTransition = { motion.pushExit(toLeft = true) },
         popEnterTransition = { motion.pushEnter(fromRight = false) },
         popExitTransition = { motion.pushExit(toLeft = false) },
-    ) {
+    ) { entry ->
         val recapAudioState by vm.recapStoryAudioState.collectAsStateWithLifecycle()
         DazzWazzItScreen(
             uiState = uiState,
@@ -155,7 +154,7 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
             },
             onAddFiles = { onPickMultipleAudio() },
             isPlayerOverlayOpen = isPlayerExpanded() || isNowPlayingRoute,
-            openLeaderboardInitially = openRankingOnNextRecap,
+            openLeaderboardInitially = entry.toRoute<DazzWazzItRoute>().leaderboard,
             recapAudioState = recapAudioState,
             onSyncRecapAudio = vm::syncRecapStoryAudio,
             onExitRecapAudio = vm::exitRecapStoryAudio,
