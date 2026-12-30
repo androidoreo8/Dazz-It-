@@ -378,7 +378,8 @@ internal fun AnalogNowPlayingShell(
             canvasUrl = uiState.activeSpotifyCanvasUrl,
             isPlaying = uiState.isPlaying,
             opacity = settings.spotifyCanvasOpacity,
-            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics,
+            enabled = app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt == null &&
+                settings.spotifyCanvasEnabled && !uiState.showLyrics,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -857,6 +858,9 @@ internal fun AnalogNowPlayingShell(
             }
         }
 
+        app.dazzit.player.ui.components.LocalRhythmArtworkEntry.current?.let { entry ->
+            Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { entry() }
+        }
         if (!isImmersiveLyricsFullscreen) {
             PlayerMinimizeButton(
                 onMinimize = onMinimize,

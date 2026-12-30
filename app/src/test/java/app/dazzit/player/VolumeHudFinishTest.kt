@@ -20,8 +20,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.yield
 
 class VolumeHudFinishTest {
@@ -240,20 +243,38 @@ class VolumeHudFinishTest {
     }
 
     @Test
-    fun volumeHudBusSupportsDefaultAndExplicitDirection() {
+    fun recreatedOverlayIgnoresOldLimitPressButReceivesNextPress() = runBlocking {
         CustomVolumeHudBus.suppressedBySeekbar = false
+        CustomVolumeHudBus.show(1f, direction = 1)
+        val next = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(2_000L) { CustomVolumeHudBus.events.first() }
+        }
+        assertTrue(next.isActive)
+        CustomVolumeHudBus.show(0.75f, direction = -1)
+        assertEquals(-1, next.await().direction)
+    }
+
+    @Test
+    fun volumeHudBusSupportsDefaultAndExplicitDirection() = runBlocking {
+        CustomVolumeHudBus.suppressedBySeekbar = false
+        fun listen() = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(2_000L) { CustomVolumeHudBus.events.first() }
+        }
+        val firstPress = listen()
         CustomVolumeHudBus.show(0.5f)
-        val first = CustomVolumeHudBus.events.value!!
+        val first = firstPress.await()
         assertEquals(0.5f, first.volume01, 1e-5f)
         assertEquals(0, first.direction)
 
+        val secondPress = listen()
         CustomVolumeHudBus.show(1.2f, direction = 1)
-        val second = CustomVolumeHudBus.events.value!!
+        val second = secondPress.await()
         assertEquals(1.0f, second.volume01, 1e-5f)
         assertEquals(1, second.direction)
 
+        val thirdPress = listen()
         CustomVolumeHudBus.show(-0.4f, direction = -1)
-        val third = CustomVolumeHudBus.events.value!!
+        val third = thirdPress.await()
         assertEquals(0.0f, third.volume01, 1e-5f)
         assertEquals(-1, third.direction)
     }

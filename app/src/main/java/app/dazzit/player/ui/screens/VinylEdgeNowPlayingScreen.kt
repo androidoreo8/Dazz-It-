@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -771,6 +772,9 @@ fun VinylEdgeNowPlayingScreen(
                             contentDescription = "Edge-cropped Vinyl turntable with wide radial tonearm seek bar"
                         },
                 ) {
+                    val movingFace = vinylCfg.fullDiscArtwork && app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt != null
+                    val useCustomFinish = vinylCfg.recordFinish != app.dazzit.player.data.VinylRecordFinish.PLAIN ||
+                        vinylCfg.colorMode != app.dazzit.player.data.VinylColorMode.BLACK
                     // 1. Vinyl Platter Canvas (Frosted Clear or Gloss Black)
                     Canvas(
                         modifier = Modifier
@@ -793,8 +797,6 @@ fun VinylEdgeNowPlayingScreen(
                         )
 
                         // Disc body supporting all 19 Vinyl Record Finishes + Frosted Clear / Gloss Black modes
-                        val useCustomFinish = vinylCfg.recordFinish != app.dazzit.player.data.VinylRecordFinish.PLAIN ||
-                            vinylCfg.colorMode != app.dazzit.player.data.VinylColorMode.BLACK
                         if (useCustomFinish) {
                             val resolvedBase = app.dazzit.player.ui.components.resolveVinylBaseColor(
                                 colorMode = vinylCfg.colorMode,
@@ -813,7 +815,7 @@ fun VinylEdgeNowPlayingScreen(
                                 secondaryAccent = artPalette.secondary,
                                 platterAngleDeg = platterAngle(),
                                 grooveSheenIntensity = vinylCfg.grooveSheenIntensity,
-                                drawGrooves = true,
+                                drawGrooves = !movingFace,
                             )
                         } else {
                             if (isFrostedClear) {
@@ -850,6 +852,31 @@ fun VinylEdgeNowPlayingScreen(
                                 )
                             }
 
+                        }
+                    }
+                    // The edge deck intentionally extends beyond the stage. Measure the
+                    // entire platter so the mask and rotation stay centered on the spindle.
+                    if (movingFace) {
+                        Box(Modifier.fillMaxSize().clipToBounds()) {
+                            app.dazzit.player.ui.components.ArtworkVideoLayer(
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset((activeCenter.x - discRadiusPx).roundToInt(),
+                                            (activeCenter.y - discRadiusPx).roundToInt())
+                                    }
+                                    .wrapContentSize(Alignment.TopStart, unbounded = true)
+                                    .size(with(density) { (discRadiusPx * 2f).toDp() })
+                                    .graphicsLayer {
+                                        rotationZ = platterAngle()
+                                        alpha = swapAlpha.value * vinylCfg.artworkOpacity
+                                    }
+                                    .clip(CircleShape),
+                                circle = true,
+                            )
+                        }
+                    }
+                    Canvas(Modifier.fillMaxSize().graphicsLayer { alpha = swapAlpha.value }) {
+                        if (!useCustomFinish || movingFace) {
                             // Conical specular sheen wedges rotating subtly with groove sheen intensity
                             val sheenAlpha = (if (isFrostedClear) 0.26f else 0.16f) * vinylCfg.grooveSheenIntensity
                             rotate(degrees = platterAngle() * 0.12f, pivot = activeCenter) {
@@ -943,6 +970,7 @@ fun VinylEdgeNowPlayingScreen(
                             contentDescription = uiState.activeTrack?.title ?: "Vinyl label artwork",
                             modifier = Modifier.fillMaxSize(),
                         )
+                        if (!vinylCfg.fullDiscArtwork) app.dazzit.player.ui.components.ArtworkVideoLayer(circle = true)
                         // Subtle frosted translucent glaze on clear disc
                         if (isFrostedClear) {
                             Box(

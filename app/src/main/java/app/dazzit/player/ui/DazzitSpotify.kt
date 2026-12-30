@@ -1,6 +1,16 @@
 package app.dazzit.player.ui
 
 import androidx.lifecycle.viewModelScope
+import app.dazzit.player.core.AnimatedArtworkResolver
+import app.dazzit.player.hardware.ArtworkClip
+import app.dazzit.player.hardware.ArtworkPlayback
+import app.dazzit.player.hardware.ArtworkVideo
+import app.dazzit.player.hardware.ClipFailure
+import app.dazzit.player.hardware.ClipSource
+import app.dazzit.player.hardware.ClipStep
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -25,27 +35,74 @@ private fun DazzitViewModel.mayDownloadArtworkVideo(): Boolean {
 /** Puts a silent clip in place of the cover, when the switch and the connection both allow it. */
 internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?) {
     artworkVideoJob?.cancel()
-    _uiState.update { if (it.artworkVideoUrl == null) it else it.copy(artworkVideoUrl = null) }
-    if (track == null || track.isReferenceTone || track.needsTagFix || _uiState.value.localOnly ||
-        !_uiState.value.settings.trackArtworkVideoEnabled) return
+    _uiState.update { it.copy(artworkVideo = null) }
+    if (track == null || track.isReferenceTone || !_uiState.value.settings.trackArtworkVideoEnabled) return
     val canvas = spotifyCanvasJob
-    artworkVideoJob = onlineScope.launchVisible {
-        canvas?.join()
-        val url = app.dazzit.player.hardware.ArtworkVideo.find(
-            context = getApplication(),
-            track = track,
-            canvasUrl = _uiState.value.activeSpotifyCanvasUrl,
-            mayDownload = ::mayDownloadArtworkVideo,
-        )
-        ensureActive()
-        _uiState.update {
-            if (it.localOnly || it.activeTrack?.id != track.id || !it.settings.trackArtworkVideoEnabled) it
-            else it.copy(artworkVideoUrl = url)
+    val context = getApplication<android.app.Application>()
+    val playback = ArtworkPlayback(track.id)
+    val scope = if (_uiState.value.localOnly) viewModelScope else onlineScope
+    var previous: String? = null
+    var reported = false
+    artworkVideoJob = scope.launchVisible {
+        // A normal selection starts resolution just before it publishes activeTrack.
+        kotlinx.coroutines.yield()
+        while (_uiState.value.activeTrack?.id == track.id && _uiState.value.settings.trackArtworkVideoEnabled) {
+            val attempt = playback.next { step ->
+                try {
+                    when {
+                        step == ClipStep.LOCAL -> withContext(Dispatchers.IO) {
+                            AnimatedArtworkResolver.getLocalCanvasUri(context, track.id)
+                                ?.takeIf { it.scheme == "content" || it.scheme == "file" }
+                                ?.let { ArtworkClip(ClipSource.LOCAL, it.toString()) }
+                        }
+                        _uiState.value.localOnly || track.needsTagFix -> null
+                        step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(context, track, ::mayDownloadArtworkVideo)
+                        else -> {
+                            canvas?.join()
+                            ArtworkVideo.find(context, track, _uiState.value.activeSpotifyCanvasUrl, ::mayDownloadArtworkVideo)
+                        }
+                    }
+                } catch (_: Exception) {
+                    ensureActive()
+                    null
+                }
+            }
+            ensureActive()
+            if (_uiState.value.activeTrack?.id != track.id) return@launchVisible
+            val source = attempt?.clip?.source?.name ?: "COVER"
+            if (previous != null) appendProbeLog("Artwork · $previous → $source")
+            else if (!reported) appendProbeLog("Artwork · $source")
+            reported = true
+            previous = null
+            if (attempt == null) return@launchVisible
+            val remote = attempt.clip.url.startsWith("https://")
+            val reason = coroutineScope {
+                val watcher = if (remote) launch {
+                    ArtworkVideo.untilBlocked(context, ::mayDownloadArtworkVideo)
+                    attempt.fail(ClipFailure.BLOCKED)
+                } else null
+                try {
+                    if (remote && !mayDownloadArtworkVideo()) attempt.fail(ClipFailure.BLOCKED)
+                    if (!attempt.failure.isCompleted) {
+                        _uiState.update {
+                            if (it.activeTrack?.id == track.id && it.settings.trackArtworkVideoEnabled)
+                                it.copy(artworkVideo = attempt) else it
+                        }
+                    }
+                    attempt.failure.await()
+                } finally {
+                    watcher?.cancel()
+                    _uiState.update { if (it.artworkVideo === attempt) it.copy(artworkVideo = null) else it }
+                }
+            }
+            ensureActive()
+            if (!playback.retire(attempt, reason)) return@launchVisible
+            previous = "$source · ${reason.name}"
+            if (reason == ClipFailure.MALFORMED && attempt.clip.cachedAt != null) {
+                runCatching { ArtworkVideo.discardMalformed(context, track, attempt.clip) }
+                ensureActive()
+            }
         }
-        if (url?.startsWith("http") != true) return@launchVisible
-        // This one streams while it loops, so it ends when the connection changes to one you switched off.
-        app.dazzit.player.hardware.ArtworkVideo.untilBlocked(getApplication(), ::mayDownloadArtworkVideo)
-        _uiState.update { if (it.artworkVideoUrl == url) it.copy(artworkVideoUrl = null) else it }
     }
 }
 

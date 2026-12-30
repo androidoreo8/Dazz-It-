@@ -271,7 +271,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
     _uiState.update { state ->
         state.copy(
             activeSpotifyCanvasUrl = null,
-            artworkVideoUrl = null,
+            artworkVideo = null,
             isSyncingYoutubePlaylists = false,
             isScanningConflicts = false,
             isLoadingLyrics = false,
@@ -280,6 +280,7 @@ internal fun DazzitViewModel.applyFeedSettings(settings: UserSettings) {
         )
     }
     _uiState.value.activeTrack?.takeUnless { it.isReferenceTone }?.let { resolveLyricsForTrack(it) }
+    resolveArtworkVideo(_uiState.value.activeTrack)
 }
 
 internal fun DazzitViewModel.setSpotifyUnofficialEnabledImpl(enabled: Boolean) {

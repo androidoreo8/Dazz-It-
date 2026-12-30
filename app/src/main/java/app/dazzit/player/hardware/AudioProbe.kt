@@ -49,7 +49,8 @@ class AudioProbe(private val am: AudioManager) {
 
     fun activeOutputDeviceInfo(): ActiveOutputDeviceInfo {
         val devices = outputDevices()
-        val preferred = DapDirectOutput.routedDevice() ?: devices.firstOrNull { isUsb(it) }
+        val livePort = DapDirectOutput.mainPortIds().singleOrNull()
+        val preferred = devices.firstOrNull { it.id == livePort } ?: devices.firstOrNull { isUsb(it) }
             ?: devices.singleOrNull { isWiredPort(it.type) }
             ?: devices.firstOrNull {
                 it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
@@ -76,19 +77,28 @@ class AudioProbe(private val am: AudioManager) {
         activeFormat: AudioFormat?,
         hardwareVolumeBypassed: Boolean = false,
         tierAActiveEncoding: Int? = null,
+        negotiatedTierAPort: Int? = null,
+        routedPorts: Set<Int> = emptySet(),
     ): OutputFacts {
-        val usb = usbAudioDevice()
-        val target = usb ?: outputDevices().firstOrNull()
+        val outputs = outputDevices()
+        val livePort = routedPorts.singleOrNull()
+        val confirmedTierAPort = confirmedMixerPort(negotiatedTierAPort, routedPorts)
+        val target = outputs.firstOrNull { it.id == livePort }
+            ?: outputs.firstOrNull { isUsb(it) } ?: outputs.firstOrNull()
         val devType = target?.let { coreType(it.type) } ?: OutputDeviceType.SPEAKER
         var grantedBehavior = MixerBehavior.DEFAULT
         var verification = Verification.ASSUMED
         var actualFmt = activeFormat
 
-        if (bitPerfectSupported && target != null && isUsb(target) && tierAActiveEncoding != null) {
-            val preferred = am.getPreferredMixerAttributes(musicAttrs, target)
+        if (bitPerfectSupported && target != null && target.id == confirmedTierAPort &&
+            isUsb(target) && tierAActiveEncoding != null
+        ) {
+            val preferred = runCatching { am.getPreferredMixerAttributes(musicAttrs, target) }.getOrNull()
             if (preferred != null &&
                 preferred.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT &&
-                preferred.format.encoding == tierAActiveEncoding
+                preferred.format.encoding == tierAActiveEncoding &&
+                activeFormat != null && preferred.format.sampleRate == activeFormat.sampleRate &&
+                Integer.bitCount(preferred.format.channelMask) == activeFormat.channels
             ) {
                 grantedBehavior = MixerBehavior.BIT_PERFECT
                 verification = Verification.VERIFIED
@@ -164,7 +174,8 @@ class AudioProbe(private val am: AudioManager) {
             actualFormat = negotiatedFmt,
             effectsActive = false,
             volumeMode = VolumeMode.HARDWARE,
-            verification = Verification.VERIFIED,
+            // Playback must still establish the actual route.
+            verification = Verification.ASSUMED,
         )
         return TierANegotiation(
             granted = true,
@@ -249,7 +260,7 @@ class AudioProbe(private val am: AudioManager) {
             ),
             effectsActive = false,
             volumeMode = VolumeMode.UNKNOWN,
-            verification = if (setOk && granted) Verification.VERIFIED else Verification.ASSUMED,
+            verification = Verification.ASSUMED,
         )
         return Result(sb.toString(), facts)
     }

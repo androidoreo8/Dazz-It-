@@ -1437,6 +1437,7 @@ internal fun CompactDiscSurfaceContent(
                             .fillMaxSize()
                             .then(if (fullDiscArtTag != null) Modifier.testTag(fullDiscArtTag) else Modifier),
                     )
+                    app.dazzit.player.ui.components.ArtworkVideoLayer(circle = true)
                 }
             }
 
@@ -1494,6 +1495,7 @@ internal fun CompactDiscSurfaceContent(
                                 .fillMaxSize()
                                 .graphicsLayer { rotationZ = spinAngleDeg() },
                         )
+                        app.dazzit.player.ui.components.ArtworkVideoLayer(Modifier.graphicsLayer { rotationZ = spinAngleDeg() }, circle = true)
                     }
                 }
             }

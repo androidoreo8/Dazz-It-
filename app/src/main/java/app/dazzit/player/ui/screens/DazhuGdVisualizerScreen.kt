@@ -689,6 +689,7 @@ private fun DazhuRunnerStage(
             blurStrengthDp = cfg.blurStrengthDp,
             blurEffect = cfg.blurEffect,
             dimAlpha = cfg.backgroundDimAlpha,
+            corner = stageCorner,
         )
 
         // Pre-allocated paths so 60–185 Hz Canvas frames allocate zero geometry objects.

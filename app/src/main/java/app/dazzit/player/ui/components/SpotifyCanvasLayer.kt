@@ -7,12 +7,27 @@ import android.content.IntentFilter
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
 import android.os.PowerManager
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.clipToBounds
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dazzit.player.core.AudioUiEnhancementPrefs
+import app.dazzit.player.hardware.ArtworkAttempt
+import app.dazzit.player.hardware.ClipFailure
+import app.dazzit.player.hardware.artworkScale
+import kotlinx.coroutines.delay
 import android.view.Surface
 import android.view.TextureView
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -57,20 +72,31 @@ private fun isAllowedCanvasVideoSource(url: String): Boolean {
 }
 
 /** The clip for the song that is playing. Players draw it over their own cover. */
-data class PlayingArtworkVideo(val url: String? = null, val isPlaying: Boolean = false)
+data class PlayingArtworkVideo(val attempt: ArtworkAttempt? = null, val isPlaying: Boolean = false)
 
 val LocalArtworkVideo = androidx.compose.runtime.compositionLocalOf { PlayingArtworkVideo() }
 
 /** Covers the artwork underneath with its clip. Draws nothing until the first frame is ready. */
 @Composable
-fun ArtworkVideoLayer(modifier: Modifier = Modifier) {
+fun ArtworkVideoLayer(
+    modifier: Modifier = Modifier,
+    circle: Boolean = false,
+    opacity: Float = 1f,
+    corner: Dp = 0.dp,
+) {
     val video = LocalArtworkVideo.current
+    val attempt = video.attempt ?: return
+    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
+    // Keep all four corners inside a rounded cover when the ratios match.
+    val inset = if (prefs.fitArtworkNoCrop && !circle) corner * 0.30f else 0.dp
     SpotifyCanvasBackdrop(
-        canvasUrl = video.url,
+        canvasUrl = attempt.clip.url,
+        attempt = attempt,
+        circle = circle,
         isPlaying = video.isPlaying,
-        opacity = 1f,
-        enabled = video.url != null,
-        modifier = modifier.testTag("artwork_video"),
+        opacity = opacity,
+        enabled = true,
+        modifier = modifier.fillMaxSize().padding(inset).testTag("artwork_video"),
         // A URL only exists when Track Artwork Video was explicitly enabled in Settings.
         allowOnWeakChipset = true,
     )
@@ -91,16 +117,23 @@ fun SpotifyCanvasBackdrop(
     modifier: Modifier = Modifier,
     fadeBottom: Boolean = false,
     allowOnWeakChipset: Boolean = false,
+    attempt: ArtworkAttempt? = null,
+    circle: Boolean = false,
 ) {
+    if (LocalDeckUnderArtwork.current) return
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
     val weakChipset = remember(context) { LowEndChipsetProfile.detect(context).isWeakChipset }
     if (!enabled || !motion.enabled || LocalDeepPerformanceMode.current || opacity <= 0f) return
     if (!animatedArtworkAllowed(true, true, weakChipset, allowOnWeakChipset)) return
-    val validUrl = remember(canvasUrl) { canvasUrl?.trim()?.takeIf(::isAllowedCanvasVideoSource) } ?: return
+    val validUrl = remember(canvasUrl) { canvasUrl?.trim()?.takeIf(::isAllowedCanvasVideoSource) }
+    if (validUrl == null) {
+        LaunchedEffect(attempt) { attempt?.fail(ClipFailure.REJECTED) }
+        return
+    }
     // AndroidView.factory only runs once per instance. A new source needs a fresh view and fade.
-    key(validUrl) {
-        CanvasVideo(validUrl, isPlaying, opacity, fadeBottom, allowOnWeakChipset, modifier)
+    key(validUrl, attempt) {
+        CanvasVideo(validUrl, isPlaying, opacity, fadeBottom, allowOnWeakChipset, modifier, attempt, circle)
     }
 }
 
@@ -165,6 +198,8 @@ private fun CanvasVideo(
     fadeBottom: Boolean,
     allowOnWeakChipset: Boolean,
     modifier: Modifier,
+    attempt: ArtworkAttempt?,
+    circle: Boolean,
 ) {
     val motion = LocalDazzitMotion.current
     val context = LocalContext.current
@@ -181,6 +216,9 @@ private fun CanvasVideo(
         explicitOptIn = allowOnWeakChipset,
     )
 
+    remember(context) { AudioUiEnhancementPrefs.ensureLoaded(context) }
+    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
+    val fit by rememberUpdatedState(prefs.fitArtworkNoCrop)
     var phase by remember { mutableStateOf(CanvasPhase.PREPARING) }
     var surfaceTexture by remember { mutableStateOf<SurfaceTexture?>(null) }
     var texture by remember { mutableStateOf<TextureView?>(null) }
@@ -195,48 +233,54 @@ private fun CanvasVideo(
         label = "spotifyCanvasFade",
     )
 
+    fun transform(tv: TextureView) {
+        val scale = artworkScale(tv.width, tv.height, videoWidth, videoHeight, fit, circle) ?: return
+        tv.setTransform(Matrix().apply {
+            setScale(scale.x, scale.y, tv.width * 0.5f, tv.height * 0.5f)
+        })
+    }
+
+    LaunchedEffect(fit, circle, texture) { texture?.let(::transform) }
+    LaunchedEffect(surfaceTexture, shouldRun, phase) {
+        if (!shouldRun || phase == CanvasPhase.VISIBLE) return@LaunchedEffect
+        delay(if (phase == CanvasPhase.PREPARING) 12_000L else 6_000L)
+        decoderRef.getAndSet(null)?.release()
+        attempt?.fail(if (phase == CanvasPhase.PREPARING) ClipFailure.PREPARE else ClipFailure.NO_FRAME)
+    }
+
     DisposableEffect(validUrl, surfaceTexture, shouldRun) {
         val st = surfaceTexture
+        phase = CanvasPhase.PREPARING
+        videoWidth = 0
+        videoHeight = 0
         if (!shouldRun || st == null) {
-            phase = CanvasPhase.PREPARING
             onDispose {}
         } else {
             val decoder = runCatching {
-                CanvasDecoder(
-                    context = context.applicationContext,
-                    url = validUrl,
-                    surfaceTexture = st,
-                    onVideoSize = { width, height ->
-                        videoWidth = width
-                        videoHeight = height
-                        texture?.let { tv -> applyCenterCropTransform(tv, tv.width, tv.height, width, height) }
+                CanvasDecoder(context.applicationContext, validUrl, st,
+                    onSize = { width, height, prepared ->
+                        if (width > 0 && height > 0) {
+                            videoWidth = width
+                            videoHeight = height
+                            texture?.let(::transform)
+                        }
+                        if (prepared) phase = CanvasPhase.PREPARED
                     },
-                    onPrepared = { player, width, height ->
-                        videoWidth = width
-                        videoHeight = height
-                        phase = CanvasPhase.PREPARED
-                        texture?.let { tv -> applyCenterCropTransform(tv, tv.width, tv.height, width, height) }
-                        runCatching { player.start() }
-                    },
-                    onFrame = {
-                        if (phase == CanvasPhase.PREPARED) phase = phase.onFrame()
-                    },
-                    onError = {
+                    onError = { reason ->
                         phase = CanvasPhase.PREPARING
+                        attempt?.fail(reason)
                     },
                 )
             }.getOrNull()
             if (decoder == null) {
-                phase = CanvasPhase.PREPARING
+                attempt?.fail(ClipFailure.PREPARE)
                 onDispose {}
             } else {
                 decoderRef.set(decoder)
-                phase = CanvasPhase.PREPARING
                 decoder.start()
                 onDispose {
                     decoderRef.compareAndSet(decoder, null)
                     decoder.release()
-                    phase = CanvasPhase.PREPARING
                 }
             }
         }
@@ -249,8 +293,10 @@ private fun CanvasVideo(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .clipToBounds()
             .graphicsLayer {
-                alpha = animatedAlpha.coerceIn(0f, 1f)
+                // Keep the transparent TextureView drawing until it actually posts a frame.
+                alpha = if (shouldRun && phase != CanvasPhase.VISIBLE) 0.001f else animatedAlpha.coerceIn(0f, 1f)
                 if (fadeBottom) compositingStrategy = CompositingStrategy.Offscreen
             }
             .then(if (fadeBottom) Modifier.drawWithCache {
@@ -281,7 +327,7 @@ private fun CanvasVideo(
 
                         override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
                             if (phase == CanvasPhase.PREPARING) return
-                            applyCenterCropTransform(tv, width, height, videoWidth, videoHeight)
+                            transform(tv)
                         }
 
                         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
@@ -293,7 +339,9 @@ private fun CanvasVideo(
                         }
 
                         override fun onSurfaceTextureUpdated(st: SurfaceTexture) {
-                            if (phase == CanvasPhase.PREPARED) phase = phase.onFrame()
+                            if (surfaceTexture === st && videoWidth > 0 && videoHeight > 0 &&
+                                phase == CanvasPhase.PREPARED && decoderRef.get() != null
+                            ) phase = phase.onFrame()
                         }
                     }
                 }
@@ -306,71 +354,67 @@ private class CanvasDecoder(
     private val context: Context,
     private val url: String,
     surfaceTexture: SurfaceTexture,
-    private val onVideoSize: (Int, Int) -> Unit,
-    private val onPrepared: (MediaPlayer, Int, Int) -> Unit,
-    private val onFrame: () -> Unit,
-    private val onError: () -> Unit,
+    private val onSize: (Int, Int, Boolean) -> Unit,
+    private val onError: (ClipFailure) -> Unit,
 ) {
     private val released = AtomicBoolean(false)
-    private val player = MediaPlayer()
+    private val main = Handler(Looper.getMainLooper())
     private val surface = Surface(surfaceTexture)
+    private val thread = HandlerThread("ArtworkDecoder").apply { start() }
+    private val worker = Handler(thread.looper)
+    private var player: MediaPlayer? = null
 
-    fun start() {
-        runCatching {
-            player.setSurface(surface)
-            player.setVolume(0f, 0f)
-            player.isLooping = true
-            if (url.startsWith("content://", ignoreCase = true)) {
-                player.setDataSource(context, android.net.Uri.parse(url))
-            } else {
-                player.setDataSource(url)
-            }
-            player.setOnVideoSizeChangedListener { _, width, height ->
-                if (!released.get()) onVideoSize(width, height)
-            }
-            player.setOnPreparedListener { ready ->
-                if (!released.get()) onPrepared(ready, ready.videoWidth, ready.videoHeight)
-            }
-            player.setOnInfoListener { _, what, _ ->
-                if (!released.get() && what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) onFrame()
-                false
-            }
-            player.setOnErrorListener { _, _, _ ->
-                if (!released.get()) onError()
+    private fun fail(reason: ClipFailure) {
+        main.post {
+            if (!released.get()) {
                 release()
-                true
+                onError(reason)
             }
-            player.prepareAsync()
-        }.onFailure { release() }
+        }
+    }
+
+    // Opening a content provider or network data source can block. Keep all
+    // player operations, including disposal, serialized away from audio and UI.
+    fun start() {
+        worker.post {
+            if (released.get()) return@post
+            runCatching {
+                val mp = MediaPlayer()
+                player = mp
+                mp.setSurface(surface)
+                mp.setVolume(0f, 0f)
+                mp.isLooping = true
+                if (url.startsWith("content:", true) || url.startsWith("file:", true)) {
+                    mp.setDataSource(context, android.net.Uri.parse(url))
+                } else mp.setDataSource(url)
+                if (released.get()) return@post
+                mp.setOnVideoSizeChangedListener { _, w, h ->
+                    main.post { if (!released.get()) onSize(w, h, false) }
+                }
+                mp.setOnPreparedListener { ready ->
+                    if (!released.get()) runCatching {
+                        val w = ready.videoWidth
+                        val h = ready.videoHeight
+                        main.post { if (!released.get()) onSize(w, h, true) }
+                        ready.start()
+                    }.onFailure { fail(ClipFailure.START) }
+                }
+                mp.setOnErrorListener { _, _, extra ->
+                    fail(if (extra == MediaPlayer.MEDIA_ERROR_MALFORMED) ClipFailure.MALFORMED else ClipFailure.DECODE)
+                    true
+                }
+                mp.prepareAsync()
+            }.onFailure { fail(ClipFailure.PREPARE) }
+        }
     }
 
     fun release() {
         if (!released.compareAndSet(false, true)) return
-        runCatching { player.release() }
-        runCatching { surface.release() }
+        worker.post {
+            runCatching { player?.release() }
+            player = null
+            surface.release()
+            thread.quitSafely()
+        }
     }
-}
-
-private fun applyCenterCropTransform(
-    textureView: TextureView,
-    viewWidth: Int,
-    viewHeight: Int,
-    videoWidth: Int,
-    videoHeight: Int,
-) {
-    if (viewWidth <= 0 || viewHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) return
-    val viewRatio = viewWidth.toFloat() / viewHeight.toFloat()
-    val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
-    val scaleX: Float
-    val scaleY: Float
-    if (videoRatio > viewRatio) {
-        scaleX = videoRatio / viewRatio
-        scaleY = 1f
-    } else {
-        scaleX = 1f
-        scaleY = viewRatio / videoRatio
-    }
-    val matrix = Matrix()
-    matrix.setScale(scaleX, scaleY, viewWidth * 0.5f, viewHeight * 0.5f)
-    textureView.setTransform(matrix)
 }

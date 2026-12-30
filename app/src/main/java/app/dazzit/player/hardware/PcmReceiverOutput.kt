@@ -289,6 +289,7 @@ class PcmReceiverOutput(
 
             check(!requireDirectUsb || usbSink != null) { "USB direct unavailable. Check DAC access and format." }
             var reportingDirectTierA = false
+            var lastMixerFacts: OutputFacts? = null
             if (usbSink == null) {
                 val tierA = if (allowDirectPaths && (strictHal || (tierABitPerfectEnabled && prefs.path == ReceiverPath.AUTO))) {
                     audioProbe.negotiateTierABitPerfect(format, allowBitPerfect = true)
@@ -533,6 +534,20 @@ class PcmReceiverOutput(
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 if (resumed || nowMs - lastTelemetryMs >= 400L) {
                     lastTelemetryMs = nowMs
+                    if (reportingDirectTierA && !vendor) {
+                        val ports = audioTrack?.let(DapDirectOutput::routedPortIds).orEmpty()
+                        val facts = audioProbe.observeActiveOutputFacts(
+                            activeFormat = format,
+                            hardwareVolumeBypassed = true,
+                            tierAActiveEncoding = audioTrackEncoding,
+                            negotiatedTierAPort = mixerId,
+                            routedPorts = ports,
+                        )
+                        if (facts != lastMixerFacts) {
+                            lastMixerFacts = facts
+                            cb.onOutputFactsObserved(facts, null, null)
+                        }
+                    }
                     val posMs = (framesPlayed * 1000L) / format.sampleRate.coerceAtLeast(1)
                     cb.onPlaybackPosition(posMs, track.durationMs)
                     reportHealth()

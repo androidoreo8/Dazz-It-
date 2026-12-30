@@ -44,3 +44,7 @@ internal class MainRouteHistory {
     @Synchronized
     fun hasIdentity() = usb != null || android.isNotEmpty() || pendingLoss.isNotEmpty()
 }
+
+// A mixer preference belongs to one Android port. An attached DAC alone proves nothing.
+internal fun confirmedMixerPort(negotiated: Int?, routed: Set<Int>): Int? =
+    negotiated?.takeIf { it > 0 && routed.singleOrNull() == it }

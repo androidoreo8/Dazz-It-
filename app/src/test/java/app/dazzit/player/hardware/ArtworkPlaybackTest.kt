@@ -1,0 +1,95 @@
+package app.dazzit.player.hardware
+
+import kotlinx.coroutines.runBlocking
+import org.junit.Test
+import kotlin.math.*
+
+class ArtworkPlaybackTest {
+    @Test fun failedLocalThenCacheThenPreviewThenCover() = runBlocking {
+        val playback = ArtworkPlayback("A")
+        val visits = mutableListOf<ClipStep>()
+        val sources = listOf(ClipSource.LOCAL, ClipSource.CACHE, ClipSource.PREVIEW)
+        val resolve: suspend (ClipStep) -> ArtworkClip? = {
+            visits.add(it)
+            ArtworkClip(sources[it.ordinal], "file:///synthetic-${it.name}")
+        }
+        for ((i, reason) in listOf(ClipFailure.PREPARE, ClipFailure.DECODE, ClipFailure.NO_FRAME).withIndex()) {
+            val attempt = checkNotNull(playback.next(resolve))
+            check(attempt.clip.source == sources[i])
+            check(playback.next(resolve) === attempt)
+            attempt.fail(reason)
+            attempt.fail(ClipFailure.START)
+            check(attempt.failure.await() == reason)
+            check(playback.retire(attempt, reason))
+            check(!playback.retire(attempt, reason))
+        }
+        repeat(3) { check(playback.next(resolve) == null) }
+        check(visits == ClipStep.entries)
+    }
+
+    @Test fun missingOrRepeatedCandidateAndBlockedNetworkStopAtCover() = runBlocking {
+        for (failure in listOf(ClipFailure.REJECTED, ClipFailure.BLOCKED)) {
+            val playback = ArtworkPlayback("B")
+            var lookups = 0
+            val resolver: suspend (ClipStep) -> ArtworkClip? = {
+                lookups++
+                if (it == ClipStep.LOCAL) null else ArtworkClip(ClipSource.CANVAS, "file:///same")
+            }
+            val first = checkNotNull(playback.next(resolver))
+            check(playback.retire(first, failure))
+            check(playback.next(resolver) == null)
+            check(lookups == if (failure == ClipFailure.BLOCKED) 2 else 3)
+        }
+    }
+
+    @Test fun lateCallbackCannotRetireNewTrackOrReselection() = runBlocking {
+        val resolve: suspend (ClipStep) -> ArtworkClip? = { ArtworkClip(ClipSource.LOCAL, "file:///same") }
+        val old = checkNotNull(ArtworkPlayback("A").next(resolve))
+        for (track in listOf("B", "A")) {
+            val now = ArtworkPlayback(track)
+            val active = checkNotNull(now.next(resolve))
+            old.fail(ClipFailure.DECODE)
+            check(!now.retire(old, old.failure.await()))
+            check(now.current === active && !active.failure.isCompleted)
+        }
+    }
+
+    @Test fun onlyMalformedUnchangedCacheIsDiscardable() {
+        for (source in ClipSource.entries) {
+            val clip = ArtworkClip(source, "file:///stub", 20, 50)
+            for (failure in ClipFailure.entries) {
+                val discard = source in setOf(ClipSource.CACHE, ClipSource.CANVAS, ClipSource.PREVIEW) &&
+                    failure == ClipFailure.MALFORMED
+                check(clip.canDiscard(failure, 20, 50) == discard)
+                check(!clip.canDiscard(failure, 21, 50))
+                check(!clip.canDiscard(failure, 20, 51))
+            }
+        }
+    }
+
+    @Test fun fitAndCoverPreserveAspectAndCircularFitSurvivesRotation() {
+        check(artworkScale(0, 100, 16, 9, true, false) == null)
+        val sizes = listOf(900 to 1600, 1600 to 900, 600 to 600)
+        for ((w, h) in sizes + listOf(260 to 96, 96 to 260, 26 to 26)) {
+            for ((vw, vh) in sizes) for (fit in listOf(false, true)) for (circle in listOf(false, true)) {
+                val scale = checkNotNull(artworkScale(w, h, vw, vh, fit, circle))
+                val width = w * scale.x
+                val height = h * scale.y
+                check(abs(width / height - vw.toFloat() / vh) < 0.0001f)
+                if (!fit) {
+                    check(width >= w - 0.001 && height >= h - 0.001)
+                    check(abs(width - w) < 0.001 || abs(height - h) < 0.001)
+                } else if (!circle) {
+                    check(width <= w + 0.001 && height <= h + 0.001)
+                    check(abs(width - w) < 0.001 || abs(height - h) < 0.001)
+                } else {
+                    for (angle in 0..355 step 5) for (x in listOf(-width/2, width/2)) for (y in listOf(-height/2, height/2)) {
+                        val r = Math.toRadians(angle.toDouble())
+                        val distance = hypot(x * cos(r) - y * sin(r), x * sin(r) + y * cos(r))
+                        check(abs(distance - minOf(w, h) / 2.0) < 0.001)
+                    }
+                }
+            }
+        }
+    }
+}

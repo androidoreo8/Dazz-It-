@@ -6,6 +6,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MainRouteHistoryTest {
+    @Test fun mixerRequiresTheSingleNegotiatedMainPort() {
+        assertEquals(42, confirmedMixerPort(42, setOf(42)))
+        assertEquals(null, confirmedMixerPort(42, emptySet()))
+        assertEquals(null, confirmedMixerPort(42, setOf(43)))
+        assertEquals(null, confirmedMixerPort(42, setOf(42, 43)))
+        assertEquals(null, confirmedMixerPort(null, setOf(42)))
+        assertEquals(null, confirmedMixerPort(-1, setOf(-1)))
+    }
+
     @Test fun identicalDirectDacsInEitherUnplugOrder() {
         for (order in listOf(listOf(42, 43), listOf(43, 42))) {
             val routes = MainRouteHistory()

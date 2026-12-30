@@ -1,5 +1,12 @@
 # Status
 
+## v2.0.0-beta.2 (159) — release candidate
+
+- Settings retains the landscape miniplayer during keyboard dismissal. Settings and Library swipebars follow the finger. Volume overlays ignore old presses.
+- Gapless seek keeps the audible successor. USB mixer verification requires a matching active route. Diagnostics preserve the playing source.
+- Artwork video uses bounded fallback, Fit Artwork sizing and rotating disc masks. Fullscreen artwork shares synchronized lyrics. The standard lyrics dock groups timing and tools.
+- Physical device testing remains pending for USB routing, gapless transitions, screen-off playback, video composition, gestures and focus.
+
 ## v2.0.0-beta.1 (158) — replacement build in testing
 
 - The slim volume pill keeps round ends as it expands. Quick volume taps trigger a small edge bump independently of the held key.

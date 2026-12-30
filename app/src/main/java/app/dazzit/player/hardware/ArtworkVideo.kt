@@ -82,16 +82,19 @@ object ArtworkVideo {
         }
     }
 
-    suspend fun find(
+    internal suspend fun find(
         context: Context,
         track: LibraryTrack,
         canvasUrl: String?,
         mayDownload: () -> Boolean,
-    ): String? = withContext(Dispatchers.IO) {
+    ): ArtworkClip? = withContext(Dispatchers.IO) {
         val saved = File(store(context), songKey(track) + ".mp4")
+        fun cached(source: ClipSource) = ArtworkClip(
+            source, Uri.fromFile(saved).toString(), saved.lastModified(), saved.length(),
+        )
         if (saved.length() > 0L) {
             saved.setLastModified(System.currentTimeMillis())
-            return@withContext Uri.fromFile(saved).toString()
+            return@withContext cached(ClipSource.CACHE)
         }
         val allowed = runCatching { mayDownload() }.getOrDefault(false)
         if (!allowed) return@withContext null
@@ -110,13 +113,38 @@ object ArtworkVideo {
         }
         val clip = canvasUrl ?: applePreview(track)
         if (clip != null) {
-            download(context, clip, saved, stillAllowed)?.let { return@withContext it }
+            download(context, clip, saved, stillAllowed)?.let {
+                return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
+            }
         }
         ensureActive()
         if (!stillAllowed()) return@withContext null
         // A full video is streamed once per song. It is too long to keep.
         runCatching { youtubeMusicVideoUrl(track.title, track.artist) }.getOrNull()?.takeIf { stillAllowed() }
+            ?.let { ArtworkClip(ClipSource.STREAM, it) }
     }
+
+    // A decoder failure must never initiate another unofficial lookup or overwrite
+    // a clip that might just be unsupported on this device.
+    internal suspend fun alternatePreview(
+        context: Context, track: LibraryTrack, mayDownload: () -> Boolean,
+    ): ArtworkClip? = withContext(Dispatchers.IO) {
+        if (!artworkVideoFetchAllowed(true, mayDownload(), screenInteractive(context),
+                LowEndChipsetProfile.detect(context).isWeakChipset, explicitOptIn = true)
+        ) return@withContext null
+        applePreview(track)?.takeIf { isAppleClip(it) && screenInteractive(context) && mayDownload() }
+            ?.let { ArtworkClip(ClipSource.PREVIEW, it) }
+    }
+
+    internal suspend fun discardMalformed(context: Context, track: LibraryTrack, clip: ArtworkClip) =
+        withContext(Dispatchers.IO) {
+            downloads.withLock {
+                val saved = File(store(context), songKey(track) + ".mp4")
+                if (Uri.fromFile(saved).toString() == clip.url &&
+                    clip.canDiscard(ClipFailure.MALFORMED, saved.lastModified(), saved.length())
+                ) saved.delete()
+            }
+        }
 
     private fun screenInteractive(context: Context): Boolean =
         context.getSystemService(PowerManager::class.java)?.isInteractive ?: true

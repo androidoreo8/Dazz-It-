@@ -55,7 +55,13 @@ fun NowPlayingDeckHost(
         app.dazzit.player.ui.screens.LocalSortQueueByHarmony provides vm::sortUpNextByAutomixHarmony,
         app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs provides uiState.activeTrackLyricsOffsetMs,
         LocalPlayerCovers provides NeverCovered, // the player is the one in front
-        LocalArtworkVideo provides PlayingArtworkVideo(uiState.artworkVideoUrl, uiState.isPlaying && !uiState.showLyrics),
+        LocalArtworkVideo provides PlayingArtworkVideo(
+            uiState.artworkVideo?.takeIf { it.trackId == uiState.activeTrack?.id && uiState.settings.trackArtworkVideoEnabled },
+            uiState.isPlaying && !uiState.showLyrics,
+        ),
+    ) {
+    ArtworkFullscreenHost(
+        uiState, vm, onLoadLrcFile, onMinimize, onSheetDragDelta, onSheetDragEnd, onSheetDragCancel,
     ) {
     FreeformDeckEditHost(
         styleKey = style.name,
@@ -451,6 +457,7 @@ fun NowPlayingDeckHost(
             onSheetDragCancel = onSheetDragCancel,
         )
         }
+    }
     }
     }
 }

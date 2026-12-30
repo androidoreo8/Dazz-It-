@@ -138,9 +138,8 @@ private fun PositionPreview(left: Boolean, position: Float, marker: Marker, acti
                 val stream = android.media.AudioManager.STREAM_MUSIC
                 if (audio == null) 0f else audio.getStreamVolume(stream).toFloat() / audio.getStreamMaxVolume(stream).coerceAtLeast(1)
             }
-            val start = remember { CustomVolumeHudBus.events.value?.seq }
-            val event by CustomVolumeHudBus.events.collectAsStateWithLifecycle()
-            val level = event?.takeIf { it.seq != start }?.volume01 ?: initial
+            val event by CustomVolumeHudBus.events.collectAsStateWithLifecycle(initialValue = null)
+            val level = event?.volume01 ?: initial
             Box(Modifier.width(8.dp).height(HUD_HEIGHT).clip(CircleShape).background(accent.copy(alpha = 0.35f))) {
                 Spacer(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(level).background(accent))
             }

@@ -329,7 +329,8 @@ fun CoverFlowNowPlayingScreen(
             canvasUrl = uiState.activeSpotifyCanvasUrl,
             isPlaying = unobscuredPlayback,
             opacity = settings.spotifyCanvasOpacity,
-            enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics && !perfActive,
+            enabled = app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt == null &&
+                settings.spotifyCanvasEnabled && !uiState.showLyrics && !perfActive,
             modifier = Modifier.fillMaxSize(),
         )
         // Backdrop scrim removed so ambient artwork and theme colors remain unobstructed.
@@ -1021,7 +1022,7 @@ private fun CoverFlowStageBody(
                                 }
                             },
                             itemTagPrefix = "cf_player_cover",
-                            centerOverlay = { app.dazzit.player.ui.components.ArtworkVideoLayer(Modifier.fillMaxSize()) },
+                            centerOverlay = { app.dazzit.player.ui.components.ArtworkVideoLayer(corner = 10.dp) },
                             enableUiSoundTick = false,
                             modifier = Modifier
                                 .fillMaxSize()

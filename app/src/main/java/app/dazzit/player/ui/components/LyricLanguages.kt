@@ -271,20 +271,21 @@ private fun JapaneseDictionaryNote(localOnly: Boolean) {
 internal fun LyricDisplayButton(
     romanized: Boolean,
     onRomanize: () -> Unit,
-    buttonSize: androidx.compose.ui.unit.Dp = HigSpacing.x6,
+    open: Boolean,
+    onOpenChange: (Boolean) -> Unit,
 ) {
     val vm = LocalAudioTools.current ?: return
     val state by vm.uiState.collectAsState()
     val settings = state.settings
-    var open by remember { mutableStateOf(false) }
     val active = settings.translateLyrics || romanized
     val colors = MaterialTheme.colorScheme
-    Box(Modifier.size(buttonSize).background(if (active) colors.primary else colors.surfaceContainerHigh, CircleShape)
-        .higPressable(onClick = { open = true }).testTag("lyrics_romanize_toggle"),
-        contentAlignment = Alignment.Center) {
-        Icon(Icons.Outlined.Translate, "Lyrics language and style", tint = if (active) colors.onPrimary else colors.onSurface)
+    Box(Modifier.size(HigSpacing.minTouch)
+        .higPressable(onClick = { onOpenChange(true) }, role = androidx.compose.ui.semantics.Role.Button)
+        .testTag("lyrics_romanize_toggle"), contentAlignment = Alignment.Center) {
+        Icon(Icons.Outlined.Translate, "Lyrics language and style", Modifier.size(20.dp),
+            tint = if (active) colors.primary else colors.onSurface)
     }
-    if (open) HigSheet(onDismissRequest = { open = false }) {
+    if (open) HigSheet(onDismissRequest = { onOpenChange(false) }) {
         val gutter = Modifier.padding(horizontal = HigSpacing.x2)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = HigSpacing.x2),
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {

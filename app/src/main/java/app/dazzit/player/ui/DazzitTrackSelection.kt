@@ -378,8 +378,10 @@ private fun DazzitViewModel.playPrepared(
             } else null
             val fallbackFacts = audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
             val observedFacts = if (tierA != null) {
-                corePlayer.completeHardwareLock(tierA.facts)
-                tierA.facts
+                // The mixer accepted the request, but the new AudioTrack has not played yet.
+                val pending = tierA.facts.copy(verification = app.dazzit.player.core.Verification.ASSUMED)
+                corePlayer.completeHardwareLock(pending)
+                pending
             } else {
                 if (allowTierA) {
                     corePlayer.failHardwareRenegotiation(
@@ -427,7 +429,8 @@ private fun DazzitViewModel.playPrepared(
     val tierA = if (!strictNative && !track.isReferenceTone) {
         audioProbe.negotiateTierABitPerfect(hardwareTargetFormat, allowTierA)
     } else null
-    val observedFacts = tierA?.facts ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
+    val observedFacts = tierA?.facts?.copy(verification = app.dazzit.player.core.Verification.ASSUMED)
+        ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
     corePlayer.reportOutputFacts(observedFacts)
 
     resolveSpotifyCanvasForTrack(track)

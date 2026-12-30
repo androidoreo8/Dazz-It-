@@ -121,8 +121,9 @@ object DapDirectOutput {
     private var mainTrack: WeakReference<AudioTrack>? = null
 
     @Synchronized
-    internal fun mainPortIds(): Set<Int> = runCatching {
-        val track = mainTrack?.get() ?: return emptySet()
+    internal fun mainPortIds(): Set<Int> = mainTrack?.get()?.let(::routedPortIds).orEmpty()
+
+    internal fun routedPortIds(track: AudioTrack): Set<Int> = runCatching {
         if (Build.VERSION.SDK_INT >= 36) track.routedDevices.map { it.id }.toSet()
         else setOfNotNull(track.routedDevice?.id)
     }.getOrDefault(emptySet())

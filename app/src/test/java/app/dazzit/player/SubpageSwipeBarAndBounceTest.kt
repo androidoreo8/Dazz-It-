@@ -5,11 +5,31 @@ import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.bounceRejectOffset
 import app.dazzit.player.ui.components.subpageRailHeight
 import app.dazzit.player.ui.components.subpageSnapIndex
+import app.dazzit.player.ui.components.subpageDragSign
+import app.dazzit.player.ui.components.subpageDragOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SubpageSwipeBarAndBounceTest {
+    @Test
+    fun horizontalContentFollowsFingerAndReleaseMirrorsOnce() {
+        for (rtl in listOf(false, true)) {
+            val sign = subpageDragSign(vertical = false, rtl = rtl)
+            fun snap(dx: Float, vx: Float) = subpageSnapIndex(3, dx * sign, vx * sign, 100f, 7)
+            assertEquals(if (rtl) 4 else 2, snap(65f, 0f))
+            assertEquals(if (rtl) 2 else 4, snap(-65f, 0f))
+            assertEquals(if (rtl) 4 else 2, snap(8f, 600f))
+            assertEquals(if (rtl) 2 else 4, snap(-8f, -600f))
+            assertEquals(3, snap(12f, 0f))
+            val scroll = subpageDragOffset(150, 35f * sign, 300)
+            assertEquals(35, (scroll - 150) * if (rtl) 1 else -1)
+            assertEquals(1f, subpageDragSign(vertical = true, rtl = rtl), 0f)
+        }
+        assertEquals(0, subpageDragOffset(10, -90f, 300))
+        assertEquals(300, subpageDragOffset(290, 90f, 300))
+    }
+
     @Test
     fun railMatchesThreePrimaryTabsWithGapsAndInsets() {
         assertEquals(3, PrimaryNavTab.entries.size)

@@ -1053,7 +1053,7 @@ private fun DazzleArtworkCard(
         } else {
             StitchTrackArtwork(uri = artworkUri, contentDescription = contentDescription, modifier = Modifier.fillMaxSize())
         }
-        ArtworkVideoLayer()
+        ArtworkVideoLayer(corner = HigRadius.group)
     }
 }
 

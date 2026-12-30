@@ -727,6 +727,7 @@ internal fun OpenReelDeckStage(
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
+                app.dazzit.player.ui.components.ArtworkVideoLayer(circle = true)
                 // Center NAB spindle nut
                 Box(
                     modifier = Modifier

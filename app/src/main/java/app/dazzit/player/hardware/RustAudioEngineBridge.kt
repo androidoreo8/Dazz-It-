@@ -119,9 +119,13 @@ internal class RustGaplessQueue(
 
     fun isStale(): Boolean = queued != null && nativeOrNull { peek(activeTrackId, activeFormat) } != queued
 
-    fun onSeek() {
+    fun onSeek(countAfterSeek: ULong): GaplessTrackCandidate? {
+        // Rust may have crossed the audible boundary while the seek was in flight.
+        // Commit that track before discarding any successor flushed by the seek.
+        val crossed = transition(countAfterSeek)
         queued = null
         failed = null
+        return crossed
     }
 
     fun transition(count: ULong): GaplessTrackCandidate? {
@@ -385,6 +389,13 @@ internal object RustAudioEngineBridge {
         var lastDsp = initialDsp
         var lastGain = initialGain
         var lastPosEmitMs = 0L
+        fun publishTransition(next: GaplessTrackCandidate) {
+            durationMs = engine.durationMs().toLong().takeIf { it > 0L } ?: next.durationMs
+            if (stopRequested.get()) return
+            onGaplessTransition?.invoke(next.copy(durationMs = durationMs))
+            // Let Main consume Up Next before peeking again.
+            lastPosEmitMs = SystemClock.elapsedRealtime()
+        }
         while (!stopRequested.get()) {
             // A missing mailbox entry means the producer retired its sink.
             // An unknown port on a live sink still has a facts record.
@@ -403,11 +414,8 @@ internal object RustAudioEngineBridge {
                 gapless.transition(engine.gaplessTransitionCount())
             } else null
             if (next != null) {
-                durationMs = engine.durationMs().toLong().takeIf { it > 0L } ?: next.durationMs
+                publishTransition(next)
                 if (stopRequested.get()) return
-                onGaplessTransition?.invoke(next.copy(durationMs = durationMs))
-                // The UI posts its queue advance to Main. Let it consume Up Next before peeking again.
-                lastPosEmitMs = SystemClock.elapsedRealtime()
             }
             val gain = volumeProvider()
             if (abs(gain - lastGain) > 0.001f) {
@@ -421,10 +429,16 @@ internal object RustAudioEngineBridge {
             val pendingSeek = seekRequestMs.getAndSet(null)
                 ?: if (!eof && gapless?.isStale() == true) engine.positionMs().toLong() else null
             if (pendingSeek != null) {
-                val target = pendingSeek.coerceAtLeast(0L).let { if (durationMs > 0L) it.coerceAtMost(durationMs) else it }
-                val landed = runCatching { engine.seekMs(target.toULong()).toLong() }
-                    .onSuccess { gapless?.onSeek() }
-                    .getOrElse { engine.positionMs().toLong() }
+                // Rust clamps against the audible CUE range, which can change during this call.
+                val seek = runCatching { engine.seekMs(pendingSeek.coerceAtLeast(0L).toULong()).toLong() }
+                if (stopRequested.get()) return
+                if (gapless != null) {
+                    val count = engine.gaplessTransitionCount()
+                    val crossed = if (seek.isSuccess) gapless.onSeek(count) else gapless.transition(count)
+                    if (crossed != null) publishTransition(crossed)
+                }
+                if (stopRequested.get()) return
+                val landed = seek.getOrElse { engine.positionMs().toLong() }
                 onPosition(landed, durationMs)
                 lastPosEmitMs = SystemClock.elapsedRealtime()
                 continue

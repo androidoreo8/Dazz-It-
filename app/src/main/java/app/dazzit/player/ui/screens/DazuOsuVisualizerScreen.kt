@@ -294,6 +294,7 @@ internal fun VisualizerAlbumArtBackdrop(
     blurStrengthDp: Float,
     blurEffect: VisualizerBlurEffect,
     dimAlpha: Float,
+    corner: androidx.compose.ui.unit.Dp = 0.dp,
     modifier: Modifier = Modifier,
 ) {
     val shouldBlur = !autoBlurOnSongStart || isSongStarted
@@ -317,6 +318,10 @@ internal fun VisualizerAlbumArtBackdrop(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (animatedBlur > 0.5.dp) Modifier.blur(animatedBlur) else Modifier),
+        )
+        app.dazzit.player.ui.components.ArtworkVideoLayer(
+            corner = corner,
+            modifier = Modifier.then(if (animatedBlur > 0.5.dp) Modifier.blur(animatedBlur) else Modifier),
         )
         // Customizable blur mood / effect overlay
         val overlayBrush = when (blurEffect) {
@@ -923,6 +928,7 @@ private fun DazuPlayfieldStage(
             blurStrengthDp = cfg.blurStrengthDp,
             blurEffect = cfg.blurEffect,
             dimAlpha = cfg.backgroundDimAlpha,
+            corner = stageCorner,
         )
 
         if (storyboardLayer != null && !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current) {

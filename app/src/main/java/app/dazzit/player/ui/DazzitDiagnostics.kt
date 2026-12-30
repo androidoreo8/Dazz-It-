@@ -1,9 +1,6 @@
 package app.dazzit.player.ui
 
 import androidx.lifecycle.viewModelScope
-import app.dazzit.player.core.AudioFormat
-import app.dazzit.player.core.LocalCodec
-import app.dazzit.player.core.TrackSource
 import app.dazzit.player.stream.server.ServerLinks
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -58,19 +55,8 @@ internal fun DazzitViewModel.scanOutputsImpl() {
 }
 
 internal fun DazzitViewModel.tryBitPerfectImpl(rate: Int?) {
-    val result = audioProbe.tryBitPerfect(rate)
-    appendProbeLog(result.report)
-    val facts = result.facts ?: return
-    val fmt = facts.actualFormat ?: AudioFormat(44_100, 16, 2)
-    corePlayer.loadSource(TrackSource.LocalFile("probe.flac", LocalCodec.FLAC), fmt)
-    corePlayer.reportOutputFacts(facts)
-    _uiState.update {
-        it.copy(
-            outputFacts = facts,
-            outputStatus = corePlayer.currentStatus(),
-        )
-    }
-    appendProbeLog("Label now: ${corePlayer.currentStatus()}")
+    // A preference probe has no playing source or routed AudioTrack.
+    appendProbeLog(audioProbe.tryBitPerfect(rate).report)
 }
 
 internal fun DazzitViewModel.clearBitPerfectImpl() {

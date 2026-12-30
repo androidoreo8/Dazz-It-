@@ -136,7 +136,6 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.components.rememberPortraitPlaySwipeCornerMargins
 import app.dazzit.player.ui.components.subpageRailInset
 import app.dazzit.player.ui.components.bounceRejectOverscroll
-import androidx.compose.foundation.layout.imePadding
 import app.dazzit.player.ui.components.PrimaryNavTab
 import app.dazzit.player.ui.components.StitchCollapsibleMiniplayerSlot
 import app.dazzit.player.ui.components.StitchMiniplayerCard
@@ -182,6 +181,10 @@ import app.dazzit.player.ui.theme.applePressScale
 import app.dazzit.player.ui.theme.formatAnimationSpeed
 import java.util.Locale
 import kotlin.math.roundToInt
+
+// Navigation bars and the landscape corner margin are already outside this footer.
+internal fun settingsFooterHeightPx(resting: Int, ime: Int, bars: Int, margin: Int): Int =
+    maxOf(resting, ime - bars - margin)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -1424,15 +1427,14 @@ fun SettingsScreen(
                     .onSizeChanged { measuredDockHeight.intValue = it.height },
             ) {
                 val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction.value, isShort)
-                val placement = if (adaptive.isLandscape) {
-                    val cornerMargins = rememberPortraitPlaySwipeCornerMargins()
+                val cornerMargins = if (adaptive.isLandscape) rememberPortraitPlaySwipeCornerMargins() else null
+                val placement = if (cornerMargins != null) {
                     Modifier.align(Alignment.BottomEnd)
                         .navigationBarsPadding()
-                        .imePadding()
                         .padding(
                             start = subpageRailInset,
                             end = cornerMargins.end,
-                            bottom = if (hideBottomChromeForKeyboard) 0.dp else cornerMargins.bottom,
+                            bottom = cornerMargins.bottom,
                         )
                 } else {
                     Modifier.fillMaxWidth().navigationBarsPadding()
@@ -1504,32 +1506,35 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (!hideBottomChromeForKeyboard && adaptive.isLandscape) {
-                        if (!searchExpanded) actionDock(Modifier)
-                        if (uiState.isMiniplayerVisible) {
-                            Spacer(Modifier.height(HigSpacing.x1))
-                            miniplayer()
-                        }
-                    } else if (!adaptive.isLandscape) {
-                        // Keep the footer measured behind the keyboard. The search field rests on
-                        // whichever is higher, so it never visits the bottom of the screen.
-                        val ime = WindowInsets.ime
-                        val bars = WindowInsets.navigationBars
-                        var restingHeight by remember { mutableIntStateOf(0) }
-                        val lift = animateDpAsState(
-                            targetValue = with(density) {
-                                val keyboard = if (searchExpanded) ime.getBottom(this) - bars.getBottom(this) else 0
-                                maxOf(restingHeight, keyboard).toDp()
-                            },
-                            animationSpec = if (app.dazzit.player.ui.components.LocalDeepPerformanceMode.current)
-                                androidx.compose.animation.core.snap() else motion.smoothSpringSpec(),
-                            label = "settingsKeyboardLift",
-                        )
-                        Column(Modifier.fillMaxWidth().layout { measurable, constraints ->
-                            val footer = measurable.measure(constraints)
-                            val height = maxOf(footer.height, lift.value.roundToPx()).coerceAtMost(constraints.maxHeight)
-                            layout(footer.width, height) { footer.place(0, height - footer.height) }
-                        }.onSizeChanged { restingHeight = it.height }) {
+                    // Keep the footer measured behind the keyboard. The search field rests on
+                    // whichever is higher, so it never visits the bottom of the screen.
+                    val ime = WindowInsets.ime
+                    val bars = WindowInsets.navigationBars
+                    var restingHeight by remember(adaptive.isLandscape) { mutableIntStateOf(0) }
+                    val lift = animateDpAsState(
+                        targetValue = with(density) {
+                            settingsFooterHeightPx(
+                                restingHeight, if (searchExpanded) ime.getBottom(this) else 0,
+                                bars.getBottom(this), (cornerMargins?.bottom ?: 0.dp).roundToPx(),
+                            ).toDp()
+                        },
+                        animationSpec = if (app.dazzit.player.ui.components.LocalDeepPerformanceMode.current)
+                            androidx.compose.animation.core.snap() else motion.smoothSpringSpec(),
+                        label = "settingsKeyboardLift",
+                    )
+                    val footerModifier = if (adaptive.isLandscape) Modifier else Modifier.fillMaxWidth()
+                    Column(footerModifier.layout { measurable, constraints ->
+                        val footer = measurable.measure(constraints)
+                        val height = maxOf(footer.height, lift.value.roundToPx()).coerceAtMost(constraints.maxHeight)
+                        layout(footer.width, height) { footer.place(0, height - footer.height) }
+                    }.onSizeChanged { restingHeight = it.height }, horizontalAlignment = if (adaptive.isLandscape) Alignment.End else Alignment.Start) {
+                        if (adaptive.isLandscape) {
+                            if (!searchExpanded) actionDock(Modifier)
+                            if (uiState.isMiniplayerVisible) {
+                                Spacer(Modifier.height(HigSpacing.x1))
+                                miniplayer()
+                            }
+                        } else {
                             if (showSettingsMiniplayer) {
                                 Column(
                                     modifier = Modifier

@@ -241,6 +241,19 @@ class RustGaplessQueueTest {
     }
 
     @Test
+    fun seekAcrossAudibleBoundaryCommitsSuccessorBeforeClearingPreload() {
+        val second = track("b").copy(cueStartMs = 1_000L, cueEndMs = 4_000L)
+        val third = track("c")
+        val queue = RustGaplessQueue("a", format, { id, _ -> if (id == "a") second else third }) { true }
+        queue.preload(9_500L, 10_000L)
+        assertNull(queue.transition(0uL))
+        assertSame(second, queue.onSeek(1uL))
+        queue.preload(2_500L, 3_000L)
+        assertNull(queue.transition(1uL))
+        assertSame(third, queue.transition(2uL))
+    }
+
+    @Test
     fun seekingDropsStalePreloadAndAllowsReplacement() {
         var next = track("b")
         val queue = RustGaplessQueue("a", format, { _, _ -> next }) { true }
@@ -248,7 +261,7 @@ class RustGaplessQueueTest {
         assertFalse(queue.isStale())
         next = track("c")
         assertTrue(queue.isStale())
-        queue.onSeek()
+        assertNull(queue.onSeek(0uL))
         assertFalse(queue.hasQueuedTrack)
         queue.preload(9_000L, 10_000L)
         assertSame(next, queue.transition(1uL))

@@ -396,6 +396,7 @@ fun CanvasLyricsStage(
     /** Set when nothing of the player shows around the lyrics, even while their controls are up. */
     fillsScreen: Boolean = false,
 ) {
+    if (LocalDeckUnderArtwork.current) return
     if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
         val msg = remember(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed) {
             app.dazzit.player.core.BlindSpoilerMessages.pick(app.dazzit.player.core.AbCompareSessionBus.spoilerSeed)
@@ -581,8 +582,12 @@ fun CanvasLyricsStage(
         animationSpec = motion.springSpec(0.84f, 340f),
         label = "immersiveLyricsScale",
     )
+    var lyricsPanel by remember(track?.id) { mutableStateOf<LyricsPanel?>(null) }
+    // Keep the anchor mounted while a tool is open. A manual read can also
+    // reveal Return in the regular window, never in a chromeless lyric overlay.
+    val readingManually = onCloseLyrics != null && !autoScrollFollowing && !autoScrollLockedOff
     val chromeAlpha = animateFloatAsState(
-        targetValue = if (controlsVisible) 1f else 0f,
+        targetValue = if (controlsVisible || lyricsPanel != null || readingManually) 1f else 0f,
         animationSpec = motion.tweenSpec(360),
         label = "lyricsChromeAlpha",
     )
@@ -953,6 +958,13 @@ fun CanvasLyricsStage(
 
             if (showChrome) {
                 LyricsBottomActionBar(
+                    panel = lyricsPanel,
+                    onPanel = { lyricsPanel = it },
+                    showReturn = showLyricsReturn(hasLines, autoScrollFollowing, autoScrollLockedOff),
+                    onReturn = {
+                        autoScrollLockedOff = false
+                        autoScrollFollowing = true
+                    },
                     track = track,
                     lyrics = lyrics,
                     chromeAlpha = chromeAlpha,

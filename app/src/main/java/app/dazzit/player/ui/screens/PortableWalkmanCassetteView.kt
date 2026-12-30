@@ -431,6 +431,7 @@ internal fun PortableWalkmanCassetteDeck(
                                         .fillMaxSize()
                                         .clip(RoundedCornerShape(12.dp)),
                                 )
+                                app.dazzit.player.ui.components.ArtworkVideoLayer(Modifier.clip(RoundedCornerShape(12.dp)), corner = 12.dp)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -507,16 +508,20 @@ internal fun PortableWalkmanCassetteDeck(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                     }
-                                    if (cassetteCfg.albumCoverMode == TapeAlbumCoverMode.CENTER && track?.uri != null) {
-                                        StitchTrackArtwork(
-                                            uri = track.uri,
-                                            contentDescription = null,
-                                            maxDimPx = 96,
-                                            modifier = Modifier
-                                                .size(26.dp)
-                                                .clip(RoundedCornerShape(4.dp))
-                                                .border(0.8.dp, Color.Black.copy(alpha = 0.2f), RoundedCornerShape(4.dp)),
-                                        )
+                                    if (cassetteCfg.albumCoverMode == TapeAlbumCoverMode.CENTER &&
+                                        (track?.uri != null || (track != null && uiState.settings.trackArtworkVideoEnabled))
+                                    ) {
+                                        val label = RoundedCornerShape(4.dp)
+                                        Box(Modifier.size(26.dp).clip(label).border(0.8.dp, Color.Black.copy(alpha = 0.2f), label)) {
+                                            StitchTrackArtwork(
+                                                uri = track?.uri,
+                                                coverUrl = track?.coverUrl.orEmpty(),
+                                                contentDescription = null,
+                                                maxDimPx = 96,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            app.dazzit.player.ui.components.ArtworkVideoLayer(corner = 4.dp)
+                                        }
                                     }
                                 }
 

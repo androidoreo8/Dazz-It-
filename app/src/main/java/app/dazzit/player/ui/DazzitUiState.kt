@@ -187,7 +187,7 @@ data class DazzitUiState(
     val isMechanicalGatePending: Boolean = false,
     val activeSpotifyCanvasUrl: String? = null,
     /** A silent clip shown in place of the cover, or null to show the cover. */
-    val artworkVideoUrl: String? = null,
+    val artworkVideo: app.dazzit.player.hardware.ArtworkAttempt? = null,
     val spotifyPlaylists: List<SpotifySyncedPlaylist> = emptyList(),
     val sleepTimerRemainingMinutes: Int? = null,
     val moduleSecurity: ModuleSecuritySnapshot = ModuleSecuritySnapshot(),

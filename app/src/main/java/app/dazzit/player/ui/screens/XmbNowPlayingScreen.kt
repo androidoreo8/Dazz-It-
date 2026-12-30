@@ -326,7 +326,8 @@ fun XmbNowPlayingScreen(
                 canvasUrl = uiState.activeSpotifyCanvasUrl,
                 isPlaying = unobscuredPlayback,
                 opacity = settings.spotifyCanvasOpacity,
-                enabled = settings.spotifyCanvasEnabled && !uiState.showLyrics && !perfActive,
+                enabled = app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt == null &&
+                settings.spotifyCanvasEnabled && !settings.canvasOnNowPlayingPoster && !uiState.showLyrics && !perfActive,
                 modifier = Modifier.fillMaxSize(),
             )
             if (defaultCfg.showArtworkWaveOverlay) {
@@ -480,8 +481,10 @@ fun XmbNowPlayingScreen(
                                             }
                                         }
                                         // Keep one poster video outside the outgoing/incoming artwork pair.
-                                        if (uiState.artworkVideoUrl != null && !showBleedArtwork) {
-                                            app.dazzit.player.ui.components.ArtworkVideoLayer(Modifier.fillMaxSize())
+                                        if (app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt != null) {
+                                            if (!showBleedArtwork) {
+                                                app.dazzit.player.ui.components.ArtworkVideoLayer(corner = defaultCfg.artworkCornerDp.dp)
+                                            }
                                         } else if (settings.canvasOnNowPlayingPoster && !perfActive) {
                                             SpotifyCanvasBackdrop(
                                                 canvasUrl = uiState.activeSpotifyCanvasUrl,

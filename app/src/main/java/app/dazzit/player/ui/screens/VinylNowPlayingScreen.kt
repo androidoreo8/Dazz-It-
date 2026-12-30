@@ -1002,6 +1002,7 @@ fun VinylNowPlayingScreen(
                                         .fillMaxSize()
                                         .testTag("vinyl_full_disc_artwork"),
                                 )
+                                app.dazzit.player.ui.components.ArtworkVideoLayer(circle = true)
                             }
                         }
 
@@ -1144,6 +1145,7 @@ fun VinylNowPlayingScreen(
                                         .fillMaxSize()
                                         .graphicsLayer { rotationZ = platterAngle() },
                                 )
+                                app.dazzit.player.ui.components.ArtworkVideoLayer(Modifier.graphicsLayer { rotationZ = platterAngle() }, circle = true)
                             }
                             Box(
                                 modifier = Modifier

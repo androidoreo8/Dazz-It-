@@ -267,10 +267,13 @@ fun SpectrumVisualizerLayout(
                     ),
                 verticalArrangement = Arrangement.spacedBy(HigSpacing.half),
             ) {
+                Box(Modifier.fillMaxWidth().weight(1f)) {
+                if (visible && !freezeMotion && isLivePlaying) {
+                    app.dazzit.player.ui.components.ArtworkVideoLayer(opacity = 0.22f)
+                }
                 Canvas(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
+                        .fillMaxSize()
                         .testTag("spectrum_bars_canvas")
                         .semantics {
                             contentDescription = when {
@@ -373,6 +376,8 @@ fun SpectrumVisualizerLayout(
                             )
                         }
                     }
+                }
+
                 }
 
                 // Log-spaced bottom frequency axis ruler aligned with telemetry bins.

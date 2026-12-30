@@ -130,6 +130,10 @@ internal fun DazzitViewModel.startPreparedTrack(
             outputStatus = corePlayer.currentStatus(),
         ) }
         val fadeIn = if (current.settings.smartTransitions && tierA == null && !directDsd) 650L else 0L
+        // DoP selects its format before building the track. Wait for playback and
+        // recheck during progress, including delayed routing and later reroutes.
+        var mixerEncoding: Int? = null
+        var lastMixerCheck = -400L
         localEngine.playUri(
             uri = track.uri,
             trackId = track.id,
@@ -286,11 +290,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                 _uiState.update { it.copy(directDsdPath = details, dsdReport = "Android · USB CRC unavailable",
                     usbLockedRateHz = null, usbSelectedAltSummary = null) }
                 corePlayer.setDsdDecimating(decimating)
-                val freshFacts = audioProbe.observeActiveOutputFacts(
-                    activeFormat = transportFmt,
-                    hardwareVolumeBypassed = !decimating && tierA != null,
-                    tierAActiveEncoding = if (!decimating) tierA?.androidEncoding else null,
-                )
+                val freshFacts = audioProbe.observeActiveOutputFacts(transportFmt)
                 corePlayer.reportOutputFacts(freshFacts)
                 _uiState.update { st ->
                     st.copy(
@@ -312,11 +312,12 @@ internal fun DazzitViewModel.startPreparedTrack(
                 } else {
                     currentActive.format
                 }
-                val freshFacts = audioProbe.observeActiveOutputFacts(
-                    activeFormat = reportedFmt,
-                    hardwareVolumeBypassed = isBitPerfect,
-                    tierAActiveEncoding = if (isBitPerfect) encoding else null,
-                )
+                mixerEncoding = encoding.takeIf {
+                    isBitPerfect && tierA != null && it == tierA.androidEncoding &&
+                        sampleRate == tierA.negotiatedFormat.sampleRate && channels == tierA.negotiatedFormat.channels
+                }
+                lastMixerCheck = -400L
+                val freshFacts = audioProbe.observeActiveOutputFacts(reportedFmt)
                 corePlayer.reportOutputFacts(freshFacts)
                 _uiState.update { st ->
                     st.copy(
@@ -327,7 +328,30 @@ internal fun DazzitViewModel.startPreparedTrack(
                 syncMediaSession(force = true)
             },
             onStreamStats = ::postStreamStats,
-            onPosition = { pos, dur -> onLocalPosition(track, pos, dur) },
+            onPosition = { pos, dur ->
+                val encoding = mixerEncoding
+                if (tierA != null && encoding != null && Thread.currentThread() === localEngine.playbackThread &&
+                    directUsbId() == null && _uiState.value.isPlaying && outgoing.get() == null && !castActive
+                ) {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastMixerCheck >= 400L) {
+                        lastMixerCheck = now
+                        val facts = audioProbe.observeActiveOutputFacts(
+                            activeFormat = tierA.negotiatedFormat,
+                            hardwareVolumeBypassed = true,
+                            tierAActiveEncoding = encoding,
+                            negotiatedTierAPort = tierA.facts.deviceId,
+                            routedPorts = androidMainPorts(),
+                        )
+                        if (facts != _uiState.value.outputFacts && Thread.currentThread() === localEngine.playbackThread) {
+                            corePlayer.reportOutputFacts(facts)
+                            _uiState.update { it.copy(outputFacts = facts, outputStatus = corePlayer.currentStatus()) }
+                            syncMediaSession(force = true)
+                        }
+                    }
+                }
+                onLocalPosition(track, pos, dur)
+            },
             onCompleted = ::postPlaybackCompletion,
             onError = ::postPlaybackFailure,
         )

@@ -1571,6 +1571,11 @@ fun CassetteNowPlayingScreen(
                                         .clip(RoundedCornerShape(8.dp))
                                         .alpha((cassetteCfg.windowArtOpacity * 0.72f).coerceIn(0.12f, 0.82f)),
                                 )
+                                app.dazzit.player.ui.components.ArtworkVideoLayer(
+                                    Modifier.clip(RoundedCornerShape(8.dp)),
+                                    corner = 8.dp,
+                                    opacity = (cassetteCfg.windowArtOpacity * 0.72f).coerceIn(0.12f, 0.82f),
+                                )
                             }
 
                             // 4 Corner Precision Micro-Screws (exact 45 / -12 / 90 / 12 deg slots)
@@ -1708,6 +1713,9 @@ fun CassetteNowPlayingScreen(
                                                 maxDimPx = 320,
                                                 modifier = Modifier.fillMaxSize(),
                                             )
+                                            if (cassetteCfg.albumCoverMode != app.dazzit.player.data.TapeAlbumCoverMode.FULL_COVER) {
+                                                app.dazzit.player.ui.components.ArtworkVideoLayer(corner = 6.dp)
+                                            }
                                         }
 
                                         Canvas(

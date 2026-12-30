@@ -80,6 +80,14 @@ internal val subpageRailHeight: Dp
 private val railWidth = HigSpacing.x6 + HigSpacing.x1
 internal val subpageRailInset = railWidth + HigSpacing.x1 * 2
 
+// Horizontal content follows the finger. ScrollState and selection both
+// accept logical distances, so mirror once here and leave the vertical rail alone.
+internal fun subpageDragSign(vertical: Boolean, rtl: Boolean): Float =
+    if (vertical || rtl) 1f else -1f
+
+internal fun subpageDragOffset(start: Int, distance: Float, maximum: Int): Int =
+    (start + distance).roundToInt().coerceIn(0, maximum)
+
 /** Project the release in logical tab order. A single throw advances at most one page. */
 internal fun subpageSnapIndex(
     origin: Int,
@@ -110,13 +118,14 @@ internal fun SubpageSwipePillBar(
     val motion = LocalDazzitMotion.current
     val animate = motion.enabled && !LocalDeepPerformanceMode.current
     val stiffness = higSpringStiffness(0.38f, motion.clampedSpeed)
-    val direction = if (!vertical && LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+    val direction = subpageDragSign(vertical, LocalLayoutDirection.current == LayoutDirection.Rtl)
     val haptic = LocalHapticFeedback.current
     val select by rememberUpdatedState(onSelect)
     val current by rememberUpdatedState(selectedIndex)
     // The primary rail's shared pill must never follow a subpage selection.
     val pill = remember(vertical, animate) { NavPillState(selectedIndex) }
     val edge = remember(vertical, animate) { Animatable(0f) }
+    var swipeEnd by remember(pill) { mutableStateOf(0) }
     var dragging by remember(pill) { mutableStateOf(false) }
     var dragVelocity by remember(pill) { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
@@ -134,7 +143,7 @@ internal fun SubpageSwipePillBar(
         val itemPx = with(density) { extent.roundToPx().toFloat() }
         val speed = { if (!animate) 0f else if (dragging) dragVelocity else pill.position.velocity * stride * direction }
 
-        LaunchedEffect(pill, selectedIndex, dragging, stride, viewport, scroll.maxValue, stiffness) {
+        LaunchedEffect(pill, selectedIndex, dragging, swipeEnd, stride, viewport, scroll.maxValue, stiffness) {
             if (dragging || scroll.maxValue == Int.MAX_VALUE) return@LaunchedEffect
             val target = (selectedIndex * stride - (viewport - itemPx) / 2f).roundToInt().coerceIn(0, scroll.maxValue)
             if (!animate) {
@@ -159,6 +168,7 @@ internal fun SubpageSwipePillBar(
                 tracker.addPosition(down.uptimeMillis, down.position)
                 val origin = current
                 var start = pill.position.value
+                var scrollStart = scroll.value
                 var distance = 0f
                 var released = false
                 try {
@@ -179,10 +189,15 @@ internal fun SubpageSwipePillBar(
                             if (abs(across) > viewConfiguration.touchSlop && abs(across) > abs(along)) break
                             if (abs(along) <= viewConfiguration.touchSlop) continue
                             start = pill.position.value
+                            scrollStart = scroll.value
                             dragging = true
                         }
                         change.consume()
                         distance = along * direction
+                        if (!vertical) {
+                            val target = subpageDragOffset(scrollStart, distance, scroll.maxValue)
+                            scope.launch(start = CoroutineStart.UNDISPATCHED) { scroll.scrollTo(target) }
+                        }
                         if (!animate) continue
                         val velocity = tracker.calculateVelocity()
                         dragVelocity = if (vertical) velocity.y else velocity.x
@@ -202,6 +217,7 @@ internal fun SubpageSwipePillBar(
                         val next = if (released) subpageSnapIndex(origin, distance, release * direction, stride, count) else origin
                         dragVelocity = if (animate) release.coerceIn(-stride * 10, stride * 10) else 0f
                         dragging = false
+                        if (!vertical) swipeEnd++
                         if (animate && edge.value != 0f) scope.launch {
                             edge.animateTo(0f, spring(0.58f, stiffness), initialVelocity = release.coerceIn(-limit * 8, limit * 8))
                         }

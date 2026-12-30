@@ -138,7 +138,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -164,8 +163,12 @@ object CustomVolumeHudBus {
     @Volatile
     var suppressedBySeekbar: Boolean = false
 
-    private val _events = MutableStateFlow<CustomVolumeHudEvent?>(null)
-    val events: StateFlow<CustomVolumeHudEvent?> = _events.asStateFlow()
+    // A new overlay should never replay the last press or its boundary haptic.
+    private val _events = MutableSharedFlow<CustomVolumeHudEvent>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST,
+    )
+    val events = _events.asSharedFlow()
     private var counter = 0L
 
     // Keep physical key state separate from level changes, touch input and delayed cast replies.
@@ -191,11 +194,11 @@ object CustomVolumeHudBus {
     fun show(volume01: Float, direction: Int = 0) {
         if (suppressedBySeekbar) return
         counter++
-        _events.value = CustomVolumeHudEvent(
+        _events.tryEmit(CustomVolumeHudEvent(
             volume01 = volume01.coerceIn(0f, 1f),
             seq = counter,
             direction = direction.coerceIn(-1, 1),
-        )
+        ))
     }
 }
 
@@ -305,7 +308,7 @@ fun CustomVolumeHudOverlay(
     val glassActive = glassEnabled && !deepPerf
     val opticalBlurActive = glassActive && !weakChip && resolvedFinish.usesBlur
 
-    val event by CustomVolumeHudBus.events.collectAsStateWithLifecycle()
+    val event by CustomVolumeHudBus.events.collectAsStateWithLifecycle(initialValue = null)
     var visible by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
     var liveVol by remember { mutableFloatStateOf(0f) }

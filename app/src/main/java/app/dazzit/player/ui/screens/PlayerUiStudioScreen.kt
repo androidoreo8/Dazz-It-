@@ -76,6 +76,7 @@ import app.dazzit.player.data.DazhuVisualizerConfig
 import app.dazzit.player.data.DazuVisualizerConfig
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.resolveArtworkVideo
 import app.dazzit.player.ui.theme.LocalPlayerUiSfx
 import app.dazzit.player.ui.theme.MonoSmStyle
 
@@ -338,6 +339,7 @@ fun PlayerUiStudioScreen(
                     }
                     item(key = "local_canvas_picker_card") {
                         val canvasCtx = androidx.compose.ui.platform.LocalContext.current
+                        val canvasModel = playerModel()
                         val localCanvasLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                             contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
                         ) { uri ->
@@ -350,6 +352,7 @@ fun PlayerUiStudioScreen(
                                     )
                                 }
                                 app.dazzit.player.core.AnimatedArtworkResolver.setLocalCanvasUri(canvasCtx, trackId, uri)
+                                canvasModel.resolveArtworkVideo(canvasModel.uiState.value.activeTrack)
                                 android.widget.Toast.makeText(
                                     canvasCtx,
                                     "Local Canvas attached to ${activeTrack.title}",
@@ -392,6 +395,7 @@ fun PlayerUiStudioScreen(
                                         androidx.compose.material3.TextButton(
                                             onClick = {
                                                 app.dazzit.player.core.AnimatedArtworkResolver.setLocalCanvasUri(canvasCtx, activeTrack.id, null)
+                                                canvasModel.resolveArtworkVideo(canvasModel.uiState.value.activeTrack)
                                                 android.widget.Toast.makeText(canvasCtx, "Local Canvas cleared", android.widget.Toast.LENGTH_SHORT).show()
                                             },
                                         ) {
