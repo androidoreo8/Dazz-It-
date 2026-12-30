@@ -1,5 +1,9 @@
 # Status
 
+## Local after 168 · render counter reset
+
+Resetting the simulated device counter after 480 media frames rewound the displayed position from 10 ms to zero. Native playback now retains progress across backward counter reads and starts a new clock on seek or replacement. The synthetic reset test kept the transition at 960 frames. All 433 Rust tests passed. Physical timing remains unverified.
+
 ## Local after 168 · native gapless clock
 
 A simulated 10 ms startup underrun made the next title arrive 480 frames early at 48 kHz. Native playback now bounds progress by PCM removed from the ring. Adjacent synthetic impulses and transition state passed with the weak-device buffer. All 432 Rust tests passed. Audible Surfans behavior and the separate AutoMix and USB paths remain physically unverified.

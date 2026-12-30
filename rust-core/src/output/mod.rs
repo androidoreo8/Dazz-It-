@@ -153,6 +153,11 @@ impl MockAudioSink {
         self.disconnected.store(disconnected, Ordering::Release);
     }
 
+    #[cfg(test)]
+    pub(crate) fn reset_render_clock(&self) {
+        self.frames_played.store(0, Ordering::Relaxed);
+    }
+
     /// Simulates the audio hardware callback draining `num_frames` from the ring.
     pub fn render_frames(&self, num_frames: usize) -> Vec<f32> {
         let ch = usize::from(self.granted.channels);

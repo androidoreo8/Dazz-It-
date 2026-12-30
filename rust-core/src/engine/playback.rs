@@ -537,6 +537,8 @@ struct ProducerContext {
     pending_push_offset: usize,
     pending_push_len: usize,
     sink_base_frame: u64,
+    last_sink_read: u64,
+    render_clock: u64,
     track_seek_base_frames: u64,
     track_pushed_frames: u64,
     active_duration_ms: u64,
@@ -594,6 +596,8 @@ impl ProducerContext {
             pending_push_offset: 0,
             pending_push_len: 0,
             sink_base_frame,
+            last_sink_read: sink_base_frame,
+            render_clock: sink_base_frame,
             track_seek_base_frames: initial_seek_frames,
             track_pushed_frames: 0,
             active_duration_ms,
@@ -844,7 +848,7 @@ impl ProducerContext {
             .saturating_sub(new_track.start_ms);
         self.track_seek_base_frames = ms_to_frames(rel_pos_ms, new_track.format.sample_rate);
         self.track_pushed_frames = 0;
-        self.sink_base_frame = self.sink.frames_played();
+        self.reset_render_clock();
         self.decoder_eof = new_track.session.is_eof();
         self.tail_drained = false;
         self.track = new_track;
@@ -887,7 +891,7 @@ impl ProducerContext {
             self.pending_push_offset = 0;
             self.pending_push_len = 0;
             self.boundaries.clear();
-            self.sink_base_frame = self.sink.frames_played();
+            self.reset_render_clock();
             self.track_seek_base_frames = ms_to_frames(rel_pos, self.track.format.sample_rate);
             self.track_pushed_frames = 0;
             self.decoder_eof = self.track.session.is_eof();
@@ -1062,12 +1066,20 @@ impl ProducerContext {
         engine.push_interleaved_f32(samples, self.track.format.sample_rate, ch);
     }
 
+    fn reset_render_clock(&mut self) {
+        self.sink_base_frame = self.sink.frames_played();
+        self.last_sink_read = self.sink_base_frame;
+        self.render_clock = self.sink_base_frame;
+    }
+
     fn update_telemetry_position(&mut self) {
-        let played_total = self.sink.frames_played();
-        if played_total < self.sink_base_frame {
-            // Guard against vendor HAL counter resets.
-            self.sink_base_frame = played_total;
-        }
+        // A backwards HAL read cannot undo played frames. Resume counting from
+        // the new reading without moving queued boundaries or guessing lost time.
+        let read = self.sink.frames_played();
+        self.render_clock = self
+            .render_clock
+            .saturating_add(read.saturating_sub(self.last_sink_read));
+        self.last_sink_read = read;
 
         // The device clock includes silence supplied on callback starvation.
         // Bound it by actual PCM removed from the ring, while still respecting
@@ -1078,7 +1090,9 @@ impl ProducerContext {
             / self.ring.channels();
         let queued = self.ring.queued_frames().saturating_add(pending);
         let consumed = self.track_pushed_frames.saturating_sub(queued as u64);
-        let played_total = played_total.min(self.sink_base_frame.saturating_add(consumed));
+        let played_total = self
+            .render_clock
+            .min(self.sink_base_frame.saturating_add(consumed));
 
         // Advance past any gapless track boundaries that have played out of the ring.
         while let Some(front) = self.boundaries.front() {
@@ -1842,17 +1856,23 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn fd_cue_ranges_stop_exactly_and_count_only_consumed_boundaries() {
-        check_fd_boundary(0);
+        check_fd_boundary(0, false);
     }
 
     #[cfg(unix)]
     #[test]
     fn gapless_boundary_excludes_callback_starvation_silence() {
-        check_fd_boundary(480);
+        check_fd_boundary(480, false);
     }
 
     #[cfg(unix)]
-    fn check_fd_boundary(startup_padding: usize) {
+    #[test]
+    fn gapless_boundary_survives_render_clock_reset() {
+        check_fd_boundary(480, true);
+    }
+
+    #[cfg(unix)]
+    fn check_fd_boundary(startup_padding: usize, reset_clock: bool) {
         use std::os::fd::IntoRawFd;
         let wav = TempWav::new("cue_fd", 48_000, 2, 48_000, 440.0);
         if startup_padding > 0 {
@@ -1943,6 +1963,16 @@ mod tests {
             );
             if frames == 480 {
                 assert_eq!(engine.position_ms(), 10);
+                if reset_clock {
+                    match &ctx.sink {
+                        ActiveSink::Mock(mock) => mock.reset_render_clock(),
+                        #[cfg(target_os = "android")]
+                        ActiveSink::Native(_) => unreachable!(),
+                    }
+                    ctx.update_telemetry_position();
+                    assert_eq!(engine.position_ms(), 10);
+                    assert_eq!(engine.gapless_transition_count(), 0);
+                }
             }
             if frames == 1 {
                 assert_eq!(engine.position_ms(), 0);
