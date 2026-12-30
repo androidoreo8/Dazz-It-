@@ -1169,3 +1169,13 @@ fun rustYtParsePlayerStreams(
 ): String = missingNativeCore()
 
 fun rustParseOsuBeatmapJson(rawOsu: String): String = missingNativeCore()
+
+enum class RemoteSignal { PAUSE, RESUME, PLAYING, PAUSED, IDLE }
+
+@Suppress("UNUSED_PARAMETER")
+class RemotePolicy(controller: Boolean, localNonce: ByteArray, peerNonce: ByteArray, nowMs: ULong) : AutoCloseable {
+    fun encode(signal: RemoteSignal, nowMs: ULong): ByteArray? = null
+    fun accept(frame: ByteArray, nowMs: ULong): RemoteSignal? = null
+    fun revoke() = Unit
+    override fun close() = Unit
+}

@@ -3311,3 +3311,63 @@ pub fn rust_parse_osu_beatmap_json(raw_osu: String) -> Result<String, PlayerErro
     let beatmap = crate::rhythm_engine::parse_osu_beatmap(&raw_osu);
     serde_json::to_string(&beatmap).map_err(|e| PlayerError::Decode { msg: e.to_string() })
 }
+
+/// Control-only messages. There is deliberately no media, path, volume or stream command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum RemoteSignal {
+    Pause,
+    Resume,
+    Playing,
+    Paused,
+    Idle,
+}
+
+/// A single authenticated connection's message policy, never a playback dispatcher.
+#[derive(uniffi::Object)]
+pub struct RemotePolicy {
+    session: Mutex<Option<crate::stream::control::Session>>,
+}
+
+#[uniffi::export]
+impl RemotePolicy {
+    #[uniffi::constructor]
+    pub fn new(controller: bool, local_nonce: Vec<u8>, peer_nonce: Vec<u8>, now_ms: u64) -> Self {
+        Self {
+            session: Mutex::new(crate::stream::control::Session::new(
+                controller,
+                &local_nonce,
+                &peer_nonce,
+                now_ms,
+            )),
+        }
+    }
+
+    pub fn encode(&self, signal: RemoteSignal, now_ms: u64) -> Option<Vec<u8>> {
+        self.apply(|session| session.encode(signal, now_ms))
+    }
+
+    pub fn accept(&self, frame: Vec<u8>, now_ms: u64) -> Option<RemoteSignal> {
+        self.apply(|session| session.accept(&frame, now_ms))
+    }
+
+    pub fn revoke(&self) {
+        if let Ok(mut session) = self.session.lock() {
+            *session = None;
+        }
+    }
+}
+
+impl RemotePolicy {
+    // A malformed, expired or out-of-order message permanently ends this policy.
+    fn apply<T>(
+        &self,
+        f: impl FnOnce(&mut crate::stream::control::Session) -> Option<T>,
+    ) -> Option<T> {
+        let mut guard = self.session.lock().ok()?;
+        let result = f(guard.as_mut()?);
+        if result.is_none() {
+            *guard = None;
+        }
+        result
+    }
+}

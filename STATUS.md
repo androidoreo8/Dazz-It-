@@ -1,5 +1,9 @@
 # Status
 
+## DACIt control policy · gated checkpoint
+
+Rust enforces role-specific signals, fresh session identifiers, sequence, rate and expiry. No player or UI hookup. Generated host bindings and ran scripts/check.sh (428 Rust tests). Android consent and loopback integration pending.
+
 ## v2.0.1-nightly.3 (163) · DACIt identity candidate
 
 Based on published d09554b. Android 13+ devices can check one another over private Wi-Fi with full QR or typed public-key fingerprints and Android Keystore mutual TLS. Both sides must opt in. Verification disconnects, saves one peer locally and supports manual recheck and forget. No playback commands, audio transfer, background reconnect, Bluetooth pairing or changes to existing streams. See docs/DACIT.md.
