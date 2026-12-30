@@ -43,7 +43,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,8 +54,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -741,20 +741,42 @@ fun XmbAudioPipelineSheet(
                     .border(1.dp, flowChartBorder, RoundedCornerShape(18.dp))
                     .testTag("pipeline_flow_chart"),
             ) {
+                val lastHeight = remember { mutableIntStateOf(0) }
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    modifier = Modifier.fillMaxWidth().padding(20.dp).drawWithContent {
+                        drawContent()
+                        val phase = flowPhase?.value ?: return@drawWithContent
+                        val distance = size.height - lastHeight.intValue
+                        if (lastHeight.intValue <= 0 || distance <= 0f) return@drawWithContent
+                        val radius = 16.dp.toPx()
+                        val y = app.dazzit.player.ui.pipelinePulseY(phase, distance, radius)
+                        val x = 9.dp.toPx()
+                        val start = 9.dp.toPx()
+                        val strength = pulseStrength.value.coerceIn(0f, 1f)
+                        val fade = ((radius + minOf(y, distance - y)) / radius).coerceIn(0f, 1f)
+                        val color = androidx.compose.ui.graphics.lerp(
+                            stages.first().railColor(), stages.last().railColor(),
+                            (y / distance).coerceIn(0f, 1f),
+                        )
+                        val center = start + y
+                        val brush = Brush.verticalGradient(
+                            listOf(Color.Transparent, color, Color.Transparent),
+                            startY = center - radius, endY = center + radius,
+                        )
+                        val from = Offset(x, maxOf(start, center - radius))
+                        val to = Offset(x, minOf(start + distance, center + radius))
+                        val alpha = fade * (0.15f + 0.85f * strength)
+                        drawLine(brush, from, to, (2f + 9f * strength).dp.toPx(), alpha = alpha * 0.32f)
+                        drawLine(brush, from, to, (1f + 2.6f * strength).dp.toPx(), alpha = alpha)
+                    },
                 ) {
                     stages.forEachIndexed { index, stage ->
                         val nextStage = stages.getOrNull(index + 1)
                         PipelineFlowStageRow(
                             stage = stage,
                             nextStage = nextStage,
-                            stageIndex = index,
-                            stageCount = stages.size,
-                            flowPhase = flowPhase,
-                            pulseStrength = { pulseStrength.value },
+                            animated = flowPhase != null,
+                            modifier = if (nextStage == null) Modifier.onSizeChanged { lastHeight.intValue = it.height } else Modifier,
                         )
                     }
                 }
@@ -978,35 +1000,32 @@ internal fun hardwareVolumeFraction(db: Float, range: app.dazzit.player.core.Uac
     return ((db - range.minDb) / (range.maxDb - range.minDb)).coerceIn(0f, 1f)
 }
 
+private fun AudioPipelineFlowStage.railColor() = when (tone) {
+    PipelineStageTone.LOSSLESS_GREEN -> PipelineGreenDot
+    PipelineStageTone.PROCESSED_AMBER -> PipelineAmberDot
+    PipelineStageTone.IDLE_MUTED -> PipelineMutedDot
+}
+
 @Composable
 private fun PipelineFlowStageRow(
     stage: AudioPipelineFlowStage,
     nextStage: AudioPipelineFlowStage?,
-    stageIndex: Int,
-    stageCount: Int,
-    flowPhase: State<Float>?,
-    pulseStrength: () -> Float,
+    animated: Boolean,
+    modifier: Modifier,
 ) {
-    val dotColor = when (stage.tone) {
-        PipelineStageTone.LOSSLESS_GREEN -> PipelineGreenDot
-        PipelineStageTone.PROCESSED_AMBER -> PipelineAmberDot
-        PipelineStageTone.IDLE_MUTED -> PipelineMutedDot
-    }
+    val dotColor = stage.railColor()
     val hasConnectorBelow = nextStage != null
-    val pulse = remember(dotColor) {
-        Brush.verticalGradient(listOf(Color.Transparent, dotColor, Color.Transparent), endY = 1f)
-    }
     val density = LocalDensity.current
-    val dotGlow = remember(dotColor, flowPhase != null, density) {
+    val dotGlow = remember(dotColor, animated, density) {
         Brush.radialGradient(
-            listOf(dotColor.copy(alpha = if (flowPhase != null) 0.32f else 0.18f), Color.Transparent),
+            listOf(dotColor.copy(alpha = if (animated) 0.32f else 0.18f), Color.Transparent),
             center = with(density) { Offset(9.dp.toPx(), 9.dp.toPx()) },
             radius = with(density) { 4.6.dp.toPx() * 2.4f },
         )
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
             .testTag("pipeline_stage_card_${stage.id}"),
@@ -1025,8 +1044,8 @@ private fun PipelineFlowStageRow(
 
             // Connector line leading down to the next stage dot
             if (hasConnectorBelow) {
-                val lineStartY = dotCenterY + dotRadius + 5.dp.toPx()
-                val lineEndY = size.height - 2.dp.toPx()
+                val lineStartY = dotCenterY
+                val lineEndY = size.height + dotCenterY
                 if (lineEndY > lineStartY) {
                     drawLine(
                         color = PipelineRailBase,
@@ -1035,39 +1054,6 @@ private fun PipelineFlowStageRow(
                         strokeWidth = 1.25.dp.toPx(),
                         cap = StrokeCap.Round,
                     )
-
-                    if (flowPhase != null) {
-                        // Clean sequential pulse traveling from Source -> Decoder -> Processing -> Output
-                        val totalSegments = (stageCount - 1).coerceAtLeast(1).toFloat()
-                        val segStart = stageIndex / totalSegments
-                        val segSpan = 1f / totalSegments
-                        // Read the clock here so only the narrow connector invalidates on a frame.
-                        val localT = (flowPhase.value - segStart) / segSpan
-                        // Also draw a gentle trailing pulse wrapped across cycle for continuous silky flow
-                        val wrappedT = if (localT < -0.35f) localT + totalSegments else localT
-
-                        if (wrappedT in -0.25f..1.25f) {
-                            val segHeight = lineEndY - lineStartY
-                            val pulseCenterY = lineStartY + wrappedT * segHeight
-                            val pulseHalfSpan = (segHeight * 0.34f).coerceAtLeast(10.dp.toPx())
-                            val pTop = (pulseCenterY - pulseHalfSpan).coerceIn(lineStartY, lineEndY)
-                            val pBottom = (pulseCenterY + pulseHalfSpan).coerceIn(lineStartY, lineEndY)
-                            val strength = pulseStrength().coerceIn(0f, 1f)
-                            if (pBottom > pTop + 1f && strength > 0.001f) {
-                                // Volume sets both brightness and thickness: a faint thread when quiet, a wide glow at full.
-                                val strengthScale = 0.15f + 0.85f * strength
-                                val haloWidth = (2f + 9f * strength).dp.toPx()
-                                val coreWidth = (0.9f + 2.6f * strength).dp.toPx()
-                                withTransform({
-                                    translate(centerX, pTop)
-                                    scale(1f, pBottom - pTop, Offset.Zero)
-                                }) {
-                                    drawRect(pulse, Offset(-haloWidth / 2, 0f), Size(haloWidth, 1f), 0.30f * strengthScale)
-                                    drawRect(pulse, Offset(-coreWidth / 2, 0f), Size(coreWidth, 1f), 0.92f * strengthScale)
-                                }
-                            }
-                        }
-                    }
                 }
             }
 

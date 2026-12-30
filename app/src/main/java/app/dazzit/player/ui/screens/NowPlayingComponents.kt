@@ -116,6 +116,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.WifiTethering
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -519,50 +520,54 @@ fun SeekbarWithVolumeHud(
         ).padding(vertical = 8.dp)
     }
 
+    val animateHud = motion.enabled && !app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val accent = MaterialTheme.colorScheme.primary
+    // Interpolate the confirmed hardware steps on the draw pass, without
+    // resizing the track or delaying the actual volume command.
+    val fill = androidx.compose.animation.core.animateFloatAsState(
+        targetValue = volume.coerceIn(0f, 1f),
+        animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+        label = "swipeVolumeFill",
+    )
     Box(modifier = Modifier.fillMaxWidth()) {
         AnimatedVisibility(
             visible = showVolumeHud,
-            enter = if (motion.enabled) fadeIn(motion.tweenSpec(140)) else EnterTransition.None,
-            exit = if (motion.enabled) fadeOut(motion.tweenSpec(200)) else ExitTransition.None,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .offset(y = (-42).dp),
+            enter = if (animateHud) fadeIn(motion.microSpringSpec()) +
+                androidx.compose.animation.scaleIn(motion.microSpringSpec(), initialScale = 0.94f) else EnterTransition.None,
+            exit = if (animateHud) fadeOut(motion.microSpringSpec()) +
+                androidx.compose.animation.scaleOut(motion.microSpringSpec(), targetScale = 0.94f) else ExitTransition.None,
+            modifier = Modifier.align(Alignment.TopCenter).offset(y = (-48).dp),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(999.dp))
+                    .clip(RoundedCornerShape(50))
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    .border(1.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .border(app.dazzit.player.ui.hig.higHairline(), MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.VolumeUp,
-                    contentDescription = "Volume",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
+                Icon(Icons.Outlined.VolumeUp, contentDescription = "Volume", tint = accent, modifier = Modifier.size(20.dp))
                 Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(volume.coerceIn(0f, 1f))
-                            .height(6.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(MaterialTheme.colorScheme.primary),
-                    )
-                }
+                    Modifier.weight(1f).height(8.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f))
+                        .drawBehind {
+                            drawRoundRect(
+                                color = accent,
+                                size = androidx.compose.ui.geometry.Size(size.width * fill.value.coerceIn(0f, 1f), size.height),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f),
+                            )
+                        },
+                )
                 Text(
                     text = "${(volume * 100).roundToInt()}%",
+                    modifier = Modifier.width(52.dp),
+                    textAlign = TextAlign.End,
+                    maxLines = 1,
                     style = MonoSmStyle,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
         }

@@ -65,9 +65,7 @@ internal fun DazzitViewModel.startPreparedTrack(
     }
 
     val currentSettings = _uiState.value.settings
-    val shouldGatePlayback = !bypassMechanicalGate &&
-        currentSettings.playerUiStyle.isMechanicalGateStyle &&
-        !track.isReferenceTone
+    val shouldGatePlayback = deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
     val allocatedGateToken = if (shouldGatePlayback) nextMechanicalGateToken++ else 0L
 
     _uiState.update {

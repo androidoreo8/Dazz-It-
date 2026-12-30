@@ -85,7 +85,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
         return
     }
 
-    if (!bypassMechanicalGate && state.settings.playerUiStyle.isMechanicalGateStyle && !track.isReferenceTone) {
+    if (deckCanAnimate(state.settings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)) {
         val gateToken = nextMechanicalGateToken++
         _uiState.update {
             it.copy(

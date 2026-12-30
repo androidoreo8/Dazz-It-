@@ -1174,6 +1174,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         playerVisibilityChanged()
     }
 
+    internal fun deckCanAnimate(style: PlayerUiStyle, bypass: Boolean, reference: Boolean) =
+        waitForDeck(style, bypass, reference, AppPowerPolicy.state.value.screenInteractive, visible, playerOnLockScreen)
+
     private fun playerVisibilityChanged() {
         val expanded = playerOpenInApp || playerOnLockScreen
         if (isPlayerScreenExpanded == expanded) return
@@ -2292,7 +2295,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun exportPlaylistsToSpotify(silent: Boolean = false) = exportPlaylistsToSpotifyImpl(silent)
 
     // Startup launches on Main.immediate and can read any of the properties above.
-    init { initializeViewModel(application) }
+    init {
+        initializeViewModel(application)
+        viewModelScope.launch {
+            AppPowerPolicy.visible.collect { active ->
+                // Cover a track ending immediately before Home, screen off or lock-screen dismissal.
+                val state = _uiState.value
+                if (!active && state.isMechanicalGatePending) commitMechanicalPlayback(state.mechanicalGateToken)
+            }
+        }
+    }
 }
 
 fun buildYouTubeMusicShareUrl(track: LibraryTrack): String {
