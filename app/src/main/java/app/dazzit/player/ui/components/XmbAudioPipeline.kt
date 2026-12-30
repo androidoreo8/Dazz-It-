@@ -70,6 +70,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.core.AudioAnalysisEngine
 import app.dazzit.player.core.OutputDeviceType
+import app.dazzit.player.core.Verification
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.VolumeMode
@@ -114,6 +115,28 @@ data class AudioPipelineFlowStage(
  * Read-only: OutputStatus remains decided exclusively by rust-core/src/fidelity.rs.
  */
 object XmbAudioPipelineTelemetry {
+    // A pending mixer request names the desired DAC, not the live Android port.
+    private fun DazzitUiState.routePending(): Boolean {
+        val facts = outputFacts ?: return activeOutputDeviceType == OutputDeviceType.USB_DAC
+        return when (facts.mixerBehaviorGranted) {
+            MixerBehavior.EXCLUSIVE_DIRECT -> false
+            MixerBehavior.BIT_PERFECT -> facts.verification != Verification.VERIFIED
+            else -> facts.deviceId <= 0
+        }
+    }
+
+    private fun DazzitUiState.pipelineDeviceName(): String {
+        if (routePending()) return "Route unconfirmed"
+        val type = outputFacts?.deviceType ?: activeOutputDeviceType
+        if (type == OutputDeviceType.USB_DAC) return usbDacName ?: "USB DAC"
+        if (type == activeOutputDeviceType) return activeOutputDeviceName
+        return when (type) {
+            OutputDeviceType.SPEAKER -> "Speaker"
+            OutputDeviceType.HEADSET -> "Wired headphones"
+            OutputDeviceType.BLUETOOTH -> "Bluetooth"
+            else -> "Android output"
+        }
+    }
 
     private fun formatKhzCompact(sampleRateHz: Int): String {
         if (sampleRateHz <= 0) return "—"
@@ -268,8 +291,8 @@ object XmbAudioPipelineTelemetry {
 
         // 4. Output
         val routedType = facts?.deviceType ?: uiState.activeOutputDeviceType
-        val usb = routedType == OutputDeviceType.USB_DAC
-        val deviceName = uiState.usbDacName?.takeIf { usb } ?: uiState.activeOutputDeviceName
+        val usb = !uiState.routePending() && routedType == OutputDeviceType.USB_DAC
+        val deviceName = uiState.pipelineDeviceName()
         val isBluetooth = routedType == OutputDeviceType.BLUETOOTH
         val isDirectActive = facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT
         val transportLabel = when {
@@ -298,7 +321,9 @@ object XmbAudioPipelineTelemetry {
             isDirectActive -> "direct PCM"
             else -> "system mixer"
         }
-        val outputLine = if (track == null) {
+        val outputLine = if (uiState.routePending()) {
+            deviceName
+        } else if (track == null) {
             "$transportLabel · $deviceName · standby"
         } else {
             "$transportLabel · $deviceName · $outRateLabel · $outQualification"
@@ -422,15 +447,17 @@ object XmbAudioPipelineTelemetry {
         }
 
         val facts = uiState.outputFacts
-        val usb = (facts?.deviceType ?: uiState.activeOutputDeviceType) == OutputDeviceType.USB_DAC
-        val deviceName = uiState.usbDacName?.takeIf { usb } ?: uiState.activeOutputDeviceName
+        val usb = !uiState.routePending() && (facts?.deviceType ?: uiState.activeOutputDeviceType) == OutputDeviceType.USB_DAC
+        val deviceName = uiState.pipelineDeviceName()
         val routeDetail = when {
+            uiState.routePending() -> "Route unconfirmed"
             facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "Tier B USB"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "Tier A Direct"
             usb -> "USB Audio"
             else -> "Android output"
         }
         val routeSecondary = when {
+            uiState.routePending() -> "Waiting for a single active output"
             facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT ->
                 "Exclusive USBDEVFS Isochronous · ${uiState.usbSelectedAltSummary ?: "Direct PCM/DSD"}"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT ->

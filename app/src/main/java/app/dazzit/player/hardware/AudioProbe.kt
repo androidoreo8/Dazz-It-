@@ -80,12 +80,11 @@ class AudioProbe(private val am: AudioManager) {
         negotiatedTierAPort: Int? = null,
         routedPorts: Set<Int> = emptySet(),
     ): OutputFacts {
-        val outputs = outputDevices()
-        val livePort = routedPorts.singleOrNull()
+        // Inventory and mixer preferences cannot identify a playing output.
+        val livePort = routedPorts.singleOrNull()?.takeIf { it > 0 }
+        val target = livePort?.let { id -> outputDevices().singleOrNull { it.id == id } }
         val confirmedTierAPort = confirmedMixerPort(negotiatedTierAPort, routedPorts)
-        val target = outputs.firstOrNull { it.id == livePort }
-            ?: outputs.firstOrNull { isUsb(it) } ?: outputs.firstOrNull()
-        val devType = target?.let { coreType(it.type) } ?: OutputDeviceType.SPEAKER
+        val devType = target?.let { coreType(it.type) } ?: OutputDeviceType.OTHER
         var grantedBehavior = MixerBehavior.DEFAULT
         var verification = Verification.ASSUMED
         var actualFmt = activeFormat

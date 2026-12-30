@@ -321,20 +321,33 @@ internal fun DazzitViewModel.startPreparedTrack(
             onStreamStats = ::postStreamStats,
             onPosition = { pos, dur ->
                 val encoding = mixerEncoding
-                if (tierA != null && encoding != null && Thread.currentThread() === localEngine.playbackThread &&
+                if (Thread.currentThread() === localEngine.playbackThread && localEngine.mainRoutes != null &&
                     directUsbId() == null && _uiState.value.isPlaying && outgoing.get() == null && !castActive
                 ) {
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (now - lastMixerCheck >= 400L) {
                         lastMixerCheck = now
-                        val facts = audioProbe.observeActiveOutputFacts(
-                            activeFormat = tierA.negotiatedFormat,
-                            hardwareVolumeBypassed = true,
-                            tierAActiveEncoding = encoding,
-                            negotiatedTierAPort = tierA.facts.deviceId,
-                            routedPorts = androidMainPorts(),
-                        )
-                        if (facts != _uiState.value.outputFacts && Thread.currentThread() === localEngine.playbackThread) {
+                        val ports = androidMainPorts()
+                        val currentFacts = _uiState.value.outputFacts
+                        val negotiated = tierA?.takeIf { encoding != null }
+                        // Ordinary Android playback may acquire or change its route after start.
+                        // Skip device enumeration when the same managed port is still active.
+                        val facts = if (negotiated != null) {
+                            audioProbe.observeActiveOutputFacts(
+                                activeFormat = negotiated.negotiatedFormat,
+                                hardwareVolumeBypassed = true,
+                                tierAActiveEncoding = encoding,
+                                negotiatedTierAPort = negotiated.facts.deviceId,
+                                routedPorts = ports,
+                            )
+                        } else if (currentFacts?.deviceId != (ports.singleOrNull() ?: -1) ||
+                            currentFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.BIT_PERFECT
+                        ) {
+                            audioProbe.observeActiveOutputFacts(currentFacts?.actualFormat, routedPorts = ports)
+                        } else null
+                        if (facts != null && facts != currentFacts && Thread.currentThread() === localEngine.playbackThread &&
+                            localEngine.mainRoutes != null && directUsbId() == null
+                        ) {
                             corePlayer.reportOutputFacts(facts)
                             _uiState.update { it.copy(outputFacts = facts, outputStatus = corePlayer.currentStatus()) }
                             syncMediaSession(force = true)

@@ -1,5 +1,9 @@
 # Status
 
+## Local review after 167 · managed output identity
+
+A simulated connected DAC was named as the active output with no routed port. Android output observations now require a single matching live port. Local and receiver playback refresh managed routes during progress, and both pipeline views distinguish a pending mixer preference from a confirmed route. Rust checks passed (431 tests), plus synthetic AudioProbe and isolated route transition checks. Full Android build, pipeline UI tests and hardware acceptance are pending. No version or release change.
+
 ## 2.0.1-nightly.7 · candidate 167
 
 First candidate after public .6. Includes local review 32324cd for current-track USB completion evidence, stale telemetry cleanup and disconnected receiver playback state. Synthetic USB, receiver and telemetry checks and 18 isolated Kotlin tests passed. One mock USB timing test ran late during concurrent compilation, then passed alone and in the unchanged full 431-test Rust suite. Both Android builds, signing checks and Y700/TP65 and Surfans hardware acceptance remain pending. No release.

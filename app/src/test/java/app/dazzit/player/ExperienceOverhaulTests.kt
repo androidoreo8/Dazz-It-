@@ -233,6 +233,27 @@ class ExperienceOverhaulTests {
         assertFalse(speaker[3].highlighted)
         assertTrue(nodes[2].highlighted)
 
+        val pending = uiState.copy(
+            activeOutputDeviceName = "EPZ TP65", activeOutputDeviceType = OutputDeviceType.USB_DAC,
+            outputFacts = facts.copy(verification = Verification.ASSUMED),
+            outputStatus = OutputStatus.PROCESSING,
+        )
+        val unknown = pending.copy(outputFacts = facts.copy(
+            deviceId = -1, deviceType = OutputDeviceType.OTHER,
+            mixerBehaviorGranted = MixerBehavior.DEFAULT, verification = Verification.ASSUMED,
+        ))
+        for (state in listOf(pending, unknown)) {
+            val path = XmbAudioPipelineTelemetry.buildNodes(state)
+            assertEquals("Route unconfirmed", path[2].stageDetail)
+            assertFalse(path[3].highlighted)
+            assertEquals("Route unconfirmed", XmbAudioPipelineTelemetry.buildFlowStages(state, null)[3].detailLine)
+        }
+        val rerouted = pending.copy(outputFacts = facts.copy(
+            deviceId = 3, deviceType = OutputDeviceType.SPEAKER,
+            mixerBehaviorGranted = MixerBehavior.DEFAULT, verification = Verification.ASSUMED,
+        ))
+        assertEquals("Speaker", XmbAudioPipelineTelemetry.buildNodes(rerouted)[3].stageDetail)
+
         val geqState = uiState.copy(
             settings = uiState.settings.copy(
                 graphicEqEnabled = true,

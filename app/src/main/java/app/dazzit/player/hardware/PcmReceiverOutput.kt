@@ -456,6 +456,7 @@ class PcmReceiverOutput(
                     check(!requireDirectUsb) { "USB direct stopped." }
                     if (reportingDirectTierA && dspNowActive) {
                         reportingDirectTierA = false
+                        lastMixerFacts = null
                         cb.onOutputFactsObserved(
                             audioProbe.observeActiveOutputFacts(
                                 activeFormat = format,
@@ -547,18 +548,22 @@ class PcmReceiverOutput(
                 val nowMs = android.os.SystemClock.elapsedRealtime()
                 if (resumed || nowMs - lastTelemetryMs >= 400L) {
                     lastTelemetryMs = nowMs
-                    if (reportingDirectTierA && !vendor) {
-                        val ports = audioTrack?.let(DapDirectOutput::routedPortIds).orEmpty()
-                        val facts = audioProbe.observeActiveOutputFacts(
-                            activeFormat = format,
-                            hardwareVolumeBypassed = true,
-                            tierAActiveEncoding = audioTrackEncoding,
-                            negotiatedTierAPort = mixerId,
-                            routedPorts = ports,
-                        )
-                        if (facts != lastMixerFacts) {
-                            lastMixerFacts = facts
-                            cb.onOutputFactsObserved(facts, null, null)
+                    val managedTrack = audioTrack
+                    if (!wroteViaUsb && managedTrack != null && running.get()) {
+                        val ports = DapDirectOutput.routedPortIds(managedTrack)
+                        val checkMixer = reportingDirectTierA && !vendor
+                        if (checkMixer || lastMixerFacts?.deviceId != (ports.singleOrNull() ?: -1)) {
+                            val facts = audioProbe.observeActiveOutputFacts(
+                                activeFormat = format,
+                                hardwareVolumeBypassed = checkMixer,
+                                tierAActiveEncoding = audioTrackEncoding.takeIf { checkMixer },
+                                negotiatedTierAPort = mixerId.takeIf { checkMixer },
+                                routedPorts = ports,
+                            )
+                            if (facts != lastMixerFacts) {
+                                lastMixerFacts = facts
+                                cb.onOutputFactsObserved(facts, null, if (vendor) "Direct requested · unverified" else null)
+                            }
                         }
                     }
                     val posMs = (framesPlayed * 1000L) / format.sampleRate.coerceAtLeast(1)
