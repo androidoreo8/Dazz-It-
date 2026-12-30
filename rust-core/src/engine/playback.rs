@@ -1069,6 +1069,17 @@ impl ProducerContext {
             self.sink_base_frame = played_total;
         }
 
+        // The device clock includes silence supplied on callback starvation.
+        // Bound it by actual PCM removed from the ring, while still respecting
+        // a slower device clock. Partially submitted blocks also count as queued.
+        let pending = self
+            .pending_push_len
+            .saturating_sub(self.pending_push_offset)
+            / self.ring.channels();
+        let queued = self.ring.queued_frames().saturating_add(pending);
+        let consumed = self.track_pushed_frames.saturating_sub(queued as u64);
+        let played_total = played_total.min(self.sink_base_frame.saturating_add(consumed));
+
         // Advance past any gapless track boundaries that have played out of the ring.
         while let Some(front) = self.boundaries.front() {
             if played_total >= front.end_sink_frame {
@@ -1831,8 +1842,28 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn fd_cue_ranges_stop_exactly_and_count_only_consumed_boundaries() {
+        check_fd_boundary(0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn gapless_boundary_excludes_callback_starvation_silence() {
+        check_fd_boundary(480);
+    }
+
+    #[cfg(unix)]
+    fn check_fd_boundary(startup_padding: usize) {
         use std::os::fd::IntoRawFd;
         let wav = TempWav::new("cue_fd", 48_000, 2, 48_000, 440.0);
+        if startup_padding > 0 {
+            let mut data = build_wav_s16(48_000, 2, 48_000, 0.0, 0.0);
+            // Opposite impulses immediately before and after the 120 ms cut.
+            for (frame, value) in [(5759, 16384i16), (5760, -16384i16)] {
+                let offset = 44 + frame * 4;
+                data[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+            }
+            fs::write(&wav.path, data).unwrap();
+        }
         let fd = || fs::File::open(&wav.path).unwrap().into_raw_fd();
         let engine = PlaybackEngine::new_with_config(false, None, true);
         engine.open_fd(fd(), Some("wav"), 100, 120).unwrap();
@@ -1846,7 +1877,7 @@ mod tests {
         let track = mb.pending_primary.take().unwrap();
         drop(mb);
         let opts = SinkOptions {
-            weak_device: false,
+            weak_device: startup_padding > 0,
             device_id: None,
             use_mock: true,
         };
@@ -1860,6 +1891,17 @@ mod tests {
             &DspConfig::default(),
             0,
         );
+        let render = |sink: &ActiveSink, frames| match sink {
+            ActiveSink::Mock(mock) => mock.render_frames(frames),
+            #[cfg(target_os = "android")]
+            ActiveSink::Native(_) => unreachable!(),
+        };
+        if startup_padding > 0 {
+            assert_eq!(
+                render(&ctx.sink, startup_padding),
+                vec![0.0; startup_padding * 2]
+            );
+        }
         for expected in [960, 1440] {
             let mut frames = 0;
             loop {
@@ -1880,20 +1922,35 @@ mod tests {
         }
         assert!(ctx.decoder_eof);
         assert_eq!(ctx.ring.queued_frames(), 2400);
-        for (frames, count, duration) in [(959, 0, 20), (1, 1, 30), (1440, 1, 30)] {
-            match &ctx.sink {
-                ActiveSink::Mock(mock) => {
-                    mock.render_frames(frames);
+        for (frames, count, duration) in [(480, 0, 20), (479, 0, 20), (1, 1, 30), (1440, 1, 30)] {
+            let samples = render(&ctx.sink, frames);
+            if startup_padding > 0 {
+                let mut expected = vec![0.0; frames * 2];
+                if frames == 1 {
+                    expected[0] = 0.5;
                 }
-                #[cfg(target_os = "android")]
-                ActiveSink::Native(_) => unreachable!(),
+                if frames == 1440 {
+                    expected[0] = -0.5;
+                }
+                assert_eq!(samples, expected);
             }
             ctx.update_telemetry_position();
-            assert_eq!(engine.gapless_transition_count(), count);
+            assert_eq!(
+                engine.gapless_transition_count(),
+                count,
+                "queued frames: {}",
+                ctx.ring.queued_frames()
+            );
+            if frames == 480 {
+                assert_eq!(engine.position_ms(), 10);
+            }
+            if frames == 1 {
+                assert_eq!(engine.position_ms(), 0);
+            }
             assert_eq!(engine.duration_ms(), duration);
         }
         assert_eq!(engine.position_ms(), 30);
-        assert_eq!(engine.underrun_count(), 0);
+        assert_eq!(engine.underrun_count(), u32::from(startup_padding > 0));
         engine.open_fd(fd(), Some("wav"), 200, 250).unwrap();
         assert_eq!(engine.gapless_transition_count(), 0);
     }

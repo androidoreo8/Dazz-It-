@@ -1,5 +1,9 @@
 # Status
 
+## Local after 168 · native gapless clock
+
+A simulated 10 ms startup underrun made the next title arrive 480 frames early at 48 kHz. Native playback now bounds progress by PCM removed from the ring. Adjacent synthetic impulses and transition state passed with the weak-device buffer. All 432 Rust tests passed. Audible Surfans behavior and the separate AutoMix and USB paths remain physically unverified.
+
 ## 2.0.1-nightly.8 · candidate 168 · managed output identity
 
 A simulated connected DAC was named as the active output with no routed port. Android output observations now require a single matching live port. Local and receiver playback refresh managed routes during progress, and both pipeline views distinguish a pending mixer preference from a confirmed route. Rust checks passed (431 tests), plus synthetic AudioProbe and isolated route transition checks. Full Android build, pipeline UI tests and hardware acceptance are pending. Reproduced on 167 and retested on 168 with simulated Android ports. Candidate 167 remains the first verified build of this pair.
