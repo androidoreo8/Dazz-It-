@@ -104,6 +104,7 @@ import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.ui.components.speedDialActions
 import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.allowsPlayback
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSheet
@@ -1030,6 +1031,8 @@ fun LibraryScreen(
                                     youtubeSignedIn = uiState.youtubeMusicPlaylists.isNotEmpty() || uiState.settings.youtubeMusicAutoSyncPlaylists,
                                     spotifyReady = uiState.settings.spotifyUnofficialEnabled,
                                     onPlayTracks = { list, idx -> onPlayTrackList(list, idx, false) },
+                                    canPlayFile = uiState::allowsPlayback,
+                                    onFileUnavailable = { vm.setTransientStatus("This track isn’t available offline.") },
                                     onCreateSmartPlaylist = { name, tracks ->
                                         onCreatePlaylist(name, tracks)
                                     },

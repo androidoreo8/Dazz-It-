@@ -6,6 +6,8 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.AudioCodecBadgeKind
 import app.dazzit.player.ui.components.buildFolderLevel
+import app.dazzit.player.ui.components.playFileAt
+import app.dazzit.player.ui.canPlayOffline
 import app.dazzit.player.ui.components.normalizeCodecDetailSegments
 import app.dazzit.player.ui.components.resolveAudioCodecBadge
 import org.junit.Assert.assertEquals
@@ -31,6 +33,27 @@ class FolderHierarchyAndCodecFormatTest {
         uri = Uri.parse("file:///storage/emulated/0/$path"),
         videoId = videoId,
     )
+
+    @Test
+    fun folderTapKeepsDisplayedTiesAndDoesNotSkipAnUnavailableSelection() {
+        val files = listOf(
+            track("z", "Zulu", "Box/z.flac"),
+            track("b", "alpha", "Box/b.flac"),
+            track("a", "Alpha", "Box/a.flac"),
+            track("jellyfin:test:1", "Beta", "Box/remote.flac"),
+        )
+        val level = buildFolderLevel(files, listOf("Box"))
+        assertEquals(listOf("b", "a", "jellyfin:test:1", "z"), level.files.map { it.id })
+        var blocked = 0
+        val requests = mutableListOf<List<String>>()
+        for (index in listOf(1, 2, 3)) {
+            level.playFileAt(index, LibraryTrack::canPlayOffline, { blocked++ }) { list, start ->
+                requests.add(list.drop(start).filter { it.canPlayOffline() }.map { it.id })
+            }
+        }
+        assertEquals(1, blocked)
+        assertEquals(listOf(listOf("a", "z"), listOf("z")), requests)
+    }
 
     @Test
     fun folderHierarchyDrillsDownThroughImmediateChildrenAndDirectFiles() {

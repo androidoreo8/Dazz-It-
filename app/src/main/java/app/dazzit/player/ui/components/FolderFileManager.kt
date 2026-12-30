@@ -86,6 +86,18 @@ data class FolderLevelView(
     val allTracksUnderCurrent: List<LibraryTrack>,
 )
 
+// A row tap must not silently start the next eligible song when the queue
+// filters unavailable tracks. Play All intentionally uses the recursive list.
+internal fun FolderLevelView.playFileAt(
+    index: Int,
+    canPlay: (LibraryTrack) -> Boolean,
+    unavailable: () -> Unit,
+    play: (List<LibraryTrack>, Int) -> Unit,
+) {
+    val selected = files.getOrNull(index) ?: return
+    if (canPlay(selected)) play(files, index) else unavailable()
+}
+
 /**
  * Extracts clean hierarchical path segments from a track URI so Library → Folders
  * behaves like a nested file manager regardless of SAF tree vs raw file URI format.
@@ -208,6 +220,8 @@ fun FolderFileManagerBrowser(
     youtubeSignedIn: Boolean,
     spotifyReady: Boolean,
     onPlayTracks: (List<LibraryTrack>, Int) -> Unit,
+    canPlayFile: (LibraryTrack) -> Boolean,
+    onFileUnavailable: () -> Unit,
     onCreateSmartPlaylist: (String, List<LibraryTrack>) -> Unit,
     onSyncPlaylistToYoutubeMusic: (String, List<LibraryTrack>) -> Unit,
     onSyncPlaylistToSpotify: (String, List<LibraryTrack>) -> Unit,
@@ -524,7 +538,9 @@ fun FolderFileManagerBrowser(
                         TrackFileRow(
                             track = track,
                             isActive = track.id == activeTrackId,
-                            onClick = { onPlayTracks(levelForPath.files, index) },
+                            onClick = {
+                                levelForPath.playFileAt(index, canPlayFile, onFileUnavailable, onPlayTracks)
+                            },
                         )
                     }
                 }

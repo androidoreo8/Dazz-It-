@@ -1,5 +1,9 @@
 # Status
 
+## Folder selection · local only
+
+A tap on a track unavailable in Local Only leaves playback intact. Play All retains recursive order. Synthetic host cases passed. Android and Robolectric runs remain pending.
+
 ## USB feedback pacing · local only
 
 Rejected malformed and off-rate feedback no longer truncates transfers or counts toward feedback statistics. After one second without a valid report, new packets use nominal pacing until feedback resumes. Host simulations passed. Hardware clock stability and fidelity remain unverified.
