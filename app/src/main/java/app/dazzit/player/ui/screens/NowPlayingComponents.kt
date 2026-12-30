@@ -313,12 +313,13 @@ fun XmbSwipingDock(
     onActivateItem: (Int) -> Unit,
     onMore: () -> Unit,
 ) {
+    val sizing = PlayerDockSizing(LocalPlayerDockScale.current)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f)) {
-            SlidingActions(items, selectedIndex, onIndexChange, onActivateItem)
+            SlidingActions(items, selectedIndex, onIndexChange, onActivateItem, sizing)
         }
         IconButton(onClick = onMore, modifier = Modifier.size(48.dp).testTag("player_dock_more")) {
-            Icon(Icons.Outlined.MoreHoriz, contentDescription = "More actions")
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = "More actions", modifier = Modifier.size(sizing.action))
         }
     }
 }
@@ -329,6 +330,7 @@ private fun SlidingActions(
     selectedIndex: Int,
     onIndexChange: (Int) -> Unit,
     onActivateItem: (Int) -> Unit,
+    sizing: PlayerDockSizing,
 ) {
     if (items.isEmpty()) return
     val clampedSelected = selectedIndex.coerceIn(0, items.lastIndex)
@@ -373,9 +375,10 @@ private fun SlidingActions(
             .clipToBounds()
             .pointerInput(items.size) {
                 val velocityTracker = VelocityTracker()
-                val slotPx = (size.width / 5f).coerceAtLeast(1f)
+                var slotPx = 1f
                 detectHorizontalDragGestures(
                     onDragStart = {
+                        slotPx = dockStepPx(size.width, this@pointerInput.density)
                         isDragging = true
                         settlingTarget = null
                         velocityTracker.resetTracking()
@@ -449,7 +452,7 @@ private fun SlidingActions(
             },
         contentAlignment = Alignment.CenterStart,
     ) {
-        val slotWidth = maxWidth / 5f
+        val slotWidth = dockSlotWidth(maxWidth)
         val slotWidthPx = with(density) { slotWidth.toPx() }
         val centerOffsetPx = with(density) { ((maxWidth - slotWidth) * 0.5f).toPx() }
         val currentIdx = animIndex.value
@@ -468,17 +471,17 @@ private fun SlidingActions(
                         .width(slotWidth)
                         .fillMaxHeight()
                         .minimumInteractiveComponentSize()
-                        .graphicsLayer {
-                            scaleX = itemScale
-                            scaleY = itemScale
-                            alpha = itemAlpha
-                        }
                         .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             latestEmitPlayerSfx(PlayerUiSfx.UI_TICK)
                             latestOnActivateItem(idx)
                         }
-                        .padding(vertical = 6.dp)
+                        .graphicsLayer {
+                            scaleX = itemScale
+                            scaleY = itemScale
+                            alpha = itemAlpha
+                        }
+                        .padding(vertical = sizing.inset)
                         .testTag("xmb_dock_${item.id}"),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
@@ -487,7 +490,7 @@ private fun SlidingActions(
                         imageVector = item.icon,
                         contentDescription = item.label,
                         tint = if (isFocused) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(sizing.swipe),
                     )
                     Text(
                         text = item.label,

@@ -29,6 +29,7 @@ internal fun ProvidePlayerSurroundings(
             settings.lyricLanguage,
         ),
         LocalTranslationOnTop provides (settings.translateLyrics && settings.translationOnTop),
+        app.dazzit.player.ui.screens.LocalPlayerDockScale provides settings.playerDockButtonScale,
         LocalAudioTools provides vm,
         LocalVideoLight provides remember { VideoLight() },
         LocalInterfaceSound provides remember(vm) { vm::playInterfaceSound },

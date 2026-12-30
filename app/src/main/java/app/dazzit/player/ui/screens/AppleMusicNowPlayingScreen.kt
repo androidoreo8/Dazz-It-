@@ -769,6 +769,7 @@ fun AppleMusicNowPlayingScreen(
                         )
                     }
                 }
+                val dockIcon = Modifier.size(PlayerDockSizing(LocalPlayerDockScale.current).action)
                 val openOutput = LocalPlayerExtraActions.current.onOpenOutputHub
                 Row(
                     // On a narrow player the minimize button sits in the corner of this row.
@@ -786,16 +787,16 @@ fun AppleMusicNowPlayingScreen(
                             .onGloballyPositioned { lyricsButtonBounds = it.boundsInRoot() }
                             .testTag("apple_music_lyrics_btn"),
                     ) {
-                        Icon(Icons.Outlined.Lyrics, "Open Lyrics", tint = Color.White.copy(alpha = 0.72f))
+                        Icon(Icons.Outlined.Lyrics, "Open Lyrics", modifier = dockIcon, tint = Color.White.copy(alpha = 0.72f))
                     }
                     IconButton(onClick = openOutput, modifier = Modifier.size(48.dp).testTag("dazzle_output_btn")) {
-                        Icon(Icons.Outlined.SpeakerGroup, "Sound output", tint = Color.White.copy(alpha = 0.72f))
+                        Icon(Icons.Outlined.SpeakerGroup, "Sound output", modifier = dockIcon, tint = Color.White.copy(alpha = 0.72f))
                     }
                     IconButton(
                         onClick = { if (hasInlineQueueCallbacks) showQueueSheet = true else onOpenQueue() },
                         modifier = Modifier.size(48.dp).testTag("apple_music_queue_btn"),
                     ) {
-                        Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Open Queue", tint = Color.White.copy(alpha = 0.72f))
+                        Icon(Icons.AutoMirrored.Outlined.QueueMusic, "Open Queue", modifier = dockIcon, tint = Color.White.copy(alpha = 0.72f))
                     }
                 }
             }

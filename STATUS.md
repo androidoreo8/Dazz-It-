@@ -1,5 +1,9 @@
 # Status
 
+## Bottom Button Size · local checkpoint
+
+UI Studio’s saved scale now sizes swipe dock icons, More and Dazzle bottom actions in the app and its lockscreen. Touch slots remain at least 44 dp and drag math follows the current width. Existing layout, icon selection and storage keys preserved. Two host sizing tests and 428 Rust tests passed. Physical rendering pending.
+
 ## App lockscreen parity · local only, based on b22cfc3
 
 The app lockscreen now uses the player performance switch, shell and window refresh preference from the main player. Deck dispatch, navigation guards, Android keyguard and media notifications are unchanged. Bottom Button Size is persisted but unused by both player hosts. Host checks passed (428 Rust, three isolated Kotlin tests including 384 × 476 dp usable space, activity wiring and syntax). Full Android build and physical lock/unlock rendering pending.
