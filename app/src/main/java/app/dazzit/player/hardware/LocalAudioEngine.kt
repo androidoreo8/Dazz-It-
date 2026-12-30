@@ -131,12 +131,14 @@ class LocalAudioEngine(
     internal val nativeRouteId: Int?
         get() = activeRequest.get()?.nativeRoute?.let { it() ?: 0 }
     // A paused native stream can die without an Android removal callback.
-    internal val canResumePlayback: Boolean
-        get() {
-            val request = activeRequest.get() ?: return false
-            val native = request.nativeRoute
-            return !request.stopRequested.get() && (native == null || native() != null)
-        }
+    internal fun tryResume(trackId: String): Boolean {
+        val request = activeRequest.get() ?: return false
+        if (!canResumeRequest(trackId, request.activeTrackId, request.stopRequested.get(), request.nativeRoute)) return false
+        // A native facts call may overlap teardown.
+        if (activeRequest.get() !== request || request.stopRequested.get()) return false
+        resume()
+        return true
+    }
     internal val directDsdDeviceId: Int?
         get() = activeRequest.get()?.dsdDeviceId
     internal val mainRoutes: MainRouteHistory?
@@ -408,7 +410,7 @@ class LocalAudioEngine(
         val seekRequestMs = AtomicReference<Long?>(null)
         val pcmReader = PcmFloatReader()
         val mixRates = MixRateMemo()
-        var activeTrackId = trackId
+        @Volatile var activeTrackId = trackId
         fun fail(message: String, decoder: Boolean) = onError(PlaybackFailure(activeTrackId, message, decoder))
     }
 

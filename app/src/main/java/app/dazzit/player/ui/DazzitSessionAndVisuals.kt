@@ -120,11 +120,9 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
         return
     }
 
-    if (track.uri != null && state.playbackState is PlaybackState.Paused && !track.isReferenceTone && !localEngine.canResumePlayback) {
-        restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
-    }
-    if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone && restoredCheckpointPendingStartMs == null) {
-        localEngine.resume()
+    if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone &&
+        restoredCheckpointPendingStartMs == null && localEngine.tryResume(track.id)
+    ) {
         val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
         corePlayer.updatePlaybackState(resumedState)
         _uiState.update {
@@ -136,6 +134,9 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
         discordClient.onPlaybackChanged(track, playing = true, posMs = state.positionMs, durMs = state.durationMs)
         syncMediaSession(force = true)
     } else {
+        if (state.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
+            restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: state.positionMs
+        }
         selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
     }
 }

@@ -1236,12 +1236,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
         // A song restored at startup is only shown, not loaded. Resuming an empty engine plays nothing.
-        if (track.uri != null && !localEngine.canResumePlayback && !track.isReferenceTone) {
-            restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: st.positionMs
-        }
-        val notLoadedYet = restoredCheckpointPendingStartMs != null && !track.isReferenceTone
-        if (!notLoadedYet && (track.uri != null || st.playbackState is PlaybackState.Paused)) {
-            localEngine.resume()
+        if ((track.uri != null || st.playbackState is PlaybackState.Paused) && !track.isReferenceTone &&
+            restoredCheckpointPendingStartMs == null && localEngine.tryResume(track.id)
+        ) {
             val playingState = PlaybackState.Playing(st.positionMs, st.durationMs)
             corePlayer.updatePlaybackState(playingState)
             _uiState.update {
@@ -1254,6 +1251,9 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             discordClient.onPlaybackChanged(track, playing = true, posMs = st.positionMs, durMs = st.durationMs)
             syncMediaSession(force = true)
         } else {
+            if (st.playbackState is PlaybackState.Paused && !track.isReferenceTone) {
+                restoredCheckpointPendingStartMs = restoredCheckpointPendingStartMs ?: st.positionMs
+            }
             selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = true)
         }
     }

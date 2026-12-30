@@ -1,5 +1,9 @@
 # Status
 
+## Surfans local review from fe88d2d
+
+- Both resume paths now require a matching live request before publishing resumed playback. Isolated pre/post guards reproduced false Playing on an empty URI-less resume. Two policy checks passed. No connected ADB device, so the reported first-play stall remains unconfirmed.
+
 ## Local lyrics review from build 159
 
 - Phase 1 keeps Spotlight text stable and anchors Kinetic Poster to measured phrase bounds. Existing preference IDs remain valid. Offline checks passed, including 413 Rust tests and three Kotlin fixture checks with isolated Compose compilation. Android rendering pending.
