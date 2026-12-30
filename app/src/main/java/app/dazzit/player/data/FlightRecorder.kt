@@ -17,6 +17,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
     private var serial = 0L
     private var start = 0L
     private var lastStamp = 0L
+    private var lastFrameDuration = 0L
     private var hits = 0L
     private var misses = 0L
     private val active = MutableStateFlow(false)
@@ -56,6 +57,10 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
     ) {
         if (!active.value) return
         val delta = if (lastStamp > 0 && dropped == 0) stamp - lastStamp else 0
+        // A long gap can be idle, but a measured frame spanning the entire
+        // interval is evidence of work. Never infer work from fallback ticks.
+        val covered = !fallback && delta > 0 && lastFrameDuration >= delta
+        lastFrameDuration = if (fallback) 0L else total
         lastStamp = stamp
         if (fallback && delta <= 0 || !fallback && total <= 0) return
         val s = append(if (fallback) Kind.VSYNC else Kind.FRAME, if (fallback) delta else total)
@@ -64,7 +69,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
             hz in 1f..1000f -> (1e9 / hz + 0.5).toLong()
             else -> 0
         }
-        s.interval = if (delta in 1..250_000_000L) delta else 0
+        s.interval = if (covered || delta in 1..250_000_000L) delta else 0
         s.layout = layout
         s.draw = draw
         s.sync = sync
@@ -124,7 +129,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         val fps = if (intervals.isEmpty()) "unknown" else
             kotlin.math.round(1e9 * intervals.size / intervals.sumOf { it.interval }).toInt().toString()
         return buildString {
-            appendLine("Estimated active FPS $fps (gaps over 250 ms and dropped reports excluded)")
+            appendLine("Estimated active FPS $fps (unexplained gaps over 250 ms and dropped reports excluded)")
             if (callbacks.isNotEmpty()) appendLine("Callback Hz ${(1e9 * callbacks.size / callbacks.sumOf { it.interval }).toInt()}")
             appendLine("FrameMetrics FPS estimate only. VSYNC fallback measures callbacks, not rendered FPS.")
             appendLine("Measured frame us p50 ${percentile(50)} p95 ${percentile(95)} p99 ${percentile(99)}")

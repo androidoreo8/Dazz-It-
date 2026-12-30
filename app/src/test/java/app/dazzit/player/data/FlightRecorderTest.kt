@@ -35,6 +35,25 @@ class FlightRecorderTest {
         rows.forEachIndexed { i, line -> check(line.startsWith("#${3745+i} +${3745+i}ms OP")) }
     }
 
+    @Test fun measuredStallCountsButIdleAndMissingReportsDoNot() {
+        fun estimate(previousCost: Long, dropped: Int = 0, detached: Boolean = false): String {
+            val r = FlightRecorder()
+            r.enable(true)
+            fun frame(at: Long, cost: Long, lost: Int = 0) =
+                r.frame(at, cost, 60f, -1, -1, -1, -1, lost)
+            frame(1_000_000_000, 5_000_000)
+            frame(1_016_666_667, previousCost)
+            if (detached) r.breakCadence()
+            frame(1_516_666_667, 5_000_000, dropped)
+            return r.report().lineSequence().first()
+        }
+        val stalled = estimate(500_000_000)
+        check("FPS 4 " in stalled) { stalled }
+        check("FPS 60 " in estimate(5_000_000))
+        check("FPS 60 " in estimate(500_000_000, dropped = 1))
+        check("FPS 60 " in estimate(500_000_000, detached = true))
+    }
+
     @Test fun refreshFrameCostAndFallback() {
         val r = FlightRecorder()
         r.enable(true)

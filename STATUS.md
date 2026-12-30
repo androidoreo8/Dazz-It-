@@ -1,5 +1,9 @@
 # Status
 
+## Local after 169 · measured frame stalls
+
+A synthetic 500 ms frame was excluded as idle, leaving a misleading 60 FPS estimate. Counting intervals fully covered by measured frame time gives 4 FPS in that trace. Four recorder tests, two Settings title tests and 433 Rust tests passed. Device timing remains unverified.
+
 ## 2.0.1-nightly.9 · candidate 169 · Settings title
 
 The fixed title follows the selected category once its large heading leaves the viewport. Short layouts have no large heading and use scroll position. Search results keep Settings. Both directions passed isolated position tests for all seven categories. Device layout and accessibility checks pending.
