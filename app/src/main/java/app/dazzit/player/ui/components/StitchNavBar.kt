@@ -251,7 +251,8 @@ fun StitchPrimaryNavBar(
             val leftCollapsedWidth = adaptive.navBarMinHeight.coerceAtLeast(48.dp)
             val leftAnchorTabWidth = lerp(tabFullWidth, leftCollapsedWidth, effectiveCollapse)
             val collapsingOtherTabWidth = lerp(tabFullWidth, 0.dp, effectiveCollapse)
-            val inlineMiniWidth = (totalWidth - leftAnchorTabWidth - (collapsingOtherTabWidth * (tabCount - 1))).coerceAtLeast(0.dp)
+            val inlineMiniWidth = (totalWidth - leftCollapsedWidth).coerceAtLeast(0.dp)
+            val handoff = app.dazzit.player.ui.dockHandoff(effectiveCollapse)
 
             val indicatorAlpha = (1f - effectiveCollapse * 2.5f).coerceIn(0f, 1f)
             Row(
@@ -355,16 +356,23 @@ fun StitchPrimaryNavBar(
                     }
                 }
 
-                if (collapsedMiniplayerVisible && inlineMiniWidth > 8.dp) {
+            }
+            // Measure at the final width throughout. Squeezing the player through
+            // a growing sliver made its artwork and text jump between layouts.
+            Box(Modifier.align(Alignment.CenterEnd)) {
+                if (handoff > 0f && inlineMiniWidth > 8.dp) {
                     val canShareCollapsed = effectiveCollapse >= 0.5f &&
                         sharedCtx != null &&
                         sharedCtx.activeSourceTab == activeTab
                     val inlineMod = Modifier
                         .width(inlineMiniWidth)
-                        .fillMaxHeight()
+                        .height(adaptive.navBarMinHeight)
                         .padding(start = 4.dp)
                         .graphicsLayer {
-                            alpha = ((effectiveCollapse - 0.10f) / 0.90f).coerceIn(0f, 1f)
+                            alpha = handoff
+                            translationY = -size.height * 0.46f * (1f - handoff)
+                            scaleX = 0.94f + 0.06f * handoff
+                            scaleY = scaleX
                         }
                     if (canShareCollapsed) {
                         AnimatedVisibility(

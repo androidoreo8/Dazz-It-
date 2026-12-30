@@ -1,16 +1,32 @@
 package app.dazzit.player
 
+import android.net.Uri
+import app.dazzit.player.core.AudioFormat
+import app.dazzit.player.core.EasyEqCompressorMode
 import app.dazzit.player.core.FilterKind
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqBand
 import app.dazzit.player.core.PeqPreset
+import app.dazzit.player.core.dsp.ImpulseResponse
+import app.dazzit.player.core.dsp.ImpulseWave
+import app.dazzit.player.core.dsp.R2rTopology
+import app.dazzit.player.core.dsp.TubeTopology
+import app.dazzit.player.hardware.GaplessTrackCandidate
 import app.dazzit.player.hardware.RustAudioEngineBridge
+import app.dazzit.player.hardware.RustDspSnapshot
+import app.dazzit.player.hardware.RustDspStage
+import app.dazzit.player.hardware.RustGaplessQueue
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import uniffi.dazzit_core.FilterKind as RustFilterKind
 
 class RustAudioEngineBridgeTest {
@@ -106,8 +122,7 @@ class RustAudioEngineBridgeTest {
     }
 
     @Test
-    fun syncRustDsp_survivesLinkageErrorOnUnimplementedNativeStub() {
-        // Verify pure Kotlin guard logic doesn't crash when native binding is missing/unavailable.
+    fun peqConversion_doesNotRequireNativeLibrary() {
         val preset = PeqPreset(
             name = "Test",
             preampDb = -1f,
@@ -116,5 +131,158 @@ class RustAudioEngineBridgeTest {
         val converted = RustAudioEngineBridge.toRustPeqPreset(preset)
         assertNotNull(converted)
         assertEquals("Test", converted!!.name)
+    }
+
+    @Test
+    fun impulsePcm_isLittleEndianPlanarAndCached() {
+        for (count in listOf(1, 2, 4)) {
+            var reads = 0
+            val channels = List(count) { floatArrayOf(it + 1f, -0.5f - it) }
+            val response = ImpulseResponse("IR") {
+                reads++
+                ImpulseWave(48_000, channels)
+            }
+            assertEquals(0, reads)
+            val bytes = response.toPlanarPcmLeBytes()
+            assertEquals(48_000, response.sampleRateHz)
+            assertEquals(count, response.channelCount)
+            assertSame(bytes, response.toPlanarPcmLeBytes())
+            assertEquals(1, reads)
+            val expected = channels.flatMap { channel ->
+                channel.flatMap { sample -> List(4) { (sample.toRawBits() ushr (8 * it)).toByte() } }
+            }
+            assertArrayEquals(expected.toByteArray(), bytes)
+        }
+    }
+
+    @Test
+    fun dspOrdinals_matchRust() {
+        assertEquals(listOf("TRIODE_300B", "PENTODE_EL34", "PUSH_PULL_KT88", "PREAMP_12AX7"),
+            TubeTopology.entries.map { it.name })
+        assertEquals(listOf("NOS_CLASSIC", "NOS_DISCRETE", "OS_PRECISION"), R2rTopology.entries.map { it.name })
+        assertEquals(listOf("OFF", "LIGHT", "NIGHT"), EasyEqCompressorMode.entries.map { it.name })
+    }
+
+    @Test
+    fun syncRustDspDiff_pushesOnlyChangedStagesIncludingImpulseReplacementAndClear() {
+        fun changes(next: RustDspSnapshot, previous: RustDspSnapshot?) = buildList {
+            RustAudioEngineBridge.syncRustDspDiff(next, previous) { add(it) }
+        }
+        fun impulse() = ImpulseResponse("IR") { error("Comparing snapshots must not load PCM") }
+        val initial = RustDspSnapshot(impulse = impulse())
+        assertEquals(RustDspStage.entries, changes(initial, null))
+        assertEquals(emptyList<RustDspStage>(), changes(initial.copy(), initial))
+        val adjusted = initial.copy(
+            tubeAmp = initial.tubeAmp.copy(drive = 0.6f),
+            r2rDac = initial.r2rDac.copy(enabled = true),
+            softLimiter = true,
+        )
+        assertEquals(listOf(RustDspStage.TUBE, RustDspStage.R2R, RustDspStage.DYNAMICS), changes(adjusted, initial))
+        assertEquals(listOf(RustDspStage.DYNAMICS), changes(initial.copy(channelBalance = -0.1f), initial))
+        assertEquals(listOf(RustDspStage.DYNAMICS), changes(initial.copy(compressorMode = EasyEqCompressorMode.LIGHT), initial))
+        assertEquals(listOf(RustDspStage.REPLAY_GAIN), changes(initial.copy(replayGainDb = -3f), initial))
+        assertEquals(listOf(RustDspStage.IMPULSE), changes(initial.copy(impulse = impulse()), initial))
+        assertEquals(listOf(RustDspStage.IMPULSE), changes(initial.copy(impulse = null), initial))
+        assertEquals(listOf(RustDspStage.IMPULSE), changes(initial, initial.copy(impulse = null)))
+        val filters = initial.copy(
+            peqPreset = PeqPreset("Test", -1f, emptyList()),
+            crossfeedLevel = 1, loudnessStrength = 0.7f, limiterCeilingDb = -2f,
+        )
+        assertEquals(
+            listOf(RustDspStage.PEQ, RustDspStage.CROSSFEED, RustDspStage.LOUDNESS, RustDspStage.LIMITER),
+            changes(filters, initial),
+        )
+    }
+
+    @Test
+    fun cueRange_acceptsBoundedAndOpenEndedTracksButRejectsEmptyOrReversedRanges() {
+        assertTrue(RustAudioEngineBridge.validRange(0L, 1_500L))
+        assertTrue(RustAudioEngineBridge.validRange(1_500L, 3_000L))
+        assertTrue(RustAudioEngineBridge.validRange(1_500L, 0L))
+        assertTrue(RustAudioEngineBridge.validRange(-1L, -1L))
+        assertFalse(RustAudioEngineBridge.validRange(1_500L, 1_500L))
+        assertFalse(RustAudioEngineBridge.validRange(1_500L, 1_000L))
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class RustGaplessQueueTest {
+    private val format = AudioFormat(44_100, 16, 2)
+    private fun track(id: String) = GaplessTrackCandidate(id, Uri.parse("content://music/$id"), format)
+
+    @Test
+    fun rollover_commitsOncePerAudibleBoundaryAndPeeksFromNewTrack() {
+        val second = track("b").copy(replayGainDb = -2f)
+        val third = track("c").copy(cueStartMs = 1_000L, cueEndMs = 4_000L)
+        val attempts = mutableListOf<String>()
+        val queue = RustGaplessQueue("a", format, { id, activeFormat ->
+            assertEquals(format, activeFormat)
+            when (id) {
+                "a" -> second
+                "b" -> third
+                "c" -> track("d").copy(cueStartMs = 4_000L, cueEndMs = 6_000L)
+                else -> null
+            }
+        }) { attempts.add(it.trackId) }
+        queue.preload(0L, 60_000L)
+        assertTrue(attempts.isEmpty())
+        repeat(3) { queue.preload(59_000L, 60_000L) }
+        assertEquals(listOf("b"), attempts)
+        assertNull(queue.transition(0uL))
+        assertSame(second, queue.transition(1uL))
+        queue.preload(0L, 1_000L)
+        assertEquals(listOf("b", "c"), attempts)
+        assertNull(queue.transition(1uL))
+        assertSame(third, queue.transition(2uL))
+        queue.preload(2_500L, 3_000L)
+        assertNull(queue.transition(2uL))
+        assertEquals("d", queue.transition(3uL)?.trackId)
+    }
+
+    @Test
+    fun seekingDropsStalePreloadAndAllowsReplacement() {
+        var next = track("b")
+        val queue = RustGaplessQueue("a", format, { _, _ -> next }) { true }
+        queue.preload(9_000L, 10_000L)
+        assertFalse(queue.isStale())
+        next = track("c")
+        assertTrue(queue.isStale())
+        queue.onSeek()
+        assertFalse(queue.hasQueuedTrack)
+        queue.preload(9_000L, 10_000L)
+        assertSame(next, queue.transition(1uL))
+    }
+
+    @Test
+    fun preload_rejectsRemoteMismatchedAndInvalidCandidatesAndDoesNotRetryFailedOpens() {
+        var next = track("b")
+        val attempts = mutableListOf<String>()
+        val queue = RustGaplessQueue("a", format, { _, _ -> next }) {
+            attempts.add(it.trackId)
+            when (it.trackId) {
+                "b" -> false
+                "c" -> throw java.io.IOException("Permission revoked")
+                else -> true
+            }
+        }
+        for (candidate in listOf(
+            next.copy(streamed = true), next.copy(progressive = true),
+            next.copy(uri = Uri.parse("https://example.com/song")),
+            next.copy(format = format.copy(bitDepth = 24)),
+            next.copy(format = format.copy(sampleRate = 48_000)),
+            next.copy(format = format.copy(channels = 1)),
+            next.copy(cueStartMs = 2_000L, cueEndMs = 1_000L),
+        )) {
+            next = candidate
+            queue.preload(0L, 1_000L)
+        }
+        assertTrue(attempts.isEmpty())
+        for (id in listOf("b", "c", "d")) {
+            next = track(id)
+            repeat(4) { queue.preload(0L, 1_000L) }
+        }
+        assertEquals(listOf("b", "c", "d"), attempts)
+        assertSame(next, queue.transition(1uL))
     }
 }

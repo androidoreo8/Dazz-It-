@@ -383,7 +383,7 @@ fun SettingsScreen(
         appUiShell.supportsCollapsedNavMiniplayer
     val collapseFraction = animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
-        animationSpec = motion.smoothSpringSpec(),
+        animationSpec = app.dazzit.player.ui.hig.higSmoothSpring(),
         label = "settingsCollapseFraction",
     )
     val shareMiniplayer by remember(collapseFraction) {
@@ -1564,8 +1564,8 @@ fun SettingsScreen(
                             .padding(horizontal = adaptive.horizontalPadding),
                         contentAlignment = Alignment.BottomStart,
                     ) {
-                        actionDock(
-                            Modifier.offset {
+                        if (lowerChromeHeightPx > 0) {
+                            val anchor = with(density) {
                                 stitchActionPillOffset(
                                     lowerHeight = lowerChromeHeightPx,
                                     slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
@@ -1576,11 +1576,19 @@ fun SettingsScreen(
                                     fraction = collapseFraction.value,
                                 )
                             }
+                            val placement = androidx.compose.animation.core.animateIntOffsetAsState(
+                                targetValue = anchor,
+                                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+                                label = "searchDockAnchor",
+                            )
+                            actionDock(
+                                Modifier.offset { placement.value }
                                 .onSizeChanged {
                                     pillWidthPx = it.width
                                     pillHeightPx = it.height
                                 },
-                        )
+                            )
+                        }
                     }
                 }
             }

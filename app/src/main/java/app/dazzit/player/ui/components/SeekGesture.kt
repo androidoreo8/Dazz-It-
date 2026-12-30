@@ -65,7 +65,7 @@ internal fun rememberSeekScrub(progress: Float, durationMs: Long): SeekScrub {
 
 internal enum class SeekAxis { UNDECIDED, SEEK, VOLUME }
 
-/** A seek bar is for seeking. Only a long, clearly vertical move counts as volume. */
+/** A seek bar is for seeking. Only a clearly vertical move counts as volume. */
 internal fun seekAxis(dx: Float, dy: Float, slop: Float, volumeSlop: Float, volumeAllowed: Boolean): SeekAxis {
     val x = abs(dx)
     val y = abs(dy)
@@ -174,7 +174,7 @@ internal fun Modifier.seekGesture(
                 val thumb = insetPx + start * (width - 2f * insetPx)
                 val gripped = !centered && abs(down.position.x - thumb) <= 28.dp.toPx()
                 val slop = 3.dp.toPx()
-                val volumeSlop = 16.dp.toPx()
+                val volumeSlop = 10.dp.toPx()
                 var axis = SeekAxis.UNDECIDED
                 var last = down.position
                 var heardVolume = level

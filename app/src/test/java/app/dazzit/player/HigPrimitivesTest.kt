@@ -105,6 +105,22 @@ class HigPrimitivesTest {
     }
 
     @Test
+    fun accountPopoverKeepsItsTrailingEdgeFixedDuringScale() {
+        var pivot = -1f
+        val menu = HigMenuPositionProvider(8, 6, onPivot = { pivot = it }, alignEnd = true)
+        val window = IntSize(800, 400)
+        val popup = IntSize(256, 240)
+        for (width in listOf(42, 142)) {
+            val right = IntRect(760 - width, 20, 760, 62)
+            assertEquals(IntOffset(504, 68), menu.calculatePosition(right, window, LayoutDirection.Ltr, popup))
+            assertEquals(1f, pivot, 0f)
+            val left = IntRect(40, 20, 40 + width, 62)
+            assertEquals(IntOffset(40, 68), menu.calculatePosition(left, window, LayoutDirection.Rtl, popup))
+            assertEquals(0f, pivot, 0f)
+        }
+    }
+
+    @Test
     fun titleAlphasCrossfadeProperly() {
         assertEquals(1f to 0f, higTitleAlphas(0f))
         assertEquals(0f to 1f, higTitleAlphas(1f))

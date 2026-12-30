@@ -1170,9 +1170,10 @@ internal fun StitchCollapsibleMiniplayerSlot(
                     if (collapsedH > 0) {
                         placeable.placeRelativeWithLayer(
                             x = 0,
-                            y = (placeable.height * 0.42f * clamped).roundToInt(),
+                            y = (placeable.height * 0.28f * clamped).roundToInt(),
                         ) {
-                            alpha = (1f - clamped * 1.45f).coerceIn(0f, 1f)
+                            alpha = 1f - app.dazzit.player.ui.dockHandoff(clamped)
+                            scaleX = 1f - 0.10f * clamped
                             scaleY = (1f - 0.14f * clamped).coerceIn(0.8f, 1f)
                         }
                     }

@@ -1,5 +1,10 @@
 package app.dazzit.player
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import app.dazzit.player.core.VolumeHudPlacement
+import app.dazzit.player.ui.components.volumeAlignment
 import app.dazzit.player.core.AudioUiEnhancementSettings
 import app.dazzit.player.core.GLASS_VOLUME_HUD_FINISHES
 import app.dazzit.player.core.parseVolumeHudFinish
@@ -7,12 +12,59 @@ import app.dazzit.player.core.resolveVolumeHudFinish
 import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.ui.components.CustomVolumeHudBus
 import app.dazzit.player.ui.components.volumeHudRubberBand
+import app.dazzit.player.ui.components.volumeHudTouchFraction
+import app.dazzit.player.ui.components.volumeHudWidthPx
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeHudFinishTest {
+
+    @Test
+    fun volumePositionsStayOnTheChosenSideAndInsideTheScreen() {
+        val placement = VolumeHudPlacement(barLeft = true, barPosition = 0.25f, upPosition = 0f, downPosition = 1f)
+        for (direction in LayoutDirection.entries) {
+            for (screen in listOf(IntSize(360, 800), IntSize(800, 360))) {
+                val bar = volumeAlignment(placement.barLeft, placement.barPosition)
+                val up = volumeAlignment(placement.keysLeft, placement.upPosition)
+                val down = volumeAlignment(placement.keysLeft, placement.downPosition)
+                assertEquals(IntOffset(0, (screen.height - 176) / 4), bar.align(IntSize(56, 176), screen, direction))
+                assertEquals(IntOffset(screen.width - 6, 0), up.align(IntSize(6, 88), screen, direction))
+                assertEquals(IntOffset(screen.width - 6, screen.height - 88), down.align(IntSize(6, 88), screen, direction))
+            }
+        }
+    }
+
+    @Test
+    fun volumePlacementRecoversFromInvalidPreferences() {
+        val fixed = VolumeHudPlacement(barPosition = Float.NaN, upPosition = -1f, downPosition = 2f).sanitized()
+        assertEquals(0.5f, fixed.barPosition, 0f)
+        assertEquals(0f, fixed.upPosition, 0f)
+        assertEquals(1f, fixed.downPosition, 0f)
+    }
+
+    @Test
+    fun volumeCapsuleStartsThinAndExpandsWithinItsTouchArea() {
+        assertEquals(8, volumeHudWidthPx(56, 8, 0f))
+        assertEquals(25, volumeHudWidthPx(56, 8, 0.35f))
+        assertEquals(32, volumeHudWidthPx(56, 8, 0.5f))
+        assertEquals(42, volumeHudWidthPx(56, 8, 0.7f))
+        assertEquals(56, volumeHudWidthPx(56, 8, 1f))
+        assertEquals(56, volumeHudWidthPx(56, 8, 1.05f))
+        assertEquals(6, volumeHudWidthPx(6, 8, 0f))
+    }
+
+    @Test
+    fun touchPositionSetsVolumeDirectlyAcrossTheWholeCapsule() {
+        for (height in listOf(64f, 240f, 768f)) {
+            for (level in listOf(0.25f, 1f, 0.5f, 0f, 0.75f)) {
+                assertEquals(level, volumeHudTouchFraction((1f - level) * height, height), 0.0001f)
+            }
+            assertEquals(1f, volumeHudTouchFraction(-10f, height).coerceIn(0f, 1f), 0f)
+            assertEquals(0f, volumeHudTouchFraction(height + 10f, height).coerceIn(0f, 1f), 0f)
+        }
+    }
 
     @Test
     fun customVolumeHudDefaultsOnWithMatchAppFinish() {
@@ -126,6 +178,35 @@ class VolumeHudFinishTest {
         assertTrue(large > small && large < dim)
         assertEquals(-small, volumeHudRubberBand(-40f, dim), 1e-4f)
         assertEquals(-large, volumeHudRubberBand(-400f, dim), 1e-4f)
+    }
+
+    @Test
+    fun onlyHardwareKeysIndentTheEdgeAndReleaseIsDirectional() {
+        with(CustomVolumeHudBus) {
+            suppressedBySeekbar = false
+            releaseKey()
+            try {
+                show(0.25f)
+                assertEquals(0, pressedKey.value)
+                pressKey(1)
+                pressKey(1)
+                assertEquals(1, pressedKey.value)
+                pressKey(-1)
+                releaseKey(1)
+                assertEquals(-1, pressedKey.value)
+                releaseKey(-1)
+                assertEquals(0, pressedKey.value)
+                pressKey(1)
+                releaseKey()
+                assertEquals(0, pressedKey.value)
+                suppressedBySeekbar = true
+                pressKey(-1)
+                assertEquals(0, pressedKey.value)
+            } finally {
+                suppressedBySeekbar = false
+                releaseKey()
+            }
+        }
     }
 
     @Test

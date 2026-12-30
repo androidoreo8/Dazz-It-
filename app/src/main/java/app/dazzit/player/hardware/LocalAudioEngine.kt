@@ -549,40 +549,9 @@ class LocalAudioEngine(
         try {
             usbRoute.start(sourceFormat)
             val effFadeInMs = if (usbRoute.active) 0L else fadeInMs
-            // P1b Tier C unified Rust Symphonia decoding path for local lossless FLAC/WAV/ALAC.
-            // Tier B direct USB, streams, remote PCM, and CUE sub-ranges stay on their specialized paths.
-            val tierABitPerfectConfigured = tierABitPerfectEncoding != null
-            val gaplessPreloadActive = gaplessEnabledRef.get() &&
-                gaplessBridge?.peekNextCandidate(trackId)?.let {
-                    GaplessPolicy.canStreamGaplessly(sourceFormat, it.format)
-                } == true
-            val singleDeckEligible = usbRoute.sink == null &&
-                streamSource == null &&
-                remotePcm == null &&
-                endPositionMs <= 0L &&
-                !tierABitPerfectConfigured &&
-                !gaplessPreloadActive &&
-                RustAudioEngineBridge.isRustDecoderCodec(sourceCodec)
-            // Single-track playback returns before the transition loop. Prefer the existing
-            // two-deck path for Mixxit, retaining Rust playback if the platform lacks a codec.
-            val mixSource = if (singleDeckEligible && automixBridge?.isEnabled() == true) {
-                openDecoderForUri(uri)
-            } else null
-            if (singleDeckEligible && mixSource == null) {
-                if (tryPlayViaRustDecoder(
-                        uri = uri,
-                        sourceCodec = sourceCodec,
-                        startPositionMs = startPositionMs,
-                        fadeInMs = effFadeInMs,
-                        onTierChanged = onTierChanged,
-                        onPosition = onPosition,
-                        onCompleted = onCompleted,
-                    )
-                ) {
-                    return
-                }
-            }
-            val opened = mixSource ?: openDecoderForUri(uri, streamSource)
+            // Keep native playback setup outside this register-sensitive loop.
+            if (usbRoute.sink == null && tryPlayViaRustDecoder()) return
+            val opened = openDecoderForUri(uri, streamSource)
             if (opened == null) {
                 fail("No audio stream found in selected file.", decoder = true)
                 return
@@ -1796,37 +1765,35 @@ class LocalAudioEngine(
         }
     }
 
-    private fun PlayRequest.tryPlayViaRustDecoder(
-        uri: Uri,
-        sourceCodec: LocalCodec,
-        startPositionMs: Long,
-        fadeInMs: Long,
-        onTierChanged: (isBitPerfect: Boolean, androidEncoding: Int, sampleRate: Int, channels: Int) -> Unit,
-        onPosition: (positionMs: Long, durationMs: Long) -> Unit,
-        onCompleted: () -> Unit,
-    ): Boolean {
-        val iso = PcmEffects.globalIso226Loudness
-        val lim = PcmEffects.globalLookaheadLimiter
-        val kotlinOnlyDsp = tubeAmpRef.get().isAudiblyChanging() ||
-            r2rDacRef.get().isAudiblyChanging() ||
-            tuning432Ref.get().enabled ||
-            PcmEffects.globalImpulse != null
-        if (!kotlinOnlyDsp && RustAudioEngineBridge.tryPlayNativeAaudio(
+    private fun PlayRequest.tryPlayViaRustDecoder(): Boolean {
+        if (streamSource != null || remotePcm != null || tierABitPerfectEncoding != null ||
+            tuning432Ref.get().enabled || automixBridge?.isEnabled() == true ||
+            !RustAudioEngineBridge.isRustDecoderCodec(sourceCodec)
+        ) return false
+        if (RustAudioEngineBridge.tryPlayNativeAaudio(
                 context = context,
                 uri = uri,
+                trackId = trackId,
+                sourceFormat = sourceFormat,
                 sourceCodec = sourceCodec,
                 startPositionMs = startPositionMs,
+                endPositionMs = endPositionMs,
                 onRoute = { nativeRoute = it },
                 weakDevice = app.dazzit.player.core.AppPowerPolicy.state.value.weakChipset,
-                peqPreset = eqPresetRef.get(),
-                crossfeedLevel = PcmEffects.globalCrossfeed.ordinal,
-                loudnessEnabled = iso.enabled,
-                loudnessVolumeDb = iso.attenuationDb,
-                loudnessStrength = iso.strength,
-                limiterEnabled = lim.enabled,
-                limiterCeilingDb = lim.ceilingDb,
-                replayGainEnabled = replayGainEnabledRef.get(),
-                replayGainDb = replayGainDb,
+                dspProvider = {
+                    RustDspSnapshot.current(
+                        eqPresetRef.get(), tubeAmpRef.get(), r2rDacRef.get(),
+                        replayGainEnabledRef.get(), replayGainDb,
+                    )
+                },
+                gaplessNextProvider = gaplessBridge?.let { bridge ->
+                    { id, _ -> if (gaplessEnabledRef.get()) bridge.peekNextCandidate(id) else null }
+                },
+                onGaplessTransition = { next ->
+                    activeTrackId = next.trackId
+                    setReplayGain(next.replayGainDb != null, next.replayGainDb ?: 0f)
+                    gaplessBridge?.onGaplessTransitioned(next, next.durationMs)
+                },
                 stopRequested = stopRequested,
                 isPausedFlag = isPausedFlag,
                 seekRequestMs = seekRequestMs,
@@ -1841,11 +1808,18 @@ class LocalAudioEngine(
         ) {
             return true
         }
+        // The single-track RustDecoder/AudioTrack fallback cannot enforce a CUE end or hand off a queue.
+        if (endPositionMs > 0L) return false
+        if (gaplessEnabledRef.get() &&
+            GaplessPolicy.canStreamGaplessly(sourceFormat, gaplessBridge?.peekNextCandidate(trackId)?.format)
+        ) return false
         if (!canWriteAndroid()) return true
-        val pfd = runCatching { context.contentResolver.openFileDescriptor(uri, "r") }.getOrNull() ?: return false
         val hintExt = RustAudioEngineBridge.hintExtForCodec(sourceCodec)
-        val fd = pfd.detachFd()
-        val decoder = runCatching { uniffi.dazzit_core.RustDecoder.openFd(fd, hintExt) }.getOrNull() ?: return false
+        val decoder = runCatching {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                pfd.transferToRust { uniffi.dazzit_core.RustDecoder.openFd(it, hintExt) }
+            }
+        }.getOrNull() ?: return false
         var outTrack: AudioTrack? = null
         try {
             val fmt = decoder.format()

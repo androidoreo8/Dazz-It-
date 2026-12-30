@@ -12,12 +12,15 @@ use std::time::{Duration, Instant};
 
 use crate::api::{PeqPreset, PlayerError};
 use crate::decode::{DecodeSession, DecodedFormat};
-use crate::dsp::chain::RustDspChain;
+use crate::dsp::chain::{DynamicsSettings, RustDspChain};
+use crate::dsp::convolver::{ImpulseWave, MAX_FILE_BYTES};
 use crate::dsp::crossfeed::CrossfeedLevel;
 use crate::dsp::limiter::LookaheadLimiterSettings;
 use crate::dsp::loudness::Iso226LoudnessSettings;
 use crate::dsp::peq::{changes_audio as peq_changes_audio, DualChannelPeqConfig};
+use crate::dsp::r2r_dac::R2rDacSettings;
 use crate::dsp::texture::Settings as TextureSettings;
+use crate::dsp::tube_amp::TubeAmpSettings;
 use crate::output::ring::AudioRing;
 #[cfg(target_os = "android")]
 use crate::output::AaudioSink;
@@ -72,6 +75,7 @@ fn open_session_with_range(
         session,
         format,
         start_ms,
+        end_ms: end_opt,
         duration_ms,
     })
 }
@@ -80,15 +84,49 @@ struct TrackSlot {
     session: DecodeSession,
     format: DecodedFormat,
     start_ms: u64,
+    end_ms: Option<u64>,
     duration_ms: u64,
 }
 
-#[derive(Clone, Copy)]
+impl TrackSlot {
+    fn seek_absolute(&mut self, target_ms: u64) -> Result<u64, PlayerError> {
+        // A codec seek can land at the preceding packet. Discard its leading
+        // frames so seeking to zero never plays the preceding CUE track.
+        self.session.set_range_ms(target_ms, self.end_ms)?;
+        Ok(self.session.position_ms())
+    }
+}
+
 struct PendingBoundary {
+    // The producer can already be decoding the next file when the listener seeks.
+    audible_track: TrackSlot,
     /// Consumer frame index at which this track ends and the next begins.
     end_sink_frame: u64,
     /// Duration of the *next* track in ms.
     next_duration_ms: u64,
+}
+
+fn planar_impulse(rate: u32, channels: u8, bytes: &[u8]) -> Option<ImpulseWave> {
+    if !matches!(channels, 1 | 2 | 4)
+        || bytes.is_empty()
+        || bytes.len() > MAX_FILE_BYTES
+        || !bytes.len().is_multiple_of(4 * usize::from(channels))
+    {
+        return None;
+    }
+    let planes = bytes
+        .chunks_exact(bytes.len() / usize::from(channels))
+        .map(|plane| {
+            plane
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .copied()
+                .map(f32::from_le_bytes)
+                .collect()
+        })
+        .collect();
+    ImpulseWave::from_channels(rate, planes).ok()
 }
 
 #[derive(Clone)]
@@ -98,6 +136,12 @@ struct DspConfig {
     loudness: Iso226LoudnessSettings,
     limiter: LookaheadLimiterSettings,
     texture: TextureSettings,
+    tube: TubeAmpSettings,
+    dac: R2rDacSettings,
+    dynamics: DynamicsSettings,
+    impulse: Option<Arc<ImpulseWave>>,
+    impulse_enabled: bool,
+    impulse_revision: u64,
     replay_gain_enabled: bool,
     replay_gain_db: f32,
     replay_gain_glide: bool,
@@ -112,6 +156,12 @@ impl Default for DspConfig {
             loudness: Iso226LoudnessSettings::default(),
             limiter: LookaheadLimiterSettings::default(),
             texture: TextureSettings::default(),
+            tube: TubeAmpSettings::default(),
+            dac: R2rDacSettings::default(),
+            dynamics: DynamicsSettings::default(),
+            impulse: None,
+            impulse_enabled: false,
+            impulse_revision: 0,
             replay_gain_enabled: false,
             replay_gain_db: 0.0,
             replay_gain_glide: false,
@@ -139,6 +189,10 @@ impl DspConfig {
             || self.crossfeed.is_active()
             || loudness_active
             || self.texture.enabled()
+            || self.tube.is_active()
+            || self.dac.is_active()
+            || self.dynamics.is_active()
+            || (self.impulse_enabled && self.impulse.is_some())
             || rg_active
             || self.limiter.enabled
             || vol_active
@@ -151,7 +205,19 @@ impl DspConfig {
         }
     }
 
+    // Executed at setup or on the producer, never from the sink's audio callback.
+    fn apply_effects(&self, chain: &mut RustDspChain) {
+        chain.set_tube_amp(self.tube);
+        chain.set_r2r_dac(self.dac);
+        chain.set_dynamics(self.dynamics);
+        chain.set_impulse(
+            self.impulse_revision,
+            self.impulse.as_deref().filter(|_| self.impulse_enabled),
+        );
+    }
+
     fn apply_to(&self, chain: &mut RustDspChain) {
+        self.apply_effects(chain);
         chain.set_peq(&self.dual_peq_config());
         chain.set_crossfeed(self.crossfeed);
         chain.set_loudness(self.loudness);
@@ -174,6 +240,7 @@ impl DspConfig {
             self.texture,
             self.limiter,
         );
+        self.apply_effects(chain);
         chain.set_replay_gain(self.replay_gain_enabled, self.replay_gain_db, false);
         chain.set_output_gain_linear_immediate(self.volume_linear);
     }
@@ -220,6 +287,7 @@ struct EngineShared {
     epoch: Instant,
     position_ms: AtomicU64,
     duration_ms: AtomicU64,
+    gapless_transition_count: AtomicU64,
     is_playing: AtomicBool,
     is_eof: AtomicBool,
     is_dsp_active: AtomicBool,
@@ -237,6 +305,7 @@ impl EngineShared {
             epoch: Instant::now(),
             position_ms: AtomicU64::new(0),
             duration_ms: AtomicU64::new(0),
+            gapless_transition_count: AtomicU64::new(0),
             is_playing: AtomicBool::new(false),
             is_eof: AtomicBool::new(false),
             is_dsp_active: AtomicBool::new(false),
@@ -257,9 +326,9 @@ impl EngineShared {
         let mut mb = lock_unpoison(&self.mailbox);
         f(&mut mb.dsp_config);
         let active = mb.dsp_config.is_active();
-        drop(mb);
         self.is_dsp_active.store(active, Ordering::Release);
         self.dsp_gen.fetch_add(1, Ordering::Release);
+        drop(mb);
         self.cv.notify_all();
     }
 }
@@ -708,19 +777,12 @@ impl ProducerContext {
             self.sink = new_sink;
             let facts = self.sink.granted_facts();
             lock_unpoison(&self.shared.mailbox).granted_facts = Some(facts);
-            let cfg = lock_unpoison(&self.shared.mailbox).dsp_config.clone();
-            self.dsp.configure_sample_rate(
-                new_track.format.sample_rate,
-                &cfg.dual_peq_config(),
-                cfg.crossfeed,
-                cfg.loudness,
-                cfg.texture,
-                cfg.limiter,
-            );
-            self.dsp
-                .set_replay_gain(cfg.replay_gain_enabled, cfg.replay_gain_db, false);
-            self.dsp.set_output_gain_linear_immediate(cfg.volume_linear);
-            self.applied_dsp_gen = self.shared.dsp_gen.load(Ordering::Acquire);
+            let cfg = {
+                let mb = lock_unpoison(&self.shared.mailbox);
+                self.applied_dsp_gen = self.shared.dsp_gen.load(Ordering::Acquire);
+                mb.dsp_config.clone()
+            };
+            cfg.configure_for_rate(&mut self.dsp, new_track.format.sample_rate);
         } else {
             let _ = self.sink.flush();
             self.dsp.reset();
@@ -762,8 +824,15 @@ impl ProducerContext {
         } else {
             req.target_rel_ms
         };
-        let target_abs = self.track.start_ms.saturating_add(clamped_rel);
-        let result = self.track.session.seek_ms(target_abs).map(|abs_pos| {
+        let audible = self
+            .boundaries
+            .front_mut()
+            .map_or(&mut self.track, |boundary| &mut boundary.audible_track);
+        let target_abs = audible.start_ms.saturating_add(clamped_rel);
+        let result = audible.seek_absolute(target_abs).map(|abs_pos| {
+            if let Some(boundary) = self.boundaries.pop_front() {
+                self.track = boundary.audible_track;
+            }
             let rel_pos = abs_pos.saturating_sub(self.track.start_ms);
             let _ = self.sink.flush();
             self.ring.set_eof(false);
@@ -787,6 +856,11 @@ impl ProducerContext {
         });
 
         let mut mb = lock_unpoison(&self.shared.mailbox);
+        // Drop any preload on a successful seek. Kotlin rechecks the current queue.
+        if result.is_ok() && mb.pending_primary.is_none() {
+            mb.next_track = None;
+            mb.active_format = Some(self.track.format);
+        }
         mb.seek_result = result;
         mb.seek_completed_seq = req.seq;
         self.shared.cv.notify_all();
@@ -801,10 +875,14 @@ impl ProducerContext {
     fn try_gapless_handoff(&mut self) -> bool {
         let candidate = {
             let mut mb = lock_unpoison(&self.shared.mailbox);
+            if mb.pending_primary.is_some() {
+                return false;
+            }
             match mb.next_track.as_ref() {
                 Some(next)
                     if next.format.sample_rate == self.track.format.sample_rate
-                        && next.format.channels == self.track.format.channels =>
+                        && next.format.channels == self.track.format.channels
+                        && next.format.bit_depth == self.track.format.bit_depth =>
                 {
                     mb.next_track.take()
                 }
@@ -818,13 +896,14 @@ impl ProducerContext {
         let end_sink_frame = self
             .sink_base_frame
             .saturating_add(self.track_pushed_frames);
-        self.boundaries.push_back(PendingBoundary {
-            end_sink_frame,
-            next_duration_ms: next.duration_ms,
-        });
         let next_format = next.format;
         let next_eof = next.session.is_eof();
-        self.track = next;
+        let next_duration_ms = next.duration_ms;
+        self.boundaries.push_back(PendingBoundary {
+            audible_track: std::mem::replace(&mut self.track, next),
+            end_sink_frame,
+            next_duration_ms,
+        });
         self.decoder_eof = next_eof;
         self.tail_drained = false;
         self.ring.set_eof(false);
@@ -943,9 +1022,14 @@ impl ProducerContext {
         }
 
         // Advance past any gapless track boundaries that have played out of the ring.
-        while let Some(front) = self.boundaries.front().copied() {
+        while let Some(front) = self.boundaries.front() {
             if played_total >= front.end_sink_frame {
-                self.boundaries.pop_front();
+                // Serialize rollover with a new open, which invalidates old boundaries.
+                let mb = lock_unpoison(&self.shared.mailbox);
+                if mb.pending_primary.is_some() || !mb.running {
+                    return;
+                }
+                let front = self.boundaries.pop_front().unwrap();
                 let prev_base = self.sink_base_frame;
                 self.sink_base_frame = front.end_sink_frame;
                 self.track_seek_base_frames = 0;
@@ -956,6 +1040,10 @@ impl ProducerContext {
                 self.shared
                     .duration_ms
                     .store(self.active_duration_ms, Ordering::Release);
+                self.shared.position_ms.store(0, Ordering::Release);
+                self.shared
+                    .gapless_transition_count
+                    .fetch_add(1, Ordering::Release);
             } else {
                 break;
             }
@@ -1035,6 +1123,9 @@ impl PlaybackEngine {
         let eof = slot.session.is_eof();
         let mut mb = lock_unpoison(&self.shared.mailbox);
         mb.pending_primary = Some(slot);
+        self.shared
+            .gapless_transition_count
+            .store(0, Ordering::Release);
         mb.next_track = None;
         mb.active_format = Some(format);
         self.shared
@@ -1076,7 +1167,9 @@ impl PlaybackEngine {
     fn try_install_next(&self, slot: TrackSlot) -> bool {
         let mut mb = lock_unpoison(&self.shared.mailbox);
         let matches = mb.active_format.is_some_and(|cur| {
-            cur.sample_rate == slot.format.sample_rate && cur.channels == slot.format.channels
+            cur.sample_rate == slot.format.sample_rate
+                && cur.channels == slot.format.channels
+                && cur.bit_depth == slot.format.bit_depth
         });
         if matches {
             mb.next_track = Some(slot);
@@ -1208,7 +1301,7 @@ impl PlaybackEngine {
                 position_ms
             };
             let target_abs = slot.start_ms.saturating_add(clamped);
-            let abs_pos = slot.session.seek_ms(target_abs)?;
+            let abs_pos = slot.seek_absolute(target_abs)?;
             let rel_pos = abs_pos.saturating_sub(slot.start_ms);
             self.shared.position_ms.store(rel_pos, Ordering::Release);
             self.shared
@@ -1289,6 +1382,74 @@ impl PlaybackEngine {
         });
     }
 
+    pub fn set_dsp_tube_amp(
+        &self,
+        enabled: bool,
+        topology: u8,
+        drive: f32,
+        bias_asymmetry: f32,
+        transformer_warmth: f32,
+        wet_mix: f32,
+    ) {
+        self.shared.update_dsp(|cfg| {
+            cfg.tube = TubeAmpSettings::new(
+                enabled,
+                topology,
+                drive,
+                bias_asymmetry,
+                transformer_warmth,
+                wet_mix,
+            );
+        });
+    }
+
+    pub fn set_dsp_r2r_dac(
+        &self,
+        enabled: bool,
+        topology: u8,
+        ladder_texture: f32,
+        nos_rolloff: f32,
+        analog_warmth: f32,
+        wet_mix: f32,
+    ) {
+        self.shared.update_dsp(|cfg| {
+            cfg.dac = R2rDacSettings::new(
+                enabled,
+                topology,
+                ladder_texture,
+                nos_rolloff,
+                analog_warmth,
+                wet_mix,
+            );
+        });
+    }
+
+    pub fn set_dsp_dynamics(&self, compressor_mode: u8, soft_limiter: bool, channel_balance: f32) {
+        self.shared.update_dsp(|cfg| {
+            cfg.dynamics = DynamicsSettings::new(compressor_mode, soft_limiter, channel_balance);
+        });
+    }
+
+    pub fn set_dsp_impulse_pcm(
+        &self,
+        enabled: bool,
+        sample_rate: u32,
+        channels: u8,
+        pcm_le_bytes: Vec<u8>,
+    ) {
+        // Validate and unpack the planes before locking the producer mailbox.
+        let wave = if enabled {
+            planar_impulse(sample_rate, channels, &pcm_le_bytes).map(Arc::new)
+        } else {
+            None
+        };
+        self.shared.update_dsp(|cfg| {
+            cfg.impulse_enabled = wave.is_some();
+            cfg.impulse = wave;
+            cfg.impulse_revision = cfg.impulse_revision.wrapping_add(1);
+        });
+    }
+
     pub fn set_volume_linear(&self, gain: f32) {
         self.shared.update_dsp(|cfg| {
             cfg.volume_linear = if gain.is_finite() { gain.max(0.0) } else { 1.0 };
@@ -1324,6 +1485,11 @@ impl PlaybackEngine {
 
     pub fn is_dsp_active(&self) -> bool {
         self.shared.is_dsp_active.load(Ordering::Acquire)
+    }
+
+    /// Number of queued track boundaries consumed by the sink since the last open.
+    pub fn gapless_transition_count(&self) -> u64 {
+        self.shared.gapless_transition_count.load(Ordering::Acquire)
     }
 
     pub fn underrun_count(&self) -> u32 {
@@ -1591,6 +1757,10 @@ mod tests {
         assert!(!engine
             .queue_next_path(&bad_ch.path, 0, 0)
             .expect("queue bad ch"));
+        let mut bad_depth =
+            open_session_with_range(DecodeSession::open_path(&t2.path), 0, 0).unwrap();
+        bad_depth.format.bit_depth = 24;
+        assert!(!engine.try_install_next(bad_depth));
         assert!(engine.queue_next_path(&t2.path, 0, 0).expect("queue t2"));
 
         engine.play().expect("play");
@@ -1600,12 +1770,245 @@ mod tests {
         );
         assert!(!engine.is_playing());
         assert_eq!(engine.underrun_count(), 0);
+        assert_eq!(engine.gapless_transition_count(), 1);
+        engine.open_path(&t1.path, 0, 0).unwrap();
+        assert_eq!(engine.gapless_transition_count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fd_cue_ranges_stop_exactly_and_count_only_consumed_boundaries() {
+        use std::os::fd::IntoRawFd;
+        let wav = TempWav::new("cue_fd", 48_000, 2, 48_000, 440.0);
+        let fd = || fs::File::open(&wav.path).unwrap().into_raw_fd();
+        let engine = PlaybackEngine::new_with_config(false, None, true);
+        engine.open_fd(fd(), Some("wav"), 100, 120).unwrap();
+        assert!(engine.queue_next_fd(fd(), Some("wav"), 120, 150).unwrap());
+        assert_eq!(engine.duration_ms(), 20);
+        assert_eq!(engine.gapless_transition_count(), 0);
+
+        // Step the mock device explicitly so decode-ahead and playback cannot race the test.
+        let mut mb = lock_unpoison(&engine.shared.mailbox);
+        mb.running = true;
+        let track = mb.pending_primary.take().unwrap();
+        drop(mb);
+        let opts = SinkOptions {
+            weak_device: false,
+            device_id: None,
+            use_mock: true,
+        };
+        let mut sink = ActiveSink::open(track.format, opts).unwrap();
+        sink.start().unwrap();
+        let mut ctx = ProducerContext::new(
+            engine.shared.clone(),
+            opts,
+            track,
+            sink,
+            &DspConfig::default(),
+            0,
+        );
+        for expected in [960, 1440] {
+            let mut frames = 0;
+            loop {
+                let n = ctx
+                    .track
+                    .session
+                    .read_f32_into(&mut ctx.decode_buf)
+                    .unwrap();
+                if n == 0 {
+                    break;
+                }
+                frames += n;
+                ctx.track_pushed_frames += n as u64;
+                ctx.queue_push(n * 2);
+            }
+            assert_eq!(frames, expected);
+            ctx.handle_track_eof();
+        }
+        assert!(ctx.decoder_eof);
+        assert_eq!(ctx.ring.queued_frames(), 2400);
+        for (frames, count, duration) in [(959, 0, 20), (1, 1, 30), (1440, 1, 30)] {
+            match &ctx.sink {
+                ActiveSink::Mock(mock) => {
+                    mock.render_frames(frames);
+                }
+                #[cfg(target_os = "android")]
+                ActiveSink::Native(_) => unreachable!(),
+            }
+            ctx.update_telemetry_position();
+            assert_eq!(engine.gapless_transition_count(), count);
+            assert_eq!(engine.duration_ms(), duration);
+        }
+        assert_eq!(engine.position_ms(), 30);
+        assert_eq!(engine.underrun_count(), 0);
+        engine.open_fd(fd(), Some("wav"), 200, 250).unwrap();
+        assert_eq!(engine.gapless_transition_count(), 0);
+    }
+
+    #[test]
+    fn seek_during_decode_ahead_returns_to_the_audible_cue() {
+        let wav = TempWav::new("cue_seek", 48_000, 2, 48_000, 440.0);
+        let engine = PlaybackEngine::new_with_config(false, None, true);
+        engine.open_path(&wav.path, 100, 300).unwrap();
+        assert!(engine.queue_next_path(&wav.path, 300, 600).unwrap());
+        let track = lock_unpoison(&engine.shared.mailbox)
+            .pending_primary
+            .take()
+            .unwrap();
+        let opts = SinkOptions {
+            weak_device: false,
+            device_id: None,
+            use_mock: true,
+        };
+        let sink = ActiveSink::open(track.format, opts).unwrap();
+        let mut ctx = ProducerContext::new(
+            engine.shared.clone(),
+            opts,
+            track,
+            sink,
+            &DspConfig::default(),
+            0,
+        );
+        ctx.track_pushed_frames = 9600;
+        assert!(ctx.try_gapless_handoff());
+        assert_eq!(ctx.track.start_ms, 300);
+        ctx.handle_seek(SeekRequest {
+            seq: 1,
+            target_rel_ms: 50,
+        });
+        assert_eq!(ctx.track.start_ms, 100);
+        assert_eq!(ctx.track.session.position_ms(), 150);
+        assert!(ctx.boundaries.is_empty());
+        assert_eq!(engine.gapless_transition_count(), 0);
+        assert_eq!(engine.duration_ms(), 200);
+        assert_eq!(engine.position_ms(), 50);
+    }
+
+    fn pcm(values: &[f32]) -> Vec<u8> {
+        values.iter().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn impulse_preserves_planes_and_history_until_revision_or_rate_changes() {
+        let engine = PlaybackEngine::new_with_config(false, None, true);
+        let config = || lock_unpoison(&engine.shared.mailbox).dsp_config.clone();
+        let mut chain = RustDspChain::new(48_000);
+        engine.set_dsp_impulse_pcm(true, 48_000, 2, pcm(&[1.0, 0.0, 0.0, 0.5]));
+        assert!(engine.is_dsp_active());
+        config().configure_for_rate(&mut chain, 48_000);
+        let delay = chain.latency_frames();
+        assert!(delay > 0);
+        let mut impulse = [1.0, 1.0];
+        chain.process(&mut impulse);
+        assert_eq!(impulse, [0.0; 2]);
+        // Changing balance must leave the pending impulse inside the FFT.
+        engine.set_dsp_dynamics(0, false, 0.25);
+        config().apply_to(&mut chain);
+        let mut tail = vec![0.0; chain.tail_frames() * 2];
+        assert_eq!(chain.drain_tail(&mut tail), tail.len());
+        let response = &tail[(delay - 1) * 2..];
+        for (actual, expected) in response.iter().zip([0.75, 0.0, 0.0, 0.5]) {
+            assert!((actual - expected).abs() < 1e-5);
+        }
+        config().configure_for_rate(&mut chain, 96_000);
+        assert!(chain.latency_frames() > delay);
+        assert!(chain.tail_frames() > chain.latency_frames() + 1);
+        engine.set_dsp_impulse_pcm(true, 96_000, 1, pcm(&[0.5]));
+        config().apply_to(&mut chain);
+        assert_eq!(chain.tail_frames(), chain.latency_frames());
+        engine.set_dsp_impulse_pcm(false, 96_000, 1, pcm(&[0.5]));
+        config().apply_to(&mut chain);
+        assert_eq!(chain.tail_frames(), 0);
+    }
+
+    #[test]
+    fn malformed_impulse_clears_live_filter_and_tail() {
+        let engine = PlaybackEngine::new_with_config(false, None, true);
+        let mut chain = RustDspChain::new(48_000);
+        for (rate, channels, bytes) in [
+            (48_000, 1, vec![]),
+            (48_000, 1, vec![1, 2, 3]),
+            (48_000, 0, pcm(&[1.0])),
+            (48_000, 2, pcm(&[1.0])),
+            (48_000, 3, pcm(&[1.0; 3])),
+            (48_000, 1, pcm(&[f32::NAN])),
+            (48_000, 1, pcm(&[0.0])),
+            (0, 1, pcm(&[1.0])),
+            (8_000, 1, pcm(&vec![1.0; 24_001])),
+        ] {
+            engine.set_dsp_impulse_pcm(true, 48_000, 4, pcm(&[1.0, 0.0, 0.0, 1.0]));
+            lock_unpoison(&engine.shared.mailbox)
+                .dsp_config
+                .clone()
+                .apply_to(&mut chain);
+            assert!(chain.is_active());
+            engine.set_dsp_impulse_pcm(true, rate, channels, bytes);
+            lock_unpoison(&engine.shared.mailbox)
+                .dsp_config
+                .clone()
+                .apply_to(&mut chain);
+            assert!(!engine.is_dsp_active());
+            assert!(!chain.is_active());
+            assert_eq!(chain.drain_tail(&mut [0.0; 8]), 0);
+        }
+    }
+
+    #[test]
+    fn live_effect_updates_reach_producer_and_return_to_bypass() {
+        let wav = TempWav::new("live_dsp", 48_000, 2, 144_000, 440.0);
+        let engine = PlaybackEngine::new_with_config(false, None, true);
+        engine.set_telemetry_enabled(true);
+        engine.open_path(&wav.path, 0, 0).unwrap();
+        engine.play().unwrap();
+        let audible = || {
+            engine
+                .take_telemetry_snapshot(16)
+                .is_some_and(|s| s.left_rms_db > -12.0 && s.right_rms_db > -12.0)
+        };
+        assert!(wait_until(800, audible));
+        engine.set_dsp_tube_amp(true, 0, 0.35, 0.4, 0.45, 0.7);
+        engine.set_dsp_r2r_dac(true, 1, 0.45, 0.55, 0.45, 0.75);
+        engine.set_dsp_impulse_pcm(true, 48_000, 1, pcm(&[1.0]));
+        engine.set_dsp_dynamics(1, true, 1.0);
+        assert!(wait_until(800, || engine
+            .take_telemetry_snapshot(16)
+            .is_some_and(
+                |s| s.left_rms_db < -55.0 && s.right_rms_db > -30.0
+            )));
+        assert!(engine.is_dsp_active());
+        engine.set_dsp_tube_amp(false, 0, 0.35, 0.4, 0.45, 0.7);
+        engine.set_dsp_r2r_dac(false, 1, 0.45, 0.55, 0.45, 0.75);
+        engine.set_dsp_impulse_pcm(false, 0, 0, vec![]);
+        engine.set_dsp_dynamics(0, false, 0.0);
+        assert!(wait_until(800, audible));
+        assert!(!engine.is_dsp_active());
+        engine.stop();
     }
 
     #[test]
     fn dsp_active_flag_reflects_each_stage() {
         let engine = PlaybackEngine::new_with_config(false, None, true);
         assert!(!engine.is_dsp_active());
+
+        engine.set_dsp_tube_amp(true, 255, 0.35, 0.4, 0.45, 0.7);
+        assert!(engine.is_dsp_active());
+        engine.set_dsp_tube_amp(true, 0, 0.35, 0.4, 0.45, 0.005);
+        assert!(!engine.is_dsp_active());
+        engine.set_dsp_r2r_dac(true, 255, 0.45, 0.55, 0.45, 0.75);
+        assert!(engine.is_dsp_active());
+        engine.set_dsp_r2r_dac(false, 1, 0.45, 0.55, 0.45, 0.75);
+        assert!(!engine.is_dsp_active());
+        for (mode, limiter, balance) in [
+            (1, false, 0.0),
+            (2, false, 0.0),
+            (0, true, 0.0),
+            (0, false, -1.0),
+        ] {
+            engine.set_dsp_dynamics(mode, limiter, balance);
+            assert!(engine.is_dsp_active());
+            engine.set_dsp_dynamics(255, false, 0.005);
+            assert!(!engine.is_dsp_active());
+        }
 
         engine.set_dsp_peq(Some(sample_peq_boost()));
         assert!(engine.is_dsp_active());

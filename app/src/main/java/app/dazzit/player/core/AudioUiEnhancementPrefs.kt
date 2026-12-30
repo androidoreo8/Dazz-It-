@@ -33,11 +33,31 @@ enum class HeadphoneJackOverride(val label: String) {
     SPEAKER("Speaker"),
 }
 
+/** Positions are fractions of the available travel, measured from the top of the window. */
+data class VolumeHudPlacement(
+    val barLeft: Boolean = false,
+    val barPosition: Float = 0.5f,
+    val keysLeft: Boolean = false,
+    val upPosition: Float = 0.43f,
+    val downPosition: Float = 0.57f,
+) {
+    internal fun sanitized(): VolumeHudPlacement {
+        val defaults = VolumeHudPlacement()
+        fun Float.valid(fallback: Float) = if (isFinite()) coerceIn(0f, 1f) else fallback
+        return copy(
+            barPosition = barPosition.valid(defaults.barPosition),
+            upPosition = upPosition.valid(defaults.upPosition),
+            downPosition = downPosition.valid(defaults.downPosition),
+        )
+    }
+}
+
 data class AudioUiEnhancementSettings(
     val fitArtworkNoCrop: Boolean = false,
     val dragOnlyVolumeSliders: Boolean = true,
     val customVolumeHudEnabled: Boolean = true,
     val volumeHudFinish: SurfaceFinish? = null,
+    val volumeHudPlacement: VolumeHudPlacement = VolumeHudPlacement(),
     val seekbarVolumeDragDistancePx: Float = 620f,
     val seekbarVolumeSensitivity: Float = 1.0f,
     val headphoneJackOverride: HeadphoneJackOverride = HeadphoneJackOverride.AUTO,
@@ -62,6 +82,11 @@ object AudioUiEnhancementPrefs {
     private const val KEY_FIT_ARTWORK = "fit_artwork_no_crop"
     private const val KEY_DRAG_ONLY_VOL = "drag_only_volume_sliders"
     private const val KEY_CUSTOM_VOL_HUD = "custom_volume_hud_enabled"
+    private const val KEY_BAR_LEFT = "volume_bar_left"
+    private const val KEY_BAR_POSITION = "volume_bar_position"
+    private const val KEY_KEYS_LEFT = "volume_keys_left"
+    private const val KEY_UP_POSITION = "volume_up_position"
+    private const val KEY_DOWN_POSITION = "volume_down_position"
     private const val KEY_VOL_HUD_FINISH = "volume_hud_finish"
     private const val KEY_SEEKBAR_VOL_DIST = "seekbar_vol_drag_distance_px"
     private const val KEY_SEEKBAR_VOL_SENS = "seekbar_vol_sensitivity"
@@ -84,11 +109,19 @@ object AudioUiEnhancementPrefs {
         val jackName = prefs.getString(KEY_JACK_OVERRIDE, HeadphoneJackOverride.AUTO.name)
         val jack = HeadphoneJackOverride.entries.firstOrNull { it.name == jackName } ?: HeadphoneJackOverride.AUTO
         val volFinish = parseVolumeHudFinish(prefs.getString(KEY_VOL_HUD_FINISH, null))
+        val defaults = VolumeHudPlacement()
         val parsed = AudioUiEnhancementSettings(
             fitArtworkNoCrop = prefs.getBoolean(KEY_FIT_ARTWORK, false),
             dragOnlyVolumeSliders = prefs.getBoolean(KEY_DRAG_ONLY_VOL, true),
             customVolumeHudEnabled = prefs.getBoolean(KEY_CUSTOM_VOL_HUD, true),
             volumeHudFinish = volFinish,
+            volumeHudPlacement = VolumeHudPlacement(
+                barLeft = prefs.getBoolean(KEY_BAR_LEFT, defaults.barLeft),
+                barPosition = prefs.getFloat(KEY_BAR_POSITION, defaults.barPosition),
+                keysLeft = prefs.getBoolean(KEY_KEYS_LEFT, defaults.keysLeft),
+                upPosition = prefs.getFloat(KEY_UP_POSITION, defaults.upPosition),
+                downPosition = prefs.getFloat(KEY_DOWN_POSITION, defaults.downPosition),
+            ).sanitized(),
             seekbarVolumeDragDistancePx = prefs.getFloat(KEY_SEEKBAR_VOL_DIST, 620f).coerceIn(260f, 1400f),
             seekbarVolumeSensitivity = prefs.getFloat(KEY_SEEKBAR_VOL_SENS, 1.0f).coerceIn(0.25f, 2.0f),
             headphoneJackOverride = jack,
@@ -109,11 +142,17 @@ object AudioUiEnhancementPrefs {
 
     fun save(context: Context, next: AudioUiEnhancementSettings) {
         val validFinish = next.volumeHudFinish?.takeIf { it in GLASS_VOLUME_HUD_FINISHES }
-        val sanitized = next.copy(volumeHudFinish = validFinish)
+        val placement = next.volumeHudPlacement.sanitized()
+        val sanitized = next.copy(volumeHudFinish = validFinish, volumeHudPlacement = placement)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
             putBoolean(KEY_FIT_ARTWORK, sanitized.fitArtworkNoCrop)
             putBoolean(KEY_DRAG_ONLY_VOL, sanitized.dragOnlyVolumeSliders)
             putBoolean(KEY_CUSTOM_VOL_HUD, sanitized.customVolumeHudEnabled)
+            putBoolean(KEY_BAR_LEFT, placement.barLeft)
+            putFloat(KEY_BAR_POSITION, placement.barPosition)
+            putBoolean(KEY_KEYS_LEFT, placement.keysLeft)
+            putFloat(KEY_UP_POSITION, placement.upPosition)
+            putFloat(KEY_DOWN_POSITION, placement.downPosition)
             if (validFinish != null) {
                 putString(KEY_VOL_HUD_FINISH, validFinish.name)
             } else {

@@ -371,6 +371,10 @@ impl Convolver {
     }
 
     pub fn from_impulse(wave: &ImpulseWave, sample_rate: u32) -> Self {
+        Self::from_wave(wave, sample_rate)
+    }
+
+    pub fn from_wave(wave: &ImpulseWave, sample_rate: u32) -> Self {
         Self::from_impulse_with_block(wave, sample_rate, default_block_size(sample_rate))
     }
 

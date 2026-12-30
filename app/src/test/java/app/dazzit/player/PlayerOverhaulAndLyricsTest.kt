@@ -1,6 +1,7 @@
 package app.dazzit.player
 
 import android.app.Application
+import app.dazzit.player.core.AppPowerPolicy
 import android.net.Uri
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewRootForTest
@@ -708,6 +709,9 @@ class PlayerOverhaulAndLyricsTest {
 
         val track = sampleTrack("vm_gate_1", "After Dark", "Asian Kung-Fu Generation")
 
+        // Mirror MainActivity.onStart. An expanded deck alone can also belong to a stopped activity.
+        AppPowerPolicy.update { it.copy(screenInteractive = true) }
+        vm.setAppVisible(true)
         // Expanded Vinyl: track selection prepares silently until screen commits token
         vm.setPlayerExpanded(true)
         vm.setPlayerUiStyle(PlayerUiStyle.VINYL)
@@ -768,6 +772,20 @@ class PlayerOverhaulAndLyricsTest {
         vm.togglePlayPause(bypassMechanicalGate = true) // pause
         vm.togglePlayPause(bypassMechanicalGate = false)
         assertTrue(vm.uiState.value.isPlaying)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+
+        // Home leaves Cassette expanded but no animation callback can arrive.
+        vm.togglePlayPause(bypassMechanicalGate = true)
+        vm.setPlayerExpanded(true)
+        vm.setPlayerUiStyle(PlayerUiStyle.CASSETTE)
+        vm.togglePlayPause(bypassMechanicalGate = false)
+        assertTrue(vm.uiState.value.isMechanicalGatePending)
+        vm.setAppVisible(false)
+        ShadowLooper.idleMainLooper(32L, TimeUnit.MILLISECONDS)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+        assertTrue(vm.uiState.value.isPlaying)
+        vm.selectTrackAndPlay(track.copy(id = "background-next"))
+        assertEquals("background-next", vm.uiState.value.activeTrack?.id)
         assertFalse(vm.uiState.value.isMechanicalGatePending)
 
         vm.stopAndReset()

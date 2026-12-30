@@ -167,7 +167,7 @@ fun HomeScreen(
         appUiShell.supportsCollapsedNavMiniplayer
     val collapseFraction = animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
-        animationSpec = motion.smoothSpringSpec(),
+        animationSpec = app.dazzit.player.ui.hig.higSmoothSpring(),
         label = "homeCollapseFraction",
     )
     val shareMiniplayer by remember(collapseFraction) {

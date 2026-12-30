@@ -60,13 +60,9 @@ Proprietary components are governed by the linked terms and are not open source.
 
 ## Bundled fonts
 
-- Geist (geist.ttf) 1.800 - SIL Open Font License 1.1 - Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
 - Geist Mono (geist_mono.ttf) 1.701 - SIL Open Font License 1.1 - Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
 - Inter (inter.ttf, inter_bold.ttf, inter_extrabold.ttf, inter_medium.ttf, inter_regular.ttf, inter_semibold.ttf) 4.001 - SIL Open Font License 1.1 - Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
 - Playfair Display (playfair_display.ttf) 1.203 - SIL Open Font License 1.1, Reserved Font Name "Playfair Display" - Copyright 2017 The Playfair Display Project Authors (https://github.com/clauseggers/Playfair-Display)
-- Source Code Pro (source_code_pro.ttf) 1.026 - SIL Open Font License 1.1, Reserved Font Name "Source" - Copyright (c) 2023 Adobe (http://www.adobe.com/)
-- SUSE (suse.ttf) 2.001 - SIL Open Font License 1.1 - Copyright 2025 The SUSE Project Authors (https://github.com/SUSE/suse-font)
-- Ubuntu Sans (ubuntu_sans.ttf) 1.006 - Ubuntu Font Licence 1.0 - Copyright 2011, 2022, 2023 Canonical Ltd. (https://ubuntu.com/legal/font-licence)
 
 ## Bundled data
 

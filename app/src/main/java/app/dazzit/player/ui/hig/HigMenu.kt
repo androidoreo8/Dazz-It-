@@ -2,6 +2,7 @@ package app.dazzit.player.ui.hig
 
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapFocusBoundary
 import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -38,6 +41,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +63,7 @@ internal class HigMenuPositionProvider(
     private val gapPx: Int,
     private val onFlipped: (Boolean) -> Unit = {},
     private val onPivot: (Float) -> Unit = {},
+    private val alignEnd: Boolean = false,
 ) : PopupPositionProvider {
     override fun calculatePosition(
         anchorBounds: IntRect,
@@ -67,7 +72,9 @@ internal class HigMenuPositionProvider(
         popupContentSize: IntSize,
     ): IntOffset {
         val maxX = (windowSize.width - popupContentSize.width - marginPx).coerceAtLeast(marginPx)
-        val x = anchorBounds.left.coerceIn(marginPx, maxX)
+        val endOnRight = layoutDirection == LayoutDirection.Ltr
+        val left = if (alignEnd && endOnRight) anchorBounds.right - popupContentSize.width else anchorBounds.left
+        val x = left.coerceIn(marginPx, maxX)
 
         val belowY = anchorBounds.bottom + gapPx
         val aboveY = anchorBounds.top - gapPx - popupContentSize.height
@@ -76,7 +83,12 @@ internal class HigMenuPositionProvider(
 
         val flipped = !fitsBelow && fitsAbove
         onFlipped(flipped)
-        onPivot(((anchorBounds.center.x - x).toFloat() / popupContentSize.width.coerceAtLeast(1)).coerceIn(0f, 1f))
+        val pivotX = when {
+            !alignEnd -> anchorBounds.center.x
+            endOnRight -> anchorBounds.right
+            else -> anchorBounds.left
+        }
+        onPivot(((pivotX - x).toFloat() / popupContentSize.width.coerceAtLeast(1)).coerceIn(0f, 1f))
 
         val rawY = if (flipped) aboveY else belowY
         val maxY = (windowSize.height - popupContentSize.height - marginPx).coerceAtLeast(marginPx)
@@ -94,13 +106,14 @@ fun HigPopoverMenu(
     expanded: Boolean,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
+    alignEnd: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     if (expanded && blockedByLock(onDismissRequest)) return
     val transitionState = remember { MutableTransitionState(false) }
     transitionState.targetState = expanded
 
-    if (!transitionState.currentState && !transitionState.targetState) return
+    if (!expanded && transitionState.isIdle && !transitionState.currentState) return
 
     val density = LocalDensity.current
     val configuration = LocalConfiguration.current
@@ -115,30 +128,37 @@ fun HigPopoverMenu(
     }
     val marginPx = with(density) { HigSpacing.x1.roundToPx() }
     val gapPx = with(density) { 6.dp.roundToPx() }
-    var pivot by remember { mutableStateOf(0f) }
+    // Start at the correct edge even before the popup window reports its first bounds.
+    val direction = LocalLayoutDirection.current
+    var pivot by remember(alignEnd, direction) {
+        mutableStateOf(if (alignEnd && direction == LayoutDirection.Ltr) 1f else 0f)
+    }
     var flipped by remember { mutableStateOf(false) }
 
-    val positionProvider = remember(marginPx, gapPx) {
+    val positionProvider = remember(marginPx, gapPx, alignEnd, direction) {
         HigMenuPositionProvider(
             marginPx = marginPx,
             gapPx = gapPx,
             onFlipped = { flipped = it },
             onPivot = { pivot = it },
+            alignEnd = alignEnd,
         )
     }
 
+    val fadeOnly = !LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val transition = updateTransition(transitionState, label = "higPopoverMenu")
     val scale by transition.animateFloat(
-        transitionSpec = { higSmoothSpring() },
+        transitionSpec = { if (targetState) higSmoothSpring() else higSnappySpring() },
         label = "higPopoverMenuScale",
-    ) { shown -> if (shown) 1f else 0.85f }
+    ) { shown -> if (shown) 1f else 0.95f }
     val menuAlpha by transition.animateFloat(
-        transitionSpec = { higSnappySpring() },
+        transitionSpec = {
+            if (fadeOnly) tween(durationMillis = if (targetState) 120 else 100) else higSnappySpring()
+        },
         label = "higPopoverMenuAlpha",
     ) { shown -> if (shown) 1f else 0f }
 
     val shape = remember { ContinuousRoundedShape(HigRadius.menu) }
-    val origin = TransformOrigin(pivot, if (flipped) 1f else 0f)
 
     Popup(
         popupPositionProvider = positionProvider,
@@ -152,10 +172,10 @@ fun HigPopoverMenu(
             modifier = modifier.then(keys)
                 .dapFocusBoundary()
                 .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
+                    scaleX = scale.coerceAtMost(1f)
+                    scaleY = scaleX
                     this.alpha = menuAlpha.coerceIn(0f, 1f)
-                    transformOrigin = origin
+                    transformOrigin = TransformOrigin(pivot, if (flipped) 1f else 0f)
                 }
                 .width(256.dp),
         ) {

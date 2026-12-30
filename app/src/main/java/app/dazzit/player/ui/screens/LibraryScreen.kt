@@ -137,6 +137,7 @@ import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
+import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.components.rememberDockPageHeight
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchActionPillOffset
@@ -463,7 +464,7 @@ fun LibraryScreen(
             appUiShell.supportsCollapsedNavMiniplayer
     val collapseFraction = animateFloatAsState(
         targetValue = if (collapseState.isCollapsed && canMorphMiniplayer) 1f else 0f,
-        animationSpec = motion.smoothSpringSpec(),
+        animationSpec = app.dazzit.player.ui.hig.higSmoothSpring(),
         label = "libraryCollapseFraction",
     )
     val shareMiniplayer by remember(collapseFraction) {
@@ -562,6 +563,11 @@ fun LibraryScreen(
         val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
+        // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.
+        val floatingDock = (adaptive.isLandscape || dockUnderlapsPage()) &&
+            activeDrillDownItem == null && selectedCategory != LibraryCategory.FOLDERS &&
+            items.isNotEmpty() && !searchExpanded
+        val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
 
         Box(
             modifier = Modifier
@@ -1189,7 +1195,11 @@ fun LibraryScreen(
                                         }
                                     }
 
-                                    Box(modifier = Modifier.padding(start = 2.dp, end = 6.dp)) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.Top)
+                                            .padding(start = 2.dp, end = 6.dp, bottom = if (floatingDock) dockInset else 0.dp),
+                                    ) {
                                         LiveScrollRail(
                                             items = catItems,
                                             activeIndex = activeIndex.coerceIn(0, catItems.lastIndex),
@@ -1212,7 +1222,7 @@ fun LibraryScreen(
                 }
             }
 
-                Spacer(modifier = Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
+                if (!floatingDock) Spacer(modifier = Modifier.height(dockInset))
             }
 
             val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
@@ -1725,8 +1735,8 @@ fun LibraryScreen(
                             .padding(horizontal = hPad),
                         contentAlignment = Alignment.BottomStart,
                     ) {
-                        actionDock(
-                            Modifier.offset {
+                        if (lowerChromeHeightPx > 0) {
+                            val anchor = with(density) {
                                 stitchActionPillOffset(
                                     lowerHeight = lowerChromeHeightPx,
                                     slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
@@ -1737,11 +1747,19 @@ fun LibraryScreen(
                                     fraction = collapseFraction.value,
                                 )
                             }
+                            val placement = androidx.compose.animation.core.animateIntOffsetAsState(
+                                targetValue = anchor,
+                                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
+                                label = "searchDockAnchor",
+                            )
+                            actionDock(
+                                Modifier.offset { placement.value }
                                 .onSizeChanged {
                                     pillWidthPx = it.width
                                     pillHeightPx = it.height
                                 },
-                        )
+                            )
+                        }
                     }
                 }
             }

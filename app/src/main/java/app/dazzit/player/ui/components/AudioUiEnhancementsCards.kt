@@ -202,6 +202,7 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             },
             modifier = Modifier.testTag("settings_custom_volume_hud_toggle"),
         )
+        if (prefs.customVolumeHudEnabled) VolumeHudPositionControls(prefs.volumeHudPlacement)
         val appFinish = LocalSurfaceFinish.current
         val activeVolumeFinish = resolveVolumeHudFinish(prefs.volumeHudFinish, appFinish)
         val isMatchAppOpaqueFallback = prefs.volumeHudFinish == null && appFinish !in GLASS_VOLUME_HUD_FINISHES

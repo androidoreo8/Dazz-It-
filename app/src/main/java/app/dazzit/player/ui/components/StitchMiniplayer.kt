@@ -374,6 +374,7 @@ fun StitchMiniplayerCard(
                             }
                         },
                         label = "miniplayerTrack",
+                        contentAlignment = Alignment.CenterStart,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(contentPadding),
@@ -686,6 +687,7 @@ internal fun StitchCompactNavMiniplayer(
                     )
                 }
                 .testTag("nav_morphed_miniplayer_body"),
+            contentAlignment = Alignment.CenterStart,
         ) {
             MiniplayerSeekFill(played, scrubProgressState)
             Row(
