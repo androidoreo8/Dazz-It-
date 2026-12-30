@@ -228,6 +228,19 @@ internal fun DacItPanel(
                     LinkSettings(options) { prefs = it; it.save(context) }
                     if (options.session || options.network) Option("Continue queue", queue) { queue = it }
                     ConnectionAutomation(recent)
+                    if (link != DacLink.USB && !pairedMode && !pc && address.isNotBlank()) {
+                        TextButton(onClick = {
+                            val edit = recent.edit().remove(link.name)
+                                .remove("address.$link.true").remove("address.$link.false")
+                            if (recent.getString("lastLink", null) == link.name) {
+                                edit.remove("lastLink").remove("lastAddress")
+                            }
+                            edit.apply()
+                            address = ""
+                            selected = emptySet()
+                            hint = "Saved connection forgotten."
+                        }) { Text("Forget saved ${if (link == DacLink.BLUETOOTH) "Bluetooth" else "Wi-Fi"} connection") }
+                    }
                 }
             }
             if (pairedMode || options.network || link == DacLink.BLUETOOTH) {
@@ -387,9 +400,11 @@ private fun ConnectionAutomation(prefs: android.content.SharedPreferences) {
     var role by remember { mutableStateOf(prefs.getString("attachRole", "Last")) }
     var mode by remember { mutableStateOf(prefs.getString("attachMode", "Last")) }
     HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline())
-    Text("Automatic connections", style = MaterialTheme.typography.titleSmall)
-    Option("Reconnect after a drop", retry) { retry = it; prefs.edit().putBoolean("retry", it).apply() }
-    Option("Restore last connection at launch", start) { start = it; prefs.edit().putBoolean("start", it).apply() }
+    Text("Automatic USB streaming", style = MaterialTheme.typography.titleSmall)
+    Text("Wireless streams require manual connection. Saved addresses cannot verify a device.",
+        style = MaterialTheme.typography.bodySmall)
+    Option("Reconnect USB after a drop", retry) { retry = it; prefs.edit().putBoolean("retry", it).apply() }
+    Option("Restore last USB connection at launch", start) { start = it; prefs.edit().putBoolean("start", it).apply() }
     Option("Connect on Android USB attach", attach) { attach = it; prefs.edit().putBoolean("attachAndroid", it).apply() }
     if (attach) {
         Column(Modifier.padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -401,10 +416,11 @@ private fun ConnectionAutomation(prefs: android.content.SharedPreferences) {
                 }
             }
             Text("Mode", style = MaterialTheme.typography.labelMedium)
+            if (mode != "Last" && mode != "USB") Text("Saved wireless mode paused. Select USB to reconnect automatically.")
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("Last", "USB", "TCP", "BLUETOOTH", "UDP").forEach { name ->
+                listOf("Last", "USB").forEach { name ->
                     FilterChip(mode == name, { mode = name; prefs.edit().putString("attachMode", name).apply() },
-                        { Text(when (name) { "TCP" -> "Wi-Fi"; "BLUETOOTH" -> "Bluetooth"; else -> name }) })
+                        { Text(if (name == "Last") "Last (USB only)" else name) })
                 }
             }
         }

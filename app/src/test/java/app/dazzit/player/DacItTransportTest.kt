@@ -35,6 +35,9 @@ class DacItTransportTest {
             assertNull(label)
             policy.lost(route, true)
             kotlinx.coroutines.yield()
+            assertNull(label) // Saved wireless endpoints must not start a retry job.
+            policy.lost(route.copy(options = route.options.copy(link = DacLink.USB)), true)
+            kotlinx.coroutines.yield()
             assertNotNull(label)
             policy.cancel()
             assertNull(label)

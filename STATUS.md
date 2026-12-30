@@ -1,5 +1,9 @@
 # Status
 
+## DACIt trust boundary · local only
+
+- Wireless stream startup and retry require manual selection because legacy addresses do not prove peer identity. USB streaming still requires its grant. Control-only stays unavailable pending authenticated pairing and transport.
+
 ## USB consent · local only
 
 - Passive USB monitoring no longer opens DACs. Scope launch and permission timing to Direct USB and distinguish open from attach. Serialize probe requests and reject stale replies. Host policy checks passed, Android prompts pending.
