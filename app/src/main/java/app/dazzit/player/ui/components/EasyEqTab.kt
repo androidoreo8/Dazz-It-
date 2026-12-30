@@ -94,7 +94,13 @@ fun EasyEqTab(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         androidx.compose.runtime.key(state.activeRoute) {
-            SoundDialPanel(state, sampleRate, bypass)
+            // The DSP list already supplies the outer gutter. Avoid losing
+            // another 40 dp around the dial on a short portrait player.
+            if (app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.isShortWindow) {
+                androidx.compose.runtime.CompositionLocalProvider(
+                    app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
+                ) { SoundDialPanel(state, sampleRate, bypass) }
+            } else SoundDialPanel(state, sampleRate, bypass)
         }
 
         // 1. DazzU — Find My Target Graph (single clear hero card using ContinuousRoundedShape token)

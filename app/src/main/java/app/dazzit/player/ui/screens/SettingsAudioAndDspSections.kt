@@ -384,8 +384,12 @@ internal fun LazyListScope.settingsDspPeqSection(
     item(key = "g_eq") {
         SettingsGroup(null) {
             run {
+                val easy by app.dazzit.player.core.EasyEqPrefs.state.collectAsStateWithLifecycle()
                 val modeSummary = when {
-                    settings.graphicEqEnabled -> "10-Band GEQ"
+                    uiState.eqAudition != null -> "Listening test"
+                    settings.pureMode -> "Pure Mode"
+                    easy.activeProfile.dialActive -> easyEqSummary(easy.activeProfile).orEmpty()
+                    settings.graphicEqEnabled -> "Graphic EQ"
                     uiState.eqEnabled -> uiState.eqPreset.name
                     else -> "Bypass"
                 }

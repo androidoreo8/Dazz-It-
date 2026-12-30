@@ -813,7 +813,9 @@ private fun LyricEffectPreview(settings: UserSettings, replay: Int) {
     }
     val readings = remember { mapOf("青い格子" to "aoi kōshi") }
     androidx.compose.runtime.CompositionLocalProvider(LocalPerTrackLyricsOffsetMs provides null) {
-        Box(Modifier.fillMaxWidth().height(264.dp).testTag("lyrics_live_preview")) {
+        // Leave the mini strip and frame controls in view on short players.
+        val short = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.isShortWindow
+        Box(Modifier.fillMaxWidth().height(if (short) 184.dp else 264.dp).testTag("lyrics_live_preview")) {
             CanvasLyricsStage(
                 track = null, lyrics = lyricSample, positionMs = time, isLoading = false, isPlaying = false,
                 controlsVisible = false, canvasBackdropEnabled = false, animationStyle = effect,
@@ -826,7 +828,7 @@ private fun LyricEffectPreview(settings: UserSettings, replay: Int) {
         BottomLyricsCaptionStrip(
             lyrics = lyricSample,
             positionMs = if (settings.lyricsBehavior.miniLayout == MiniLyricLayout.ROMANIZED_STACK) 3800L else time,
-            isLoading = false, visible = true, onOpenFullLyrics = {}, autoRomanize = settings.autoRomanizeLyrics,
+            isLoading = false, visible = true, onOpenFullLyrics = null, autoRomanize = settings.autoRomanizeLyrics,
             swapRomanizationAsMain = settings.swapRomanizationAsMain, miniLyricsStyle = settings.miniLyricsStyle,
             miniLayout = settings.lyricsBehavior.miniLayout, sampleReadings = readings,
         )

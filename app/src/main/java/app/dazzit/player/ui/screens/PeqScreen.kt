@@ -1,6 +1,10 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.dap.dapScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
@@ -102,14 +106,6 @@ import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-private enum class DspSectionTab(val label: String) {
-    EASY_EQ("EasyEQ"),
-    GRAPHIC_10("Graphic EQ"),
-    PARAMETRIC("Squig / PEQ"),
-    TONE_DITHER("Tone & DSP"),
-    SPEAKER_EQ("Speaker EQ"),
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PeqScreen(
@@ -146,14 +142,10 @@ fun PeqScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var showFullscreenCurve by remember { mutableStateOf(false) }
     val search = LocalSearchRow.current
-    var activeTab by remember {
-        mutableStateOf(when (search) {
-            "peq" -> DspSectionTab.PARAMETRIC
-            "geq" -> DspSectionTab.GRAPHIC_10
-            "tone" -> DspSectionTab.TONE_DITHER
-            else -> DspSectionTab.EASY_EQ
-        })
-    }
+    val short = LocalDazzitAdaptive.current.isShortWindow
+    // SearchLanding clears its highlight after 4.5 s. Keep the chosen tab.
+    var activeTab by remember { mutableStateOf(eqEntryTab(search)) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(eqEntryIndex(search, short))
     var importNameDraft by remember { mutableStateOf("") }
     var importTextDraft by remember { mutableStateOf("") }
     var readError by remember { mutableStateOf<String?>(null) }
@@ -321,13 +313,14 @@ fun PeqScreen(
                 .padding(innerPadding),
         ) {
             LazyColumn(
-                state = androidx.compose.foundation.lazy.rememberLazyListState(if (search != null) 4 else 0),
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 680.dp)
-                    .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                    .align(Alignment.TopCenter)
+                    .dapScroll(listState),
+                contentPadding = PaddingValues(horizontal = if (short) 12.dp else 20.dp, vertical = if (short) 6.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (short) 8.dp else 14.dp),
             ) {
                 item {
                     // Output Device Auto-EQ pinning
@@ -425,11 +418,12 @@ fun PeqScreen(
                 }
 
                 item {
-                    // Section switcher tabs: Parametric / Graphic EQ / Tone & Dither
+                    val tabScroll = rememberScrollState()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                            .dapScroll(tabScroll, horizontal = true)
+                            .horizontalScroll(tabScroll),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         DspSectionTab.entries.forEach { tab ->
@@ -437,7 +431,8 @@ fun PeqScreen(
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
-                                    .clickable { activeTab = tab }
+                                    .selectable(selected, role = Role.Tab) { activeTab = tab }
+                                    .defaultMinSize(minHeight = 44.dp)
                                     .searchTarget(when (tab) {
                                         DspSectionTab.PARAMETRIC -> "peq"
                                         DspSectionTab.GRAPHIC_10 -> "geq"
@@ -454,7 +449,7 @@ fun PeqScreen(
                                     style = MaterialTheme.typography.labelLarge,
                                     color = if (selected) MaterialTheme.colorScheme.onPrimary
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                    modifier = Modifier.padding(horizontal = if (short) 12.dp else 16.dp, vertical = 12.dp),
                                 )
                             }
                         }
@@ -764,8 +759,10 @@ fun PeqScreen(
         app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showImportDialog = false },
         ) {
+            val importScroll = rememberScrollState()
             Column(
-                modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
+                modifier = Modifier.fillMaxWidth().dapScroll(importScroll).verticalScroll(importScroll)
+                    .padding(if (short) 12.dp else 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text("Import PEQ", style = MaterialTheme.typography.titleMedium)
@@ -829,10 +826,12 @@ fun PeqScreen(
         app.dazzit.player.ui.hig.HigSheet(
             onDismissRequest = { showExportDialog = false },
         ) {
+            val exportScroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .dapScroll(exportScroll)
+                    .verticalScroll(exportScroll)
                     .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1103,7 +1102,7 @@ private fun PeqResponseCurve(
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(140.dp),
+                .height(if (LocalDazzitAdaptive.current.isShortWindow) 96.dp else 140.dp),
         ) {
             val w = size.width
             val h = size.height

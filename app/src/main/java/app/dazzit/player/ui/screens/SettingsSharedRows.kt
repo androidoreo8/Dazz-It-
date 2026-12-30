@@ -72,6 +72,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.PlayerNavButtonTarget
@@ -422,7 +424,8 @@ internal fun FadeTargetChip(
                 shape = RoundedCornerShape(12.dp),
             )
             .clickable(onClick = onToggle)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .semantics { selected = checked }
+            .padding(horizontal = if (LocalDazzitAdaptive.current.isShortWindow) 8.dp else 12.dp, vertical = 8.dp)
             .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),

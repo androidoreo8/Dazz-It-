@@ -131,7 +131,7 @@ fun BottomLyricsCaptionStrip(
     positionMs: Long,
     isLoading: Boolean,
     visible: Boolean,
-    onOpenFullLyrics: () -> Unit,
+    onOpenFullLyrics: (() -> Unit)?,
     autoRomanize: Boolean = true,
     swapRomanizationAsMain: Boolean = false,
     miniLyricsStyle: MiniLyricsStyle = MiniLyricsStyle.SEAMLESS_BORDERLESS,
@@ -303,7 +303,9 @@ fun BottomLyricsCaptionStrip(
                 .defaultMinSize(minHeight = (44.dp * systemFontScale.coerceIn(0.95f, 1.35f)).coerceAtLeast(48.dp))
                 .clip(containerShape)
                 .then(bgModifier)
-                .clickable(onClick = onOpenFullLyrics)
+                .then(if (onOpenFullLyrics == null) Modifier else Modifier.clickable(
+                    onClickLabel = "Open lyrics", onClick = onOpenFullLyrics,
+                ))
                 .padding(horizontal = hPad, vertical = vPad)
                 .testTag("player_bottom_lyric_caption"),
             contentAlignment = Alignment.Center,

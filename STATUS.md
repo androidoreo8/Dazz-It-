@@ -1,5 +1,10 @@
 # Status
 
+## Compact EQ and lyric settings · local only
+
+- Short screens open at the EQ tabs. Scroll up for the overview. Added rotary focus feedback and focus scrolling in EQ sheets, compacted lyric previews and corrected the active EasyEQ summary.
+- 23 isolated Kotlin checks, 18 syntax checks, 360 synthetic native probes and 413 Rust tests passed. Android build blocked by missing SDK. Physical rendering and wheel behavior remain unverified.
+
 ## Compact viewport · local only
 
 - Surfans rechecked on beta.2 build 159, 384 × 512 dp edge to edge and 384 × 476 dp between bars. Use the latter for the existing short-window controls in both shells. Account for the status bar inside XMB and analog lyric stages. CoverFlow already removes it.

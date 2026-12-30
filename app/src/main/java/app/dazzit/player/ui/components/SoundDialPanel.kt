@@ -28,6 +28,7 @@ import kotlinx.coroutines.withContext
 internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
     val context = LocalContext.current
     val profile = state.activeProfile
+    val short = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.isShortWindow
     val colors = rememberHigColors()
     val active = profile.activeCopy
     var draft by remember(profile) { mutableStateOf(profile.strength) }
@@ -37,7 +38,7 @@ internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
         if (EasyEqPrefs.state.value == state) EasyEqPrefs.updateActiveProfile(context, edit)
     }
     HigListSection(header = "Sound Dial · ${state.activeRoute.label}") {
-        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(Modifier.fillMaxWidth().padding(if (short) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 6.dp)) {
             if (bypass) Text("Bypassed during Pure Mode or listening tests.", style = HigType.footnote, color = colors.secondaryLabel)
             if (active == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -68,7 +69,7 @@ internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
                     }
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
                         Text(profile.intent.label, style = HigType.headline, color = colors.label)
-                        Text("Slide across and release to set. Tap for off.", style = HigType.footnote, color = colors.secondaryLabel)
+                        Text(if (short) "Slide to set · Tap for off" else "Slide across and release to set. Tap for off.", style = HigType.footnote, color = colors.secondaryLabel)
                         val band = profile.intent.band(if (profile.baseline && draft == profile.strength) 0 else draft, rate)
                         DialCurve(remember(band) { PeqPreset("Dial", 0f, listOfNotNull(band)) }, rate)
                         Text(if (profile.baseline && draft == profile.strength) "Baseline · dial bypassed" else "Dial before preamp", style = HigType.caption1, color = colors.secondaryLabel)

@@ -92,6 +92,7 @@ fun HigSlider(
     val dial = remember { SliderAdjustment() }
     var dialStart by remember { mutableStateOf(value) }
     var dialValue by remember { mutableStateOf(value) }
+    var rotaryFocused by remember { mutableStateOf(false) }
     var adjusting by remember { mutableStateOf(false) }
     fun finishDial() {
         adjusting = false
@@ -167,7 +168,10 @@ fun HigSlider(
                 adjusting = dial.active
                 handled
             }
-            .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, ::finishDial) }
+            .onFocusChanged {
+                rotaryFocused = rotary && it.isFocused
+                if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, ::finishDial)
+            }
             .focusable(enabled)
             .pointerInput(enabled, rtl, rotary) {
                 if (!enabled) return@pointerInput
@@ -221,6 +225,9 @@ fun HigSlider(
             )
             val origin = center - Offset(radius, radius)
             val bounds = Size(radius * 2, radius * 2)
+            if (rotaryFocused) {
+                drawCircle(tint, radius * .84f, style = androidx.compose.ui.graphics.drawscope.Stroke(2.dp.toPx()))
+            }
             drawCircle(trackColor, radius * .84f)
             drawArc(trackColor, 135f, 270f, false, origin, bounds, style = stroke)
             drawArc(tint, 135f, 270f * fraction, false, origin, bounds, style = stroke)
