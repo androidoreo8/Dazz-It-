@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.screens.searchTarget
+
 import android.os.Build
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -182,7 +184,7 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             onCheckedChange = { on ->
                 AudioUiEnhancementPrefs.update(ctx) { it.copy(fitArtworkNoCrop = on) }
             },
-            modifier = Modifier.testTag("settings_fit_artwork_toggle"),
+            modifier = Modifier.searchTarget("settings_fit_artwork_toggle").testTag("settings_fit_artwork_toggle"),
         )
         HigToggleRow(
             title = "Drag-Only Volume Sliders",
@@ -191,7 +193,7 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             onCheckedChange = { on ->
                 AudioUiEnhancementPrefs.update(ctx) { it.copy(dragOnlyVolumeSliders = on) }
             },
-            modifier = Modifier.testTag("settings_drag_only_volume_toggle"),
+            modifier = Modifier.searchTarget("settings_drag_only_volume_toggle").testTag("settings_drag_only_volume_toggle"),
         )
         HigToggleRow(
             title = "Custom Volume HUD (Replace System Popup)",
@@ -200,7 +202,7 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             onCheckedChange = { on ->
                 AudioUiEnhancementPrefs.update(ctx) { it.copy(customVolumeHudEnabled = on) }
             },
-            modifier = Modifier.testTag("settings_custom_volume_hud_toggle"),
+            modifier = Modifier.searchTarget("settings_custom_volume_hud_toggle").then(if (prefs.customVolumeHudEnabled) Modifier else Modifier.searchTarget("volume_bar_side")).testTag("settings_custom_volume_hud_toggle"),
         )
         if (prefs.customVolumeHudEnabled) VolumeHudPositionControls(prefs.volumeHudPlacement)
         val appFinish = LocalSurfaceFinish.current
@@ -210,7 +212,7 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             modifier = Modifier
                 .fillMaxWidth()
                 .alpha(if (prefs.customVolumeHudEnabled) 1f else 0.55f)
-                .testTag("settings_volume_hud_finish_picker"),
+                .searchTarget("settings_volume_hud_finish_picker").testTag("settings_volume_hud_finish_picker"),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
@@ -261,6 +263,7 @@ fun DisplayArtworkAndVolumeTogglesCard(modifier: Modifier = Modifier) {
             }
         }
         Text(
+            modifier = Modifier.searchTarget("seekbar_volume_dist"),
             text = "Seekbar Volume Drag Distance · ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
             style = MonoSmStyle,
             color = colors.secondaryLabel,

@@ -62,7 +62,7 @@ internal fun SecureDnsSettings(vm: DazzitViewModel) {
             checked = saved.enabled,
             enabled = saved.enabled || urlValid,
             onCheckedChange = { store(draft().copy(enabled = it)) },
-            modifier = Modifier.testTag("settings_secure_dns_toggle"),
+            modifier = Modifier.searchTarget("settings_secure_dns_toggle").testTag("settings_secure_dns_toggle"),
         )
         DnsOverHttpsPreset.entries.forEach { preset ->
             HigSelectRow(

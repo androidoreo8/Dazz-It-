@@ -199,8 +199,13 @@ fun LibraryUiStudioScreen(
                 }
             }
 
-            // Library Theme Selector Chips (all 7 Library UIs)
+            val targetTheme = when (LocalSearchRow.current) {
+                "flow_style" -> LibraryTheme.COVER_FLOW
+                "library_view" -> activeTheme
+                else -> null
+            }
             LazyRow(
+                state = androidx.compose.foundation.lazy.rememberLazyListState(targetTheme?.ordinal ?: 0),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -223,6 +228,9 @@ fun LibraryUiStudioScreen(
                                 onSelectLibraryTheme(theme)
                                 emitTick()
                             }
+                            .then(if (theme == targetTheme) Modifier.searchTarget(
+                                if (LocalSearchRow.current == "flow_style") "flow_style" else "library_view",
+                            ) else Modifier)
                             .testTag("library_studio_theme_${theme.name.lowercase()}"),
                         shape = RoundedCornerShape(14.dp),
                         color = if (selected) {

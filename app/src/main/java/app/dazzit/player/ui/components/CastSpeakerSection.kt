@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.screens.searchTarget
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -53,7 +55,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
         cast.googleUnavailable -> "Google Cast unavailable. You can still use UPnP and DLNA. Not encrypted, so use Wi-Fi you trust."
         else -> "Google Cast, UPnP and DLNA on this network. Not encrypted, so use Wi-Fi you trust."
     }
-    HigListSection(header = "Speakers", footer = footer) {
+    HigListSection(header = "Speakers", modifier = Modifier.searchTarget("cast_speakers"), footer = footer) {
         if (target != null) {
             HigListRow(
                 title = "Casting to ${target.name}",

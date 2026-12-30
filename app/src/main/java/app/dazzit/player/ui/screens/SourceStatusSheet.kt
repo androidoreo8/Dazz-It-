@@ -48,7 +48,7 @@ internal fun SourceStatusRow(vm: DazzitViewModel) {
         showChevron = true,
         showDivider = false,
         onClick = { open = true },
-        modifier = Modifier.testTag("source_status"),
+        modifier = Modifier.searchTarget("source_status").testTag("source_status"),
     )
     if (open) {
         HigSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {

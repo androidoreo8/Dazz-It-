@@ -110,7 +110,7 @@ internal fun ContentAndBackgroundSettings() {
         HigToggleRow("Filter AI music", enabled, {
             enabled = it
             DiscoveryFilter.enabled = it
-        }, subtitle = "Hide tracks labeled as AI in discovery.")
+        }, modifier = androidx.compose.ui.Modifier.searchTarget("content_and_background"), subtitle = "Hide tracks labeled as AI in discovery.")
         HigListRow("Reset AI filter allowlist", onClick = {
             DiscoveryFilter.reset()
             vm?.setTransientStatus("Artist allowlist cleared")
@@ -120,7 +120,7 @@ internal fun ContentAndBackgroundSettings() {
             if (!state.localOnly) {
                 val failed by vm.failedDownloads.collectAsStateWithLifecycle()
                 var showFailures by remember { mutableStateOf(false) }
-                HigListRow("Repair unavailable tracks", subtitle = "Find matches and keep saved choices.",
+                HigListRow("Repair unavailable tracks", modifier = androidx.compose.ui.Modifier.searchTarget("repair_tracks"), subtitle = "Find matches and keep saved choices.",
                     onClick = { vm.repairMissing() })
                 if (failed.isNotEmpty()) {
                     HigListRow("Failed downloads (${failed.size})", subtitle = "Retry or choose another match.",
@@ -144,7 +144,7 @@ internal fun ContentAndBackgroundSettings() {
                 }
             }
         }
-        HigListRow("Keep playing in the background",
+        HigListRow("Keep playing in the background", modifier = androidx.compose.ui.Modifier.searchTarget("background_playback"),
             subtitle = if (restricted) "Playback may stop. Tap for Battery → Unrestricted."
                 else "No background battery limits detected.",
             onClick = {

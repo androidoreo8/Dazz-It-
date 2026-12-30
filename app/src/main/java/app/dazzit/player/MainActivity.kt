@@ -216,7 +216,8 @@ class MainActivity : ComponentActivity() {
                     else -> player.dapPlayback(action)
                 }
             }) return true
-        // The volume HUD is drawn in the main window, so dialogs keep the system one.
+        // The volume editor draws its own preview above the sheet. Keep other dialogs unchanged.
+        if (app.dazzit.player.ui.components.isVolumeEditor(surface.view)) return volumeKey(event)
         if (surface !== mainDapWindow) return dapControls.enabled() && speakerVolumeKey(event)
         return volumeKey(event)
     }

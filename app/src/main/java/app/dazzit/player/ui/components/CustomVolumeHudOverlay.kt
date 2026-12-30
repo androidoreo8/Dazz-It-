@@ -65,6 +65,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionOnScreen
@@ -90,7 +91,7 @@ import app.dazzit.player.core.LowEndChipsetProfile
 import app.dazzit.player.core.resolveVolumeHudFinish
 import app.dazzit.player.data.SurfaceFinish
 import app.dazzit.player.data.resolveWoodPalette
-import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.dazzit.player.ui.hig.FinishColors
 import app.dazzit.player.ui.hig.FinishTexture
 import app.dazzit.player.ui.hig.LIQUID_INNER_SHADOW_DP
@@ -132,6 +133,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -167,8 +172,15 @@ object CustomVolumeHudBus {
     private val _pressedKey = MutableStateFlow(0)
     internal val pressedKey = _pressedKey.asStateFlow()
 
+    // Down and up can arrive within one frame. Preserve the tap separately from held state.
+    private val _taps = MutableSharedFlow<Int>(extraBufferCapacity = 8)
+    internal val taps = _taps.asSharedFlow()
+
     internal fun pressKey(direction: Int) {
-        if (!suppressedBySeekbar) _pressedKey.value = direction.coerceIn(-1, 1)
+        if (suppressedBySeekbar) return
+        val key = direction.coerceIn(-1, 1)
+        if (key != 0 && key != _pressedKey.value) _taps.tryEmit(key)
+        _pressedKey.value = key
     }
 
     internal fun releaseKey(direction: Int = 0) {
@@ -215,7 +227,15 @@ internal val HUD_HEIGHT = 176.dp
 private val HUD_CORNER = 26.dp
 
 @Composable
-internal fun VolumeKeyBulge(pressed: Boolean, left: Boolean, modifier: Modifier, color: Color) {
+internal fun VolumeKeyBulge(pressed: Boolean, left: Boolean, modifier: Modifier, color: Color, direction: Int) {
+    val pulse = remember { Animatable(0f) }
+    LaunchedEffect(direction) {
+        pulse.snapTo(0f)
+        if (direction == 0) return@LaunchedEffect
+        CustomVolumeHudBus.taps.filter { it == direction }.collectLatest {
+            pulse.animateTo(0f, spring(dampingRatio = 0.9f, stiffness = 900f), initialVelocity = 42f)
+        }
+    }
     val depth = animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = higSnappySpring(),
@@ -226,7 +246,7 @@ internal fun VolumeKeyBulge(pressed: Boolean, left: Boolean, modifier: Modifier,
             .width(6.dp)
             .height(HUD_HEIGHT / 2f)
             .graphicsLayer {
-                val fraction = depth.value.coerceIn(0f, 1f)
+                val fraction = maxOf(depth.value, pulse.value).coerceIn(0f, 1f)
                 transformOrigin = TransformOrigin(if (left) 0f else 1f, 0.5f)
                 scaleX = fraction
                 alpha = (fraction * 3f).coerceIn(0f, 1f)
@@ -390,23 +410,18 @@ fun CustomVolumeHudOverlay(
         animationSpec = higSnappySpring(),
         label = "volumeHudExpansion",
     )
-    val shape = remember { ContinuousRoundedShape(HUD_CORNER) }
+    val shape = remember { RoundedCornerShape(50) }
     val edgeX = if (left) 0f else 1f
     val pct = (liveVol * 100f).roundToInt().coerceIn(0, 100)
 
     var hostPosX by remember { mutableFloatStateOf(0f) }
     var hostPosY by remember { mutableFloatStateOf(0f) }
 
-    // Outer untransformed anchor records the resting screen position for crisp backdrop alignment.
+    // Keep the outer anchor fixed while the visible capsule changes width.
     Box(
         modifier = modifier
             .width(HUD_WIDTH)
-            .height(HUD_HEIGHT)
-            .onGloballyPositioned { coords ->
-                val pos = coords.positionOnScreen()
-                hostPosX = pos.x
-                hostPosY = pos.y
-            },
+            .height(HUD_HEIGHT),
     ) {
         Box(
             modifier = Modifier
@@ -530,9 +545,6 @@ fun CustomVolumeHudOverlay(
                 .testTag("custom_volume_hud_overlay")
                 // Transform only the glass. The 56 dp touch area stays fixed, even mid-expansion.
                 .graphicsLayer {
-                    val full = size.width.roundToInt().coerceAtLeast(1)
-                    val width = volumeHudWidthPx(full, HUD_SLIM_WIDTH.roundToPx(), expansion.value)
-                    val widthScale = width.toFloat() / full
                     val vis = visibilityAnim.value.coerceIn(0f, 1f)
                     alpha = vis
                     if (animate) {
@@ -550,15 +562,30 @@ fun CustomVolumeHudOverlay(
                         }
 
                         transformOrigin = TransformOrigin(edgeX, originY)
-                        scaleX = widthScale * entryScale * osScaleX
+                        scaleX = entryScale * osScaleX
                         scaleY = entryScale * osScaleY
                         translationY = osTranslateY + releaseTranslateY.value
                     } else {
                         transformOrigin = TransformOrigin(edgeX, 0.5f)
-                        scaleX = widthScale
+                        scaleX = 1f
                         scaleY = 1f
                         translationY = 0f
                     }
+                }
+                // Measure the capsule at its visible width so its ends stay circular
+                // throughout collapse. Keep the gesture target at full width.
+                .layout { measurable, constraints ->
+                    val full = constraints.maxWidth
+                    val width = volumeHudWidthPx(full, HUD_SLIM_WIDTH.roundToPx(), expansion.value)
+                    val pill = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                    layout(full, pill.height) {
+                        pill.place(if (left) 0 else full - width, 0)
+                    }
+                }
+                .onGloballyPositioned { coords ->
+                    val pos = coords.positionOnScreen()
+                    hostPosX = pos.x
+                    hostPosY = pos.y
                 }
                 .clip(shape),
             contentAlignment = Alignment.BottomCenter,

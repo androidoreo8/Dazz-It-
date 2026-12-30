@@ -247,15 +247,17 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         popEnterTransition = { motion.pushEnter(fromRight = false) },
         popExitTransition = { motion.pushExit(toLeft = false) },
     ) {
-        renderEqScreen(
-            uiState = uiState,
-            vm = vm,
-            returnToPlayerAfterEq = returnToPlayerAfterEq(),
-            onClearReturn = { onSetReturnToPlayerAfterEq(false) },
-            onBackStack = { navController.popBackStack() },
-            onRestorePlayer = { onSetPlayerExpanded(true) },
-            onOpenEarmagination = { navController.navigate(EarmaginationRoute) },
-        )
+        SearchLanding(it) {
+            renderEqScreen(
+                uiState = uiState,
+                vm = vm,
+                returnToPlayerAfterEq = returnToPlayerAfterEq(),
+                onClearReturn = { onSetReturnToPlayerAfterEq(false) },
+                onBackStack = { navController.popBackStack() },
+                onRestorePlayer = { onSetPlayerExpanded(true) },
+                onOpenEarmagination = { navController.navigate(EarmaginationRoute) },
+            )
+        }
     }
 
     composable<EarmaginationRoute>(
@@ -401,46 +403,48 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         popEnterTransition = { motion.pushEnter(fromRight = false) },
         popExitTransition = { motion.pushExit(toLeft = false) },
     ) {
-        PlayerUiStudioScreen(
-            uiState = uiState,
-            onBack = { navController.popBackStack() },
-            onSelectPlayerUiStyle = vm::setPlayerUiStyle,
-            onSelectMiniplayerTransitionStyle = vm::setMiniplayerTransitionStyle,
-            onSelectSeekbarStyle = vm::setSeekbarStyle,
-            onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
-            onSetPlayerUiSoundChannel = vm::setPlayerUiSoundChannel,
-            onUpdateDefaultPlayerConfig = vm::setDefaultPlayerConfig,
-            onResetDefaultPlayerConfig = vm::resetDefaultPlayerConfig,
-            onUpdateCoverFlowPlayerConfig = vm::setCoverFlowPlayerConfig,
-            onResetCoverFlowPlayerConfig = vm::resetCoverFlowPlayerConfig,
-            onUpdateCassettePlayerConfig = vm::setCassettePlayerConfig,
-            onResetCassettePlayerConfig = vm::resetCassettePlayerConfig,
-            onUpdateVinylPlayerConfig = vm::setVinylPlayerConfig,
-            onResetVinylPlayerConfig = vm::resetVinylPlayerConfig,
-            onUpdateCdPlayerConfig = vm::setCdPlayerConfig,
-            onResetCdPlayerConfig = vm::resetCdPlayerConfig,
-            onUpdateCdTrayPlayerConfig = vm::setCdTrayPlayerConfig,
-            onResetCdTrayPlayerConfig = vm::resetCdTrayPlayerConfig,
-            onUpdateDazuVisualizerConfig = vm::setDazuVisualizerConfig,
-            onResetDazuVisualizerConfig = vm::resetDazuVisualizerConfig,
-            onUpdateDazhuVisualizerConfig = vm::setDazhuVisualizerConfig,
-            onResetDazhuVisualizerConfig = vm::resetDazhuVisualizerConfig,
-            onUpdateAppleMusicPlayerConfig = vm::setAppleMusicPlayerConfig,
-            onResetAppleMusicPlayerConfig = { vm.setAppleMusicPlayerConfig(AppleMusicPlayerConfig()) },
-            onSetPlayerElementColorStyle = vm::setPlayerElementColorStyle,
-            onSetPlayerBackgroundStyle = vm::setPlayerBackgroundStyle,
-            onSetPlayerBackdropStyle = vm::setPlayerBackdropStyle,
-            onSetMiniLyricsStyle = vm::setMiniLyricsStyle,
-            onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
-            onApplyDeclarativeThemePack = vm::applyDeclarativeThemePack,
-            onRevertDeclarativeThemePack = vm::revertDeclarativeThemePack,
-            onSetPlayerDockActionIds = vm::setPlayerDockActionIds,
-            onSetPlayerDockButtonScale = vm::setPlayerDockButtonScale,
-            onEditPlayerLayout = { style ->
-                app.dazzit.player.core.FreeformLayoutPrefs.setEditing(style.name)
-                onSetPlayerExpanded(true)
-            },
-        )
+        SearchLanding(it) {
+            PlayerUiStudioScreen(
+                uiState = uiState,
+                onBack = { navController.popBackStack() },
+                onSelectPlayerUiStyle = vm::setPlayerUiStyle,
+                onSelectMiniplayerTransitionStyle = vm::setMiniplayerTransitionStyle,
+                onSelectSeekbarStyle = vm::setSeekbarStyle,
+                onSetPlayerUiSoundsEnabled = vm::setPlayerUiSoundsEnabled,
+                onSetPlayerUiSoundChannel = vm::setPlayerUiSoundChannel,
+                onUpdateDefaultPlayerConfig = vm::setDefaultPlayerConfig,
+                onResetDefaultPlayerConfig = vm::resetDefaultPlayerConfig,
+                onUpdateCoverFlowPlayerConfig = vm::setCoverFlowPlayerConfig,
+                onResetCoverFlowPlayerConfig = vm::resetCoverFlowPlayerConfig,
+                onUpdateCassettePlayerConfig = vm::setCassettePlayerConfig,
+                onResetCassettePlayerConfig = vm::resetCassettePlayerConfig,
+                onUpdateVinylPlayerConfig = vm::setVinylPlayerConfig,
+                onResetVinylPlayerConfig = vm::resetVinylPlayerConfig,
+                onUpdateCdPlayerConfig = vm::setCdPlayerConfig,
+                onResetCdPlayerConfig = vm::resetCdPlayerConfig,
+                onUpdateCdTrayPlayerConfig = vm::setCdTrayPlayerConfig,
+                onResetCdTrayPlayerConfig = vm::resetCdTrayPlayerConfig,
+                onUpdateDazuVisualizerConfig = vm::setDazuVisualizerConfig,
+                onResetDazuVisualizerConfig = vm::resetDazuVisualizerConfig,
+                onUpdateDazhuVisualizerConfig = vm::setDazhuVisualizerConfig,
+                onResetDazhuVisualizerConfig = vm::resetDazhuVisualizerConfig,
+                onUpdateAppleMusicPlayerConfig = vm::setAppleMusicPlayerConfig,
+                onResetAppleMusicPlayerConfig = { vm.setAppleMusicPlayerConfig(AppleMusicPlayerConfig()) },
+                onSetPlayerElementColorStyle = vm::setPlayerElementColorStyle,
+                onSetPlayerBackgroundStyle = vm::setPlayerBackgroundStyle,
+                onSetPlayerBackdropStyle = vm::setPlayerBackdropStyle,
+                onSetMiniLyricsStyle = vm::setMiniLyricsStyle,
+                onSetDisplayRefreshRateTarget = vm::setDisplayRefreshRateTarget,
+                onApplyDeclarativeThemePack = vm::applyDeclarativeThemePack,
+                onRevertDeclarativeThemePack = vm::revertDeclarativeThemePack,
+                onSetPlayerDockActionIds = vm::setPlayerDockActionIds,
+                onSetPlayerDockButtonScale = vm::setPlayerDockButtonScale,
+                onEditPlayerLayout = { style ->
+                    app.dazzit.player.core.FreeformLayoutPrefs.setEditing(style.name)
+                    onSetPlayerExpanded(true)
+                },
+            )
+        }
     }
 
     composable<LibraryUiStudioRoute>(
@@ -449,28 +453,30 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         popEnterTransition = { motion.pushEnter(fromRight = false) },
         popExitTransition = { motion.pushExit(toLeft = false) },
     ) {
-        LibraryUiStudioScreen(
-            uiState = uiState,
-            onBack = { navController.popBackStack() },
-            onSelectLibraryTheme = vm::setLibraryTheme,
-            onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
-            onUpdateArcConfig = vm::setArcConfig,
-            onResetArcConfig = vm::resetArcConfig,
-            onUpdateCardDeckConfig = vm::setCardDeckConfig,
-            onResetCardDeckConfig = vm::resetCardDeckConfig,
-            onUpdateClusterConfig = vm::setClusterConfig,
-            onResetClusterConfig = vm::resetClusterConfig,
-            onUpdateDoorFlipConfig = vm::setDoorFlipConfig,
-            onResetDoorFlipConfig = vm::resetDoorFlipConfig,
-            onUpdateWall3DConfig = vm::setWall3DConfig,
-            onResetWall3DConfig = vm::resetWall3DConfig,
-            onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
-            onResetCoverFlowConfig = vm::resetCoverFlowConfig,
-            onSetLibraryUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
-            onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
-            onSetUiSoundPreset = vm::setUiSoundPreset,
-            onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
-        )
+        SearchLanding(it) {
+            LibraryUiStudioScreen(
+                uiState = uiState,
+                onBack = { navController.popBackStack() },
+                onSelectLibraryTheme = vm::setLibraryTheme,
+                onSelectDefaultLibraryStyle = vm::setDefaultLibraryStyle,
+                onUpdateArcConfig = vm::setArcConfig,
+                onResetArcConfig = vm::resetArcConfig,
+                onUpdateCardDeckConfig = vm::setCardDeckConfig,
+                onResetCardDeckConfig = vm::resetCardDeckConfig,
+                onUpdateClusterConfig = vm::setClusterConfig,
+                onResetClusterConfig = vm::resetClusterConfig,
+                onUpdateDoorFlipConfig = vm::setDoorFlipConfig,
+                onResetDoorFlipConfig = vm::resetDoorFlipConfig,
+                onUpdateWall3DConfig = vm::setWall3DConfig,
+                onResetWall3DConfig = vm::resetWall3DConfig,
+                onUpdateCoverFlowConfig = vm::setCoverFlowConfig,
+                onResetCoverFlowConfig = vm::resetCoverFlowConfig,
+                onSetLibraryUiSoundsEnabled = vm::setLibraryUiSoundsEnabled,
+                onSetLibraryUiSoundChannel = vm::setLibraryUiSoundChannel,
+                onSetUiSoundPreset = vm::setUiSoundPreset,
+                onSetMuteUiSoundsWhilePlaying = vm::setMuteUiSoundsWhilePlaying,
+            )
+        }
     }
 
     composable<HigGalleryRoute>(
@@ -614,4 +620,22 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
             },
         )
     }
+}
+
+@androidx.compose.runtime.Composable
+private fun SearchLanding(
+    entry: androidx.navigation.NavBackStackEntry,
+    content: @androidx.compose.runtime.Composable () -> Unit,
+) {
+    val target = androidx.compose.runtime.remember(entry) {
+        androidx.compose.runtime.mutableStateOf(entry.savedStateHandle.get<String>("settingsTarget"))
+    }
+    androidx.compose.runtime.LaunchedEffect(entry) {
+        if (target.value != null) {
+            entry.savedStateHandle.remove<String>("settingsTarget")
+            kotlinx.coroutines.delay(4500)
+            target.value = null
+        }
+    }
+    CompositionLocalProvider(app.dazzit.player.ui.screens.LocalSearchRow provides target.value, content = content)
 }

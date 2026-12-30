@@ -29,6 +29,8 @@ import app.dazzit.player.ui.MusicSource
 import app.dazzit.player.ui.SavedTags
 import app.dazzit.player.ui.restorable
 import app.dazzit.player.ui.screens.SettingsSearchEngine
+import app.dazzit.player.ui.screens.SettingsSearchAction
+import app.dazzit.player.ui.screens.settingsDestination
 import app.dazzit.player.ui.test
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.encodeToString
@@ -171,6 +173,19 @@ class LibraryToolsTest {
         assertFalse(result.text.contains("example") || result.text.contains("secret"))
         assertEquals("Not set up", MusicSource("x", "Server", "Not set up", null).test().text)
         assertTrue(MusicSource("x", "Server", "Signed in") { "Server answers" }.test().ok)
+    }
+
+    @Test
+    fun settingsResultsResolveBeyondTheCategory() {
+        val separateScreens = setOf("seekbar_style", "library_view", "flow_style", "peq", "geq", "dazzu", "easyeq", "tone")
+        val unmapped = SettingsSearchEngine.index.filter {
+            it.action == SettingsSearchAction.OPEN_CATEGORY && settingsDestination(it.id) == null
+        }
+        assertEquals(separateScreens, unmapped.map { it.id }.toSet())
+        assertEquals("diagnostics", settingsDestination("dazzer_points")?.sheet)
+        assertEquals("dac_routing", settingsDestination("dac_app_volume")?.sheet)
+        assertEquals("player_display", settingsDestination("volume_position")?.sheet)
+        assertEquals("settings_volume_hud_finish_picker", settingsDestination("volume_bar_finish")?.row)
     }
 
     @Test

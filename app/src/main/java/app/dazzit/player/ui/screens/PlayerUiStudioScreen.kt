@@ -321,6 +321,9 @@ fun PlayerUiStudioScreen(
 
             // Scrollable Preview + Customization Sections
             LazyColumn(
+                state = androidx.compose.foundation.lazy.rememberLazyListState(
+                    if (LocalSearchRow.current == "seekbar_style") 6 else 0,
+                ),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -574,6 +577,7 @@ fun PlayerUiStudioScreen(
                             tagPrefix = "player_studio_sound_channel",
                             onSelect = onSetPlayerUiSoundChannel,
                         )
+                        Text("Seekbar", modifier = Modifier.searchTarget("seekbar_style"), style = MaterialTheme.typography.titleMedium)
                         SeekbarStyle.entries.forEach { sbStyle ->
                             SelectableOptionCard(
                                 icon = when (sbStyle) {

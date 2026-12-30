@@ -305,7 +305,7 @@ internal fun SpotifyConnectCard(
     OutlinedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("spotify_streaming_card"),
+            .searchTarget("spotify_streaming_card").testTag("spotify_streaming_card"),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

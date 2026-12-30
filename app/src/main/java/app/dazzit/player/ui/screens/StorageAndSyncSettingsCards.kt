@@ -447,7 +447,7 @@ private fun StoragePathRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.testTag(testTag),
+            modifier = Modifier.searchTarget(testTag).testTag(testTag),
         )
     }
 }
@@ -486,7 +486,7 @@ private fun DownloadBundleToggleRow(
         app.dazzit.player.ui.hig.HigSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(tag),
+            modifier = Modifier.searchTarget(tag).testTag(tag),
         )
     }
 }

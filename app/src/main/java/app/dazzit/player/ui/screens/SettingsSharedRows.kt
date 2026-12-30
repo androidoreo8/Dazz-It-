@@ -344,7 +344,7 @@ internal fun SelectableOptionCard(
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)
-            .testTag(tag),
+            .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -423,7 +423,7 @@ internal fun FadeTargetChip(
             )
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag(tag),
+            .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -467,7 +467,7 @@ internal fun SettingsSwitchRow(
                 else Modifier.clip(rowShape).background(higColors.secondaryGroupedBackground, rowShape),
             )
             .padding(horizontal = 16.dp, vertical = 10.dp)
-            .testTag(tag),
+            .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -493,7 +493,7 @@ internal fun SettingsGroup(header: String?, content: @Composable () -> Unit) {
     val hairline = app.dazzit.player.ui.hig.higHairline()
     var seams by remember { mutableStateOf(emptyList<Int>()) }
     Column(Modifier.fillMaxWidth()) {
-        if (header != null) SectionHeader(header)
+        if (header != null) SectionHeader(header, Modifier.searchTarget(header))
         androidx.compose.runtime.CompositionLocalProvider(LocalGroupedRows provides true) {
             androidx.compose.ui.layout.Layout(
                 content = content,
@@ -565,7 +565,7 @@ internal fun SettingsSubmenuGroupCard(
                     text = title,
                     style = HigType.title2,
                     color = rememberHigColors().label,
-                    modifier = Modifier.padding(horizontal = HigSpacing.half, vertical = HigSpacing.x1),
+                    modifier = Modifier.searchTarget("sheet:" + tag.removePrefix("settings_group_")).padding(horizontal = HigSpacing.half, vertical = HigSpacing.x1),
                 )
                 content()
             }
@@ -647,7 +647,7 @@ internal fun SettingsNavRow(
                 else Modifier.clip(rowShape).background(higColors.secondaryGroupedBackground, rowShape),
             )
             .padding(horizontal = 16.dp, vertical = 12.dp)
-            .testTag(tag),
+            .searchTarget(tag).testTag(tag),
     ) {
         val stackVertically = maxWidth < 320.dp || (maxWidth < 410.dp && title.length + value.length > 22) || value.length > 16
         Row(

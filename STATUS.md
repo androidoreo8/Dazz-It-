@@ -1,9 +1,18 @@
 # Status
 
-## v2.0.0-beta.1 (157) — beta branch · 2026-12-30
+## v2.0.0-beta.1 (158) — replacement build in testing
+
+- The slim volume pill keeps round ends as it expands. Quick volume taps trigger a small edge bump independently of the held key.
+- Settings search now opens the relevant sheet or editor and marks the destination for three seconds. The portrait search bar returns to the measured dock as the keyboard closes.
+- The volume position editor previews both hardware buttons and the volume bar above its sheet and routes volume keys through the app.
+- Rust checks and isolated Kotlin search checks passed. Full APK builds and Android tests run on CI because the local Android SDK is missing. Device motion and OEM volume behavior need hands-on confirmation.
+
+## v2.0.0-beta.1 (157) — [published beta](https://github.com/androidoreo8/Dazz-It-/releases/tag/v2.0.0-beta.1) · 2026-12-30
+
+- **Verified release** — Branch run 52651699705 passed all three checks. Merge 39d8dde matches 94d302c. Tag run 52653991519 passed all four jobs. Both public APKs matched the signed release asset SHA-256 digests (ARMv7 18,612,663 bytes and ARMv8 19,754,555 bytes).
 
 - **Background queue and motion** — A hidden Cassette, Vinyl, CD Player or CD Tray could hold the next song until the deck animation resumed. Start and resume now check foreground, lock-screen and screen power. A pending animation releases its token when the display goes inactive. Other styles share the queue and skip this wait. Stop-after-track, repeat and deck swipe rules are unchanged.
-- **UI** — One measured pipeline pulse, solid spring-driven swipe volume, centered compact artwork, spring positioning for search and coordinated floating/inline miniplayer motion on Home, Library and Settings. Solo Astra Medium. Host checks passed (413 Rust tests), plus three isolated Kotlin tests covering all ten styles and the motion curves. Both architectures compiled. CI 52649121271 exposed a foreground test missing the activity visibility signal. Added explicit visibility and Cassette background coverage. Phone checks still needed for background transitions, real scroll and volume feel. Beta remains unpublished.
+- **UI** — One measured pipeline pulse, solid spring-driven swipe volume, centered compact artwork, spring positioning for search and coordinated floating/inline miniplayer motion on Home, Library and Settings. Solo Astra Medium. Host checks passed (413 Rust tests), plus three isolated Kotlin tests covering all ten styles and the motion curves. Both architectures compiled. CI 52649121271 exposed a foreground test missing the activity visibility signal. Added explicit visibility and Cassette background coverage. Phone checks still needed for background transitions, real scroll and volume feel.
 
 - **Playback** — Rust Symphonia and AAudio now handle supported local tracks with Tube Amp, R-2R, dynamics, balance, impulse correction, CUE bounds and same-format gapless transitions. The bridge sends changed controls only. A seek discards stale preloads and trims leading packet frames. Existing USB/DSD, 432 Hz, MixxIt!, HTTP and remote paths remain separate. Fidelity rules are unchanged.
 - **App cleanup** — Five Kotlin files split into 22. The original files went from 15,118 to 6,567 lines (MainActivity 2,685 → 1,400, DazzitViewModel 3,773 → 2,309, LyricsComponents 3,207 → 1,101, PlayerUiStudioScreen 2,859 → 598, Streaming 2,594 → 1,159). This moves code into 17 supporting files. Startup runs after property initialization, navigation reads live state and lyric shimmer reuses drawing objects. Removed five fonts and two drawables. Kept offline ML Kit translation.

@@ -145,7 +145,15 @@ fun PeqScreen(
     var showImportDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var showFullscreenCurve by remember { mutableStateOf(false) }
-    var activeTab by remember { mutableStateOf(DspSectionTab.EASY_EQ) }
+    val search = LocalSearchRow.current
+    var activeTab by remember {
+        mutableStateOf(when (search) {
+            "peq" -> DspSectionTab.PARAMETRIC
+            "geq" -> DspSectionTab.GRAPHIC_10
+            "tone" -> DspSectionTab.TONE_DITHER
+            else -> DspSectionTab.EASY_EQ
+        })
+    }
     var importNameDraft by remember { mutableStateOf("") }
     var importTextDraft by remember { mutableStateOf("") }
     var readError by remember { mutableStateOf<String?>(null) }
@@ -315,6 +323,7 @@ fun PeqScreen(
                 .padding(innerPadding),
         ) {
             LazyColumn(
+                state = androidx.compose.foundation.lazy.rememberLazyListState(if (search != null) 4 else 0),
                 modifier = Modifier
                     .fillMaxSize()
                     .widthIn(max = 680.dp)
@@ -431,6 +440,13 @@ fun PeqScreen(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(999.dp))
                                     .clickable { activeTab = tab }
+                                    .searchTarget(when (tab) {
+                                        DspSectionTab.PARAMETRIC -> "peq"
+                                        DspSectionTab.GRAPHIC_10 -> "geq"
+                                        DspSectionTab.TONE_DITHER -> "tone"
+                                        DspSectionTab.EASY_EQ -> "easyeq"
+                                        DspSectionTab.SPEAKER_EQ -> "speaker_eq"
+                                    })
                                     .testTag("dsp_tab_${tab.name.lowercase(Locale.US)}"),
                                 color = if (selected) MaterialTheme.colorScheme.primary
                                 else MaterialTheme.colorScheme.surfaceContainerHigh,

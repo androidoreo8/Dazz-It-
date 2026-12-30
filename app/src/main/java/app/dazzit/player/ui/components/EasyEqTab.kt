@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.screens.searchTarget
+
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -109,6 +111,7 @@ fun EasyEqTab(
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
                     app.dazzit.player.ui.hig.ContinuousRoundedShape(app.dazzit.player.ui.hig.HigRadius.sheet),
                 )
+                .searchTarget("dazzu")
                 .higPressable(onClick = { showDazzu = true })
                 .padding(horizontal = app.dazzit.player.ui.hig.HigSpacing.x2, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

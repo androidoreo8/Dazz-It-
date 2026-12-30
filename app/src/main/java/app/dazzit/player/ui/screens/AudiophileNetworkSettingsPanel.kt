@@ -119,7 +119,7 @@ fun GaplessAndReplayGainCard(
                 app.dazzit.player.ui.hig.HigSwitch(
                     checked = settings.gaplessPlaybackEnabled,
                     onCheckedChange = vm::setGaplessPlaybackEnabled,
-                    modifier = Modifier.testTag("settings_gapless_toggle"),
+                    modifier = Modifier.searchTarget("settings_gapless_toggle").testTag("settings_gapless_toggle"),
                 )
             }
 
@@ -138,7 +138,7 @@ fun GaplessAndReplayGainCard(
                 } else {
                     MaterialTheme.colorScheme.tertiary
                 },
-                modifier = Modifier.testTag("settings_replaygain_status"),
+                modifier = Modifier.searchTarget("settings_replaygain_status").testTag("settings_replaygain_status"),
             )
 
             Row(
@@ -251,7 +251,7 @@ fun AudiophileNetworkServersCard(
     OutlinedCard(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("settings_network_servers_card"),
+            .searchTarget("settings_network_servers_card").testTag("settings_network_servers_card"),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

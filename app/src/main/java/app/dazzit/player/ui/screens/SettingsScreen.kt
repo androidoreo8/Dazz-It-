@@ -152,7 +152,11 @@ import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.MiniplayerTransitionStyle
 import app.dazzit.player.ui.components.observeVerticalScrollForChrome
-import app.dazzit.player.ui.components.oneUiImeSearchDockPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
 import app.dazzit.player.ui.components.searchReveal
 import app.dazzit.player.ui.components.rememberIsImeVisible
 import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
@@ -170,6 +174,7 @@ import app.dazzit.player.ui.hig.GlassTextShadow
 import app.dazzit.player.ui.hig.glassIconShadow
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.components.DixxitMixerSheet
 import app.dazzit.player.ui.components.LicencesSheet
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -206,6 +211,7 @@ fun SettingsScreen(
     onSetShowArtworkWaveOverlay: (Boolean) -> Unit,
     onSetShowAudioCodecBadge: (Boolean) -> Unit = {},
     onSetPlayerNavButtonTarget: (PlayerNavButtonTarget) -> Unit,
+    onSearchScreenOpened: (String) -> Unit = {},
     onSelectSettingsCategory: (SettingsCategory) -> Unit = {},
     onSetStartupPageMode: (StartupPageMode) -> Unit = {},
     onSetAnimationsEnabled: (Boolean) -> Unit,
@@ -352,6 +358,9 @@ fun SettingsScreen(
     val editTags = LocalPlayerExtraActions.current.onEditTags
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var choosingStartPlace by rememberSaveable { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    var selectedResult by remember { mutableStateOf<IndexedSetting?>(null) }
+    var searchRow by remember { mutableStateOf<String?>(null) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
     val activeCategory = uiState.settings.lastSettingsCategory
     var expandedSubmenuId by rememberSaveable(activeCategory) { mutableStateOf<String?>(null) }
@@ -511,8 +520,10 @@ fun SettingsScreen(
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
                 val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen) 6.dp else 14.dp
                 if (normalizedQuery.isNotBlank()) {
-                    val rankedResults = remember(normalizedQuery) {
-                        SettingsSearchEngine.search(normalizedQuery)
+                    val rankedResults = remember(normalizedQuery, uiState.localOnly) {
+                        SettingsSearchEngine.search(normalizedQuery).filterNot {
+                            uiState.localOnly && it.item.id in setOf("streaming_account", "music_servers", "source_status", "repair_tracks")
+                        }
                     }
                     val searchList = rememberLazyListState()
                     LazyColumn(
@@ -568,6 +579,10 @@ fun SettingsScreen(
                                     title = entry.title,
                                     value = entry.category.label,
                                     onClick = {
+                                        focusManager.clearFocus()
+                                        searchExpanded = false
+                                        searchQuery = ""
+                                        searchRow = null
                                         when (entry.action) {
                                             SettingsSearchAction.OPEN_MIXXIT -> showDixxitSheet = true
                                             SettingsSearchAction.OPEN_PLAYER_UI_STUDIO -> onOpenPlayerUiStudio()
@@ -575,8 +590,15 @@ fun SettingsScreen(
                                             SettingsSearchAction.OPEN_ADD_AND_SCAN -> showIndexingScanSheet = true
                                             SettingsSearchAction.OPEN_LICENCES -> showLicencesSheet = true
                                             SettingsSearchAction.OPEN_CATEGORY -> {
-                                                searchQuery = ""
-                                                onSelectSettingsCategory(entry.category)
+                                                when (entry.id) {
+                                                    "seekbar_style" -> { onOpenPlayerUiStudio(); onSearchScreenOpened(entry.id) }
+                                                    "library_view", "flow_style" -> { onOpenLibraryUiStudio(); onSearchScreenOpened(entry.id) }
+                                                    "peq", "geq", "dazzu", "easyeq", "tone" -> { onOpenEq(); onSearchScreenOpened(entry.id) }
+                                                    else -> {
+                                                        selectedResult = entry
+                                                        onSelectSettingsCategory(entry.category)
+                                                    }
+                                                }
                                             }
                                         }
                                     },
@@ -608,17 +630,36 @@ fun SettingsScreen(
                     label = "settingsCategoryTransition",
                 ) { category ->
                     fun handleSubmenuTap(id: String) {
+                        searchRow = null
                         expandedSubmenuId = if (expandedSubmenuId == id) null else id
                     }
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val categoryListState = rememberLazyListState()
+                        val result = selectedResult?.takeIf { it.category == category && category == activeCategory }
+                        LaunchedEffect(result, categoryListState) {
+                            val destination = settingsDestination(result?.id ?: return@LaunchedEffect) ?: return@LaunchedEffect
+                            categoryListState.scrollToItem(destination.group + if (isShort) 0 else 1)
+                            searchRow = if (result.id == "dac_app_volume" && (!settings.tierBUsbExclusiveEnabled || uiState.usbDacName == null))
+                                "settings_tier_b_toggle" else destination.row
+                            expandedSubmenuId = destination.sheet
+                            selectedResult = null
+                        }
+                        LaunchedEffect(searchRow) {
+                            if (searchRow != null) {
+                                kotlinx.coroutines.delay(4500)
+                                searchRow = null
+                            }
+                        }
                         val oneUiHeaderHeight = if (maxHeight < 280.dp) {
                             (maxHeight * 0.24f).coerceAtLeast(48.dp)
                         } else {
                             (maxHeight * 0.2f).coerceIn(80.dp, 132.dp)
                         }
-                        androidx.compose.runtime.CompositionLocalProvider(app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp) {
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            LocalSearchRow provides searchRow,
+                            app.dazzit.player.ui.hig.LocalListSectionInset provides 0.dp,
+                        ) {
                         LazyColumn(
                             state = categoryListState,
                             modifier = Modifier
@@ -1394,7 +1435,7 @@ fun SettingsScreen(
                             bottom = if (hideBottomChromeForKeyboard) 0.dp else cornerMargins.bottom,
                         )
                 } else {
-                    Modifier.fillMaxWidth().oneUiImeSearchDockPadding(imeVisible = hideBottomChromeForKeyboard)
+                    Modifier.fillMaxWidth().navigationBarsPadding()
                 }
                 Column(
                     modifier = placement,
@@ -1418,7 +1459,7 @@ fun SettingsScreen(
                                 .padding(horizontal = adaptive.horizontalPadding)
                                 .padding(
                                     top = surfaceTopPadding + 2.dp,
-                                    bottom = if (hideBottomChromeForKeyboard) 8.dp else 4.dp,
+                                    bottom = if (searchExpanded) 8.dp else 4.dp,
                                 ).then(reveal),
                             shape = searchShape,
                         ) {
@@ -1469,76 +1510,96 @@ fun SettingsScreen(
                             Spacer(Modifier.height(HigSpacing.x1))
                             miniplayer()
                         }
-                    } else if (!hideBottomChromeForKeyboard) {
-                    if (showSettingsMiniplayer) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = adaptive.horizontalPadding)
-                                .padding(top = surfaceTopPadding),
-                        ) {
-                            AnimatedVisibility(
-                                visible = uiState.isMiniplayerVisible,
-                                enter = motion.expandVerticalEnter(280),
-                                exit = motion.shrinkVerticalExit(220),
-                            ) {
-                                Box(
+                    } else if (!adaptive.isLandscape) {
+                        // Keep the footer measured behind the keyboard. The search field rests on
+                        // whichever is higher, so it never visits the bottom of the screen.
+                        val ime = WindowInsets.ime
+                        val bars = WindowInsets.navigationBars
+                        var restingHeight by remember { mutableIntStateOf(0) }
+                        val lift = animateDpAsState(
+                            targetValue = with(density) {
+                                val keyboard = if (searchExpanded) ime.getBottom(this) - bars.getBottom(this) else 0
+                                maxOf(restingHeight, keyboard).toDp()
+                            },
+                            animationSpec = if (app.dazzit.player.ui.components.LocalDeepPerformanceMode.current)
+                                androidx.compose.animation.core.snap() else motion.smoothSpringSpec(),
+                            label = "settingsKeyboardLift",
+                        )
+                        Column(Modifier.fillMaxWidth().layout { measurable, constraints ->
+                            val footer = measurable.measure(constraints)
+                            val height = maxOf(footer.height, lift.value.roundToPx()).coerceAtMost(constraints.maxHeight)
+                            layout(footer.width, height) { footer.place(0, height - footer.height) }
+                        }.onSizeChanged { restingHeight = it.height }) {
+                            if (showSettingsMiniplayer) {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .onSizeChanged { miniplayerSlotHeightPx = it.height },
+                                        .padding(horizontal = adaptive.horizontalPadding)
+                                        .padding(top = surfaceTopPadding),
                                 ) {
-                                    StitchCollapsibleMiniplayerSlot(
-                                        collapseFraction = collapseFraction,
-                                        bottomGap = adaptive.footerSpacing,
+                                    AnimatedVisibility(
+                                        visible = uiState.isMiniplayerVisible,
+                                        enter = motion.expandVerticalEnter(280),
+                                        exit = motion.shrinkVerticalExit(220),
                                     ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .onSizeChanged { miniplayerSlotHeightPx = it.height },
                                         ) {
-                                            Spacer(modifier = Modifier.width(pillReserveWidthDp))
-                                            Box(modifier = Modifier.weight(1f)) {
-                                                miniplayer()
+                                            StitchCollapsibleMiniplayerSlot(
+                                                collapseFraction = collapseFraction,
+                                                bottomGap = adaptive.footerSpacing,
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                ) {
+                                                    Spacer(modifier = Modifier.width(pillReserveWidthDp))
+                                                    Box(modifier = Modifier.weight(1f)) {
+                                                        miniplayer()
+                                                    }
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
-                        }
-                    }
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .onSizeChanged { lowerChromeHeightPx = it.height }
-                            .padding(horizontal = adaptive.horizontalPadding)
-                            .padding(bottom = adaptive.footerBottomPadding),
-                        verticalArrangement = Arrangement.spacedBy(0.dp),
-                    ) {
-                        categoryBar(Modifier.fillMaxWidth())
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onSizeChanged { lowerChromeHeightPx = it.height }
+                                    .padding(horizontal = adaptive.horizontalPadding)
+                                    .padding(bottom = adaptive.footerBottomPadding),
+                                verticalArrangement = Arrangement.spacedBy(0.dp),
+                            ) {
+                                categoryBar(Modifier.fillMaxWidth())
 
-                        if (!adaptive.useNavigationRail) {
-                            Spacer(modifier = Modifier.height(adaptive.footerSpacing))
-                            StitchPrimaryNavBar(
-                                activeTab = PrimaryNavTab.SETTINGS,
-                                onSelectTab = onNavigateTab,
-                                onOpenNowPlaying = onOpenNowPlaying,
-                                previousTab = uiState.previousNavTab,
-                                hideStatusBar = settings.hideStatusBar,
-                                batteryBarEnabled = settings.batteryBarIndicatorEnabled,
-                                collapseProgress = collapseFraction,
-                                collapsedMiniplayerVisible = uiState.isMiniplayerVisible && showSettingsMiniplayer,
-                                miniplayerTrack = activeOrFirst,
-                                isPlaying = uiState.isPlaying,
-                                positionMs = uiState.positionMs,
-                                durationMs = uiState.durationMs,
-                                onSeekTo = onSeekTo,
-                                onSkipNext = onSkipNext,
-                                onSkipPrevious = onSkipPrevious,
-                                onShufflePlay = onShufflePlay,
-                                onTogglePlayPause = onTogglePlayPause,
-                            )
+                                if (!adaptive.useNavigationRail) {
+                                    Spacer(modifier = Modifier.height(adaptive.footerSpacing))
+                                    StitchPrimaryNavBar(
+                                        activeTab = PrimaryNavTab.SETTINGS,
+                                        onSelectTab = onNavigateTab,
+                                        onOpenNowPlaying = onOpenNowPlaying,
+                                        previousTab = uiState.previousNavTab,
+                                        hideStatusBar = settings.hideStatusBar,
+                                        batteryBarEnabled = settings.batteryBarIndicatorEnabled,
+                                        collapseProgress = collapseFraction,
+                                        collapsedMiniplayerVisible = uiState.isMiniplayerVisible && showSettingsMiniplayer,
+                                        miniplayerTrack = activeOrFirst,
+                                        isPlaying = uiState.isPlaying,
+                                        positionMs = uiState.positionMs,
+                                        durationMs = uiState.durationMs,
+                                        onSeekTo = onSeekTo,
+                                        onSkipNext = onSkipNext,
+                                        onSkipPrevious = onSkipPrevious,
+                                        onShufflePlay = onShufflePlay,
+                                        onTogglePlayPause = onTogglePlayPause,
+                                    )
+                                }
+                            }
                         }
-                    }
                     }
                 }
             }

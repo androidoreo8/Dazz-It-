@@ -134,8 +134,9 @@ internal fun WidgetsUiSection(settings: UserSettings) {
                 Note("Hold your home screen, then choose Widgets")
             }
         }
-        if (presets.isNotEmpty()) {
+        if (presets.isNotEmpty() || app.dazzit.player.ui.screens.LocalSearchRow.current == "Saved looks") {
             SettingsGroup("Saved looks") {
+                if (presets.isEmpty()) Note("No saved looks yet")
                 presets.forEach { preset ->
                     PresetRow(
                         preset = preset,

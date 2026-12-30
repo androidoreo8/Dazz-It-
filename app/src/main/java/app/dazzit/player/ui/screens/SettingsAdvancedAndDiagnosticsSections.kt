@@ -743,7 +743,7 @@ internal fun LazyListScope.settingsAdvancedSection(
                             Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
                             TextButton(
                                 onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
-                                modifier = Modifier.testTag("settings_dazzer_points_mode_btn"),
+                                modifier = Modifier.searchTarget("settings_dazzer_points_mode_btn").testTag("settings_dazzer_points_mode_btn"),
                             ) {
                                 Text(dazzerMode.title)
                             }

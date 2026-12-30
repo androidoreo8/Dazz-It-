@@ -18,8 +18,38 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 
 class VolumeHudFinishTest {
+    @Test
+    fun fastTapsSurviveReleaseAndHoldRepeatsDoNotRetrigger() = runBlocking {
+        val taps = mutableListOf<Int>()
+        val listener = launch(start = CoroutineStart.UNDISPATCHED) {
+            CustomVolumeHudBus.taps.collect { taps.add(it) }
+        }
+        with(CustomVolumeHudBus) {
+            try {
+                releaseKey()
+                pressKey(1)
+                pressKey(1)
+                releaseKey()
+                pressKey(1)
+                releaseKey()
+                pressKey(-1)
+                releaseKey()
+                yield()
+                assertEquals(listOf(1, 1, -1), taps)
+            } finally {
+                listener.cancel()
+                releaseKey()
+            }
+        }
+    }
+
 
     @Test
     fun volumePositionsStayOnTheChosenSideAndInsideTheScreen() {

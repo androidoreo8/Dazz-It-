@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.ui.screens.searchTarget
+
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -113,7 +115,7 @@ private fun TransparencyRow(title: String, hint: String, value: Float, onChange:
         value = value.coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
         onValueChange = onChange,
         valueRange = 0f..app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY,
-        modifier = Modifier.fillMaxWidth().testTag(testTag),
+        modifier = Modifier.fillMaxWidth().searchTarget(testTag).testTag(testTag),
     )
 }
 
@@ -522,7 +524,7 @@ private fun AppleToggleRow(
         app.dazzit.player.ui.hig.HigSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag),
+            modifier = Modifier.searchTarget(testTag).testTag(testTag),
         )
     }
 }

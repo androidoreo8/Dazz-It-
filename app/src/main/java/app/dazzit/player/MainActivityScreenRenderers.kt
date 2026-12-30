@@ -196,6 +196,9 @@ internal fun renderSettingsScreen(
 ) {
     val displayActions = androidx.compose.runtime.remember(vm) { DisplayActions(vm) }
     SettingsScreen(
+        onSearchScreenOpened = { id ->
+            navController.currentBackStackEntry?.savedStateHandle?.set("settingsTarget", id)
+        },
         uiState = uiState,
         onNavigateTab = onNavigateTab,
         onOpenNowPlaying = onOpenNowPlaying,
