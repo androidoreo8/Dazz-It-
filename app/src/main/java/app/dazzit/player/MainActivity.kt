@@ -339,6 +339,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleHome(intent)
+        if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED && intent.component?.className == "app.dazzit.player.UsbLaunch") player.onUsbLaunch()
         setIntent(intent)
         widgetDestination.value = intent.getStringExtra(app.dazzit.player.widget.EXTRA_WIDGET_OPEN)
         player.muzoConnect.handle(intent.data)
@@ -391,6 +392,10 @@ class MainActivity : ComponentActivity() {
         intent?.data?.let { data ->
             player.muzoConnect.handle(data)
             player.handleDiscordOAuthRedirect(data)
+        }
+        if (savedInstanceState == null && intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED &&
+            intent.component?.className == "app.dazzit.player.UsbLaunch") {
+            player.onUsbLaunch()
         }
         if (savedInstanceState == null) app.dazzit.player.ui.components.PlayerShortcuts.handle(intent)
         if (savedInstanceState == null) intent?.let(::handleHome)

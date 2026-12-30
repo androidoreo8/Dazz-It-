@@ -251,9 +251,12 @@ internal fun DazzitViewModel.syncDspChain(settings: UserSettings = _uiState.valu
 }
 
 internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
+    configureUsbLaunch(_uiState.value.settings.usbPolicy.launchOnAttach(enabled))
     if (!enabled) {
         localEngine.releaseIdleUsb()
         approvedDac = null
+        pendingNative = null
+        _uiState.update { it.copy(nativePrompt = false) }
         if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
     }
     dacPreferenceKey()?.let { key ->

@@ -359,7 +359,11 @@ impl UsbFsTransport {
             // SAFETY: the kernel filled the first FB_PACKETS descriptors of this URB.
             let desc = unsafe { *d.add(i) };
             let at = i * max_packet;
-            if desc.actual_length >= 4 && at + 4 <= s.data.len() {
+            if desc.status == 0
+                && desc.actual_length == 4
+                && max_packet >= 4
+                && at + 4 <= s.data.len()
+            {
                 let v = u32::from_le_bytes([
                     s.data[at],
                     s.data[at + 1],
@@ -1022,6 +1026,25 @@ mod tests {
 
     // Known-good values from the Linux kernel / libusb for 64-bit systems.
     #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn failed_or_short_feedback_packets_cannot_supply_stale_bytes() {
+        let mut t = UsbFsTransport::new(-1, 1, 1, 8, 64, Some((0x81, 4)));
+        let slot = &mut t.slots[1];
+        let d = UsbFsTransport::descs(UsbFsTransport::urb_ptr(slot));
+        for (i, (status, actual_length)) in [(0, 4), (1, 4), (0, 3)].into_iter().enumerate() {
+            slot.data[i * 4..i * 4 + 4].copy_from_slice(&(393216 + i as u32).to_le_bytes());
+            // SAFETY: the inactive mock slot owns at least FB_PACKETS descriptors.
+            unsafe {
+                *d.add(i) = IsoPacketDesc {
+                    length: 4,
+                    actual_length,
+                    status,
+                };
+            }
+        }
+        assert_eq!(t.read_feedback(1), Some(393216));
+    }
+
     #[test]
     fn ioctl_numbers_and_struct_sizes_match_the_kernel() {
         assert_eq!(std::mem::size_of::<Urb>(), 56);

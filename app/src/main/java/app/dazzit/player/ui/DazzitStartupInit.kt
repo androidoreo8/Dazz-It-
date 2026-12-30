@@ -195,7 +195,8 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
             if (!settingsReady) {
                 settingsReady = true
                 runCatching { restoreLastPlaybackCheckpointIfNeeded() }
-                configureUsbLaunch(settings.usbPolicy.autoOpen)
+                applySavedDacPreference()
+                configureUsbLaunch(settings.usbPolicy.launchOnAttach(_uiState.value.settings.tierBUsbExclusiveEnabled))
                 maybePromptForUsb()
                 markStartupComponentReady()
                 if (settings.spotifyUnofficialEnabled) {

@@ -4,9 +4,12 @@
 //! it reports that through a feedback endpoint. Until feedback arrives we send
 //! the exact nominal rate using integer arithmetic (no floating point drift).
 
+use std::time::{Duration, Instant};
+
 const MICROFRAMES_PER_SECOND: u64 = 8000;
 
 pub struct PacketSizer {
+    rate: u32,
     mode: Mode,
     acc: u64,
 }
@@ -15,12 +18,13 @@ enum Mode {
     /// Exact: `rate` frames per 8000 microframes.
     Nominal { rate: u32 },
     /// Frames per microframe in Q16.16 fixed point, as reported by the DAC.
-    Feedback { q16: u32 },
+    Feedback { q16: u32, received: Instant },
 }
 
 impl PacketSizer {
     pub fn new(rate: u32) -> Self {
         PacketSizer {
+            rate,
             mode: Mode::Nominal { rate },
             acc: 0,
         }
@@ -29,18 +33,35 @@ impl PacketSizer {
     /// Feed the DAC's feedback value (UAC2 high speed: Q16.16 frames per microframe).
     /// Zero or absurd values are ignored. Updating repeatedly keeps the fractional
     /// phase, so a steady value never loses accuracy.
-    pub fn set_feedback_q16(&mut self, q16: u32) {
-        if q16 == 0 || q16 >= (200 << 16) {
-            return;
+    pub fn set_feedback_q16(&mut self, q16: u32) -> bool {
+        self.accept_at(q16, Instant::now())
+    }
+
+    fn accept_at(&mut self, q16: u32, received: Instant) -> bool {
+        // Host sanity policy, not a measurement of oscillator accuracy. Allow
+        // ±1% around the negotiated rate (under one extra frame at 768 kHz).
+        // A tiny nonzero value can otherwise generate zero frames and fake EOF.
+        let nominal = u64::from(self.rate) << 16;
+        let reported = u64::from(q16) * MICROFRAMES_PER_SECOND;
+        if !(1 << 16..200 << 16).contains(&q16) || reported.abs_diff(nominal) * 100 > nominal {
+            return false;
         }
-        match self.mode {
-            Mode::Nominal { .. } => {
-                // convert the pending fraction (units of 1/8000 frame) to Q16
-                self.acc = (self.acc << 16) / MICROFRAMES_PER_SECOND;
+        if matches!(self.mode, Mode::Nominal { .. }) {
+            self.acc = (self.acc << 16) / MICROFRAMES_PER_SECOND;
+        }
+        self.mode = Mode::Feedback { q16, received };
+        true
+    }
+
+    /// Check once per OUT completion. This is host receipt age, not DAC time.
+    /// Allow long gaps between feedback batches, but never coast indefinitely.
+    pub(super) fn expire_at(&mut self, now: Instant) {
+        if let Mode::Feedback { received, .. } = self.mode {
+            if now.saturating_duration_since(received) >= Duration::from_secs(1) {
+                self.acc = (self.acc * MICROFRAMES_PER_SECOND) >> 16;
+                self.mode = Mode::Nominal { rate: self.rate };
             }
-            Mode::Feedback { .. } => {}
         }
-        self.mode = Mode::Feedback { q16 };
     }
 
     /// Frames to put in the next microframe's packet.
@@ -52,7 +73,7 @@ impl PacketSizer {
                 self.acc %= MICROFRAMES_PER_SECOND;
                 frames as u32
             }
-            Mode::Feedback { q16 } => {
+            Mode::Feedback { q16, .. } => {
                 self.acc += q16 as u64;
                 let frames = self.acc >> 16;
                 self.acc &= 0xFFFF;
@@ -110,8 +131,8 @@ mod tests {
     fn feedback_mode_follows_the_dacs_clock() {
         // DAC says 5.5125 frames per microframe (44.1 kHz exactly)
         let q16 = (5.5125f64 * 65536.0).round() as u32;
-        let mut p = PacketSizer::new(48_000);
-        p.set_feedback_q16(q16);
+        let mut p = PacketSizer::new(44_100);
+        assert!(p.set_feedback_q16(q16));
         let total: u64 = (0..8000).map(|_| p.next_frames() as u64).sum();
         assert!((total as i64 - 44_100).abs() <= 1, "{total}");
     }
@@ -143,6 +164,25 @@ mod tests {
         let tb: u64 = (0..80_000).map(|_| b.next_frames() as u64).sum();
         assert_eq!(ta, 480_000);
         assert!(tb > ta);
+    }
+
+    #[test]
+    fn interruption_reverts_to_nominal_until_valid_feedback_returns() {
+        let start = Instant::now();
+        for rate in [44_100, 48_000, 96_000, 192_000] {
+            let mut p = PacketSizer::new(rate);
+            let fast = (((rate as u64) << 16) / 8000) as u32 + 100;
+            let second = |s: &mut PacketSizer| (0..8000).map(|_| s.next_frames()).sum::<u32>();
+            assert_eq!(second(&mut p), rate);
+            assert!(p.accept_at(fast, start));
+            assert!(!p.accept_at(1, start + Duration::from_millis(999)));
+            p.expire_at(start + Duration::from_millis(999));
+            assert!(second(&mut p) > rate);
+            p.expire_at(start + Duration::from_secs(1));
+            assert_eq!(second(&mut p), rate);
+            assert!(p.accept_at(fast, start + Duration::from_secs(2)));
+            assert!(second(&mut p) > rate);
+        }
     }
 
     #[test]

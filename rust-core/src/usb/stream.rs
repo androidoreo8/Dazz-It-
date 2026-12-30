@@ -435,8 +435,7 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
         };
         match completion {
             Completion::Feedback { q16 } => {
-                if let Some(v) = q16 {
-                    sizer.set_feedback_q16(v);
+                if let Some(v) = q16.filter(|&v| sizer.set_feedback_q16(v)) {
                     stats.note_feedback(v);
                 }
             }
@@ -447,6 +446,7 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
                 let now = Instant::now();
                 let gap = now.duration_since(last_data).as_micros() as u64;
                 last_data = now;
+                sizer.expire_at(now);
                 stats.max_gap_us = stats.max_gap_us.max(gap);
                 if gap > LATE_COMPLETION_US {
                     stats.late_completions += 1;
@@ -603,22 +603,43 @@ mod tests {
 
     #[test]
     fn feedback_changes_packet_sizes_but_not_the_total() {
-        // the "DAC" keeps asking for 7 frames per microframe (a 56 kHz-ish pace) at 48 kHz
+        // A small positive correction occasionally adds a seventh frame.
+        let fast = (6 << 16) + 100;
         let mut gen = ToneGen::new(48_000, 24, 1);
         let total = gen.total_frames();
         let mut m = Mock::new(4);
-        m.feedback_every = Some((5, 7 << 16));
+        m.feedback_every = Some((5, fast));
         let stats = run_stream(&mut m, &params(48_000, 3, 4), &mut gen).unwrap();
         assert_eq!(stats.frames_sent, total);
         assert!(stats.feedback_count > 10);
-        assert_eq!(stats.feedback_last, Some(7 << 16));
+        assert_eq!(stats.feedback_last, Some(fast));
         assert_eq!(
             (stats.feedback_min, stats.feedback_max),
-            (Some(7 << 16), Some(7 << 16))
+            (Some(fast), Some(fast))
         );
         // later packets carry 7 frames (42 bytes), earlier ones about 6 (36 bytes)
         assert!(m.packet_lengths.contains(&42));
         assert!(m.packet_lengths.iter().take(8).all(|&l| l <= 36));
+    }
+
+    #[test]
+    fn invalid_feedback_never_truncates_a_silent_stream() {
+        for rate in [44_100, 48_000, 96_000, 192_000] {
+            for bad in [1, 0, 3 << 16, 150 << 16, u32::MAX] {
+                let mut src = PcmRingBufferSource::new(2, 4096);
+                src.push_interleaved(&[0; 8192]);
+                src.mark_eof();
+                let mut m = Mock::new(2);
+                m.feedback_every = Some((2, bad));
+                let stats = run_stream(&mut m, &params(rate, 4, 2), &mut src).unwrap();
+                assert_eq!(stats.frames_sent, 4096, "rate {rate}, feedback {bad}");
+                assert_eq!(stats.feedback_count, 0, "rate {rate}, feedback {bad}");
+                assert!(m
+                    .packet_lengths
+                    .iter()
+                    .all(|&n| n > 0 && n <= rate.div_ceil(8000) * 8));
+            }
+        }
     }
 
     #[test]
