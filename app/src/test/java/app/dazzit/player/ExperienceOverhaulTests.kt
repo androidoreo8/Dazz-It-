@@ -215,8 +215,22 @@ class ExperienceOverhaulTests {
         assertEquals(4, nodes.size)
         assertEquals("FLAC 24/96k", nodes[0].stageDetail)
         assertEquals("32f Bypass", nodes[1].stageDetail)
-        assertEquals("Tier B USB", nodes[2].stageDetail)
-        assertEquals("96k Lock", nodes[3].stageDetail)
+        // A connected DAC, saved preference and even a previous lock do not prove the active route.
+        assertEquals("Tier A Direct", nodes[2].stageDetail)
+        assertEquals("EPZ TP65", nodes[3].stageDetail)
+        val direct = XmbAudioPipelineTelemetry.buildNodes(uiState.copy(
+            outputFacts = facts.copy(mixerBehaviorGranted = MixerBehavior.EXCLUSIVE_DIRECT),
+        ))
+        assertEquals("Tier B USB", direct[2].stageDetail)
+        assertEquals("96k Lock", direct[3].stageDetail)
+        val speaker = XmbAudioPipelineTelemetry.buildNodes(uiState.copy(
+            activeOutputDeviceName = "Speaker",
+            outputFacts = facts.copy(deviceType = OutputDeviceType.SPEAKER, mixerBehaviorGranted = MixerBehavior.DEFAULT),
+            outputStatus = OutputStatus.PROCESSING,
+        ))
+        assertEquals("Android output", speaker[2].stageDetail)
+        assertEquals("Speaker", speaker[3].stageDetail)
+        assertFalse(speaker[3].highlighted)
         assertTrue(nodes[2].highlighted)
 
         val geqState = uiState.copy(
@@ -1521,6 +1535,9 @@ class ExperienceOverhaulTests {
             assertNotNull(findByTag(composeView, "settings_ui_sounds_toggle"))
             assertTrue(clickByTag(composeView, "settings_library_ui_sound_channel_media"))
             assertEquals(UiSoundOutputChannel.MEDIA, getSettings().libraryUiSoundChannel)
+            assertFalse(getSettings().libraryUiSoundsEnabled)
+            assertTrue(clickByTag(composeView, "settings_ui_sounds_toggle"))
+            assertTrue(getSettings().libraryUiSoundsEnabled)
             assertTrue(clickByTag(composeView, "settings_ui_sounds_toggle"))
             assertFalse(getSettings().libraryUiSoundsEnabled)
             assertTrue(getSettings().playerUiSoundsEnabled)

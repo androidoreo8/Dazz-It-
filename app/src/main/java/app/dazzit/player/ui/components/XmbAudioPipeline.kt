@@ -69,6 +69,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import app.dazzit.player.core.AudioAnalysisEngine
+import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.core.MixerBehavior
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.VolumeMode
@@ -266,22 +267,18 @@ object XmbAudioPipelineTelemetry {
         }
 
         // 4. Output
-        val deviceName = uiState.usbDacName ?: uiState.activeOutputDeviceName
-        val isBluetooth = deviceName.contains("bluetooth", ignoreCase = true) ||
-            deviceName.contains("air ", ignoreCase = true) ||
-            deviceName.contains("buds", ignoreCase = true) ||
-            deviceName.contains("pods", ignoreCase = true) ||
-            deviceName.contains("earfun", ignoreCase = true) ||
-            deviceName.contains("wh-", ignoreCase = true) ||
-            deviceName.contains("wf-", ignoreCase = true)
+        val routedType = facts?.deviceType ?: uiState.activeOutputDeviceType
+        val usb = routedType == OutputDeviceType.USB_DAC
+        val deviceName = uiState.usbDacName?.takeIf { usb } ?: uiState.activeOutputDeviceName
+        val isBluetooth = routedType == OutputDeviceType.BLUETOOTH
         val isDirectActive = facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT
         val transportLabel = when {
             isDirectActive -> "USB Direct"
-            uiState.usbDacName != null -> "USB Audio"
+            usb -> "USB Audio"
             isBluetooth -> "Bluetooth"
             else -> "Device"
         }
-        val outRateHz = uiState.usbLockedRateHz
+        val outRateHz = uiState.usbLockedRateHz?.takeIf { isDirectActive }
             ?: facts?.actualFormat?.sampleRate
             ?: track?.format?.sampleRate
             ?: 0
@@ -425,11 +422,13 @@ object XmbAudioPipelineTelemetry {
         }
 
         val facts = uiState.outputFacts
+        val usb = (facts?.deviceType ?: uiState.activeOutputDeviceType) == OutputDeviceType.USB_DAC
+        val deviceName = uiState.usbDacName?.takeIf { usb } ?: uiState.activeOutputDeviceName
         val routeDetail = when {
             facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "Tier B USB"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "Tier A Direct"
-            uiState.usbDacName != null -> "USB AudioTrack"
-            else -> "AudioTrack"
+            usb -> "USB Audio"
+            else -> "Android output"
         }
         val routeSecondary = when {
             facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT ->
@@ -442,9 +441,9 @@ object XmbAudioPipelineTelemetry {
         }
 
         val dacDetail = when {
-            uiState.usbLockedRateHz != null -> "${uiState.usbLockedRateHz / 1000}k Lock"
-            uiState.usbDacName != null -> uiState.usbDacName
-            else -> uiState.activeOutputDeviceName
+            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT && uiState.usbLockedRateHz != null ->
+                "${uiState.usbLockedRateHz / 1000}k Lock"
+            else -> deviceName
         }
         val volSummary = when {
             facts?.volumeMode == VolumeMode.HARDWARE && uiState.usbHardwareVolumeRange != null ->
@@ -453,7 +452,7 @@ object XmbAudioPipelineTelemetry {
             else -> "Gain ${(uiState.volume * 100f).roundToInt()}% (${facts?.volumeMode?.name ?: "SYSTEM"})"
         }
         val dacSecondary = buildString {
-            append(uiState.usbDacName ?: uiState.activeOutputDeviceName)
+            append(deviceName)
             append(" · ")
             append(volSummary)
         }
@@ -491,9 +490,9 @@ object XmbAudioPipelineTelemetry {
                 stageTitle = "DAC SINK",
                 stageDetail = dacDetail,
                 icon = Icons.Outlined.Usb,
-                highlighted = uiState.usbDacName != null,
+                highlighted = usb,
                 secondaryDetail = dacSecondary,
-                badgeText = if (uiState.usbDacName != null) "USB" else "DEVICE",
+                badgeText = if (usb) "USB" else "DEVICE",
             ),
         )
     }
@@ -602,6 +601,7 @@ fun XmbAudioPipelineSheet(
         uiState.directDsdPath,
         uiState.settings.tierBUsbExclusiveEnabled,
         uiState.activeOutputDeviceName,
+        uiState.activeOutputDeviceType,
         es9018Volume,
     ) {
         XmbAudioPipelineTelemetry.buildFlowStages(uiState, es9018Volume)

@@ -560,6 +560,7 @@ class DazuDazhuAudiophileAndJpLyricsTest {
             activeTrack = track,
             outputStatus = OutputStatus.LOSSY,
             activeOutputDeviceName = "EarFun Air Pro 4+",
+            activeOutputDeviceType = OutputDeviceType.BLUETOOTH,
             volume = 1.0f,
             settings = UserSettings(replayGainMode = "OFF", gaplessPlaybackEnabled = true),
         )
