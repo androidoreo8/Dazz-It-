@@ -300,9 +300,18 @@ fun DazzWazzItScreen(
         }
     }
 
+    val (cardFace, setCardFace) = remember(activeTab) { mutableStateOf(CardFace.CARD) }
+    var showNames by remember(activeTab, selectedRange, cardFace) { mutableStateOf(false) }
+    val pressing = if (activeTab == JournalTab.CARD && cardFace != CardFace.CARD) {
+        remember(summary, periodLabel, showNames) {
+            listeningPressing(summary, periodLabel, LocalDate.now(), showNames)
+        }
+    } else null
     val posterAccent = MaterialTheme.colorScheme.primary.toArgb()
     fun captureRecap(): android.graphics.Bitmap =
-        if (activeTab == JournalTab.STORIES && isFinale) {
+        if (pressing != null) {
+            pressing.render(cardFace)
+        } else if (activeTab == JournalTab.STORIES && isFinale) {
             ShareStatCardExporter.renderStoryPoster(summary, periodLabel, posterAccent)
         } else rootView.drawToBitmap()
 
@@ -312,7 +321,9 @@ fun DazzWazzItScreen(
             val bmp = captureRecap()
             ShareStatCardExporter.sharePageBitmap(context, bmp, label)
         }.onFailure {
-            if (!ShareStatCardExporter.exportAndShareCard(context, statsData, selectedRange)) {
+            if (pressing != null) {
+                Toast.makeText(context, "Could not share this side", Toast.LENGTH_SHORT).show()
+            } else if (!ShareStatCardExporter.exportAndShareCard(context, statsData, selectedRange)) {
                 onShare()
             }
         }
@@ -613,6 +624,12 @@ fun DazzWazzItScreen(
                             range = selectedRange,
                             onSelectRange = { selectedRange = it },
                             onFallbackShareText = onShare,
+                            face = cardFace,
+                            onFace = setCardFace,
+                            pressing = pressing,
+                            showNames = showNames,
+                            onNames = { showNames = it },
+                            onShareSide = shareCurrentRecapImage,
                         )
                         JournalTab.LEADERBOARD -> {
                             val selfEntry = remember(summary, context) {

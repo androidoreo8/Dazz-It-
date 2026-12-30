@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.1-nightly.5 · candidate 165
+
+Dazz Wazzit → Card now includes two Listening Pressing sides. Names start hidden and reset when the side, tab or period changes. Each export draws only the selected side from local statistics. Favorite output is omitted because the summary does not track it. Three synthetic model tests passed. Android rendering, share sheet and compact device interaction still need verification.
+
 ## Bottom Button Size · local checkpoint
 
 UI Studio’s saved scale now sizes swipe dock icons, More and Dazzle bottom actions in the app and its lockscreen. Touch slots remain at least 44 dp and drag math follows the current width. Existing layout, icon selection and storage keys preserved. Two host sizing tests and 428 Rust tests passed. Physical rendering pending.

@@ -42,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -650,15 +649,16 @@ internal fun JournalStatCardView(
     range: JournalRange,
     onSelectRange: (JournalRange) -> Unit,
     onFallbackShareText: () -> Unit,
+    face: CardFace,
+    onFace: (CardFace) -> Unit,
+    pressing: ListeningPressing?,
+    showNames: Boolean,
+    onNames: (Boolean) -> Unit,
+    onShareSide: () -> Unit,
 ) {
     val context = LocalContext.current
-    val previewBitmap: Bitmap = remember(stats, range) {
-        ShareStatCardExporter.renderCardBitmap(stats, range)
-    }
-    DisposableEffect(previewBitmap) {
-        onDispose {
-            if (!previewBitmap.isRecycled) previewBitmap.recycle()
-        }
+    val previewBitmap: Bitmap = remember(stats, range, face, pressing) {
+        pressing?.render(face) ?: ShareStatCardExporter.renderCardBitmap(stats, range)
     }
 
     Column(
@@ -672,18 +672,46 @@ internal fun JournalStatCardView(
     ) {
         JournalRangeSelector(selected = range, onSelect = onSelectRange)
 
+        Text("Listening Pressing", style = MaterialTheme.typography.titleMedium)
+        app.dazzit.player.ui.hig.HigSegmentedControl(
+            options = listOf("Card", "Front", "Back"),
+            selectedIndex = face.ordinal,
+            onSelect = { onFace(CardFace.entries[it]) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (pressing != null) {
+            if (pressing.empty) Text("No listening history for this period.")
+            if (face == CardFace.BACK && !pressing.empty) {
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "Include names",
+                    subtitle = "Show track and artist names on the shared back cover.",
+                    checked = showNames,
+                    onCheckedChange = onNames,
+                )
+            }
+        }
         Image(
             bitmap = previewBitmap.asImageBitmap(),
-            contentDescription = "Shareable listening stat card preview for ${range.label}",
+            contentDescription = when {
+                pressing == null -> "Listening card for ${range.label}"
+                face == CardFace.FRONT -> "Side A, ${pressing.edition}, ${pressing.duration}"
+                else -> "Side B, tracks ${pressing.tracks.joinToString()}, artists ${pressing.artists.joinToString()}, top format ${pressing.format}"
+            },
             contentScale = ContentScale.Fit,
             modifier = Modifier
                 .fillMaxWidth()
-                .aspectRatio(1080f / 1350f)
+                .aspectRatio(if (pressing == null) 1080f / 1350f else 1f)
                 .clip(RoundedCornerShape(20.dp))
                 .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
         )
 
-        Button(
+        if (pressing != null) {
+            app.dazzit.player.ui.hig.HigButton(
+                text = if (face == CardFace.FRONT) "Share front" else "Share back",
+                onClick = onShareSide,
+                modifier = Modifier.fillMaxWidth().testTag("pressing_share"),
+            )
+        } else Button(
             onClick = {
                 val ok = ShareStatCardExporter.exportAndShareCard(context, stats, range)
                 if (!ok) onFallbackShareText()
