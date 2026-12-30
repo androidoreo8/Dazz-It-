@@ -647,6 +647,7 @@ internal fun LazyListScope.settingsAdvancedSection(
                 expanded = expandedSubmenuId == "diagnostics",
                 onClick = { onToggleSubmenu("diagnostics") },
             ) { telemetry ->
+                FlightControls(onShowTransientStatus)
                 SettingsSwitchRow(
                     icon = Icons.Outlined.Analytics,
                     title = "Telemetry",
@@ -851,4 +852,64 @@ internal fun LibraryReviewActions(
         onClick = { onOpenBatchEnrichSheet() },
         tag = "settings_diagnostics_batch_enrich",
     )
+}
+
+@Composable
+private fun FlightControls(status: (String) -> Unit) {
+    val recorder = app.dazzit.player.data.flight
+    val enabled by recorder.enabled.collectAsStateWithLifecycle()
+    var revision by remember { mutableIntStateOf(0) }
+    val summary by androidx.compose.runtime.produceState("", enabled, revision) {
+        value = if (enabled) "" else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            recorder.report().lineSequence().take(4).joinToString("\n")
+        }
+    }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) scope.launch {
+            val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                runCatching {
+                    val report = recorder.report()
+                    requireNotNull(context.contentResolver.openOutputStream(uri, "wt")).bufferedWriter().use {
+                        it.write(report)
+                    }
+                }.isSuccess
+            }
+            status(if (saved) "Recording saved" else "Could not save recording")
+        }
+    }
+    SettingsSwitchRow(
+        icon = Icons.Outlined.Analytics,
+        title = "Flight recorder",
+        checked = enabled,
+        tag = "settings_flight",
+        onToggle = recorder::enable,
+    )
+    Text(
+        "Keeps 256 timing and playback events in memory. Stop to freeze, restart to replace.",
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 12.dp),
+    )
+    if (!enabled && summary.isNotEmpty()) {
+        Text(summary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(12.dp))
+    }
+    androidx.compose.foundation.layout.Column {
+        TextButton(onClick = {
+            scope.launch {
+                val report = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { recorder.report() }
+                clipboard.setText(AnnotatedString(report))
+                status("Recording copied")
+            }
+        }) { Text("Copy recording") }
+        TextButton(onClick = { export.launch("DazzIt-timing.txt") }) { Text("Export recording") }
+        TextButton(onClick = {
+            recorder.clear()
+            revision++
+            status("Recording cleared")
+        }) { Text("Clear recording") }
+    }
 }

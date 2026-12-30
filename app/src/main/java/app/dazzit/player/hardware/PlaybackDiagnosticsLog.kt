@@ -24,7 +24,8 @@ object PlaybackDiagnosticsLog {
         }
     }
     fun report(event: String, detail: String) {
-        worker.execute { record(event, detail) }
+        app.dazzit.player.data.flight.playback(event)
+        worker.execute { persist(event, detail) }
     }
 
     fun watchForeground(): java.util.concurrent.ScheduledFuture<*> {
@@ -47,6 +48,11 @@ object PlaybackDiagnosticsLog {
     }
 
     fun record(event: String, detail: String = "") {
+        app.dazzit.player.data.flight.playback(event)
+        persist(event, detail)
+    }
+
+    private fun persist(event: String, detail: String) {
         val dir = appFilesDir ?: return
         val timestamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
         val line = if (detail.isBlank()) "[$timestamp] $event" else "[$timestamp] $event: $detail"

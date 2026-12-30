@@ -186,12 +186,14 @@ object PerformanceTelemetry {
     }
 
     fun recordOperation(feature: String, durationMs: Float) {
+        if (flight.enabled.value) flight.operation(feature, durationMs)
         if (!enabled || !AppPowerPolicy.isUiActivelyVisible()) return
         synchronized(lock) { ops.getOrPut(feature) { MutableOpAccumulator(feature) }.record(durationMs) }
         emitIfDue()
     }
 
     fun recordArtCacheAccess(hit: Boolean) {
+        if (flight.enabled.value) flight.cache(hit)
         if (!enabled) return
         if (hit) artHits++ else artMisses++
     }
@@ -285,25 +287,68 @@ object PerformanceTelemetry {
 fun AttachFrameMetricsTelemetry(enabled: Boolean) {
     val context = LocalContext.current
     val power by AppPowerPolicy.state.collectAsState()
-    val listening = enabled && power.screenInteractive && power.appVisible
-    DisposableEffect(context, listening) {
+    val recording by flight.enabled.collectAsState()
+    val visible = power.screenInteractive && power.appVisible
+    val listening = (enabled || recording) && visible
+    androidx.compose.runtime.LaunchedEffect(recording, visible, context) {
+        if (recording && visible) {
+            val pm = context.getSystemService(android.os.PowerManager::class.java)
+            while (true) {
+                val rt = Runtime.getRuntime()
+                val gc = runCatching { android.os.Debug.getRuntimeStat("art.gc.gc-count")?.toLongOrNull() }.getOrNull()
+                val thermal = if (android.os.Build.VERSION.SDK_INT >= 29)
+                    runCatching { pm?.currentThermalStatus }.getOrNull() else null
+                flight.sample((rt.totalMemory() - rt.freeMemory()) / 1048576, gc ?: -1L, thermal ?: -1)
+                kotlinx.coroutines.delay(5000)
+            }
+        }
+    }
+    DisposableEffect(context, listening, recording, enabled) {
         val window: Window? = (context as? Activity)?.window
         if (window == null || !listening) {
             onDispose { }
         } else {
+            var live = true
+            flight.breakCadence()
             val handler = Handler(Looper.getMainLooper())
-            val listener = Window.OnFrameMetricsAvailableListener { _, m, _ ->
+            val decor = window.decorView
+            val listener = Window.OnFrameMetricsAvailableListener { _, m, dropped ->
+                if (!live) return@OnFrameMetricsAvailableListener
                 val totalNs = m.getMetric(FrameMetrics.TOTAL_DURATION)
-                if (totalNs in 1 until 1_000_000_000L) {
+                val layout = m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)
+                val draw = m.getMetric(FrameMetrics.DRAW_DURATION)
+                if (recording) {
+                    val deadline = if (android.os.Build.VERSION.SDK_INT >= 31)
+                        m.getMetric(FrameMetrics.DEADLINE) else -1L
+                    flight.frame(
+                        m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), totalNs,
+                        decor.display?.refreshRate ?: 0f, deadline, layout, draw,
+                        m.getMetric(FrameMetrics.SYNC_DURATION), dropped,
+                    )
+                }
+                if (enabled && totalNs in 1 until 1_000_000_000L) {
                     PerformanceTelemetry.recordFrame(
                         totalMs = totalNs / 1_000_000f,
-                        layoutMs = m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION).coerceAtLeast(0L) / 1_000_000f,
-                        drawMs = m.getMetric(FrameMetrics.DRAW_DURATION).coerceAtLeast(0L) / 1_000_000f,
+                        layoutMs = layout.coerceAtLeast(0L) / 1_000_000f,
+                        drawMs = draw.coerceAtLeast(0L) / 1_000_000f,
                     )
                 }
             }
-            window.addOnFrameMetricsAvailableListener(listener, handler)
-            onDispose { runCatching { window.removeOnFrameMetricsAvailableListener(listener) } }
+            val attached = runCatching { window.addOnFrameMetricsAvailableListener(listener, handler) }.isSuccess
+            val choreographer = if (!attached && recording) android.view.Choreographer.getInstance() else null
+            val fallback = object : android.view.Choreographer.FrameCallback {
+                override fun doFrame(time: Long) {
+                    if (!live) return
+                    flight.frame(time, 0, decor.display?.refreshRate ?: 0f, -1, -1, -1, -1, 0, true)
+                    choreographer?.postFrameCallback(this)
+                }
+            }
+            choreographer?.postFrameCallback(fallback)
+            onDispose {
+                live = false
+                choreographer?.removeFrameCallback(fallback)
+                if (attached) runCatching { window.removeOnFrameMetricsAvailableListener(listener) }
+            }
         }
     }
 }

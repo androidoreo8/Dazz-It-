@@ -224,7 +224,12 @@ class UsbProbe(
     }
 
     fun requestPlaybackPermission(complete: (Int?) -> Unit) {
-        requestAudioDeviceOrRun(PendingUsbAction.PlaybackPermission(complete)) { complete(null) }
+        app.dazzit.player.data.flight.playback("USB request")
+        val result: (Int?) -> Unit = { id ->
+            app.dazzit.player.data.flight.playback(if (id != null) "USB allowed" else "USB unavailable")
+            complete(id)
+        }
+        requestAudioDeviceOrRun(PendingUsbAction.PlaybackPermission(result)) { result(null) }
     }
 
     private fun executePendingAction(dev: UsbDevice, p: PendingUsbAction) {

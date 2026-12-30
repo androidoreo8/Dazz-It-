@@ -184,8 +184,10 @@ internal class UsbDirectPcmSink private constructor(
         runCatching { stream.stop() }
         runCatching { stream.finishStats() }
         runCatching { stream.close() }
+        app.dazzit.player.data.flight.playback("USB retire")
         onClosed(this)
         return AutoCloseable {
+            app.dazzit.player.data.flight.playback("USB release attempt")
             claimedInterfaces.asReversed().forEach { connection.releaseAndReattach(it) }
             runCatching { connection.close() }
         }
@@ -275,6 +277,7 @@ internal class UsbDirectPcmSink private constructor(
                         onClosed = onClosed,
                 )
                 started = true
+                app.dazzit.player.data.flight.playback("USB open")
                 return OpenResult.Ready(sink)
             } catch (e: LinkageError) {
                 return OpenResult.Unavailable("Native USB core unavailable")

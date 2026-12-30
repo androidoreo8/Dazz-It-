@@ -1,0 +1,59 @@
+package app.dazzit.player.data
+
+import org.junit.Test
+import kotlin.concurrent.thread
+
+class FlightRecorderTest {
+    @Test fun optInFreezeClearAndRedaction() {
+        val r = FlightRecorder()
+        val secret = "invented /private/path 192.0.2.1 token=abc"
+        r.playback("USB underruns")
+        check("USB_UNDERRUN" !in r.report())
+        r.enable(true)
+        r.operation("Artwork Decode ($secret)", 12f)
+        r.playback(secret)
+        r.playback("USB underruns")
+        r.cache(false)
+        r.sample(12, -1, -1)
+        r.enable(false)
+        val frozen = r.report()
+        check(secret !in frozen && "ART us=12000" in frozen && "USB_UNDERRUN" in frozen)
+        check("misses=1" in frozen && "thermalStatus=-1" in frozen)
+        r.playback("AUDIO_BECOMING_NOISY")
+        check(frozen == r.report())
+        r.clear()
+        check("#" !in r.report())
+    }
+
+    @Test fun concurrentWrap() {
+        var clock = 0L
+        val r = FlightRecorder { ++clock * 1_000_000 }
+        r.enable(true)
+        List(4) { thread { repeat(1000) { r.operation("private", 10f) } } }.forEach { it.join() }
+        val rows = r.report().lines().filter { it.startsWith("#") }
+        check(rows.size == 256)
+        rows.forEachIndexed { i, line -> check(line.startsWith("#${3745+i} +${3745+i}ms OP")) }
+    }
+
+    @Test fun refreshFrameCostAndFallback() {
+        val r = FlightRecorder()
+        r.enable(true)
+        fun frame(n: Int, hz: Float, deadline: Long = -1, dropped: Int = 0, fallback: Boolean = false) =
+            r.frame(n * 16_666_667L, 12_000_000, hz, deadline, 8_000_000, 100, -1, dropped, fallback)
+        frame(1, 60f)
+        frame(2, 120f)
+        frame(3, Float.NaN)
+        frame(4, 120f, 16_000_000)
+        val report = r.report()
+        check("FPS 60 " in report && "Over budget 1/3" in report && "budget=unknown" in report)
+        check("p95 12000" in report && "suspected=layout" in report)
+        r.clear()
+        frame(1, 60f)
+        frame(2, 60f, dropped = 2)
+        check("FPS unknown" in r.report())
+        r.clear()
+        frame(1, 60f, fallback = true)
+        frame(2, 60f, fallback = true)
+        check("FPS unknown" in r.report() && "VSYNC us=" in r.report())
+    }
+}

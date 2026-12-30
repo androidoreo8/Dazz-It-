@@ -1,5 +1,9 @@
 # Status
 
+## Local after 168 · flight recorder
+
+Advanced → Diagnostics now has an optional in-memory recorder. Stop to review, copy or export. Frame budgets use reported deadlines or display refresh. Stage costs are observations, not proof of a CPU or GPU cause. Three JVM tests, an isolated telemetry and playback probe, isolated Android compilation and 433 Rust tests passed. Full Android and device checks pending.
+
 ## Local after 168 · render counter reset
 
 Resetting the simulated device counter after 480 media frames rewound the displayed position from 10 ms to zero. Native playback now retains progress across backward counter reads and starts a new clock on seek or replacement. The synthetic reset test kept the transition at 960 frames. All 433 Rust tests passed. Physical timing remains unverified.
