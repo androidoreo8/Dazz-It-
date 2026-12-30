@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Handler
@@ -46,6 +47,7 @@ internal fun NearbyReceivers(select: (String) -> Unit) {
             .onFailure { label = "Paste a pairing link." }
         onDispose { runCatching { nsd.stopServiceDiscovery(listener) } }
     }
+    val labels = app.dazzit.player.ui.dacPeerLabels(peers.keys.associateWith { it })
     Column {
         if (peers.isEmpty()) Text(label)
         peers.values.toList().forEach { peer ->
@@ -62,16 +64,18 @@ internal fun NearbyReceivers(select: (String) -> Unit) {
                         }
                     })
                 }.onFailure { label = "Paste a pairing link." }
-            }) { Text(peer.serviceName) }
+            }) { Text(labels.getValue(peer.serviceName)) }
         }
         target?.let { info ->
             val address = info.host?.hostAddress ?: return@let
-            Text("${info.serviceName} · $address")
+            val name = labels[info.serviceName] ?: "Receiver"
+            Text(name)
             OutlinedTextField(value = token, onValueChange = { token = it.trim() },
-                label = { Text("Receiver token") }, singleLine = true)
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                label = { Text("Pairing code") }, singleLine = true)
             OutlinedButton(enabled = token.isNotBlank(), onClick = {
                 select(Bpa1Protocol.buildPairingUri(address, info.port, token, info.serviceName))
-            }) { Text("Send to ${info.serviceName}") }
+            }) { Text("Send to $name") }
         }
     }
 }

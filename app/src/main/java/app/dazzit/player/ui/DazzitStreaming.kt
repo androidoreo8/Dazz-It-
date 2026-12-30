@@ -161,7 +161,7 @@ internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
         if (rx.wasConnected) mainHandler.post {
             if (dacItRx.get() === rx) reconnect.confirmed(RouteChoice(options, false))
         }
-        _uiState.update { if (dacItRx.get() === rx) it.copy(dacItStatus = label) else it }
+        _uiState.update { if (dacItRx.get() === rx) it.copy(dacItStatus = dacStatus(label)) else it }
     }, { meta ->
         _uiState.update { state ->
             val track = state.activeTrack
@@ -193,12 +193,12 @@ internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
             if (dacItRx.get() === rx) {
                 if (options.room != null) {
                     stopDacIt()
-                    setTransientStatus(when { rx.removed -> "Removed from room"; rx.wasConnected -> "Room ended"; else -> error?.message ?: "Room not found" })
+                    setTransientStatus(when { rx.removed -> "Removed from room"; rx.wasConnected -> "Room ended"; else -> "Could not join room" })
                 } else if (rx.wasConnected) {
-                    if (error != null) appendProbeLog("DAC It! disconnected: ${error.message}")
+                    if (error != null) appendProbeLog("DAC It! disconnected")
                     receiverLost(rx, "Sender disconnected")
                 }
-                else receiverLost(rx, error?.message ?: "DAC It! disconnected")
+                else receiverLost(rx, if (rx.wasConnected) "Sender disconnected" else "Could not connect to sender")
             }
         }
     }
@@ -389,8 +389,8 @@ private fun DazzitViewModel.sendFiles(
             session.close()
             mainHandler.post {
                 if (outgoing.get() === session) {
-                    appendProbeLog("DAC It! send: ${e.message}")
-                    senderLost(if (senderReady) "Receiver disconnected" else e.message ?: "Connection failed")
+                    appendProbeLog("DAC It! send failed")
+                    senderLost(if (senderReady) "Receiver disconnected" else "Connection failed")
                 }
             }
         }
@@ -407,7 +407,7 @@ internal fun DazzitViewModel.startStreamReceiverImpl(controlPort: Int, audioPort
         _uiState.update {
             it.copy(
                 receiverSnapshot = snap,
-                transientStatus = "Receiver listening on :${snap.controlPort}",
+                transientStatus = "Receiver listening",
             )
         }
     }
@@ -437,11 +437,11 @@ internal fun DazzitViewModel.stopStreamReceiverImpl() {
 }
 
 internal fun DazzitViewModel.rotateStreamPairingTokenImpl() {
-    val token = receiverServer.rotatePairingToken()
+    receiverServer.rotatePairingToken()
     _uiState.update {
         it.copy(
             receiverSnapshot = receiverServer.snapshot.value,
-            transientStatus = "New pairing token: $token",
+            transientStatus = "Pairing code changed",
         )
     }
 }

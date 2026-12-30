@@ -1,5 +1,9 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.material3.TextButton
+import app.dazzit.player.ui.dacLabel
+import app.dazzit.player.ui.dacMetadata
+
 import android.app.PendingIntent
 import android.content.Intent
 import android.hardware.usb.UsbDevice
@@ -108,6 +112,7 @@ fun StreamReceiverScreen(
     val snap = uiState.receiverSnapshot
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
+    var reveal by remember(snap.listening, snap.pairingToken) { mutableStateOf(false) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
@@ -185,19 +190,18 @@ fun StreamReceiverScreen(
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.primary,
                             )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
+                            Column {
+                                TextButton(onClick = { reveal = !reveal }) {
+                                    Text(if (reveal) "Hide code" else "Show code")
+                                }
                                 Column {
                                     Text(
-                                        text = "Pairing Token",
+                                        text = "Pairing code",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = snap.pairingToken.ifBlank { "------" },
+                                        text = if (reveal) snap.pairingToken else "••••••",
                                         style = MonoMdStyle.copy(
                                             fontSize = MaterialTheme.typography.headlineMedium.fontSize,
                                         ),
@@ -216,8 +220,12 @@ fun StreamReceiverScreen(
                                     FilledTonalButton(
                                         onClick = {
                                             val text = snap.pairingUri.ifBlank { snap.pairingToken }
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("DAC It! pairing", text))
-                                            onShowTransientStatus("Copied DAC It! pairing endpoint")
+                                            val clip = ClipData.newPlainText("DAC It! pairing", text)
+                                            clip.description.extras = android.os.PersistableBundle().apply {
+                                                putBoolean("android.content.extra.IS_SENSITIVE", true)
+                                            }
+                                            clipboard.setPrimaryClip(clip)
+                                            onShowTransientStatus(if (snap.pairingUri.isBlank()) "Code copied" else "Pairing link copied")
                                         },
                                         modifier = Modifier
                                             .minimumInteractiveComponentSize()
@@ -225,38 +233,17 @@ fun StreamReceiverScreen(
                                     ) {
                                         Icon(
                                             Icons.Outlined.ContentCopy,
-                                            contentDescription = "Copy pairing link",
+                                            contentDescription = null,
                                             modifier = Modifier.size(16.dp),
                                         )
                                         Spacer(Modifier.size(6.dp))
-                                        Text("Copy Link")
+                                        Text(if (snap.pairingUri.isBlank()) "Copy code" else "Copy link")
                                     }
                                 }
                             }
 
                             if (snap.listening) {
                                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    Text(
-                                        text = "LAN Hosts: ${snap.localAddresses.joinToString(", ").ifEmpty { "None" }}",
-                                        style = MonoSmStyle,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "TCP Ports: Control :${snap.controlPort}  ·  Audio :${snap.audioPort}",
-                                        style = MonoSmStyle,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    if (snap.pairingUri.isNotBlank()) {
-                                        Text(
-                                            text = snap.pairingUri,
-                                            style = MonoSmStyle,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
                                     Text(
                                         text = "Not encrypted, so only use it on Wi-Fi you trust.",
                                         style = MaterialTheme.typography.bodySmall,
@@ -286,7 +273,7 @@ fun StreamReceiverScreen(
                                             style = MaterialTheme.typography.titleSmall,
                                         )
                                         Text(
-                                            text = snap.usbAccessoryLabel ?: "No USB audio peer attached",
+                                            text = snap.usbAccessoryLabel?.let { dacLabel(it, "USB device") } ?: "No USB audio peer attached",
                                             style = MonoSmStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -355,7 +342,7 @@ fun StreamReceiverScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = peerName,
+                                            text = dacLabel(peerName, "Sender"),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                         )
@@ -384,13 +371,13 @@ fun StreamReceiverScreen(
                                 snap.incomingTrack?.let { incoming ->
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = incoming.title,
+                                            text = dacMetadata(incoming.title, "Incoming audio"),
                                             style = MaterialTheme.typography.titleSmall,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = "${incoming.artist} · ${incoming.album}",
+                                            text = dacMetadata("${incoming.artist} · ${incoming.album}", "Remote audio"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -462,9 +449,9 @@ fun StreamReceiverScreen(
                                 }
                             }
 
-                            snap.lastError?.let { err ->
+                            snap.lastError?.let {
                                 Text(
-                                    text = err,
+                                    text = "Receiver error. Check the connection and pairing code.",
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.error,
                                 )
@@ -570,6 +557,7 @@ private fun StreamSendCard(
                             if (!sendLan(track, uri, queue)) status("Check receiver and local file.")
                         }
                         OutlinedTextField(
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                             value = link, onValueChange = { link = it }, singleLine = true,
                             label = { Text("Receiver pairing link") }, modifier = Modifier.fillMaxWidth(),
                         )
@@ -579,6 +567,7 @@ private fun StreamSendCard(
                     } else if (manager != null) {
                         Text("Choose the receiving phone or tablet.", style = MaterialTheme.typography.bodySmall)
                         OutlinedTextField(
+                            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                             value = token, onValueChange = { token = it.trim() }, singleLine = true,
                             label = { Text("Receiver token") }, modifier = Modifier.fillMaxWidth(),
                         )
@@ -610,7 +599,7 @@ private fun StreamSendCard(
                                     !sendUsb(track, device, token, queue) -> hint = "Check the local file."
                                     else -> hint = ""
                                 }
-                            }) { Text("$action · ${device.productName ?: device.deviceName}") }
+                            }) { Text("$action · ${dacLabel(device.productName.orEmpty(), "USB device")}") }
                         }
                         if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall)
                         FilledTonalButton(onClick = { refresh() }) { Text("Refresh USB") }

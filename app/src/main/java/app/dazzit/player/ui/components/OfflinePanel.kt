@@ -49,7 +49,7 @@ internal fun OfflinePanel(state: DazzitUiState, vm: DazzitViewModel) {
             Text(state.dacItStatus ?: state.wireFormat ?: state.sendingTrack.orEmpty())
             if (host) members.forEach { person ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text(person.name, Modifier.weight(1f))
+                    Text(app.dazzit.player.ui.dacLabel(person.name, "Guest"), Modifier.weight(1f))
                     TextButton({ vm.kickGuest(person.id) }) { Text("Remove") }
                 }
             }

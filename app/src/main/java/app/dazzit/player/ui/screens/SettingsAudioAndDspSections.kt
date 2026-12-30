@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.dacLabel
+
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -336,7 +338,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                 icon = Icons.Outlined.WifiTethering,
                 title = "DAC It!",
                 value = if (uiState.receiverSnapshot.listening) {
-                    uiState.receiverSnapshot.connectedPeerName ?: ":${uiState.receiverSnapshot.controlPort}"
+                    uiState.receiverSnapshot.connectedPeerName?.let { dacLabel(it, "Sender") } ?: "Listening"
                 } else {
                     "Off"
                 },

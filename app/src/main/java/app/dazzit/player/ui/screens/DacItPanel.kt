@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.dacLabel
+
 import app.dazzit.player.ui.hig.HigSlider
 import app.dazzit.player.ui.components.NumericReadout
 import app.dazzit.player.ui.components.rememberSliderDetent
@@ -54,6 +56,7 @@ internal fun DacItPanel(
     var legacy by remember { mutableStateOf(recent.getBoolean("legacy", false)) }
 
     var peers by remember(link, legacy, pairedMode) { mutableStateOf(emptyMap<String, String>()) }
+    val labels = remember(peers) { app.dazzit.player.ui.dacPeerLabels(peers) }
     var queue by remember { mutableStateOf(recent.getBoolean("queue", true)) }
     var hint by remember(link, legacy, pairedMode) { mutableStateOf("") }
     var pc by remember { mutableStateOf(recent.getBoolean("pc", false)) }
@@ -258,13 +261,18 @@ internal fun DacItPanel(
                             size = app.dazzit.player.ui.hig.HigButtonSize.Small,
                         )
                     }
-                    peers.forEach { (ip, name) ->
+                    labels.forEach { (ip, name) ->
                         FilterChip(selected = address == ip, onClick = { address = ip }, label = { Text(name) })
                     }
                 }
                 if (!pairedMode && options.network && (advanced || !quick)) {
-                    OutlinedTextField(address, { address = it }, singleLine = true,
-                        label = { Text(if (pc) "PC IP (optional)" else if (quick) "Receiver IPs" else "Peer IP") })
+                    var editing by remember(link, pc) { mutableStateOf(false) }
+                    TextButton(onClick = { editing = !editing }) {
+                        Text(if (editing) "Hide manual entry" else if (address.isBlank()) "Manual connection" else "Edit address")
+                    }
+                    if (editing) OutlinedTextField(address, { address = it }, singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        label = { Text(if (pc) "PC address (optional)" else if (quick) "Receiver addresses" else "Peer address") })
                 }
                 val valid = if (options.network) runCatching {
                     address.split(',').map(::trustedPeer).size in 1..4
@@ -306,19 +314,19 @@ internal fun DacItPanel(
                     group -> "Choose up to four receivers"
                     else -> "Choose a receiver"
                 })
-                        peers.forEach { (ip, name) ->
+                        labels.forEach { (ip, name) ->
                             if (group) FilterChip(ip in selected, {
                         selected = if (ip in selected) selected - ip else selected.intersect(peers.keys) + ip
-                    }, { Text("$name · $ip") }, enabled = ip in selected || selected.intersect(peers.keys).size < 4)
+                    }, { Text(name) }, enabled = ip in selected || selected.intersect(peers.keys).size < 4)
                     else OutlinedButton(onClick = { startSend(options.copy(address = ip)) },
-                                modifier = Modifier.fillMaxWidth()) { Text("$name · $ip") }
+                                modifier = Modifier.fillMaxWidth()) { Text(name) }
                         }
                         if (group) {
                     val members = selected.intersect(peers.keys)
                     Button({ startSend(options.copy(address = members.joinToString(","))) },
                         enabled = members.isNotEmpty()) { Text("Connect (${members.size})") }
                 } else if ((advanced || !quick) && valid) {
-                            TextButton(onClick = { startSend(options) }) { Text("Connect by IP") }
+                            TextButton(onClick = { startSend(options) }) { Text("Connect manually") }
                         }
                     }
                 }
@@ -353,7 +361,7 @@ internal fun DacItPanel(
                                                 .fold({ "Refresh USB on both devices." }, { "Accessory setup failed." })
                                         }
                                     }
-                                }) { Text((if (ready) "Send to " else "Set up ") + device.deviceName) }
+                                }) { Text((if (ready) "Send to " else "Set up ") + dacLabel(device.productName.orEmpty(), "USB device")) }
                             }
                         }
                     }

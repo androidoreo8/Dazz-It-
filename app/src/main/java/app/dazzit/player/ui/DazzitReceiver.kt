@@ -27,9 +27,9 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
         val peerTrack = LibraryTrack(
             uri = rx?.coverUri,
             id = "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
-            title = track.title,
-            artist = track.artist,
-            album = "${track.album} · ${transport.label}",
+            title = dacMetadata(track.title, "Incoming audio"),
+            artist = if (track.artist == peerName) dacLabel(peerName, "Sender") else dacMetadata(track.artist, "Remote artist"),
+            album = "${dacMetadata(track.album, "Remote album")} · ${transport.label}",
             codec = LocalCodec.FLAC,
             format = track.format,
             durationMs = track.durationMs,
@@ -190,13 +190,13 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 override fun onError(message: String) {
                     if (rx != null) mainHandler.post {
                         if (dacItRx.get() === rx) {
-                            if (rx.options?.room != null) stopDacIt() else receiverLost(rx, message)
+                            if (rx.options?.room != null) stopDacIt() else receiverLost(rx, "Receiver playback failed")
                         }
                     }
-                    appendProbeLog("Receiver error: $message")
+                    appendProbeLog("Receiver playback failed")
                     _uiState.update { state ->
                         if (state.activeTrack?.id != peerTrack.id) state
-                        else state.copy(isPlaying = false, playbackState = PlaybackState.Stopped, transientStatus = message)
+                        else state.copy(isPlaying = false, playbackState = PlaybackState.Stopped, transientStatus = "Receiver playback failed")
                     }
                 }
             },
@@ -290,10 +290,10 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                     isPlaying = false,
                     playbackState = PlaybackState.Stopped,
                     outputStatus = corePlayer.currentStatus(),
-                    transientStatus = reason ?: cur.transientStatus,
+                    transientStatus = if (reason != null) "Sender disconnected" else cur.transientStatus,
                 )
             } else {
-                cur.copy(transientStatus = reason ?: cur.transientStatus)
+                cur.copy(transientStatus = if (reason != null) "Sender disconnected" else cur.transientStatus)
             }
         }
         if (wasPeerTrack) {

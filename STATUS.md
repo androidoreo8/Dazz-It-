@@ -1,5 +1,9 @@
 # Status
 
+## DACIt display · local only
+
+- Friendly discovery and receiver labels, masked manual connection fields, explicit code reveal and generic errors. Transport unchanged.
+
 ## Integration review · local only
 
 - All 11 checkpoints through f8e0ef9 reproduced from beta.2 in a temporary index. Restored the reversible Only One Line switch and aligned mini timing and next captions across blank markers.
