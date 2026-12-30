@@ -153,7 +153,7 @@ internal fun JapaneseKaraokeBouncingBallViewport(
             }
             LyricMeaning(line.text, fontScale, ink = MaterialTheme.colorScheme.onSurface)
             lyrics.lines.getOrNull(safeIdx + 1)?.let { next ->
-                Text(next.text, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
+                Text(lyricLines(next.text, if (autoRomanize) romanizedLinesMap[next.text] else null, swapRomanizationAsMain).first, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
                     overflow = TextOverflow.Ellipsis, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (!preview) KaraokeQuickOffsetBar(
@@ -256,7 +256,7 @@ internal fun KaraokeStageViewport(
                     color = onStage.copy(alpha = 0.58f),
                 )
                 Text(
-                    text = nextLine.text,
+                    text = lyricLines(nextLine.text, if (autoRomanize) romanizedLinesMap[nextLine.text] else null, swapRomanizationAsMain).first,
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = (18f * fontScale).sp),
                     color = onStage.copy(alpha = 0.84f),
                     textAlign = TextAlign.Center,

@@ -99,6 +99,28 @@ internal fun unsyncedLyricIndex(positionMs: Long, introMs: Long, durationMs: Lon
 }
 
 
+@Composable
+internal fun miniUpcomingText(
+    text: String?,
+    enabled: Boolean,
+    swap: Boolean,
+    context: app.dazzit.player.hardware.CjkLanguageContext,
+    ready: Boolean,
+    samples: Map<String, String>? = null,
+): String? {
+    if (text == null) return null
+    val reading by key(text, context, enabled, swap, ready, samples) {
+        produceState<String?>(null) {
+            if (enabled && swap) {
+                value = if (samples != null) samples[text]
+                    else if (LyricsRomanizer.needsRomanization(text)) LyricsRomanizer.romanizeLine(text, context)
+                    else null
+            }
+        }
+    }
+    return lyricLines(text, reading, swap).first
+}
+
 /**
  * Default-on compact live caption strip rendered cleanly at the bottom of Player artwork/stage.
  * Applies [lyricsOffsetMs] and whole-song CJK context romanization.
@@ -314,7 +336,10 @@ fun BottomLyricsCaptionStrip(
                         val line = lyrics?.lines?.getOrNull(activeIdx)?.takeIf { it.text == text }
                         val next = if (line != null) lyrics?.lines?.getOrNull(activeIdx + 1) else null
                         MiniLyricContent(
-                            miniLayout, line, effectivePosMs, next?.timeMs, primaryText, secondaryText, next?.text,
+                            miniLayout, line, effectivePosMs, next?.timeMs, primaryText, secondaryText,
+                            if (miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
+                                miniUpcomingText(next?.text, autoRomanize, swapRomanizationAsMain, songContext, japaneseReady, sampleReadings)
+                            else null,
                             MaterialTheme.typography.titleSmall.copy(
                                 fontSize = scaledPrimarySp, fontWeight = FontWeight.SemiBold,
                                 lineHeight = scaledLineHeightSp, letterSpacing = (-0.2).sp, textAlign = TextAlign.Center,

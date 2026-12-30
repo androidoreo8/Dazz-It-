@@ -1,5 +1,10 @@
 # Status
 
+## GadgetActivated local review · build 159
+
+- Normal compact analog lyrics use the available height after insets. Cinema pages measured lines at cue boundaries. Poster wraps oversized words. Next Cue and karaoke use the selected script. Explicitly choosing Romanization First enables readings.
+- Isolated host checks passed for lyric timing, saved styles, script order, dock and resume. Physical screen, route latency and startup remain unverified. Android SDK unavailable.
+
 ## Surfans local review from fe88d2d
 
 - Both resume paths now require a matching live request before publishing resumed playback. Isolated pre/post guards reproduced false Playing on an empty URI-less resume. Two policy checks passed. No connected ADB device, so the reported first-play stall remains unconfirmed.

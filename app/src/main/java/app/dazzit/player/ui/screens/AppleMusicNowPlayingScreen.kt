@@ -272,7 +272,11 @@ fun AppleMusicNowPlayingScreen(
                 ?.takeIf { it.isNotBlank() && it != line }
         }
         val (lead, support) = lyricLines(line, romanized, uiState.settings.swapRomanizationAsMain)
-        DazzleLyricSnapshot(original = line, primary = lead, secondary = support, nextLine = next, index = index)
+        DazzleLyricSnapshot(original = line, primary = lead, secondary = support, nextLine =
+            if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
+                app.dazzit.player.ui.components.miniUpcomingText(next, autoRomanize, uiState.settings.swapRomanizationAsMain,
+                    songContext, japaneseReady)
+            else null, index = index)
     }
 
     val isPerformance = PlayerControls.performance(context).value || LocalDeepPerformanceMode.current

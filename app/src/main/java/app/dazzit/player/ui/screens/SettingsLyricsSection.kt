@@ -248,7 +248,10 @@ internal fun LyricsCustomizationSection(
                     title = "Romanization first",
                     checked = settings.swapRomanizationAsMain,
                     tag = "${tagPrefix}lyrics_swap_romanization",
-                    onToggle = onSetSwapRomanizationAsMain,
+                    onToggle = { first ->
+                        if (first && !settings.autoRomanizeLyrics) onSetAutoRomanizeLyrics(true)
+                        onSetSwapRomanizationAsMain(first)
+                    },
                 )
             },
             after = {

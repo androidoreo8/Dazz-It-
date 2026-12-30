@@ -859,13 +859,15 @@ internal fun AnalogNowPlayingShell(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    if (uiState.showLyrics && isCompactVertical) {
+                    if (uiState.showLyrics) {
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val limit = transportLimitDp(maxHeight.value).dp
-                            controlsColumnBlock(
-                                Modifier.fillMaxWidth().heightIn(max = limit)
-                                    .verticalScroll(rememberScrollState(), reverseScrolling = true),
-                            )
+                            // Use remaining space after insets, including short windows
+                            // whose width puts them above the Mini DAP breakpoint.
+                            val transport = if (maxHeight < 540.dp || isCompactVertical) {
+                                Modifier.heightIn(max = transportLimitDp(maxHeight.value).dp)
+                                    .verticalScroll(rememberScrollState(), reverseScrolling = true)
+                            } else Modifier
+                            controlsColumnBlock(Modifier.fillMaxWidth().then(transport))
                         }
                     } else {
                         controlsColumnBlock(Modifier.fillMaxWidth())

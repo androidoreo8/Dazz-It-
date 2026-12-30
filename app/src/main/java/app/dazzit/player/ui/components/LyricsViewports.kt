@@ -753,17 +753,36 @@ internal fun CinemaLyricsViewport(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                LyricWordText(
-                    line = line, text = lead, nextTimeMs = nextLine?.timeMs, position = wordPosition,
-                    effect = if (line == currentLine) wordStyle else null, ink = ink,
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        textAlign = TextAlign.Center,
-                        fontSize = (24f * fontScale).sp,
-                        lineHeight = (30f * fontScale).sp,
-                        fontWeight = FontWeight.SemiBold,
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val style = MaterialTheme.typography.titleLarge.copy(
+                        textAlign = TextAlign.Center, fontSize = (24f * fontScale).sp,
+                        lineHeight = (30f * fontScale).sp, fontWeight = FontWeight.SemiBold,
                         letterSpacing = 0.2.sp,
-                    ),
-                )
+                    )
+                    val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                    val width = constraints.maxWidth
+                    val cues = remember(line, lead, nextLine) { lyricCues(line, lead, nextLine?.timeMs) }
+                    val starts = remember(lead, style, width, measurer, cues) {
+                        if (cues.isEmpty()) listOf(0) else {
+                            val layout = measurer.measure(lead, style,
+                                constraints = androidx.compose.ui.unit.Constraints(maxWidth = width))
+                            (0 until layout.lineCount step 2).map { layout.getLineStart(it) }
+                        }
+                    }
+                    val page by remember(starts, cues, wordPosition) {
+                        androidx.compose.runtime.derivedStateOf { subtitlePage(starts, cues, wordPosition.value) }
+                    }
+                    val start = starts[page]
+                    val end = starts.getOrNull(page + 1) ?: lead.length
+                    LyricWordText(
+                        line = line, text = lead.substring(start, end).trimEnd(), nextTimeMs = nextLine?.timeMs,
+                        position = wordPosition, effect = if (line == currentLine) wordStyle else null,
+                        ink = ink, style = style, modifier = Modifier.fillMaxWidth(),
+                        pageCues = remember(cues, start, end, lead) {
+                            pageCues(cues, start, start + lead.substring(start, end).trimEnd().length)
+                        },
+                    )
+                }
                 if (!support.isNullOrBlank()) {
                     Text(
                         text = support,
@@ -779,7 +798,7 @@ internal fun CinemaLyricsViewport(
             (!autoRomanize || romanizedLinesMap[currentLine.text].isNullOrBlank())) {
             Spacer(Modifier.height(10.dp))
             Text(
-                text = nextLine.text,
+                text = lyricLines(nextLine.text, if (autoRomanize) romanizedLinesMap[nextLine.text] else null, swapRomanizationAsMain).first,
                 style = MaterialTheme.typography.bodyMedium.copy(fontSize = (14f * fontScale).sp),
                 color = ink.copy(alpha = 0.45f),
                 textAlign = TextAlign.Center,

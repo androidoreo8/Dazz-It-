@@ -93,6 +93,21 @@ internal fun lyricCues(line: LyricLine, text: String, nextTimeMs: Long?): List<L
 }
 
 /** Shape the complete text once. Changing the playhead only redraws the measured glyphs. */
+// Cinema pages are cut only at measured line starts. Keep the provider's
+// timestamps when a page begins mid-phrase, including a word spanning pages.
+internal fun pageCues(cues: List<LyricCue>, start: Int, end: Int): List<LyricCue> =
+    cues.mapNotNull { cue ->
+        val left = maxOf(start, cue.range.first)
+        val right = minOf(end, cue.range.last + 1)
+        if (left >= right) null else cue.copy(range = (left - start) until (right - start))
+    }
+
+internal fun subtitlePage(starts: List<Int>, cues: List<LyricCue>, now: Long): Int {
+    val cue = cues.lastOrNull { it.startMs <= now } ?: return 0
+    val offset = cue.range.first + ((cue.range.last - cue.range.first) * cue.progress(now)).toInt()
+    return starts.indexOfLast { it <= offset }.coerceAtLeast(0)
+}
+
 @Composable
 internal fun LyricWordText(
     line: LyricLine,
@@ -106,6 +121,7 @@ internal fun LyricWordText(
     pending: Color = ink.copy(alpha = 0.44f),
     motionAllowed: Boolean = true,
     maxLines: Int = Int.MAX_VALUE,
+    pageCues: List<LyricCue>? = null,
 ) {
     if (effect == null || line.timeMs == null || text.isBlank() ||
         (line.wordConfidence != null && line.words.isEmpty())
@@ -116,7 +132,7 @@ internal fun LyricWordText(
 
     val motion = LocalDazzitMotion.current
     val animate = motionAllowed && motion.enabled && !LocalDeepPerformanceMode.current
-    val cues = remember(line, text, nextTimeMs) { lyricCues(line, text, nextTimeMs) }
+    val cues = pageCues ?: remember(line, text, nextTimeMs) { lyricCues(line, text, nextTimeMs) }
     val current by remember(cues, position) {
         derivedStateOf {
             val now = position.value

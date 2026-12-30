@@ -1,6 +1,10 @@
 package app.dazzit.player.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.core.Animatable
@@ -141,14 +145,15 @@ private fun place(phrase: StagePhrase, measurer: TextMeasurer, style: TextStyle,
     var shrink = 1f
     while (true) {
         val placed = placeAt(phrase, measurer, style, width, shrink)
-        if (shrink <= 0.025f || (placed.map { it.y }.distinct().size <= 3 && placed.maxOf { it.bottom } <= height && placed.maxOf { it.right } <= width)) return placed
+        if (shrink <= 0.025f || (placed.groupBy { it.y }.values.sumOf { row -> row.maxOf { it.layout.lineCount } } <= 3 && placed.maxOf { it.bottom } <= height && placed.maxOf { it.right } <= width)) return placed
         shrink *= 0.86f
     }
 }
 
 private fun placeAt(phrase: StagePhrase, measurer: TextMeasurer, style: TextStyle, width: Float, shrink: Float): List<PlacedWord> {
     fun measure(word: StageWord, size: Float) = measurer.measure(
-        word.text, style.copy(fontSize = style.fontSize * (size * shrink)), softWrap = false, maxLines = 1,
+        word.text, style.copy(fontSize = style.fontSize * (size * shrink)), softWrap = true,
+        constraints = Constraints(maxWidth = width.toInt().coerceAtLeast(1)),
     )
     val words = phrase.words
     val key = phrase.key
@@ -246,7 +251,8 @@ internal fun BigWordsStage(
             Phrase(phrase, position, scale, ink, moving)
         }
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().heightIn(max = 64.dp).verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!support.isNullOrBlank()) {

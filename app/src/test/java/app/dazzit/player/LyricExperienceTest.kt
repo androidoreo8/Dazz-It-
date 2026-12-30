@@ -6,6 +6,26 @@ import app.dazzit.player.ui.components.*
 import org.junit.Test
 
 class LyricExperienceTest {
+    @Test fun romanizationOrderKeepsOriginalAndRespectsExplicitTranslation() {
+        check(lyricPair("格子", "kōshi", true) == "kōshi" to "格子")
+        check(lyricPair("格子", "kōshi", false) == "格子" to "kōshi")
+        check(lyricPair("格子", null, true) == "格子" to null)
+        check(lyricPair("格子", "kōshi", true, "grid") == "grid" to "kōshi")
+    }
+
+    @Test fun cinemaKeepsTimedWordsOnMeasuredPagesAfterSeek() {
+        val line = lyricSample.lines[1]
+        val cues = lyricCues(line, line.text, 3600L)
+        val pages = listOf(0, 8, 15)
+        check(listOf(1000L, 1840L, 2680L, 3400L, 1100L).map { subtitlePage(pages, cues, it) } == listOf(0, 1, 2, 2, 0))
+        val part = pageCues(cues, 8, 14).single()
+        check(part.range == 0..5 && part.startMs == 1800L && part.endMs == 2400L)
+        val long = listOf(LyricCue(0..99, 0, 2000))
+        check(subtitlePage(listOf(0, 40, 80), long, 1900) == 2)
+        check(pageCues(long, 40, 80).single().range == 0..39)
+        check(subtitlePage(listOf(0), emptyList(), 111) == 0)
+    }
+
     @Test fun timedFramesAndBackwardSeek() {
         val line = lyricSample.lines[1]
         val cues = lyricCues(line, line.text, 3600L)
