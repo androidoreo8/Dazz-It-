@@ -1,5 +1,9 @@
 # Status
 
+## Swipe Bar · local only
+
+- Fresh and reset layouts use eight actions. More stays at the right. Added MixxIt!, saved profiles, lyric style, Quick Add and metadata editing. Existing pins remain intact.
+
 ## DACIt display · local only
 
 - Friendly discovery and receiver labels, masked manual connection fields, explicit code reveal and generic errors. Transport unchanged.

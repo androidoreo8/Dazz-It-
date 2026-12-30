@@ -235,6 +235,7 @@ fun CoverFlowNowPlayingScreen(
         )
     }
 
+    val tool = playerToolHandler(uiState, extraActions)
     fun executeDockActionId(actionId: String) {
         when (actionId) {
             "info" -> showInfoSheet = true
@@ -261,7 +262,8 @@ fun CoverFlowNowPlayingScreen(
             "playback_mode" -> onCyclePlaybackMode(1)
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
-            "dac_it" -> extraActions.onOpenDacIt()
+            "mixxit" -> showDixxitSheet = true
+            "dac_it", "sound_profile", "lyrics_style", "quick_add", "metadata_editor" -> tool(actionId)
             "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
         }
@@ -521,6 +523,7 @@ fun CoverFlowNowPlayingScreen(
                                 items = dockItems,
                                 selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
                                 onIndexChange = onDockIndexChange,
+                                onMore = { showMoreSheet = true },
                                 onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
                             )
                             Box(
@@ -715,6 +718,7 @@ fun CoverFlowNowPlayingScreen(
                                 items = dockItems,
                                 selectedIndex = uiState.xmbDockIndex.coerceIn(0, dockItems.lastIndex),
                                 onIndexChange = onDockIndexChange,
+                                onMore = { showMoreSheet = true },
                                 onActivateItem = { idx -> executeDockAction(dockItems[idx]) },
                             )
                             Box(

@@ -28,7 +28,7 @@ internal object PlayerShortcuts {
         // Reopening from Recents redelivers the original intent.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (id == PlaybackShortcutRouter.ADD_TO_PLAYLIST) playlistSheetRequest.value = true
-        else if (PlayerDockAction.byId(id) != null) PlayerControls.pending.value = id
+        else if (id != "quick_add" && PlayerDockAction.byId(id) != null) PlayerControls.pending.value = id
     }
 }
 

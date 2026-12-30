@@ -599,7 +599,7 @@ fun AppleMusicNowPlayingScreen(
                     tag = "apple_music_like_btn",
                     onClick = onToggleLike,
                 )
-                DazzleMoreButton(track = track, library = uiState.queue)
+                DazzleMoreButton(track = track, library = uiState.queue, state = uiState)
             }
             }
 
@@ -1059,9 +1059,11 @@ private fun DazzleGlassButton(
 }
 
 @Composable
-private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>) {
+private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>, state: app.dazzit.player.ui.DazzitUiState) {
     val actions = LocalPlayerExtraActions.current
     var open by remember { mutableStateOf(false) }
+    val tool = playerToolHandler(state, actions)
+    HandleDockCommand { tool(it) }
     var showVersion by remember(track?.id) { mutableStateOf(false) }
     // A blind comparison must not give the song's details away.
     val hidden = app.dazzit.player.core.AbCompareSessionBus.maskSpoilers
@@ -1081,6 +1083,10 @@ private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>) 
             )
             if (track.artist.isNotBlank()) item("Go to artist", Icons.Outlined.Person) { actions.onOpenArtist(track.artist) }
             if (track.album.isNotBlank()) item("Go to album", Icons.Outlined.Album) { actions.onOpenAlbum(track.album, track.artist) }
+            for (id in listOf("dac_it", "mixxit", "sound_profile", "lyrics_style", "quick_add", "metadata_editor")) {
+                val action = requireNotNull(app.dazzit.player.data.PlayerDockAction.byId(id)).toXmbDockAction()
+                item(action.label, action.icon) { tool(id) }
+            }
             item("Start radio", Icons.Outlined.Radio) { actions.onStartTrackRadio(track) }
             if (!hidden) item("Which version is this?", Icons.Outlined.Info) { showVersion = true }
             item("Share", Icons.Outlined.Share, last = true) { actions.onShareTrack(track) }

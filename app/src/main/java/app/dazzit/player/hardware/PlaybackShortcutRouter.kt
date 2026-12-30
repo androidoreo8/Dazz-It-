@@ -37,7 +37,7 @@ internal object PlaybackShortcutRouter {
         return when {
             matchedId == "like" -> ShortcutTarget.Like
             matchedId == "playback_mode" -> ShortcutTarget.CycleMode
-            matchedId == ADD_TO_PLAYLIST && hasQuickAdd -> ShortcutTarget.QuickAdd
+            matchedId == "quick_add" || (matchedId == ADD_TO_PLAYLIST && hasQuickAdd) -> ShortcutTarget.QuickAdd
             else -> ShortcutTarget.OpenApp(matchedId)
         }
     }

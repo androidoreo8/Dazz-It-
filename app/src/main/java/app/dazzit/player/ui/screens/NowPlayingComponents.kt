@@ -50,6 +50,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.MoreHoriz
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
@@ -272,6 +274,11 @@ fun PlayerDockAction.toXmbDockAction(
     PlayerDockAction.PLAYBACK_MODE -> XmbDockAction(id, "Mode", Icons.Outlined.Repeat)
     PlayerDockAction.SMART_DJ -> XmbDockAction(id, "Smart DJ", Icons.Outlined.AutoAwesome)
     PlayerDockAction.DAC_PROBE -> XmbDockAction(id, "DAC", Icons.Outlined.Usb)
+    PlayerDockAction.MIXXIT -> XmbDockAction(id, label, Icons.Outlined.GraphicEq)
+    PlayerDockAction.SOUND_PROFILE -> XmbDockAction(id, label, Icons.Outlined.Headphones)
+    PlayerDockAction.LYRICS_STYLE -> XmbDockAction(id, label, Icons.Outlined.Lyrics)
+    PlayerDockAction.QUICK_ADD -> XmbDockAction(id, label, Icons.AutoMirrored.Outlined.PlaylistAdd)
+    PlayerDockAction.METADATA_EDITOR -> XmbDockAction(id, label, Icons.Outlined.Edit)
     PlayerDockAction.DAC_IT -> XmbDockAction(id, "Dac It", Icons.Outlined.WifiTethering)
     PlayerDockAction.TRIP_PLAYLIST -> XmbDockAction(id, "Rive", Icons.AutoMirrored.Outlined.PlaylistAdd)
     PlayerDockAction.AB_COMPARE -> XmbDockAction(id, "A/B", Icons.Outlined.GraphicEq)
@@ -300,6 +307,24 @@ fun buildStandardPlayerDockItems(isLiked: Boolean): List<XmbDockAction> =
  */
 @Composable
 fun XmbSwipingDock(
+    items: List<XmbDockAction>,
+    selectedIndex: Int,
+    onIndexChange: (Int) -> Unit,
+    onActivateItem: (Int) -> Unit,
+    onMore: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            SlidingActions(items, selectedIndex, onIndexChange, onActivateItem)
+        }
+        IconButton(onClick = onMore, modifier = Modifier.size(48.dp).testTag("player_dock_more")) {
+            Icon(Icons.Outlined.MoreHoriz, contentDescription = "More actions")
+        }
+    }
+}
+
+@Composable
+private fun SlidingActions(
     items: List<XmbDockAction>,
     selectedIndex: Int,
     onIndexChange: (Int) -> Unit,
@@ -2523,10 +2548,12 @@ fun PlayerMoreActionsSheet(
             .filterNot { it == PlayerDockAction.EQUALIZER || it == PlayerDockAction.SPEED_PITCH }
     }
 
+    val moreScroll = rememberScrollState()
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .dapScroll(moreScroll)
+            .verticalScroll(moreScroll)
             .padding(horizontal = 20.dp, vertical = 12.dp)
             .navigationBarsPadding()
             .testTag("player_more_actions_sheet"),
@@ -2568,7 +2595,7 @@ fun PlayerMoreActionsSheet(
             }
         }
 
-        PlayerAudioTools {
+        PlayerAudioTools(activeDockIds) {
             onDismiss()
             onExecuteAction(PlayerDockAction.EQUALIZER)
         }

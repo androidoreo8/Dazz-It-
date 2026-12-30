@@ -619,6 +619,11 @@ enum class PlayerDockAction(
     PLAYBACK_MODE("playback_mode", "Mode"),
     SMART_DJ("smart_dj", "Smart DJ"),
     DAC_PROBE("dac_probe", "DAC Probe"),
+    MIXXIT("mixxit", "MixxIt!"),
+    SOUND_PROFILE("sound_profile", "Sound Profile"),
+    LYRICS_STYLE("lyrics_style", "Lyrics Style"),
+    QUICK_ADD("quick_add", "Quick Add"),
+    METADATA_EDITOR("metadata_editor", "Metadata Editor"),
     DAC_IT("dac_it", "Dac It"),
     TRIP_PLAYLIST("trip_playlist", "Rive"),
     AB_COMPARE("ab_compare", "A/B"),
@@ -629,16 +634,8 @@ enum class PlayerDockAction(
 
     companion object {
         val DEFAULT_IDS: List<String> = listOf(
-            INFO.id,
-            AB_COMPARE.id,
-            PIPELINE.id,
-            OUTPUT.id,
-            LYRICS.id,
-            EQUALIZER.id,
-            SPEED_PITCH.id,
-            QUEUE.id,
-            LIKE.id,
-            ADD_TO_PLAYLIST.id,
+            LYRICS.id, QUEUE.id, LIKE.id, ADD_TO_PLAYLIST.id,
+            EQUALIZER.id, OUTPUT.id, PIPELINE.id, INFO.id,
         )
 
         fun byId(id: String): PlayerDockAction? = entries.firstOrNull { it.id == id }

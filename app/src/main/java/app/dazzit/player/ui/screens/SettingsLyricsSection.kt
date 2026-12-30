@@ -291,40 +291,7 @@ internal fun LyricsCustomizationSection(
             }
         }
         val effect = settings.lyricsWindowStyle.displayEffect(settings.lyricsAnimationStyle, behavior)
-        var replay by remember { mutableIntStateOf(0) }
-        SectionHeader("Lyrics layout", modifier = Modifier.padding(top = HigSpacing.half))
-        app.dazzit.player.ui.components.LyricStyleGallery(
-            settings.lyricsWindowStyle, onSetLyricsWindowStyle, tagPrefix, active = !effect.ownsLayout,
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-            LyricsAnimationStyle.entries.filter { it.ownsLayout }.forEach { stage ->
-                FadeTargetChip(
-                    label = stage.title, checked = effect == stage,
-                    tag = "${tagPrefix}lyrics_anim_${stage.name.lowercase(Locale.US)}",
-                    onToggle = { if (effect == stage) replay++ else onSetLyricsAnimationStyle(stage) },
-                )
-            }
-        }
-        if (!effect.ownsLayout && settings.lyricsWindowStyle != LyricsWindowStyle.YOUTUBE_MUSIC) {
-            SectionHeader("Word effect")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-                LyricsAnimationStyle.entries.filter {
-                    settings.lyricsWindowStyle.accepts(it) && it != LyricsAnimationStyle.RISE_AND_GLOW
-                }.forEach { choice ->
-                    FadeTargetChip(
-                        label = choice.title, checked = effect == choice,
-                        tag = "${tagPrefix}lyrics_anim_${choice.name.lowercase(Locale.US)}",
-                        onToggle = {
-                            if (behavior.wordSweepEnabled || behavior.mode == LyricsBehaviorMode.WORD_SWEEP) {
-                                onSetLyricsBehavior(behavior.copy(wordSweepEnabled = false, mode = LyricsBehaviorMode.LINE_SCROLL))
-                            }
-                            if (choice == settings.lyricsAnimationStyle) replay++ else onSetLyricsAnimationStyle(choice)
-                        },
-                    )
-                }
-            }
-        }
-        LyricEffectPreview(settings, replay)
+        LyricsStyleControls(settings, tagPrefix, onSetLyricsWindowStyle, onSetLyricsAnimationStyle, onSetLyricsBehavior)
         SettingsSwitchRow(
             icon = Icons.Outlined.AutoAwesome,
             title = "Canvas Backdrop",
@@ -908,4 +875,51 @@ internal fun StreamQualitySettings(
             .fillMaxWidth()
             .testTag("settings_stream_quality_cellular"),
     )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LyricsStyleControls(
+    settings: UserSettings,
+    tagPrefix: String,
+    onSetLyricsWindowStyle: (LyricsWindowStyle) -> Unit,
+    onSetLyricsAnimationStyle: (LyricsAnimationStyle) -> Unit,
+    onSetLyricsBehavior: (LyricsBehaviorConfig) -> Unit,
+) {
+    val behavior = settings.lyricsBehavior
+    val effect = settings.lyricsWindowStyle.displayEffect(settings.lyricsAnimationStyle, behavior)
+    var replay by remember { mutableIntStateOf(0) }
+    SectionHeader("Lyrics layout", modifier = Modifier.padding(top = HigSpacing.half))
+    app.dazzit.player.ui.components.LyricStyleGallery(
+        settings.lyricsWindowStyle, onSetLyricsWindowStyle, tagPrefix, active = !effect.ownsLayout,
+    )
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+        LyricsAnimationStyle.entries.filter { it.ownsLayout }.forEach { stage ->
+            FadeTargetChip(
+                label = stage.title, checked = effect == stage,
+                tag = "${tagPrefix}lyrics_anim_${stage.name.lowercase(Locale.US)}",
+                onToggle = { if (effect == stage) replay++ else onSetLyricsAnimationStyle(stage) },
+            )
+        }
+    }
+    if (!effect.ownsLayout && settings.lyricsWindowStyle != LyricsWindowStyle.YOUTUBE_MUSIC) {
+        SectionHeader("Word effect")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+            LyricsAnimationStyle.entries.filter {
+                settings.lyricsWindowStyle.accepts(it) && it != LyricsAnimationStyle.RISE_AND_GLOW
+            }.forEach { choice ->
+                FadeTargetChip(
+                    label = choice.title, checked = effect == choice,
+                    tag = "${tagPrefix}lyrics_anim_${choice.name.lowercase(Locale.US)}",
+                    onToggle = {
+                        if (behavior.wordSweepEnabled || behavior.mode == LyricsBehaviorMode.WORD_SWEEP) {
+                            onSetLyricsBehavior(behavior.copy(wordSweepEnabled = false, mode = LyricsBehaviorMode.LINE_SCROLL))
+                        }
+                        if (choice == settings.lyricsAnimationStyle) replay++ else onSetLyricsAnimationStyle(choice)
+                    },
+                )
+            }
+        }
+    }
+    LyricEffectPreview(settings, replay)
 }
