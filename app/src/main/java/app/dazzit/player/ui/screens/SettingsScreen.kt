@@ -719,6 +719,7 @@ fun SettingsScreen(
                                                 tag = "settings_group_player_display",
                                                 onClick = { handleSubmenuTap("player_display") },
                                             ) {
+                                                PlayerBadgeSettings()
                                                 ArtworkVideoSettings(settings, onSetTrackArtworkVideoEnabled, onSetArtworkVideoNetworks)
                                                 SettingsSwitchRow(
                                                     icon = Icons.Outlined.Fullscreen,
@@ -1218,7 +1219,6 @@ fun SettingsScreen(
                                         settings = settings,
                                         expandedSubmenuId = expandedSubmenuId,
                                         onToggleSubmenu = { handleSubmenuTap(it) },
-                                        onOpenEq = onOpenEq,
                                         onOpenProbe = onOpenProbe,
                                         onOpenStreamReceiver = onOpenStreamReceiver,
                                         onOpenDixxitSheet = { showDixxitSheet = true },
@@ -1230,11 +1230,15 @@ fun SettingsScreen(
                                         onUsbPolicy = onUsbPolicy,
                                         onReleaseUsb = onReleaseUsb,
                                         onSetDsdOutputMode = onSetDsdOutputMode,
-                                        onSetTuning432 = onSetTuning432,
                                     )
                                 }
                                 SettingsCategory.LIBRARY_UI -> {
                                     settingsLibraryUiSection(
+                                        onScanMetadataConflicts = onScanMetadataConflicts,
+                                        onOpenConflictsSheet = { showConflictsSheet = true },
+                                        onScanPotentialDuplicates = onScanPotentialDuplicates,
+                                        onOpenDuplicatesSheet = { showDuplicatesSheet = true },
+                                        onOpenBatchEnrichSheet = { showBatchEnrichSheet = true },
                                         uiState = uiState,
                                         settings = settings,
                                         expandedSubmenuId = expandedSubmenuId,
@@ -1297,11 +1301,6 @@ fun SettingsScreen(
                                         onSnoozeUpdateLater = onSnoozeUpdateLater,
                                         onSetAllowLocalHttpForModules = onSetAllowLocalHttpForModules,
                                         onSetPerformanceTelemetryEnabled = onSetPerformanceTelemetryEnabled,
-                                        onScanMetadataConflicts = onScanMetadataConflicts,
-                                        onOpenConflictsSheet = { showConflictsSheet = true },
-                                        onScanPotentialDuplicates = onScanPotentialDuplicates,
-                                        onOpenDuplicatesSheet = { showDuplicatesSheet = true },
-                                        onOpenBatchEnrichSheet = { showBatchEnrichSheet = true },
                                         onOpenLicencesSheet = { showLicencesSheet = true },
                                         onShowTransientStatus = onShowTransientStatus,
                                     )

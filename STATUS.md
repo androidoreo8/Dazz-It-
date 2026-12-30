@@ -1,5 +1,10 @@
 # Status
 
+## v2.0.1-nightly.1 (161) · candidate only
+
+- Audio keeps playback and routing. DSP owns the equalizer, speed and pitch, effects, ReplayGain and Gaming Mode. Library Health groups tag conflicts, duplicate review and batch tools. Player display owns optional points and play counts. Diagnostics remain available.
+- Fresh library and interface sounds default off. Explicit choices and player sounds are retained. Spotify sync stays on the integration card. No changes to acquisition. Both ABI builds, rendered UI, physical volume, USB permission, release and reconnect tests pending.
+
 ## First USB candidate · integrated beta.3 and playlist159
 
 - Owner confirmed beta.3 restored sound on Y700 + TP65. The remaining mixer report needs hardware retesting. No device was connected for this pass.

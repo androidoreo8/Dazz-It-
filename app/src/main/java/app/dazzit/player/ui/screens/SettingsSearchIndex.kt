@@ -41,7 +41,9 @@ object SettingsSearchEngine {
         IndexedSetting("open_transition", "Open Transition Style", "Paint droplet or behind miniplayer transition", SettingsCategory.PLAYER_UI, listOf("miniplayer", "transition", "droplet", "paint", "morph", "open")),
         IndexedSetting("mixxit", "MixxIt!", "Live automix, BPM & Camelot key transitions, loudness match, silence skip", SettingsCategory.AUDIO_DAC, listOf("automix", "dixxit", "mix", "crossfade", "fade", "bpm", "key", "camelot", "harmonic", "loudness", "silence", "bass swap", "echo drop", "filter ride"), SettingsSearchAction.OPEN_MIXXIT),
         IndexedSetting("custom_volume_hud", "Custom Volume HUD (Replace System Popup)", "Show the in-app volume bar when pressing the volume keys", SettingsCategory.PLAYER_UI, listOf("volume", "volume bar", "volume pill", "volume popup", "volume hud", "system popup", "hijack", "hardware volume", "replace")),
-        IndexedSetting("dazzer_points", "Dazzer Points Badge", "Composite audio quality score pill on Now Playing", SettingsCategory.ADVANCED, listOf("dazzer", "dazzer points", "points", "score", "badge", "quality", "rating", "audio score")),
+        IndexedSetting("gaming_mode", "Gaming Mode", "Adjust music during games", SettingsCategory.DSP_PEQ, listOf("game", "gaming", "duck", "fps")),
+        IndexedSetting("play_counts", "Play counts", "Show play counts in the player", SettingsCategory.PLAYER_UI, listOf("play count", "pill", "badge")),
+        IndexedSetting("dazzer_points", "Dazzer Points Badge", "Composite audio quality score pill on Now Playing", SettingsCategory.PLAYER_UI, listOf("dazzer", "dazzer points", "points", "score", "badge", "quality", "rating", "audio score")),
         IndexedSetting("volume_position", "Volume Bar and Button Positions", "Move the bar and the volume key bulges", SettingsCategory.PLAYER_UI, listOf("volume", "position", "location", "rocker", "bulge", "side", "left", "right", "height")),
         IndexedSetting("volume_bar_finish", "Volume Bar Surface Texture", "Choose a glass finish for the in-app volume pill", SettingsCategory.PLAYER_UI, listOf("volume", "volume bar", "volume hud", "surface", "texture", "glass", "liquid glass", "translucent", "acrylic", "frosted", "prism")),
         IndexedSetting("drag_only_volume", "Drag-Only Volume Sliders", "Require horizontal drag on volume sliders to ignore stray taps", SettingsCategory.PLAYER_UI, listOf("volume", "slider", "drag", "tap", "accidental")),
@@ -73,7 +75,7 @@ object SettingsSearchEngine {
         IndexedSetting("dac_app_volume", "Use App Volume", "Volume for a USB DAC without its own knob", SettingsCategory.AUDIO_DAC, listOf("dac", "usb", "volume", "direct", "software volume", "hardware volume")),
         IndexedSetting("usb_dac_probe", "USB DAC Probe", "Inspect connected USB DAC sample rates & formats", SettingsCategory.AUDIO_DAC, listOf("usb", "dac", "probe", "bit-perfect", "exclusive", "direct", "sample rate"), SettingsSearchAction.OPEN_USB_PROBE),
         IndexedSetting("gapless", "Gapless Playback", "Stream consecutive same-format tracks with zero gap", SettingsCategory.AUDIO_DAC, listOf("gapless", "seamless", "continuous", "zero gap")),
-        IndexedSetting("replaygain", "ReplayGain", "Normalize loudness using Track / Album / Auto tags", SettingsCategory.AUDIO_DAC, listOf("replaygain", "loudness", "normalize", "gain", "volume")),
+        IndexedSetting("replaygain", "ReplayGain", "Normalize loudness using Track / Album / Auto tags", SettingsCategory.DSP_PEQ, listOf("replaygain", "loudness", "normalize", "gain", "volume")),
         IndexedSetting("dsd_output", "DSD Output Mode", "DoP or PCM decimation for DSD files", SettingsCategory.AUDIO_DAC, listOf("dsd", "dop", "dsf", "dff", "native", "direct")),
         IndexedSetting("bit_perfect", "Bit-Perfect USB Output", "Bypass Android mixer when using a supported USB DAC", SettingsCategory.AUDIO_DAC, listOf("bit-perfect", "bitperfect", "exclusive", "direct usb", "mixer", "resample")),
 
@@ -87,7 +89,7 @@ object SettingsSearchEngine {
         IndexedSetting("easyeq", "EasyEQ & Compressor", "Sound Dial, mood presets, compressor & limiter", SettingsCategory.DSP_PEQ, listOf("easyeq", "sound dial", "fuller", "punchier", "airier", "softer", "vocal forward", "compressor", "night", "limiter", "mood", "agc", "speaker", "calm")),
         IndexedSetting("tone", "Tone Controls", "Quick bass and treble shelves", SettingsCategory.DSP_PEQ, listOf("tone", "bass", "treble", "shelf")),
         IndexedSetting("dither", "TPDF Dither & Noise Shaping", "Clean bit-depth reduction when DSP is active", SettingsCategory.DSP_PEQ, listOf("dither", "tpdf", "noise", "shaping", "16-bit", "24-bit")),
-        IndexedSetting("tuning_432", "Speed & Pitch", "Concert tuning, tempo lock and varispeed", SettingsCategory.AUDIO_DAC, listOf("528", "432", "speed", "tempo", "tuning", "pitch", "varispeed", "hz")),
+        IndexedSetting("tuning_432", "Speed & Pitch", "Concert tuning, tempo lock and varispeed", SettingsCategory.DSP_PEQ, listOf("528", "432", "speed", "tempo", "tuning", "pitch", "varispeed", "hz")),
         IndexedSetting("tube_amp", "Tube Amp Simulation", "Warm even/odd harmonic saturation", SettingsCategory.DSP_PEQ, listOf("tube", "amp", "warmth", "harmonic", "saturation")),
         IndexedSetting("r2r_dac", "R2R Ladder Filter", "Subtle NOS/ladder voicing", SettingsCategory.DSP_PEQ, listOf("r2r", "nos", "ladder", "dac", "filter")),
 
@@ -97,7 +99,7 @@ object SettingsSearchEngine {
         IndexedSetting("other_ui_sounds", "Other UI Sounds", "Sounds for switches, buttons and menus", SettingsCategory.PLAYER_UI, listOf("sound", "sfx", "interface sounds", "control sounds", "button", "menu", "ui sound")),
         IndexedSetting("library_view", "Library View & Sorting", "Layout, categories, and folder hierarchy", SettingsCategory.LIBRARY_UI, listOf("library", "folder", "album", "artist", "playlist", "view", "cover flow", "sort")),
         IndexedSetting("flow_style", "Flow style", "Covers or vinyl discs", SettingsCategory.LIBRARY_UI, listOf("flow", "cover flow", "disc", "discs", "vinyl", "records", "library")),
-        IndexedSetting("library_health", "Library health", "Find extra copies, missing covers and bad tags", SettingsCategory.LIBRARY_UI, listOf("health", "duplicate", "duplicates", "copies", "missing cover", "missing covers", "bad tags", "tags", "repair", "fix", "clean up", "undo")),
+        IndexedSetting("library_health", "Library health", "Find extra copies, missing covers and bad tags", SettingsCategory.LIBRARY_UI, listOf("potential duplicates", "differing metadata", "add lyrics", "conflicting tags", "batch", "health", "duplicate", "duplicates", "copies", "missing cover", "missing covers", "bad tags", "tags", "repair", "fix", "clean up", "undo")),
         IndexedSetting("online_art", "Online Metadata & Artwork", "Fill missing tags and cover art automatically", SettingsCategory.LIBRARY_UI, listOf("metadata", "artwork", "cover", "online", "enrich", "missing", "tags", "repair")),
 
         // WIDGETS UI

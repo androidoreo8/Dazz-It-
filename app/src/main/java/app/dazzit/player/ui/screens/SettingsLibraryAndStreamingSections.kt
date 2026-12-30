@@ -85,6 +85,11 @@ internal fun LazyListScope.settingsStreamingSection(
 }
 
 internal fun LazyListScope.settingsLibraryUiSection(
+    onScanMetadataConflicts: () -> Unit,
+    onOpenConflictsSheet: () -> Unit,
+    onScanPotentialDuplicates: () -> Unit,
+    onOpenDuplicatesSheet: () -> Unit,
+    onOpenBatchEnrichSheet: () -> Unit,
     uiState: DazzitUiState,
     settings: app.dazzit.player.data.UserSettings,
     expandedSubmenuId: String?,
@@ -162,7 +167,13 @@ internal fun LazyListScope.settingsLibraryUiSection(
                     onClick = { open = true },
                     tag = "settings_open_library_health",
                 )
-                if (open) LibraryHealthSheet(playerModel()) { open = false }
+                if (open) LibraryHealthSheet(playerModel(), actions = {
+                    LibraryReviewActions(
+                        uiState, onScanMetadataConflicts, { open = false; onOpenConflictsSheet() },
+                        onScanPotentialDuplicates, { open = false; onOpenDuplicatesSheet() },
+                        { open = false; onOpenBatchEnrichSheet() },
+                    )
+                }) { open = false }
             }
             SettingsSubmenuGroupCard(
                 title = "Library UI Sounds",

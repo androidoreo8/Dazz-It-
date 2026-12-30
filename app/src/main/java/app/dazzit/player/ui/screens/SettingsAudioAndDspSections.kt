@@ -51,7 +51,6 @@ internal fun LazyListScope.settingsAudioDacSection(
     settings: app.dazzit.player.data.UserSettings,
     expandedSubmenuId: String?,
     onToggleSubmenu: (String) -> Unit,
-    onOpenEq: () -> Unit,
     onOpenProbe: () -> Unit,
     onOpenStreamReceiver: () -> Unit,
     onOpenDixxitSheet: () -> Unit,
@@ -63,27 +62,9 @@ internal fun LazyListScope.settingsAudioDacSection(
     onUsbPolicy: (UsbPolicy) -> Unit,
     onReleaseUsb: () -> Unit,
     onSetDsdOutputMode: (DsdOutputMode) -> Unit,
-    onSetTuning432: (Tuning432Settings) -> Unit,
 ) {
     item(key = "g_sound") {
-        SettingsGroup("Sound") {
-            SettingsNavRow(
-                icon = Icons.Outlined.GraphicEq,
-                title = "Equalizer",
-                value = if (uiState.eqEnabled) uiState.eqPreset.name else "Import PEQ",
-                onClick = onOpenEq,
-                tag = "audio_open_eq",
-            )
-            SettingsSubmenuGroupCard(
-                title = "Speed and pitch",
-                valueBadge = settings.tuning432.summaryLabel,
-                icon = Icons.Outlined.Schedule,
-                expanded = expandedSubmenuId == "speed_pitch",
-                tag = "settings_group_speed_pitch",
-                onClick = { onToggleSubmenu("speed_pitch") },
-            ) {
-                app.dazzit.player.ui.components.SpeedPitchPanel(settings.tuning432, onSetTuning432)
-            }
+        SettingsGroup("Transitions") {
             SettingsNavRow(
                 icon = Icons.Outlined.GraphicEq,
                 title = "MixxIt!",
@@ -92,9 +73,6 @@ internal fun LazyListScope.settingsAudioDacSection(
                 tag = "settings_open_dixxit_button",
             )
         }
-    }
-    item(key = "audio_listening_effects") {
-        ListeningEffects()
     }
     item(key = "g_playback") {
         SettingsGroup("Playback") {
@@ -114,14 +92,20 @@ internal fun LazyListScope.settingsAudioDacSection(
                 )
             }
             SettingsSubmenuGroupCard(
-                title = "Gapless and ReplayGain",
-                valueBadge = "Track joins and loudness",
+                title = "Gapless playback",
+                valueBadge = if (settings.gaplessPlaybackEnabled) "On" else "Off",
                 icon = Icons.Outlined.LinearScale,
                 expanded = expandedSubmenuId == "gapless",
                 tag = "settings_group_gapless",
                 onClick = { onToggleSubmenu("gapless") },
             ) {
-                GaplessAndReplayGainCard(vm = playerModel())
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.LinearScale,
+                    title = "Preload the next track",
+                    checked = settings.gaplessPlaybackEnabled,
+                    tag = "settings_gapless_toggle",
+                    onToggle = playerModel()::setGaplessPlaybackEnabled,
+                )
             }
         }
     }
@@ -193,7 +177,6 @@ internal fun LazyListScope.settingsAudioDacSection(
                         dapDirectEnabled = dapCfg.enabled,
                         playAlongsideOtherApps = settings.playAlongsideOtherApps,
                     )
-                    app.dazzit.player.ui.components.GamingModeCard()
                     if (dapCfg.enabled) {
                         FactLine(
                             "DAP Status",
@@ -417,7 +400,7 @@ internal fun LazyListScope.settingsDspPeqSection(
     item(key = "g_character") {
         SettingsGroup("Character") {
             SettingsSubmenuGroupCard(
-                title = "Tuning",
+                title = "Speed and pitch",
                 valueBadge = settings.tuning432.summaryLabel,
                 icon = Icons.Outlined.Tune,
                 expanded = expandedSubmenuId == "dsp_432",
@@ -482,6 +465,16 @@ internal fun LazyListScope.settingsDspPeqSection(
         val safetyCtx = androidx.compose.ui.platform.LocalContext.current
         SettingsGroup("Loudness & Safety") {
             SettingsSubmenuGroupCard(
+                title = "ReplayGain",
+                valueBadge = settings.replayGainMode,
+                icon = Icons.Outlined.LinearScale,
+                expanded = expandedSubmenuId == "replaygain",
+                tag = "settings_group_replaygain",
+                onClick = { onToggleSubmenu("replaygain") },
+            ) {
+                ReplayGainCard(vm = playerModel())
+            }
+            SettingsSubmenuGroupCard(
                 title = "ISO 226 Loudness",
                 valueBadge = if (isoSettings.enabled) "${isoSettings.referenceDb.toInt()} dB" else "Off",
                 icon = Icons.Outlined.GraphicEq,
@@ -510,6 +503,11 @@ internal fun LazyListScope.settingsDspPeqSection(
                     onUpdate = { app.dazzit.player.data.LookaheadLimiterPrefs.update(safetyCtx, it) },
                 )
             }
+        }
+    }
+    item(key = "g_gaming") {
+        SettingsGroup("Gaming") {
+            app.dazzit.player.ui.components.GamingModeCard(Modifier.searchTarget("settings_gaming_mode_card"))
         }
     }
     item(key = "g_chain") {

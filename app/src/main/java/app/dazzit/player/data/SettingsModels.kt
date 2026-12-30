@@ -706,7 +706,7 @@ data class UserSettings(
     val cdTrayPlayerConfig: CdTrayPlayerConfig = CdTrayPlayerConfig(),
     val dazuVisualizerConfig: DazuVisualizerConfig = DazuVisualizerConfig(),
     val dazhuVisualizerConfig: DazhuVisualizerConfig = DazhuVisualizerConfig(),
-    val uiSoundsEnabled: Boolean = true,
+    val uiSoundsEnabled: Boolean = false,
     val interfaceSoundsEnabled: Boolean = false,
     val libraryUiSoundsEnabled: Boolean = uiSoundsEnabled,
     val libraryUiSoundChannel: UiSoundOutputChannel = UiSoundOutputChannel.NOTIFICATION_SYSTEM,

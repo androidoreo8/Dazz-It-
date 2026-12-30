@@ -853,7 +853,7 @@ class DazzitCoreTests {
     fun lyricsAndUiSoundSettingsDefaultsAndLookupsAreConsistent() {
         val settings = app.dazzit.player.data.UserSettings()
         assertTrue(settings.darkTheme)
-        assertTrue(settings.uiSoundsEnabled)
+        assertFalse(settings.uiSoundsEnabled)
         assertEquals(app.dazzit.player.data.UiSoundPreset.DECK_CLICK, settings.uiSoundPreset)
         assertTrue(settings.showBottomLyricsCaption)
         assertTrue(settings.lyricsCanvasBackdrop)

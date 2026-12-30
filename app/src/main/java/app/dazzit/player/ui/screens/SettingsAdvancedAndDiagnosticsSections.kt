@@ -92,11 +92,6 @@ internal fun LazyListScope.settingsAdvancedSection(
     onSnoozeUpdateLater: () -> Unit,
     onSetAllowLocalHttpForModules: (Boolean) -> Unit,
     onSetPerformanceTelemetryEnabled: (Boolean) -> Unit,
-    onScanMetadataConflicts: () -> Unit,
-    onOpenConflictsSheet: () -> Unit,
-    onScanPotentialDuplicates: () -> Unit,
-    onOpenDuplicatesSheet: () -> Unit,
-    onOpenBatchEnrichSheet: () -> Unit,
     onOpenLicencesSheet: () -> Unit,
     onShowTransientStatus: (String) -> Unit,
 ) {
@@ -670,47 +665,6 @@ internal fun LazyListScope.settingsAdvancedSection(
                         onShowTransientStatus("Diagnostics reset")
                     },
                 )
-                SettingsNavRow(
-                    icon = Icons.Outlined.ManageSearch,
-                    title = "Songs with differing metadata and cover",
-                    value = if (uiState.isScanningConflicts) {
-                        "Scanning..."
-                    } else {
-                        "${uiState.metadataConflicts.size} flagged"
-                    },
-                    onClick = {
-                        onOpenConflictsSheet()
-                        if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
-                            onScanMetadataConflicts()
-                        }
-                    },
-                    tag = "settings_diagnostics_conflicts",
-                )
-                SettingsNavRow(
-                    icon = Icons.Outlined.ContentCopy,
-                    title = "Potential Duplicates",
-                    value = if (uiState.isScanningDuplicates) {
-                        "Scanning..."
-                    } else {
-                        "${uiState.potentialDuplicates.size} groups"
-                    },
-                    onClick = {
-                        onOpenDuplicatesSheet()
-                        if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
-                            onScanPotentialDuplicates()
-                        }
-                    },
-                    tag = "settings_diagnostics_duplicates",
-                )
-                SettingsNavRow(
-                    icon = Icons.Outlined.AutoAwesome,
-                    title = "Add lyrics, cover, and metadata to all songs if matched",
-                    value = uiState.batchEnrichProgress?.let { prog ->
-                        if (prog.isRunning) "${prog.processed}/${prog.total}" else "Done"
-                    } ?: "Batch",
-                    onClick = { onOpenBatchEnrichSheet() },
-                    tag = "settings_diagnostics_batch_enrich",
-                )
                 if (BuildConfig.DEBUG) {
                     SettingsNavRow(
                         icon = Icons.Outlined.AutoAwesome,
@@ -722,48 +676,6 @@ internal fun LazyListScope.settingsAdvancedSection(
                 }
                 DiagnosticsOverviewCard(telemetry = telemetry)
                 val diagContext = androidx.compose.ui.platform.LocalContext.current
-                remember(diagContext) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(diagContext) }
-                val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
-                val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
-                Surface(
-                    shape = ContinuousRoundedShape(HigRadius.group),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 4.dp),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
-                            TextButton(
-                                onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
-                                modifier = Modifier.searchTarget("settings_dazzer_points_mode_btn").testTag("settings_dazzer_points_mode_btn"),
-                            ) {
-                                Text(dazzerMode.title)
-                            }
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Play Counts Pill", style = MaterialTheme.typography.bodyMedium)
-                            app.dazzit.player.ui.hig.HigSwitch(
-                                checked = showPlayCountPill,
-                                onCheckedChange = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, diagContext) },
-                                modifier = Modifier.testTag("settings_play_counts_pill_switch"),
-                            )
-                        }
-                    }
-                }
                 var playbackDiagRefresh by remember { mutableIntStateOf(0) }
                 val playbackDiagText = remember(playbackDiagRefresh) {
                     app.dazzit.player.hardware.PlaybackDiagnosticsLog.readAll(diagContext)
@@ -839,4 +751,104 @@ internal fun DiagnosticsSubmenu(
     ) {
         content(telemetry)
     }
+}
+
+
+@Composable
+internal fun PlayerBadgeSettings() {
+    val diagContext = androidx.compose.ui.platform.LocalContext.current
+    remember(diagContext) { app.dazzit.player.core.DazzerPointsState.ensureLoaded(diagContext) }
+    val dazzerMode by app.dazzit.player.core.DazzerPointsState.displayMode.collectAsStateWithLifecycle()
+    val showPlayCountPill by app.dazzit.player.core.DazzerPointsState.showPlayCountPill.collectAsStateWithLifecycle()
+    Surface(
+        shape = ContinuousRoundedShape(HigRadius.group),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Dazzer Points Badge", style = MaterialTheme.typography.bodyMedium)
+                TextButton(
+                    onClick = { app.dazzit.player.core.DazzerPointsState.cycle(diagContext) },
+                    modifier = Modifier.searchTarget("settings_dazzer_points_mode_btn").testTag("settings_dazzer_points_mode_btn"),
+                ) {
+                    Text(dazzerMode.title)
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Play counts", style = MaterialTheme.typography.bodyMedium)
+                app.dazzit.player.ui.hig.HigSwitch(
+                    checked = showPlayCountPill,
+                    onCheckedChange = { app.dazzit.player.core.DazzerPointsState.setShowPlayCountPill(it, diagContext) },
+                    modifier = Modifier.searchTarget("settings_play_counts_pill_switch").testTag("settings_play_counts_pill_switch"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LibraryReviewActions(
+    uiState: DazzitUiState,
+    onScanMetadataConflicts: () -> Unit,
+    onOpenConflictsSheet: () -> Unit,
+    onScanPotentialDuplicates: () -> Unit,
+    onOpenDuplicatesSheet: () -> Unit,
+    onOpenBatchEnrichSheet: () -> Unit,
+) {
+    SettingsNavRow(
+        icon = Icons.Outlined.ManageSearch,
+        title = "Conflicting tags and covers",
+        value = if (uiState.isScanningConflicts) {
+            "Scanning..."
+        } else {
+            "${uiState.metadataConflicts.size} flagged"
+        },
+        onClick = {
+            onOpenConflictsSheet()
+            if (uiState.metadataConflicts.isEmpty() && !uiState.isScanningConflicts) {
+                onScanMetadataConflicts()
+            }
+        },
+        tag = "settings_diagnostics_conflicts",
+    )
+    SettingsNavRow(
+        icon = Icons.Outlined.ContentCopy,
+        title = "Review duplicate groups",
+        value = if (uiState.isScanningDuplicates) {
+            "Scanning..."
+        } else {
+            "${uiState.potentialDuplicates.size} groups"
+        },
+        onClick = {
+            onOpenDuplicatesSheet()
+            if (uiState.potentialDuplicates.isEmpty() && !uiState.isScanningDuplicates) {
+                onScanPotentialDuplicates()
+            }
+        },
+        tag = "settings_diagnostics_duplicates",
+    )
+    SettingsNavRow(
+        icon = Icons.Outlined.AutoAwesome,
+        title = "Add lyrics, covers and tags",
+        value = uiState.batchEnrichProgress?.let { prog ->
+            if (prog.isRunning) "${prog.processed}/${prog.total}" else "Done"
+        } ?: "Batch",
+        onClick = { onOpenBatchEnrichSheet() },
+        tag = "settings_diagnostics_batch_enrich",
+    )
 }

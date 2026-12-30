@@ -59,7 +59,7 @@ import app.dazzit.player.ui.key
 /** Shows what the check found. Nothing changes until "Fix ticked" is pressed. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun LibraryHealthSheet(vm: DazzitViewModel, onDismiss: () -> Unit) {
+internal fun LibraryHealthSheet(vm: DazzitViewModel, actions: @Composable () -> Unit, onDismiss: () -> Unit) {
     val session = vm.libraryHealth
     val state by session.state.collectAsStateWithLifecycle()
     val player by vm.uiState.collectAsStateWithLifecycle()
@@ -74,13 +74,13 @@ internal fun LibraryHealthSheet(vm: DazzitViewModel, onDismiss: () -> Unit) {
         if (sender != null || state.needsStoragePermission) session.permissionShown()
     }
     HigSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        LibraryHealthList(state, session, online = !player.localOnly)
+        LibraryHealthList(state, session, online = !player.localOnly, actions = actions)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthSession, online: Boolean) {
+private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthSession, online: Boolean, actions: @Composable () -> Unit) {
     val colors = rememberHigColors()
     val editTags = LocalPlayerExtraActions.current.onEditTags
     val side = Modifier.padding(horizontal = HigSpacing.x2)
@@ -131,6 +131,9 @@ private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthS
             }
         }
 
+        if (!state.busy) item(key = "review") {
+            Column(side.fillMaxWidth()) { actions() }
+        }
         section("Extra copies", state.duplicates.map { it.key }, state, session)
         items(state.duplicates, key = { it.key }) { group ->
             val keep = group.entries.first { it.track.id == group.recommendedKeepTrackId }

@@ -1149,6 +1149,7 @@ internal fun MusicHomeFeedList(
                 if (izVm.showSplash) {
                     app.dazzit.player.ui.components.IzDazzItSplashOverlay(
                         originPx = izVm.logoOrigin,
+                        soundEnabled = uiState.settings.interfaceSoundsEnabled,
                         onRevealGame = { izVm.revealGameFromSplash() },
                         onFinished = { izVm.finishSplash() },
                     )

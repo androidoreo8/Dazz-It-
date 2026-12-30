@@ -61,11 +61,11 @@ import kotlin.math.roundToInt
 private val networkServersJson = Json { ignoreUnknownKeys = true }
 
 /**
- * Audiophile Playback Controls: True Gapless Pre-buffering & ReplayGain / LUFS Normalization
+ * ReplayGain / LUFS Normalization
  * with automatic Bit-Perfect bypass notice (enforced in Rust `fidelity.rs`).
  */
 @Composable
-fun GaplessAndReplayGainCard(
+fun ReplayGainCard(
     vm: DazzitViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -82,49 +82,6 @@ fun GaplessAndReplayGainCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Tune,
-                    contentDescription = "Gapless and ReplayGain",
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "Gapless & ReplayGain / LUFS",
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Text(
-                        text = "Continuous USB DAC lock & lossless volume normalization",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("True Gapless Pre-Buffering", style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = "Pre-decode upcoming track & keep sample rate / USB DAC locked across live albums and .cue splits",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                app.dazzit.player.ui.hig.HigSwitch(
-                    checked = settings.gaplessPlaybackEnabled,
-                    onCheckedChange = vm::setGaplessPlaybackEnabled,
-                    modifier = Modifier.searchTarget("settings_gapless_toggle").testTag("settings_gapless_toggle"),
-                )
-            }
-
-            HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-
             Text("ReplayGain / LUFS Normalization", style = MaterialTheme.typography.titleSmall)
             Text(
                 text = if (settings.replayGainMode == "OFF") {

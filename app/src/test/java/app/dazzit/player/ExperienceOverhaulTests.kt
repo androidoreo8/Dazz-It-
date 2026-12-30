@@ -1360,7 +1360,7 @@ class ExperienceOverhaulTests {
     @Test
     fun uiSoundChannelRoutingAndFourSettingsTogglesPersistAndUpdateViewModel() {
         val defaults = UserSettings()
-        assertTrue(defaults.libraryUiSoundsEnabled)
+        assertFalse(defaults.libraryUiSoundsEnabled)
         assertEquals(UiSoundOutputChannel.NOTIFICATION_SYSTEM, defaults.libraryUiSoundChannel)
         assertTrue(defaults.playerUiSoundsEnabled)
         assertEquals(UiSoundOutputChannel.MEDIA, defaults.playerUiSoundChannel)
