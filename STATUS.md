@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.1-nightly.7 · candidate 167
+
+First candidate after public .6. Includes local review 32324cd for current-track USB completion evidence, stale telemetry cleanup and disconnected receiver playback state. Synthetic USB, receiver and telemetry checks and 18 isolated Kotlin tests passed. One mock USB timing test ran late during concurrent compilation, then passed alone and in the unchanged full 431-test Rust suite. Both Android builds, signing checks and Y700/TP65 and Surfans hardware acceptance remain pending. No release.
+
 ## Local review of 166 · receiver playback and Surfans
 
 A disconnected peer's last displayed track could enter Playing with an empty receiver. Button, mechanical and receiver resume paths now require a live primed session to report immediate playback. Managed fallback and disconnect clear stale USB details. Added an Android regression test. Host checks passed, including six synthetic receiver transitions, five telemetry cases and 18 isolated Kotlin tests. Full Android compile and Robolectric are pending because this host lacks an SDK. No device was connected for physical key, Back or lyric layout verification.
