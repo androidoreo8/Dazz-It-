@@ -4,6 +4,7 @@
 //! stream; only `fidelity.rs` may translate facts into `OutputStatus`.
 
 pub mod aaudio;
+pub(crate) mod dual_probe;
 pub mod ring;
 pub mod usb_sink;
 

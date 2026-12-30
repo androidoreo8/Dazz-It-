@@ -1,5 +1,9 @@
 # Status
 
+## DualDazz · silent diagnostic checkpoint
+
+A separate Rust route trial requires the API 36 AAudio full route list, two distinct shared 48 kHz stereo streams and bounded frame progress. It has no music or Direct USB path. Host tests cover drift, stalls, underruns, redirect, disconnect, partial open and release. All 431 Rust tests passed. No physical or acoustic proof.
+
 ## 2.0.1-nightly.5 · candidate 165
 
 Dazz Wazzit → Card now includes two Listening Pressing sides. Names start hidden and reset when the side, tab or period changes. Each export draws only the selected side from local statistics. Favorite output is omitted because the summary does not track it. Three synthetic model tests passed. Android rendering, share sheet and compact device interaction still need verification.

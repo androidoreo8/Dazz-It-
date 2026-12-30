@@ -1179,3 +1179,11 @@ class RemotePolicy(controller: Boolean, localNonce: ByteArray, peerNonce: ByteAr
     fun revoke() = Unit
     override fun close() = Unit
 }
+
+enum class DualDazzResult { CHECKING, UNAVAILABLE, UNSTABLE, SILENT_PROGRESS }
+
+@Suppress("UNUSED_PARAMETER")
+class DualDazzProbe(wiredId: Int, bluetoothId: Int) : AutoCloseable {
+    fun sample(): DualDazzResult = DualDazzResult.UNAVAILABLE
+    override fun close() = Unit
+}

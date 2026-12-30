@@ -337,6 +337,10 @@ mod imp {
     unsafe impl Send for AaudioSink {}
 
     impl AaudioSink {
+        pub(crate) fn can_enumerate_routes() -> bool {
+            aaudio_lib().is_ok_and(|lib| lib.stream_get_device_ids.is_some())
+        }
+
         /// Opens an Android AAudio output stream matching `config`.
         pub fn open(config: AudioOutputConfig) -> Result<Self, PlayerError> {
             let sample_rate = config.sample_rate.clamp(8_000, i32::MAX as u32);
@@ -677,6 +681,10 @@ mod imp {
     }
 
     impl AaudioSink {
+        pub(crate) fn can_enumerate_routes() -> bool {
+            false
+        }
+
         pub fn open(_config: AudioOutputConfig) -> Result<Self, PlayerError> {
             Err(PlayerError::Output {
                 msg: "AAudio is only available on Android".into(),

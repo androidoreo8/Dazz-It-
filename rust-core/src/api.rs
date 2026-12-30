@@ -3371,3 +3371,45 @@ impl RemotePolicy {
         result
     }
 }
+
+/// A single silent route trial. No media source, volume control or fidelity state.
+#[derive(uniffi::Object)]
+pub struct DualDazzProbe {
+    pub(crate) trial: Mutex<Option<crate::output::dual_probe::Trial>>,
+}
+
+#[derive(uniffi::Enum, PartialEq, Debug, Clone, Copy)]
+pub enum DualDazzResult {
+    Checking,
+    Unavailable,
+    Unstable,
+    SilentProgress,
+}
+
+#[uniffi::export]
+impl DualDazzProbe {
+    #[uniffi::constructor]
+    pub fn new(wired_id: i32, bluetooth_id: i32) -> Self {
+        Self {
+            trial: Mutex::new(crate::output::dual_probe::Trial::open(
+                wired_id,
+                bluetooth_id,
+            )),
+        }
+    }
+
+    /// Called on a worker. Drop both streams immediately on any terminal result.
+    pub fn sample(&self) -> DualDazzResult {
+        let Ok(mut trial) = self.trial.lock() else {
+            return DualDazzResult::Unavailable;
+        };
+        let Some(pair) = trial.as_mut() else {
+            return DualDazzResult::Unavailable;
+        };
+        let result = pair.sample();
+        if result != DualDazzResult::Checking {
+            *trial = None;
+        }
+        result
+    }
+}
