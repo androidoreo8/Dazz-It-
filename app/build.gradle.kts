@@ -59,6 +59,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
+        val dualLab = hasGeneratedUniffi && providers.gradleProperty("dualDazzLab").orNull == "true"
+        buildConfigField("boolean", "DUAL_DAZZ_LAB", dualLab.toString())
         versionCode = 165
         versionName = "2.0.1-nightly.5"
 

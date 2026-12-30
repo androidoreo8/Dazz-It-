@@ -734,6 +734,7 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
 fun PreDazzSheet(
     localTracks: List<LibraryTrack>,
     readMain: () -> PreDazzMain,
+    mainStopped: Boolean,
     onPlayNext: (LibraryTrack) -> Unit,
     onAddToQueue: (LibraryTrack) -> Unit,
     onDismiss: () -> Unit,
@@ -852,7 +853,8 @@ fun PreDazzSheet(
     val selectedTrack = controller.selectedTrack
     val status = controller.status
     val localBanner = controller.banner ?: controller.pollError
-    val canPlay = controller.available && cueRoute != null
+    var probing by remember { mutableStateOf(false) }
+    val canPlay = controller.available && cueRoute != null && !probing
     val active = status.state != "Stopped" || controller.pollError != null
 
     val playableLocalTracks = remember(localTracks) {
@@ -946,6 +948,15 @@ fun PreDazzSheet(
                         )
                     }
                 }
+            }
+
+            if (app.dazzit.player.BuildConfig.DUAL_DAZZ_LAB && Build.VERSION.SDK_INT >= 36) {
+                DualDazzLab(
+                    idle = mainStopped && !active && controller.available && mainRoute.deviceId <= 0 &&
+                        mainRoute.kind == PreDazzRouteKind.AAUDIO,
+                    running = probing,
+                    setRunning = { probing = it },
+                )
             }
 
             // Main Output Card + Combo Pill

@@ -1,5 +1,9 @@
 # Status
 
+## DualDazz · developer-only PreDazz entry
+
+Only builds with generated bindings and explicit -PdualDazzLab=true include the manual button on Android 16 or newer. Playback must be stopped. The lab checks for one wired or Android-managed USB output and one A2DP or LE headset. It sends silence only and releases both streams on failure, completion or cancellation. The two isolated Android route selection tests passed. Standard builds keep the lab hidden.
+
 ## DualDazz · silent diagnostic checkpoint
 
 A separate Rust route trial requires the API 36 AAudio full route list, two distinct shared 48 kHz stereo streams and bounded frame progress. It has no music or Direct USB path. Host tests cover drift, stalls, underruns, redirect, disconnect, partial open and release. All 431 Rust tests passed. No physical or acoustic proof.
