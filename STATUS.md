@@ -1,5 +1,9 @@
 # Status
 
+## USB feedback pacing · local only
+
+Rejected malformed and off-rate feedback no longer truncates transfers or counts toward feedback statistics. After one second without a valid report, new packets use nominal pacing until feedback resumes. Host simulations passed. Hardware clock stability and fidelity remain unverified.
+
 ## Calm lyrics · local only
 
 Classic Left and Classic Centered share the synced list and seek controls. Minimal Caption adds left and centered alignment to both mini paths. Saved styles remain unchanged. Android layout and device checks are pending.
