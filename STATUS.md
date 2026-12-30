@@ -1,5 +1,9 @@
 # Status
 
+## DACIt identity check · local checkpoint
+
+Dedicated mutual TLS 1.3 proof with full public-key pins and single-use, expiring permission. No app entry point or command support yet. Three host TLS tests and scripts/check.sh passed (424 Rust tests). Android Keystore and device testing pending.
+
 ## v2.0.1-nightly.2 (162) · second candidate from 76a26d7 and 16a1572
 
 Native AAudio now supplies bounded read-only PCM windows to the existing stereo meter and spectrum readers. The producer skips a busy tap. Background, seek and pause end subscriptions. Reduced-motion pipeline readings refresh four times per second. Player Back registers above covered navigation and below nested deck handlers. 424 host tests, isolated stereo/FFT visibility checks and Kotlin syntax passed. Generated UniFFI on host. Android build, device gestures and visible meter acceptance pending for candidate 162.
