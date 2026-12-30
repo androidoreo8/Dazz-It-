@@ -735,6 +735,7 @@ fun PreDazzSheet(
     localTracks: List<LibraryTrack>,
     readMain: () -> PreDazzMain,
     mainStopped: Boolean,
+    mainOutputsIdle: () -> Boolean,
     onPlayNext: (LibraryTrack) -> Unit,
     onAddToQueue: (LibraryTrack) -> Unit,
     onDismiss: () -> Unit,
@@ -954,6 +955,7 @@ fun PreDazzSheet(
                 DualDazzLab(
                     idle = mainStopped && !active && controller.available && mainRoute.deviceId <= 0 &&
                         mainRoute.kind == PreDazzRouteKind.AAUDIO,
+                    mainOutputsIdle = mainOutputsIdle,
                     running = probing,
                     setRunning = { probing = it },
                 )

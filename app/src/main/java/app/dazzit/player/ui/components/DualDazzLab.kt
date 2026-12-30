@@ -37,23 +37,36 @@ private fun AudioManager.currentPorts() = dualPorts(
     getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.isSink }.map { it.id to it.type },
 )
 
-private suspend fun checkRoutes(manager: AudioManager): DualDazzResult = withContext(Dispatchers.IO) {
+// An unresolved PreDazz label can hide Direct USB or multiple Android ports.
+internal fun dualMainIdle(directId: Int?, workerActive: Boolean, ports: Set<Int>): Boolean =
+    directId == null && !workerActive && ports.isEmpty()
+
+private suspend fun checkRoutes(
+    manager: AudioManager,
+    mainOutputsIdle: () -> Boolean,
+): DualDazzResult = withContext(Dispatchers.IO) {
     val ports = manager.currentPorts() ?: return@withContext DualDazzResult.UNAVAILABLE
-    if (manager.isMusicActive) return@withContext DualDazzResult.UNAVAILABLE
+    if (manager.isMusicActive || !mainOutputsIdle()) return@withContext DualDazzResult.UNAVAILABLE
     DualDazzProbe(ports.wired, ports.bluetooth).use { probe ->
         var result = DualDazzResult.CHECKING
         var tick = 0
         while (result == DualDazzResult.CHECKING) {
             delay(10)
+            if (!mainOutputsIdle()) return@use DualDazzResult.UNAVAILABLE
             if (tick++ % 5 == 0 && ports != manager.currentPorts()) return@use DualDazzResult.UNAVAILABLE
             result = probe.sample()
         }
-        if (ports == manager.currentPorts()) result else DualDazzResult.UNAVAILABLE
+        if (mainOutputsIdle() && ports == manager.currentPorts()) result else DualDazzResult.UNAVAILABLE
     }
 }
 
 @Composable
-internal fun DualDazzLab(idle: Boolean, running: Boolean, setRunning: (Boolean) -> Unit) {
+internal fun DualDazzLab(
+    idle: Boolean,
+    mainOutputsIdle: () -> Boolean,
+    running: Boolean,
+    setRunning: (Boolean) -> Unit,
+) {
     val manager = LocalContext.current.getSystemService(AudioManager::class.java)
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
     val allowed = idle && lifecycle == Lifecycle.State.RESUMED && manager != null
@@ -67,7 +80,7 @@ internal fun DualDazzLab(idle: Boolean, running: Boolean, setRunning: (Boolean) 
             return@LaunchedEffect
         }
         message = try {
-            when (checkRoutes(manager)) {
+            when (checkRoutes(manager ?: return@LaunchedEffect, mainOutputsIdle)) {
                 DualDazzResult.SILENT_PROGRESS -> "Both silent streams advanced. Audible sync is unverified."
                 DualDazzResult.UNSTABLE -> "The streams stalled or drifted apart."
                 else -> "Two separate routes could not be verified."

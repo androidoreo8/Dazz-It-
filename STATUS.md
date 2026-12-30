@@ -1,5 +1,9 @@
 # Status
 
+## Candidate 166 · retry after Maven Central rate limit
+
+Run 52825856706 failed during ARM64 dependency resolution (HTTP 429) and does not count. No repositories, dependencies or tests were relaxed. The developer-only silent check now rejects active Direct USB, live playback workers and multiple Android outputs even when PreDazz cannot identify Main. It repeats that check during the trial and before reporting progress. Physical routing and sharing remain unverified. Fresh CI and signed APK verification required before staging.
+
 ## 2.0.1-nightly.6 · candidate 166
 
 Listening Pressing withholds relative paths and single-slash URIs even with names enabled. Dazz Wazzit PNG exports use unique cache files and require successful encoding, close and gallery publication before reporting success. Failed writes trigger cleanup. Five isolated export and privacy tests passed. DualDazz remains a developer-only silent experiment. Candidate 165 passed both Android builds and signer verification. Candidate 166 needs CI, signature and physical checks.

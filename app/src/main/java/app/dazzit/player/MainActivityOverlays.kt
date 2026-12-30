@@ -391,6 +391,13 @@ internal fun BoxScope.MainActivityOverlays(
         app.dazzit.player.ui.components.PreDazzSheet(
             localTracks = uiState.queue,
             readMain = vm::preDazzMain,
+            mainOutputsIdle = {
+                val live = vm.uiState.value
+                live.playbackState == app.dazzit.player.core.PlaybackState.Stopped && !live.isPlaying &&
+                    app.dazzit.player.ui.components.dualMainIdle(
+                        vm.directUsbId(), vm.localEngine.playbackThread?.isAlive == true, vm.androidMainPorts(),
+                    )
+            },
             mainStopped = uiState.playbackState == app.dazzit.player.core.PlaybackState.Stopped && !uiState.isPlaying,
             onPlayNext = vm::playNext,
             onAddToQueue = vm::enqueueTrack,

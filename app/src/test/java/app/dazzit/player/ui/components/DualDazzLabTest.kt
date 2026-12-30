@@ -18,6 +18,14 @@ class DualDazzLabTest {
         assertNull(dualPorts(36, listOf(wired, bt, 10 to TYPE_BLE_HEADSET)))
     }
 
+    @Test fun unresolvedMainIsNotProofOfIdle() {
+        assertEquals(true, dualMainIdle(null, false, emptySet()))
+        assertEquals(false, dualMainIdle(0, false, emptySet()))
+        assertEquals(false, dualMainIdle(null, true, emptySet()))
+        assertEquals(false, dualMainIdle(null, false, setOf(7, 9)))
+        assertEquals(false, dualMainIdle(8, true, setOf(7)))
+    }
+
     @Test fun noGuessesOrFallbacks() {
         assertNull(dualPorts(36, listOf(wired, 7 to TYPE_BLUETOOTH_A2DP)))
         assertNull(dualPorts(36, listOf(0 to TYPE_USB_DEVICE, bt)))
