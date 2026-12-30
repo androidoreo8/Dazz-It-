@@ -8,6 +8,7 @@ import android.os.SystemClock
 import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.EasyEqCompressorMode
 import app.dazzit.player.core.GaplessPolicy
+import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.PlaybackPause
@@ -343,6 +344,8 @@ internal object RustAudioEngineBridge {
             onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
             runPollLoop(
                 engine = engine,
+                sampleRate = sampleRate,
+                channels = channels,
                 initialGain = initialGain,
                 initialDsp = initialDsp,
                 dspProvider = dspProvider,
@@ -372,6 +375,8 @@ internal object RustAudioEngineBridge {
 
     private fun runPollLoop(
         engine: RustPlaybackEngine,
+        sampleRate: Int,
+        channels: Int,
         initialGain: Float,
         initialDsp: RustDspSnapshot?,
         dspProvider: (() -> RustDspSnapshot)?,
@@ -389,6 +394,17 @@ internal object RustAudioEngineBridge {
         var lastDsp = initialDsp
         var lastGain = initialGain
         var lastPosEmitMs = 0L
+        var watching = false
+        fun pollMeters(requested: Boolean) {
+            if (!requested && !watching) return
+            watching = requested
+            nativeOrNull {
+                val bytes = engine.pollMeterPcm(requested)
+                if (requested && !stopRequested.get() && !isPausedFlag.get()) {
+                    LiveAudioTelemetryBus.pushNativePcm(bytes, sampleRate, channels)
+                }
+            }
+        }
         fun publishTransition(next: GaplessTrackCandidate) {
             durationMs = engine.durationMs().toLong().takeIf { it > 0L } ?: next.durationMs
             if (stopRequested.get()) return
@@ -404,6 +420,7 @@ internal object RustAudioEngineBridge {
                 return
             }
             if (isPausedFlag.get()) {
+                pollMeters(false)
                 engine.pause()
                 isPausedFlag.awaitResume { stopRequested.get() }
                 if (!stopRequested.get()) engine.resume()
@@ -429,6 +446,7 @@ internal object RustAudioEngineBridge {
             val pendingSeek = seekRequestMs.getAndSet(null)
                 ?: if (!eof && gapless?.isStale() == true) engine.positionMs().toLong() else null
             if (pendingSeek != null) {
+                pollMeters(false)
                 // Rust clamps against the audible CUE range, which can change during this call.
                 val seek = runCatching { engine.seekMs(pendingSeek.coerceAtLeast(0L).toULong()).toLong() }
                 if (stopRequested.get()) return
@@ -447,6 +465,7 @@ internal object RustAudioEngineBridge {
                 if (!stopRequested.get()) onCompleted()
                 return
             }
+            pollMeters(LiveAudioTelemetryBus.hasReaders())
             val now = SystemClock.elapsedRealtime()
             if (now - lastPosEmitMs >= 160L) {
                 lastPosEmitMs = now

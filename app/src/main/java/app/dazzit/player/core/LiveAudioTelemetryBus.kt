@@ -87,7 +87,18 @@ object LiveAudioTelemetryBus {
     private val activeFlag = AtomicBoolean(false)
 
     /** When a meter or visualizer last asked. With nobody looking, playback skips all measuring. */
-    @Volatile private var lastReadNanos = System.nanoTime()
+    @Volatile private var lastReadNanos = System.nanoTime() - READER_TIMEOUT_NANOS
+
+    internal fun hasReaders() = watched()
+
+    // Poll thread only. The engine supplies a copy of new frames in its opened format.
+    internal fun pushNativePcm(bytes: ByteArray, rate: Int, channels: Int) {
+        if (bytes.isEmpty() || channels !in 1..2 || bytes.size % (4 * channels) != 0) return
+        pushPcmByteBuffer(
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN), 0, bytes.size,
+            AndroidFormat.ENCODING_PCM_FLOAT, rate, channels,
+        )
+    }
 
     private fun watched() = AppPowerPolicy.isUiActivelyVisible() && System.nanoTime() - lastReadNanos < READER_TIMEOUT_NANOS
 

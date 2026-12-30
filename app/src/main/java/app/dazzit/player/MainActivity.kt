@@ -918,9 +918,6 @@ class MainActivity : ComponentActivity() {
                         vm.showMiniplayer()
                     }
                 }
-                BackHandler(enabled = isPlayerExpanded) {
-                    isPlayerExpanded = false
-                }
                 LaunchedEffect(
                     backStackEntry?.destination?.id,
                     isPlayerExpanded,
@@ -1267,6 +1264,9 @@ class MainActivity : ComponentActivity() {
                         exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
                         modifier = Modifier.fillMaxSize(),
                     ) {
+                        // Register above the covered navigation/search handlers and below
+                        // nested deck actions (expanded lyrics, artwork, game and sheets).
+                        BackHandler(enabled = isPlayerExpanded) { isPlayerExpanded = false }
                         LaunchedEffect(wheel, isPlayerExpanded) {
                             // A deck can need a few frames before its buttons take focus.
                             if (wheel && isPlayerExpanded) repeat(60) {

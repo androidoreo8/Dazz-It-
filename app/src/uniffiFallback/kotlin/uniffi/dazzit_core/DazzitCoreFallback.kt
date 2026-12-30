@@ -1049,6 +1049,7 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     fun setDspDynamics(compressorMode: UByte, softLimiter: Boolean, channelBalance: Float): Unit = missingNativeCore()
     fun setDspImpulsePcm(enabled: Boolean, sampleRate: UInt, channels: UByte, pcmLeBytes: ByteArray): Unit = missingNativeCore()
     fun gaplessTransitionCount(): ULong = missingNativeCore()
+    fun pollMeterPcm(watching: Boolean): ByteArray = missingNativeCore()
     fun setVolumeLinear(gain: Float): Unit = missingNativeCore()
     fun positionMs(): ULong = missingNativeCore()
     fun durationMs(): ULong = missingNativeCore()

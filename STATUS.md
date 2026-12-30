@@ -1,5 +1,9 @@
 # Status
 
+## v2.0.1-nightly.2 (162) · second candidate from 76a26d7 and 16a1572
+
+Native AAudio now supplies bounded read-only PCM windows to the existing stereo meter and spectrum readers. The producer skips a busy tap. Background, seek and pause end subscriptions. Reduced-motion pipeline readings refresh four times per second. Player Back registers above covered navigation and below nested deck handlers. 424 host tests, isolated stereo/FFT visibility checks and Kotlin syntax passed. Generated UniFFI on host. Android build, device gestures and visible meter acceptance pending for candidate 162.
+
 ## v2.0.1-nightly.1 (161) · candidate only
 
 - Pipeline labels now follow the routed device even when an idle USB DAC remains attached. Updated Android regression fixtures for the new library sound default, the two distinct USB routes and a real paused playback request.

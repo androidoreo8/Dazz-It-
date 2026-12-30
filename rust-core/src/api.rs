@@ -2613,6 +2613,11 @@ impl RustPlaybackEngine {
         self.inner.gapless_transition_count()
     }
 
+    /// Post-DSP f32 little-endian, in the opened stream format, at most one FFT window.
+    pub fn poll_meter_pcm(&self, watching: bool) -> Vec<u8> {
+        self.inner.poll_meter_pcm(watching)
+    }
+
     pub fn set_volume_linear(&self, gain: f32) {
         self.inner.set_volume_linear(gain);
     }

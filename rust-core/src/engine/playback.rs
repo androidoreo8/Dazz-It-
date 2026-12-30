@@ -283,7 +283,53 @@ impl Default for Mailbox {
     }
 }
 
+/// Android's existing stereo/FFT displays share one tap. Only the polling
+/// thread allocates or waits. A busy display loses a block, never playback.
+#[derive(Default)]
+struct MeterWindow {
+    watching: AtomicBool,
+    samples: Mutex<VecDeque<f32>>,
+}
+
+impl MeterWindow {
+    fn push(&self, block: &[f32], channels: usize) {
+        if !self.watching.load(Ordering::Acquire) || !(1..=2).contains(&channels) {
+            return;
+        }
+        let Ok(mut samples) = self.samples.try_lock() else {
+            return;
+        };
+        if !self.watching.load(Ordering::Relaxed) {
+            return;
+        }
+        let limit = crate::telemetry::FFT_SIZE * channels;
+        let block = &block[block.len().saturating_sub(limit)..];
+        let discard = (samples.len() + block.len()).saturating_sub(limit);
+        samples.drain(..discard);
+        samples.extend(block.iter().copied());
+    }
+
+    fn poll(&self, watching: bool) -> Vec<u8> {
+        let mut samples = lock_unpoison(&self.samples);
+        if !watching {
+            self.watching.store(false, Ordering::Release);
+            samples.clear();
+            return Vec::new();
+        }
+        if !self.watching.load(Ordering::Relaxed) {
+            samples.reserve(crate::telemetry::FFT_SIZE * 2);
+            self.watching.store(true, Ordering::Release);
+        }
+        let mut pcm = Vec::with_capacity(samples.len() * 4);
+        for sample in samples.drain(..) {
+            pcm.extend_from_slice(&sample.to_le_bytes());
+        }
+        pcm
+    }
+}
+
 struct EngineShared {
+    meter: MeterWindow,
     epoch: Instant,
     position_ms: AtomicU64,
     duration_ms: AtomicU64,
@@ -302,6 +348,7 @@ struct EngineShared {
 impl EngineShared {
     fn new() -> Self {
         Self {
+            meter: MeterWindow::default(),
             epoch: Instant::now(),
             position_ms: AtomicU64::new(0),
             duration_ms: AtomicU64::new(0),
@@ -1007,6 +1054,7 @@ impl ProducerContext {
     }
 
     fn tap_telemetry(&self, samples: &[f32], ch: usize) {
+        self.shared.meter.push(samples, ch);
         if !self.shared.telemetry_enabled.load(Ordering::Acquire) {
             return;
         }
@@ -1349,6 +1397,7 @@ impl PlaybackEngine {
         if let Some(h) = handle {
             let _ = h.join();
         }
+        self.shared.meter.poll(false);
         if self.shared.telemetry_enabled.load(Ordering::Acquire) {
             lock_unpoison(&self.shared.telemetry).mark_idle();
         }
@@ -1454,6 +1503,10 @@ impl PlaybackEngine {
         self.shared.update_dsp(|cfg| {
             cfg.volume_linear = if gain.is_finite() { gain.max(0.0) } else { 1.0 };
         });
+    }
+
+    pub fn poll_meter_pcm(&self, watching: bool) -> Vec<u8> {
+        self.shared.meter.poll(watching)
     }
 
     pub fn set_telemetry_enabled(&self, enabled: bool) {
@@ -1951,6 +2004,46 @@ mod tests {
             assert!(!chain.is_active());
             assert_eq!(chain.drain_tail(&mut [0.0; 8]), 0);
         }
+    }
+
+    #[test]
+    fn meter_observes_only_new_frames_without_blocking_or_changing_pcm() {
+        let meter = MeterWindow::default();
+        let stereo = [0.25_f32, -0.125, 0.0, 0.75];
+        meter.push(&stereo, 2);
+        assert!(meter.poll(true).is_empty());
+        let busy = meter.samples.lock().unwrap();
+        meter.push(&stereo, 2);
+        drop(busy);
+        assert!(meter.poll(true).is_empty());
+        meter.push(&vec![0.0; 4800], 2);
+        meter.push(&stereo, 2);
+        let data = meter.poll(true);
+        assert_eq!(data.len(), 2048 * 8);
+        assert_eq!(&data[data.len() - 16..], pcm(&stereo));
+        assert!(meter.poll(true).is_empty());
+        meter.push(&stereo, 2);
+        assert!(meter.poll(false).is_empty());
+        assert!(meter.poll(true).is_empty());
+        meter.push(&stereo, 1);
+        assert_eq!(meter.poll(true), pcm(&stereo));
+    }
+
+    #[test]
+    fn managed_playback_feeds_visible_meter_and_stops_on_unsubscribe() {
+        let wav = TempWav::new("meter_tap", 48_000, 2, 96_000, 440.0);
+        let engine = PlaybackEngine::new_with_config(false, None, true);
+        engine.open_path(&wav.path, 0, 0).unwrap();
+        engine.play().unwrap();
+        assert!(engine.poll_meter_pcm(true).is_empty());
+        assert!(wait_until(800, || engine
+            .poll_meter_pcm(true)
+            .iter()
+            .any(|b| *b != 0)));
+        engine.poll_meter_pcm(false);
+        assert!(!engine.shared.meter.watching.load(Ordering::Acquire));
+        engine.stop();
+        assert!(engine.poll_meter_pcm(true).is_empty());
     }
 
     #[test]

@@ -145,7 +145,8 @@ fun AudioPipelineLiveVisualizers(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(isPlaying, lowMotion, track?.id, lifecycle, visible) {
         if (!visible) return@LaunchedEffect
-        val frameDelayMs = AppPowerPolicy.visualizerMinIntervalMs(lowMotion).coerceAtLeast(33L)
+        // Reduced motion still needs fresh readings. The first poll can precede the first PCM block.
+        val frameDelayMs = if (lowMotion) 250L else AppPowerPolicy.visualizerMinIntervalMs(false).coerceAtLeast(33L)
         val displays = Array(2) { LiveAudioTelemetryBus.Display(LIVE_SPECTRUM_BINS) }
         var rollingCounter = 0
         var finalPublished = false
@@ -206,7 +207,6 @@ fun AudioPipelineLiveVisualizers(
                 }
                 rollingCounter++
                 envelopeRevision++
-                if (lowMotion) break
                 delay(frameDelayMs)
             }
         }
