@@ -3,6 +3,7 @@
 ## Local lyrics review from build 159
 
 - Phase 1 keeps Spotlight text stable and anchors Kinetic Poster to measured phrase bounds. Existing preference IDs remain valid. Offline checks passed, including 413 Rust tests and three Kotlin fixture checks with isolated Compose compilation. Android rendering pending.
+- Phase 2 separates layouts, compatible word effects and mini surfaces. Duet uses explicit TTML paragraph agents. Settings uses the player renderers at four sample positions. Eight isolated Kotlin checks and the 413 Rust tests passed. Android compilation, rendering and device interaction await an SDK and independent review.
 
 ## v2.0.0-beta.2 (159) — release candidate
 

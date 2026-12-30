@@ -1234,8 +1234,16 @@ class SettingsRepository(private val context: Context) {
         save(Keys.SPOTIFY_AUTO_SYNC_PLAYLISTS, enabled)
     }
 
-    suspend fun setLyricsWindowStyle(style: LyricsWindowStyle) {
-        save(Keys.LYRICS_WINDOW_STYLE, style.name)
+    suspend fun setLyricsWindowStyle(
+        style: LyricsWindowStyle,
+        effect: LyricsAnimationStyle? = null,
+        behavior: LyricsBehaviorConfig? = null,
+    ) {
+        store.edit { prefs ->
+            prefs[Keys.LYRICS_WINDOW_STYLE] = style.name
+            if (effect != null) prefs[Keys.LYRICS_ANIMATION_STYLE] = effect.name
+            if (behavior != null) prefs[Keys.LYRICS_BEHAVIOR_JSON] = ConfigJson.encodeToString(behavior)
+        }
     }
 
     suspend fun setLyricsBehavior(behavior: LyricsBehaviorConfig) {

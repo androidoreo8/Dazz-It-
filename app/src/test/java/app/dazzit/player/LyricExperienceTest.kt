@@ -1,6 +1,6 @@
 package app.dazzit.player
 
-import app.dazzit.player.data.LyricsAnimationStyle
+import app.dazzit.player.data.*
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.ui.components.*
 import org.junit.Test
@@ -29,5 +29,57 @@ class LyricExperienceTest {
     @Test fun savedStageNames() {
         check(LyricsAnimationStyle.fromStoredName("BIG_WORDS") == LyricsAnimationStyle.BIG_WORDS)
         check(LyricsAnimationStyle.fromStoredName("SPOTLIGHT") == LyricsAnimationStyle.SPOTLIGHT)
+    }
+
+    @Test fun duetRequiresTwoExplicitLeads() {
+        val a = LyricLine(0L, "grid", singerId = "one")
+        val b = a.copy(singerId = "two")
+        val extra = a.copy(singerId = "three")
+        check(duetPartner(listOf(a, b, extra.copy(backingVocal = true))) == "two")
+        check(duetPartner(listOf(a, b, extra)) == null)
+        check(duetPartner(listOf(a, b, extra.copy(singerId = null))) == null)
+        check(duetPartner(listOf(a, a)) == null)
+    }
+
+    @Test fun selectingLayoutCannotLeaveStandaloneStageInFront() {
+        for (layout in LyricsWindowStyle.entries) {
+            for (old in LyricsAnimationStyle.entries) {
+                val resolved = layout.effectForSelection(old)
+                check(layout.accepts(resolved) && !resolved.ownsLayout)
+            }
+        }
+    }
+
+    @Test fun miniLayoutsUseDifferentSupportingLines() {
+        check(miniSecond(MiniLyricLayout.NEXT, "kōshi", "08") == "08")
+        check(miniSecond(MiniLyricLayout.ROMANIZED_STACK, "格子", "08") == "格子")
+        check(miniSecond(MiniLyricLayout.FLOATING, "kōshi", "08") == null)
+        check(miniSecond(MiniLyricLayout.SPOTLIGHT, "kōshi", "08") == null)
+        check(miniSecond(MiniLyricLayout.NEXT, "kōshi", null) == null)
+    }
+
+    @Test fun localTtmlEntryPointKeepsExplicitVoices() {
+        val xml = """<tt><body><div>
+            <p begin="0s" ttm:agent="a">Grid</p>
+            <p begin="1s" ttm:agent="b">Axis</p>
+            <p begin="2s" ttm:agent="c" ttm:role="x-bg">Edge</p>
+            </div></body></tt>"""
+        val parsed = checkNotNull(app.dazzit.player.hardware.LyricsResolver.parseLyricsText(xml, "fixture"))
+        check(duetPartner(parsed.lines) == "b")
+        check(parsed.lines.last().backingVocal)
+        check(app.dazzit.player.hardware.LyricsResolver.activeLineIndex(parsed, 1500L) == 1)
+        check(app.dazzit.player.hardware.LyricsResolver.activeLineIndex(parsed, 0L) == 0)
+        check(app.dazzit.player.hardware.LyricsResolver.activeLineIndex(lyricSample, 0L) == 0)
+    }
+
+    @Test fun oldFlagsAndMergedBloomResolveWithoutEditingPreferences() {
+        val legacy = LyricsBehaviorConfig(wordSweepEnabled = true)
+        val scroll = LyricsWindowStyle.APPLE_MUSIC
+        check(scroll.displayEffect(LyricsAnimationStyle.VINYL_SCROLL, legacy) == LyricsAnimationStyle.PLAIN_SWEEP)
+        check(scroll.displayEffect(LyricsAnimationStyle.RISE_AND_GLOW, legacy) == LyricsAnimationStyle.APPLE_WORD_GLOW)
+        check(scroll.displayEffect(LyricsAnimationStyle.SPOTLIGHT, legacy) == LyricsAnimationStyle.SPOTLIGHT)
+        check(LyricsWindowStyle.YOUTUBE_MUSIC.displayEffect(LyricsAnimationStyle.WORD_LIFT, legacy) ==
+            LyricsAnimationStyle.VINYL_SCROLL)
+        check(legacy.wordSweepEnabled && legacy.miniLayout == MiniLyricLayout.ROMANIZED_STACK)
     }
 }

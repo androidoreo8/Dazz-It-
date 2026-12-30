@@ -83,7 +83,6 @@ import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.core.FreeformModuleId
 import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.CanvasLyricsStage
-import app.dazzit.player.ui.components.LocalLyricTranslation
 import app.dazzit.player.ui.components.lyricLines
 import app.dazzit.player.ui.components.miniLyricChange
 import app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs
@@ -206,8 +205,8 @@ fun AppleMusicNowPlayingScreen(
         ).coerceAtLeast(0L)
 
     // Compute active + upcoming lyric lines, auto-scrolling unsynced lyrics proportionally by progress.
-    data class DazzleLyricSnapshot(val original: String, val primary: String, val secondary: String?, val nextLine: String?)
-    val currentLines: Pair<String, String?>? = remember(lyrics, effectiveLyricsPosMs, durationMs) {
+    data class DazzleLyricSnapshot(val original: String, val primary: String, val secondary: String?, val nextLine: String?, val index: Int)
+    val currentLines: Triple<String, String?, Int>? = remember(lyrics, effectiveLyricsPosMs, durationMs) {
         val lines = lyrics?.lines.orEmpty()
         if (lines.isEmpty()) return@remember null
         val activeIdx = when {
@@ -240,7 +239,7 @@ fun AppleMusicNowPlayingScreen(
             ?: lines.firstOrNull { it.text.isNotBlank() }?.text?.trim()
             ?: return@remember null
         val nextText = lines.drop(safeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
-        activeLine to nextText
+        Triple(activeLine, nextText, safeIdx)
     }
 
     // Romanised exactly as the full lyrics and the caption strip do it, with whole-song context.
@@ -265,7 +264,7 @@ fun AppleMusicNowPlayingScreen(
             null
         }
     }
-    val lyricSnapshot: DazzleLyricSnapshot? = currentLines?.let { (line, next) ->
+    val lyricSnapshot: DazzleLyricSnapshot? = currentLines?.let { (line, next, index) ->
         val romanized = if (!autoRomanize) {
             null
         } else {
@@ -273,7 +272,7 @@ fun AppleMusicNowPlayingScreen(
                 ?.takeIf { it.isNotBlank() && it != line }
         }
         val (lead, support) = lyricLines(line, romanized, uiState.settings.swapRomanizationAsMain)
-        DazzleLyricSnapshot(original = line, primary = lead, secondary = support, nextLine = next)
+        DazzleLyricSnapshot(original = line, primary = lead, secondary = support, nextLine = next, index = index)
     }
 
     val isPerformance = PlayerControls.performance(context).value || LocalDeepPerformanceMode.current
@@ -497,7 +496,6 @@ fun AppleMusicNowPlayingScreen(
                 val pillScale = (minOf(this@BoxWithConstraints.maxWidth.value / 390f, this@BoxWithConstraints.maxHeight.value / 800f)).coerceIn(0.76f, 1.25f)
                 val primaryFontSp = (21.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(13.5f, 25f)
                 val secondaryFontSp = (12.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(9.5f, 15f)
-                val nextFontSp = (14.5f * pillScale / kotlin.math.sqrt(systemFontScale)).coerceIn(10.5f, 17f)
                 val pillMinH = (56f * pillScale).coerceIn(44f, 76f).dp
                 val pillVPad = (8f * pillScale).coerceIn(6f, 12f).dp
                 val pillHPad = if (miniStyle == MiniLyricsStyle.SEAMLESS_BORDERLESS) 2.dp else (14f * pillScale).coerceIn(10f, 18f).dp
@@ -525,49 +523,21 @@ fun AppleMusicNowPlayingScreen(
                         contentKey = { it.original },
                     ) { snap ->
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text(
-                                text = snap.primary,
-                                style = MaterialTheme.typography.headlineSmall.copy(
-                                    fontSize = primaryFontSp.sp,
-                                    lineHeight = (primaryFontSp * 1.24f).sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.55).sp,
-                                    shadow = Shadow(
-                                        color = palette.vibrant.copy(alpha = 0.40f),
-                                        blurRadius = 16f,
-                                    ),
+                            val index = snap.index
+                            val line = lyrics?.lines?.getOrNull(index)?.takeIf { it.text.trim() == snap.original }
+                            app.dazzit.player.ui.components.MiniLyricContent(
+                                uiState.settings.lyricsBehavior.miniLayout, line, effectiveLyricsPosMs,
+                                lyrics?.lines?.getOrNull(index + 1)?.timeMs, snap.primary, snap.secondary, snap.nextLine,
+                                MaterialTheme.typography.headlineSmall.copy(
+                                    fontSize = primaryFontSp.sp, lineHeight = (primaryFontSp * 1.24f).sp,
+                                    fontWeight = FontWeight.ExtraBold, letterSpacing = (-0.55).sp,
+                                    shadow = Shadow(color = palette.vibrant.copy(alpha = .40f), blurRadius = 16f),
                                 ),
-                                color = Color.White,
-                                maxLines = if (systemFontScale > 1.25f) 1 else 2,
-                                overflow = TextOverflow.Ellipsis,
+                                MaterialTheme.typography.bodySmall.copy(
+                                    fontSize = secondaryFontSp.sp, lineHeight = (secondaryFontSp * 1.28f).sp,
+                                ),
+                                Color.White, Color.White.copy(alpha = .72f), if (systemFontScale > 1.25f) 1 else 2,
                             )
-                            if (!snap.secondary.isNullOrBlank()) {
-                                Text(
-                                    text = snap.secondary,
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontSize = secondaryFontSp.sp,
-                                        lineHeight = (secondaryFontSp * 1.28f).sp,
-                                    ),
-                                    color = Color.White.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            } else if (!snap.nextLine.isNullOrBlank() &&
-                                LocalLyricTranslation.current.lines[snap.original] == null
-                            ) {
-                                Text(
-                                    text = snap.nextLine,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontSize = nextFontSp.sp,
-                                        lineHeight = (nextFontSp * 1.28f).sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        letterSpacing = (-0.25).sp,
-                                    ),
-                                    color = Color.White.copy(alpha = 0.46f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
                             LyricMeaning(snap.original, compact = true, align = TextAlign.Start)
                             if (isLyricsUnsynced) {
                                 Text(

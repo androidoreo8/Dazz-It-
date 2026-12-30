@@ -20,6 +20,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -249,6 +250,10 @@ internal fun MultiLineLyricsListViewport(
     onLongPressLine: ((Int) -> Unit)? = null,
 ) {
     // Apple Music & Spotify default strongly left-aligned unless user overrides explicitly via centered mode
+    val partner = remember(lyrics, windowStyle) {
+        if (windowStyle == LyricsWindowStyle.DUET) duetPartner(lyrics.lines) else null
+    }
+    val centeredScroll = windowStyle == LyricsWindowStyle.APPLE_MUSIC || partner != null
     val stylePrefersStart = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
         windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
         windowStyle == LyricsWindowStyle.SPOTIFY ||
@@ -260,7 +265,7 @@ internal fun MultiLineLyricsListViewport(
         LyricsWindowStyle.APPLE_MUSIC -> 22.dp
         LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 26.dp
         LyricsWindowStyle.SPOTIFY -> 16.dp
-        LyricsWindowStyle.YOUTUBE_MUSIC -> 12.dp
+        LyricsWindowStyle.YOUTUBE_MUSIC -> 3.dp
         else -> 14.dp
     }
 
@@ -283,89 +288,113 @@ internal fun MultiLineLyricsListViewport(
             }
             initial = false
             if (listState.layoutInfo.viewportSize != viewport) return@collectLatest
-            val anchor = if (hidePast) 0 else (viewport.height * 0.28f).toInt()
+            val anchor = when {
+                hidePast -> 0
+                centeredScroll -> {
+                    val info = listState.layoutInfo
+                    val measured = info.visibleItemsInfo.firstOrNull { it.index == scrollLine }?.size
+                    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+                    if (measured == null) 0 else center - minOf(viewport.height, measured) / 2
+                }
+                else -> (viewport.height * 0.28f).toInt()
+            }
             if (animateScroll) listState.animateScrollToItem(scrollLine, -anchor)
             else listState.scrollToItem(scrollLine, -anchor)
+            if (centeredScroll && !hidePast) {
+                val info = listState.layoutInfo
+                val row = info.visibleItemsInfo.firstOrNull { it.index == scrollLine } ?: return@collectLatest
+                val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
+                listState.scrollBy(row.offset + minOf(viewport.height, row.size) / 2f - center)
+            }
         }
     }
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier
-            .fillMaxSize()
-            .testTag("lyrics_list"),
-        contentPadding = PaddingValues(
-            start = when (windowStyle) {
-                LyricsWindowStyle.APPLE_MUSIC,
-                LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 24.dp
-                LyricsWindowStyle.SPOTIFY -> 22.dp
-                LyricsWindowStyle.YOUTUBE_MUSIC -> 16.dp
-                else -> 18.dp
-            },
-            end = when (windowStyle) {
-                LyricsWindowStyle.APPLE_MUSIC,
-                LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 28.dp
-                LyricsWindowStyle.SPOTIFY -> 26.dp
-                LyricsWindowStyle.YOUTUBE_MUSIC -> 20.dp
-                else -> 18.dp
-            },
-            top = when {
-                windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE && !controlsVisible -> 18.dp
-                controlsVisible -> 28.dp
-                else -> 52.dp
-            },
-            bottom = when {
-                windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE && !controlsVisible -> 24.dp
-                controlsVisible -> 28.dp
-                else -> 52.dp
-            },
-        ),
-        verticalArrangement = Arrangement.spacedBy(verticalSpacing),
-        horizontalAlignment = if (effectiveCenter) Alignment.CenterHorizontally else Alignment.Start,
-    ) {
-        itemsIndexed(lyrics.lines) { idx, line ->
-            val isActive = hasActiveLock && idx == activeLineIdx
-            val isPast = hasActiveLock && idx < activeLineIdx
-            val distance = if (hasActiveLock) abs(idx - activeLineIdx) else 0
-            val nextTime = lyrics.lines.getOrNull(idx + 1)?.timeMs
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val margin = (maxHeight / 2 - 24.dp).coerceAtLeast(0.dp)
+        LazyColumn(
+            state = listState,
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("lyrics_list"),
+            contentPadding = PaddingValues(
+                start = when (windowStyle) {
+                    LyricsWindowStyle.APPLE_MUSIC,
+                    LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 24.dp
+                    LyricsWindowStyle.SPOTIFY -> 22.dp
+                    LyricsWindowStyle.YOUTUBE_MUSIC -> 16.dp
+                    else -> 18.dp
+                },
+                end = when (windowStyle) {
+                    LyricsWindowStyle.APPLE_MUSIC,
+                    LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 28.dp
+                    LyricsWindowStyle.SPOTIFY -> 26.dp
+                    LyricsWindowStyle.YOUTUBE_MUSIC -> 20.dp
+                    else -> 18.dp
+                },
+                top = when {
+                    centeredScroll && !hidePast -> margin
+                    windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE && !controlsVisible -> 18.dp
+                    controlsVisible -> 28.dp
+                    else -> 52.dp
+                },
+                bottom = when {
+                    centeredScroll && !hidePast -> margin
+                    windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE && !controlsVisible -> 24.dp
+                    controlsVisible -> 28.dp
+                    else -> 52.dp
+                },
+            ),
+            verticalArrangement = Arrangement.spacedBy(verticalSpacing),
+            horizontalAlignment = if (effectiveCenter) Alignment.CenterHorizontally else Alignment.Start,
+        ) {
+            itemsIndexed(lyrics.lines) { idx, line ->
+                val isActive = hasActiveLock && idx == activeLineIdx
+                val isPast = hasActiveLock && idx < activeLineIdx
+                val distance = if (hasActiveLock) abs(idx - activeLineIdx) else 0
+                val nextTime = lyrics.lines.getOrNull(idx + 1)?.timeMs
 
-            AnimatedVisibility(
-                visible = !(hidePast && isPast),
-                enter = fadeIn(motion.microSpringSpec()) + expandVertically(motion.smoothSpringSpec()),
-                exit = fadeOut(motion.microSpringSpec()) + shrinkVertically(motion.smoothSpringSpec()),
-            ) {
-                StyledLyricRow(
-                    line = line,
-                    isActive = isActive,
-                    isPast = isPast,
-                    distanceFromActive = distance,
-                    wordPosition = wordPosition,
-                    nextLineTimeMs = nextTime,
-                    windowStyle = windowStyle,
-                    behavior = behavior,
-                    wordStyle = wordStyle,
-                    fontScale = fontScale,
-                    textAlign = effectiveAlign,
-                    romanizedText = if (autoRomanize) {
-                        romanizedLinesMap[line.text]
-                            ?: LyricsRomanizer.getCached(line.text, songLanguageContext)
-                                ?.takeIf { it != line.text }
-                    } else {
-                        null
-                    },
-                    swapRomanizationAsMain = swapRomanizationAsMain,
-                    isSynced = lyrics.isSynced,
-                    hasActiveLock = hasActiveLock,
-                    onClick = {
-                        line.timeMs?.let(onSeekTo)
-                    },
-                    onLongPress = onLongPressLine?.let { open -> { open(idx) } },
-                )
+                AnimatedVisibility(
+                    visible = !(hidePast && isPast),
+                    enter = fadeIn(motion.microSpringSpec()) + expandVertically(motion.smoothSpringSpec()),
+                    exit = fadeOut(motion.microSpringSpec()) + shrinkVertically(motion.smoothSpringSpec()),
+                ) {
+                    StyledLyricRow(
+                        line = line,
+                        isActive = isActive,
+                        isPast = isPast,
+                        distanceFromActive = distance,
+                        wordPosition = wordPosition,
+                        nextLineTimeMs = nextTime,
+                        windowStyle = windowStyle,
+                        behavior = behavior,
+                        wordStyle = wordStyle,
+                        fontScale = if (partner != null && line.backingVocal) fontScale * .82f else fontScale,
+                        textAlign = when {
+                            partner == null -> effectiveAlign
+                            line.backingVocal -> TextAlign.Center
+                            line.singerId == partner -> TextAlign.End
+                            else -> TextAlign.Start
+                        },
+                        romanizedText = if (autoRomanize) {
+                            romanizedLinesMap[line.text]
+                                ?: LyricsRomanizer.getCached(line.text, songLanguageContext)
+                                    ?.takeIf { it != line.text }
+                        } else {
+                            null
+                        },
+                        swapRomanizationAsMain = swapRomanizationAsMain,
+                        isSynced = lyrics.isSynced,
+                        hasActiveLock = hasActiveLock,
+                        onClick = {
+                            line.timeMs?.let(onSeekTo)
+                        },
+                        onLongPress = onLongPressLine?.let { open -> { open(idx) } },
+                    )
+                }
             }
         }
     }
 }
-
 
 @Composable
 private fun StyledLyricRow(
@@ -389,7 +418,7 @@ private fun StyledLyricRow(
 ) {
     val motion = LocalDazzitMotion.current
     val canSeek = line.timeMs != null
-    val animate = motion.enabled && !LocalDeepPerformanceMode.current
+    val animate = motion.enabled && !LocalDeepPerformanceMode.current && windowStyle != LyricsWindowStyle.YOUTUBE_MUSIC
     val progressiveAlpha = if (!hasActiveLock) {
         0.92f
     } else if (behavior.progressiveLineFade || behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE) {
@@ -405,7 +434,7 @@ private fun StyledLyricRow(
     }
 
     val targetAlpha by animateFloatAsState(
-        targetValue = if (isActive) 1.0f else progressiveAlpha,
+        targetValue = (if (isActive) 1.0f else progressiveAlpha) * if (windowStyle == LyricsWindowStyle.DUET && line.backingVocal) .76f else 1f,
         animationSpec = motion.smoothSpringSpec(),
         label = "lyricRowAlpha",
     )
@@ -495,7 +524,7 @@ private fun StyledLyricRow(
         LyricsWindowStyle.APPLE_MUSIC -> 28f
         LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 29f
         LyricsWindowStyle.SPOTIFY -> 25f
-        LyricsWindowStyle.YOUTUBE_MUSIC -> 20f
+        LyricsWindowStyle.YOUTUBE_MUSIC -> 17f
         LyricsWindowStyle.PAPER -> 26f
         LyricsWindowStyle.NOCTURNE -> 25f
         else -> 23f
@@ -543,7 +572,9 @@ private fun StyledLyricRow(
         0.dp
     }
 
-    val rowTransformOrigin = if (textAlign == TextAlign.Center) {
+    val rowTransformOrigin = if (textAlign == TextAlign.End) {
+        TransformOrigin(1f, .5f)
+    } else if (textAlign == TextAlign.Center) {
         TransformOrigin.Center
     } else {
         // Anchor horizontal scaling at the left edge so active magnified lines never clip on the left.
@@ -584,8 +615,8 @@ private fun StyledLyricRow(
         .padding(
             start = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 14.dp else 8.dp,
             end = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 16.dp else 14.dp,
-            top = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 10.dp else 6.dp,
-            bottom = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 10.dp else 6.dp,
+            top = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 4.dp else 6.dp,
+            bottom = if (windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC) 4.dp else 6.dp,
         )
 
     Row(
@@ -604,7 +635,11 @@ private fun StyledLyricRow(
         }
         Column(
             modifier = Modifier.weight(1f),
-            horizontalAlignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start,
+            horizontalAlignment = when (textAlign) {
+                TextAlign.Center -> Alignment.CenterHorizontally
+                TextAlign.End -> Alignment.End
+                else -> Alignment.Start
+            },
             verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             val isApple = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
@@ -678,13 +713,14 @@ internal fun CinemaLyricsViewport(
     val nextLine = lyrics.lines.getOrNull(safeIdx + 1)
     val motion = LocalDazzitMotion.current
     val ownColor = LocalLyricsOwnColor.current
-    val ink = if (ownColor) Color(0xFFFAFAFA) else MaterialTheme.colorScheme.onSurface
+    val ink = Color.White
 
+    val crossfade = motion.enabled && !LocalDeepPerformanceMode.current
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
-            .verticalScroll(rememberScrollState())
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = if (ownColor) .5f else .84f))))
+            .padding(horizontal = 16.dp, vertical = 16.dp)
             .testTag("lyrics_cinema_viewport"),
         verticalArrangement = Arrangement.Bottom,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -692,7 +728,7 @@ internal fun CinemaLyricsViewport(
         AnimatedContent(
             targetState = currentLine,
             transitionSpec = {
-                if (!motion.enabled) {
+                if (!crossfade) {
                     fadeIn(tween(0)) togetherWith fadeOut(tween(0))
                 } else {
                     fadeIn(motion.smoothSpringSpec()) togetherWith fadeOut(motion.microSpringSpec())
@@ -711,10 +747,9 @@ internal fun CinemaLyricsViewport(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(
-                        if (ownColor) Modifier.clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.76f))
-                        else Modifier,
+                        Modifier.clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = if (ownColor) .32f else .60f)),
                     )
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                    .verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
@@ -733,14 +768,15 @@ internal fun CinemaLyricsViewport(
                     Text(
                         text = support,
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = (15f * fontScale).sp, lineHeight = (20f * fontScale).sp),
-                        color = if (ownColor) Color(0xFFFFE082).copy(alpha = 0.90f) else MaterialTheme.colorScheme.primary,
+                        color = Color(0xFFFFE082),
                         textAlign = TextAlign.Center,
                     )
                 }
                 LyricMeaning(line.text, fontScale)
             }
         }
-        if (!behavior.singleLineOnly && nextLine != null && nextLine.text.isNotBlank()) {
+        if (!behavior.singleLineOnly && currentLine.text.length < 30 && nextLine != null && nextLine.text.isNotBlank() &&
+            (!autoRomanize || romanizedLinesMap[currentLine.text].isNullOrBlank())) {
             Spacer(Modifier.height(10.dp))
             Text(
                 text = nextLine.text,

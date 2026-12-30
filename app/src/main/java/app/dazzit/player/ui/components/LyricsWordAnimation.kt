@@ -134,11 +134,10 @@ internal fun LyricWordText(
     val layoutState = remember(text) { mutableStateOf<TextLayoutResult?>(null) }
     val glow = effect == LyricsAnimationStyle.RISE_AND_GLOW || effect == LyricsAnimationStyle.APPLE_WORD_GLOW
     val shimmer = effect == LyricsAnimationStyle.SHIMMER_SWEEP
-    val pop = effect == LyricsAnimationStyle.APPLE_WORD_GLOW
+    val pop = glow
     val lift = when {
-        pop -> 0.11f
-        effect == LyricsAnimationStyle.WORD_LIFT -> 0.17f
-        glow -> 0.07f
+        pop -> 0.085f
+        effect == LyricsAnimationStyle.WORD_LIFT -> 0.105f
         else -> 0f
     }
 
@@ -202,17 +201,17 @@ internal fun LyricWordText(
             val width = pieces.fold(0f) { sum, piece -> sum + piece.second.width }
 
             onDrawWithContent {
-                if (before != null) clipPath(before) { drawText(layout, color = ink, shadow = halo) }
+                if (before != null) clipPath(before) { drawText(layout, color = ink) }
                 if (after != null) clipPath(after) { drawText(layout, color = pending) }
                 val now = position.value
                 val amount = if (lift > 0f) cue.emphasis(now, motion.clampedSpeed) else 0f
-                var remaining = width * cue.progress(now)
+                var remaining = if (lift > 0f) width else width * cue.progress(now)
                 for ((path, bounds, rtl) in pieces) {
                     val filled = remaining.coerceIn(0f, bounds.width)
                     remaining -= bounds.width
                     val edge = if (rtl) bounds.right - filled else bounds.left + filled
                     // Limit growth to a fraction of the inter-word gap, even for very long words.
-                    val zoom = if (pop) 1f + amount * minOf(0.14f, em * 0.18f / bounds.width) else 1f
+                    val zoom = if (pop) 1f + amount * minOf(0.065f, em * 0.16f / bounds.width) else 1f
                     translate(top = -em * lift * amount) {
                         scale(zoom, pivot = bounds.center) {
                             clipPath(path) {

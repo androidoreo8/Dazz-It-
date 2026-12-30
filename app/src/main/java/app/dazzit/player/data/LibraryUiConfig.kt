@@ -227,7 +227,7 @@ enum class LyricsAnimationStyle(
     val isWordEffect: Boolean = false,
 ) {
     SPOTLIGHT("Spotlight", "Main"),
-    VINYL_SCROLL("Line by Line", "Default"),
+    VINYL_SCROLL("None", ""),
     BIG_WORDS("Kinetic Poster", "Phrase"),
     APPLE_WORD_GLOW("Dazzle Flow", "Smooth", isWordEffect = true),
     RISE_AND_GLOW("Rise and glow", "Glow", isWordEffect = true),
@@ -237,7 +237,7 @@ enum class LyricsAnimationStyle(
     CUE_CARDS("Cue Cards", "Next"),
     TELETYPE("Teletype", "Type"),
     JAPANESE_KARAOKE("Karaoke", "Ball"),
-    MELODY_KARAOKE("Melody Karaoke", "Guide"),
+    MELODY_KARAOKE("Rhythm Bars", "Timing"),
     ;
 
     companion object {

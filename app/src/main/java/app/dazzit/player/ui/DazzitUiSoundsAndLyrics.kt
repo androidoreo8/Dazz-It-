@@ -1,6 +1,7 @@
 package app.dazzit.player.ui
 
 import android.net.Uri
+import app.dazzit.player.data.effectForSelection
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsProvidersConfig
@@ -220,8 +221,20 @@ internal fun DazzitViewModel.removeCustomLyricProviderImpl(id: String) {
 }
 
 internal fun DazzitViewModel.setLyricsWindowStyleImpl(style: LyricsWindowStyle) {
-    _uiState.update { it.copy(settings = it.settings.copy(lyricsWindowStyle = style)) }
-    viewModelScope.launch { settingsStore.setLyricsWindowStyle(style) }
+    // An explicit layout choice must supersede a previously selected standalone stage.
+    val settings = _uiState.value.settings
+    val effect = style.effectForSelection(settings.lyricsAnimationStyle)
+    val behavior = settings.lyricsBehavior.copy(
+        singleLineOnly = false, wordSweepEnabled = false,
+        mode = if (settings.lyricsBehavior.mode == app.dazzit.player.data.LyricsBehaviorMode.WORD_SWEEP)
+            app.dazzit.player.data.LyricsBehaviorMode.LINE_SCROLL else settings.lyricsBehavior.mode,
+    )
+    _uiState.update { it.copy(settings = it.settings.copy(
+        lyricsWindowStyle = style, lyricsAnimationStyle = effect, lyricsBehavior = behavior,
+    )) }
+    viewModelScope.launch {
+        settingsStore.setLyricsWindowStyle(style, effect, behavior)
+    }
 }
 
 internal fun DazzitViewModel.setLyricsBehaviorImpl(behavior: LyricsBehaviorConfig) {

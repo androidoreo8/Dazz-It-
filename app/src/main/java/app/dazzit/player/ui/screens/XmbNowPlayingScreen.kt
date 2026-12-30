@@ -527,6 +527,7 @@ fun XmbNowPlayingScreen(
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,
+                                miniLayout = settings.lyricsBehavior.miniLayout,
                                 lyricsOffsetMs = settings.lyricsOffsetMs,
                                 trackTitle = activeTrack?.title.orEmpty(),
                                 trackArtist = activeTrack?.artist.orEmpty(),

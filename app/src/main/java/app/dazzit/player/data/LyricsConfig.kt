@@ -12,7 +12,7 @@ enum class LyricsWindowStyle(
     val subtitle: String,
 ) {
     APPLE_MUSIC(
-        title = "Dazzle",
+        title = "Dazzle Scroll",
         badge = "",
         subtitle = "Blurred ambient mesh, bold left-aligned active lift & depth focus",
     ),
@@ -27,9 +27,9 @@ enum class LyricsWindowStyle(
         subtitle = "Matte dominant color card, crisp white active text & snappy scroll",
     ),
     YOUTUBE_MUSIC(
-        title = "Pulse",
+        title = "Editorial",
         badge = "",
-        subtitle = "Clean dark editorial column with active pill highlight & sub-line",
+        subtitle = "Compact lines with a quiet reading marker",
     ),
     KARAOKE_STAGE(
         title = "Karaoke Stage",
@@ -41,6 +41,7 @@ enum class LyricsWindowStyle(
         badge = "",
         subtitle = "Lower-third film subtitle staging over atmospheric vignette",
     ),
+    DUET("Duet", "", "Two tagged singers take opposite sides. Untagged tracks use Dazzle Scroll."),
     PAPER("Paper", "", "Warm ivory, book typography and quiet margins"),
     NOCTURNE("Nocturne", "", "Midnight gradient with a luminous current verse"),
     MINIMAL_SINGLE_LINE(
@@ -76,6 +77,14 @@ enum class LyricsBehaviorMode(
 }
 
 @Serializable
+enum class MiniLyricLayout(val title: String) {
+    FLOATING("Floating Caption"),
+    NEXT("Next Cue"),
+    ROMANIZED_STACK("Romanized Stack"),
+    SPOTLIGHT("Mini Spotlight"),
+}
+
+@Serializable
 data class LyricsBehaviorConfig(
     val mode: LyricsBehaviorMode = LyricsBehaviorMode.LINE_SCROLL,
     val wordSweepEnabled: Boolean = false,
@@ -83,6 +92,7 @@ data class LyricsBehaviorConfig(
     val progressiveLineFade: Boolean = true,
     val singleLineOnly: Boolean = false,
     val blurInactiveLines: Boolean = true,
+    val miniLayout: MiniLyricLayout = MiniLyricLayout.ROMANIZED_STACK,
 ) {
     /**
      * Applies a primary [LyricsBehaviorMode] preset while syncing its defining flags so
@@ -137,7 +147,7 @@ enum class MiniLyricsStyle(
         subtitle = "Hairline outline framing the lyric line",
     ),
     FROSTED_CARD(
-        title = "Frosted Card",
+        title = "Glass",
         badge = "",
         subtitle = "Translucent tinted pill surface with gentle contrast",
     ),
@@ -219,4 +229,36 @@ enum class AppThemeStyle(
         fun fromStoredName(raw: String?): AppThemeStyle =
             entries.firstOrNull { it.name == raw } ?: STANDARD
     }
+}
+
+internal val LyricsAnimationStyle.ownsLayout: Boolean
+    get() = !isWordEffect && this != LyricsAnimationStyle.VINYL_SCROLL
+
+internal fun LyricsWindowStyle.accepts(effect: LyricsAnimationStyle): Boolean = when (this) {
+    LyricsWindowStyle.KARAOKE_STAGE -> effect == LyricsAnimationStyle.PLAIN_SWEEP || effect == LyricsAnimationStyle.SHIMMER_SWEEP
+    LyricsWindowStyle.YOUTUBE_MUSIC -> effect == LyricsAnimationStyle.VINYL_SCROLL
+    LyricsWindowStyle.CINEMA -> effect == LyricsAnimationStyle.VINYL_SCROLL || effect == LyricsAnimationStyle.PLAIN_SWEEP
+    else -> !effect.ownsLayout
+}
+
+internal fun LyricsWindowStyle.effectForSelection(current: LyricsAnimationStyle): LyricsAnimationStyle =
+    when {
+        accepts(current) -> current
+        this == LyricsWindowStyle.KARAOKE_STAGE -> LyricsAnimationStyle.PLAIN_SWEEP
+        else -> LyricsAnimationStyle.VINYL_SCROLL
+    }
+
+/** Apply legacy preferences at read time so opening Settings never rewrites saved styles. */
+internal fun LyricsWindowStyle.displayEffect(
+    stored: LyricsAnimationStyle,
+    behavior: LyricsBehaviorConfig,
+): LyricsAnimationStyle {
+    if (stored.ownsLayout) return stored
+    val mapped = when {
+        stored == LyricsAnimationStyle.RISE_AND_GLOW -> LyricsAnimationStyle.APPLE_WORD_GLOW
+        !stored.isWordEffect && (behavior.wordSweepEnabled || behavior.mode == LyricsBehaviorMode.WORD_SWEEP) ->
+            LyricsAnimationStyle.PLAIN_SWEEP
+        else -> stored
+    }
+    return effectForSelection(mapped)
 }

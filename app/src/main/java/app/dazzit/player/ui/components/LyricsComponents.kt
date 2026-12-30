@@ -63,9 +63,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.dazzit.player.data.displayEffect
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.LyricsBehaviorConfig
-import app.dazzit.player.data.LyricsBehaviorMode
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.hardware.LyricsIntroQuips
@@ -113,11 +113,13 @@ fun BottomLyricsCaptionStrip(
     autoRomanize: Boolean = true,
     swapRomanizationAsMain: Boolean = false,
     miniLyricsStyle: MiniLyricsStyle = MiniLyricsStyle.SEAMLESS_BORDERLESS,
+    miniLayout: app.dazzit.player.data.MiniLyricLayout = app.dazzit.player.data.MiniLyricLayout.ROMANIZED_STACK,
     lyricsOffsetMs: Int = 0,
     trackTitle: String = "",
     trackArtist: String = "",
     trackAlbum: String = "",
     durationMs: Long = 0L,
+    sampleReadings: Map<String, String>? = null,
     modifier: Modifier = Modifier,
 ) {
     if (!visible) return
@@ -194,6 +196,10 @@ fun BottomLyricsCaptionStrip(
         showPreIntro,
         japaneseReady,
     ) {
+        if (sampleReadings != null) {
+            value = sampleReadings[displayText]?.takeIf { autoRomanize }
+            return@produceState
+        }
         if (isLoading || showPreIntro || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
             value = null
             return@produceState
@@ -301,32 +307,20 @@ fun BottomLyricsCaptionStrip(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = primaryText,
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontSize = scaledPrimarySp,
-                                fontWeight = FontWeight.SemiBold,
-                                lineHeight = scaledLineHeightSp,
-                                letterSpacing = (-0.2).sp,
+                        val line = lyrics?.lines?.getOrNull(activeIdx)?.takeIf { it.text == text }
+                        val next = if (line != null) lyrics?.lines?.getOrNull(activeIdx + 1) else null
+                        MiniLyricContent(
+                            miniLayout, line, effectivePosMs, next?.timeMs, primaryText, secondaryText, next?.text,
+                            MaterialTheme.typography.titleSmall.copy(
+                                fontSize = scaledPrimarySp, fontWeight = FontWeight.SemiBold,
+                                lineHeight = scaledLineHeightSp, letterSpacing = (-0.2).sp, textAlign = TextAlign.Center,
                             ),
-                            color = colorScheme.onSurface,
-                            maxLines = adaptiveMaxLines,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (!secondaryText.isNullOrBlank()) {
-                            Text(
-                                text = secondaryText,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    fontSize = scaledSecondarySp,
-                                    lineHeight = (scaledSecondarySp.value * 1.28f).sp,
-                                ),
-                                color = colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                                maxLines = if (systemFontScale >= 1.35f) 2 else 1,
-                                overflow = TextOverflow.Ellipsis,
+                            MaterialTheme.typography.bodyMedium.copy(
+                                fontSize = scaledSecondarySp, lineHeight = (scaledSecondarySp.value * 1.28f).sp,
                                 textAlign = TextAlign.Center,
-                            )
-                        }
+                            ),
+                            colorScheme.onSurface, colorScheme.onSurfaceVariant.copy(alpha = 0.85f), adaptiveMaxLines,
+                        )
                         LyricMeaning(text, compact = true, ink = colorScheme.onSurface)
                         if (isUnsynced && !isLoading && !showPreIntro) {
                         Text(
@@ -395,6 +389,7 @@ fun CanvasLyricsStage(
     artworkAlreadyVisible: Boolean = false,
     /** Set when nothing of the player shows around the lyrics, even while their controls are up. */
     fillsScreen: Boolean = false,
+    sampleReadings: Map<String, String>? = null,
 ) {
     if (LocalDeckUnderArtwork.current) return
     if (app.dazzit.player.core.AbCompareSessionBus.maskSpoilers) {
@@ -448,6 +443,10 @@ fun CanvasLyricsStage(
         displayed = incoming
     }
     val lyrics = displayed
+    val lyricsWindowStyle = remember(lyrics, lyricsWindowStyle) {
+        if (lyricsWindowStyle == LyricsWindowStyle.DUET && duetPartner(lyrics?.lines.orEmpty()) == null)
+            LyricsWindowStyle.APPLE_MUSIC else lyricsWindowStyle
+    }
     val perTrackOffsetMs = LocalPerTrackLyricsOffsetMs.current
     val combinedOffsetMs = lyricsOffsetMs + (perTrackOffsetMs ?: 0)
     val effectivePosMs = (positionMs + combinedOffsetMs).coerceAtLeast(0L)
@@ -473,8 +472,10 @@ fun CanvasLyricsStage(
             }?.toMap().orEmpty(),
         )
     }
-    LaunchedEffect(lyrics, autoRomanize, songLanguageContext, japaneseReady) {
-        if (!autoRomanize || lyrics == null || lyrics.lines.isEmpty()) {
+    LaunchedEffect(lyrics, autoRomanize, songLanguageContext, japaneseReady, sampleReadings) {
+        if (sampleReadings != null) {
+            romanizedLinesMap = if (autoRomanize) sampleReadings else emptyMap()
+        } else if (!autoRomanize || lyrics == null || lyrics.lines.isEmpty()) {
             romanizedLinesMap = emptyMap()
         } else {
             romanizedLinesMap = LyricsRomanizer.romanizeLines(
@@ -721,16 +722,11 @@ fun CanvasLyricsStage(
                                 lyrics.lines.size.toLong()
                             LyricsIntroQuips.pickPreIntroQuip(seed)
                         }
-                        val effectiveSingleLine = lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE ||
-                            lyricsBehavior.singleLineOnly ||
-                            animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE
+                        val effectiveSingleLine = lyrics.isSynced && !autoScrollLockedOff &&
+                            (lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE || lyricsBehavior.singleLineOnly)
 
-                        val wordStyle = when {
-                            animationStyle.isWordEffect -> animationStyle
-                            lyricsBehavior.wordSweepEnabled || lyricsBehavior.mode == LyricsBehaviorMode.WORD_SWEEP ->
-                                LyricsAnimationStyle.PLAIN_SWEEP
-                            else -> null
-                        }
+                        val wordStyle = lyricsWindowStyle.displayEffect(animationStyle, lyricsBehavior)
+                            .takeIf { it.isWordEffect }
                         // Read the interpolated position only during drawing. Keep paused seeks exact.
                         val wordPosition: State<Long> = if (animateEntry && isPlaying && lyrics.isSynced &&
                             (wordStyle != null || animationStyle == LyricsAnimationStyle.SPOTLIGHT ||
@@ -759,11 +755,11 @@ fun CanvasLyricsStage(
                                     animationStyle == LyricsAnimationStyle.TELETYPE) -> {
                                     PhraseStage(lyrics, displayActiveLineIdx, effectivePosMs, fontScale,
                                         animationStyle, lyricsWindowStyle, autoRomanize, swapRomanizationAsMain,
-                                        romanizedLinesMap, animateEntry, lyricsBehavior.singleLineOnly) {
+                                        romanizedLinesMap, animateEntry, false) {
                                         onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L))
                                     }
                                 }
-                                animationStyle == LyricsAnimationStyle.MELODY_KARAOKE -> {
+                                lyrics.isSynced && !autoScrollLockedOff && animationStyle == LyricsAnimationStyle.MELODY_KARAOKE -> {
                                     MelodyKaraokeGuideViewport(
                                         lyrics = lyrics,
                                         activeLineIdx = displayActiveLineIdx,
@@ -776,7 +772,7 @@ fun CanvasLyricsStage(
                                     )
                                 }
 
-                                animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
+                                lyrics.isSynced && !autoScrollLockedOff && animationStyle == LyricsAnimationStyle.JAPANESE_KARAOKE -> {
                                     JapaneseKaraokeBouncingBallViewport(
                                         lyrics = lyrics,
                                         activeLineIdx = displayActiveLineIdx,
@@ -790,7 +786,7 @@ fun CanvasLyricsStage(
                                     )
                                 }
 
-                                lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
+                                lyrics.isSynced && !autoScrollLockedOff && lyricsWindowStyle == LyricsWindowStyle.CINEMA -> {
                                     CinemaLyricsViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
@@ -802,11 +798,11 @@ fun CanvasLyricsStage(
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
                                         behavior = lyricsBehavior,
-                                        onSeekTo = onSeekTo,
+                                        onSeekTo = { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) },
                                     )
                                 }
 
-                                lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE -> {
+                                lyrics.isSynced && !autoScrollLockedOff && lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE -> {
                                     KaraokeStageViewport(
                                         wordStyle = wordStyle,
                                         wordPosition = wordPosition,
@@ -818,7 +814,7 @@ fun CanvasLyricsStage(
                                         swapRomanizationAsMain = swapRomanizationAsMain,
                                         romanizedLinesMap = romanizedLinesMap,
                                         songLanguageContext = songLanguageContext,
-                                        onSeekTo = onSeekTo,
+                                        onSeekTo = { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) },
                                     )
                                 }
 
@@ -1098,6 +1094,7 @@ internal fun lyricsStageColor(style: LyricsWindowStyle): Color? = when (style) {
     LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFF0E0F13)
     LyricsWindowStyle.KARAOKE_STAGE -> Color(0xFF0B0D16)
     LyricsWindowStyle.CINEMA -> Color(0xFF050609)
+    LyricsWindowStyle.DUET,
     LyricsWindowStyle.APPLE_MUSIC,
     LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
     LyricsWindowStyle.MINIMAL_SINGLE_LINE -> null
@@ -1107,7 +1104,7 @@ internal fun lyricsStageColor(style: LyricsWindowStyle): Color? = when (style) {
 @Composable
 internal fun stageInk(window: LyricsWindowStyle): Color = when (window) {
     LyricsWindowStyle.PAPER -> if (LocalLyricsOwnColor.current) Color(0xFF392317) else MaterialTheme.colorScheme.onSurface
-    LyricsWindowStyle.APPLE_MUSIC, LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
+    LyricsWindowStyle.DUET, LyricsWindowStyle.APPLE_MUSIC, LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
     LyricsWindowStyle.MINIMAL_SINGLE_LINE -> MaterialTheme.colorScheme.onSurface
     else -> if (LocalLyricsOwnColor.current) Color.White else MaterialTheme.colorScheme.onSurface
 }

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VolumeUp
-import androidx.compose.material.icons.outlined.Waves
 import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -51,13 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.withFrameNanos
-import app.dazzit.player.hardware.LyricLine
-import app.dazzit.player.hardware.TrackLyrics
-import app.dazzit.player.ui.components.BigWordsStage
-import app.dazzit.player.ui.components.SpotlightStage
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
-import app.dazzit.player.ui.components.LyricWordText
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigType
 import androidx.compose.runtime.getValue
@@ -73,6 +66,14 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.BuiltInLyricProviders
+import app.dazzit.player.data.MiniLyricLayout
+import app.dazzit.player.data.accepts
+import app.dazzit.player.data.displayEffect
+import app.dazzit.player.data.ownsLayout
+import app.dazzit.player.ui.components.CanvasLyricsStage
+import app.dazzit.player.ui.components.BottomLyricsCaptionStrip
+import app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs
+import app.dazzit.player.ui.components.lyricSample
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.LyricsBehaviorConfig
 import app.dazzit.player.data.LyricsBehaviorMode
@@ -260,7 +261,18 @@ internal fun LyricsCustomizationSection(
                 )
             },
         )
-        SectionHeader("Mini-Lyrics Window Look", modifier = Modifier.padding(top = 4.dp))
+        val behavior = settings.lyricsBehavior
+        SectionHeader("Mini layout", modifier = Modifier.padding(top = 4.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+            MiniLyricLayout.entries.forEach { layout ->
+                FadeTargetChip(
+                    label = layout.title, checked = behavior.miniLayout == layout,
+                    tag = "${tagPrefix}mini_layout_${layout.name.lowercase(Locale.US)}",
+                    onToggle = { onSetLyricsBehavior(behavior.copy(miniLayout = layout)) },
+                )
+            }
+        }
+        SectionHeader("Mini surface")
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -275,28 +287,41 @@ internal fun LyricsCustomizationSection(
                 )
             }
         }
-        SectionHeader("Lyrics animation", modifier = Modifier.padding(top = HigSpacing.half))
+        val effect = settings.lyricsWindowStyle.displayEffect(settings.lyricsAnimationStyle, behavior)
         var replay by remember { mutableIntStateOf(0) }
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            LyricsAnimationStyle.entries.forEach { animStyle ->
+        SectionHeader("Lyrics layout", modifier = Modifier.padding(top = HigSpacing.half))
+        app.dazzit.player.ui.components.LyricStyleGallery(
+            settings.lyricsWindowStyle, onSetLyricsWindowStyle, tagPrefix, active = !effect.ownsLayout,
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+            LyricsAnimationStyle.entries.filter { it.ownsLayout }.forEach { stage ->
                 FadeTargetChip(
-                    label = animStyle.title,
-                    checked = settings.lyricsAnimationStyle == animStyle,
-                    tag = "${tagPrefix}lyrics_anim_${animStyle.name.lowercase(Locale.US)}",
-                    onToggle = {
-                        if (settings.lyricsAnimationStyle == animStyle) replay++
-                        else onSetLyricsAnimationStyle(animStyle)
-                    },
+                    label = stage.title, checked = effect == stage,
+                    tag = "${tagPrefix}lyrics_anim_${stage.name.lowercase(Locale.US)}",
+                    onToggle = { if (effect == stage) replay++ else onSetLyricsAnimationStyle(stage) },
                 )
             }
         }
-        if (settings.lyricsAnimationStyle.isWordEffect || settings.lyricsAnimationStyle in stagePreviews) {
-            LyricEffectPreview(settings.lyricsAnimationStyle, replay)
+        if (!effect.ownsLayout && settings.lyricsWindowStyle != LyricsWindowStyle.YOUTUBE_MUSIC) {
+            SectionHeader("Word effect")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+                LyricsAnimationStyle.entries.filter {
+                    settings.lyricsWindowStyle.accepts(it) && it != LyricsAnimationStyle.RISE_AND_GLOW
+                }.forEach { choice ->
+                    FadeTargetChip(
+                        label = choice.title, checked = effect == choice,
+                        tag = "${tagPrefix}lyrics_anim_${choice.name.lowercase(Locale.US)}",
+                        onToggle = {
+                            if (behavior.wordSweepEnabled || behavior.mode == LyricsBehaviorMode.WORD_SWEEP) {
+                                onSetLyricsBehavior(behavior.copy(wordSweepEnabled = false, mode = LyricsBehaviorMode.LINE_SCROLL))
+                            }
+                            if (choice == settings.lyricsAnimationStyle) replay++ else onSetLyricsAnimationStyle(choice)
+                        },
+                    )
+                }
+            }
         }
+        LyricEffectPreview(settings, replay)
         SettingsSwitchRow(
             icon = Icons.Outlined.AutoAwesome,
             title = "Canvas Backdrop",
@@ -312,48 +337,41 @@ internal fun LyricsCustomizationSection(
             onToggle = onSetOnlineLyricsEnabled,
         )
 
-        SectionHeader("Lyrics style", modifier = Modifier.padding(top = 6.dp))
-        app.dazzit.player.ui.components.LyricStyleGallery(
-            settings.lyricsWindowStyle, onSetLyricsWindowStyle, tagPrefix,
-        )
+        if (!effect.ownsLayout && settings.lyricsWindowStyle !in listOf(
+                LyricsWindowStyle.CINEMA, LyricsWindowStyle.KARAOKE_STAGE, LyricsWindowStyle.MINIMAL_SINGLE_LINE,
+            )) {
+            SettingsSwitchRow(
+                icon = Icons.Outlined.VisibilityOff,
+                title = "Line Disappear (Past Lines)",
+                checked = behavior.lineDisappearPast,
+                tag = "${tagPrefix}lyrics_behavior_line_disappear",
+                onToggle = { onSetLyricsBehavior(behavior.copy(lineDisappearPast = it)) },
+            )
+            SettingsSwitchRow(
+                icon = Icons.Outlined.BlurOn,
+                title = "Progressive Line Fade",
+                checked = behavior.progressiveLineFade,
+                tag = "${tagPrefix}lyrics_behavior_progressive_fade",
+                onToggle = { onSetLyricsBehavior(behavior.copy(progressiveLineFade = it)) },
+            )
+            if (behavior.singleLineOnly) SettingsSwitchRow(
+                icon = Icons.Outlined.Subtitles,
+                title = "Only One Line",
+                checked = behavior.singleLineOnly,
+                tag = "${tagPrefix}lyrics_behavior_single_line",
+                onToggle = { onSetLyricsBehavior(behavior.copy(singleLineOnly = it)) },
+            )
+            if (settings.lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+                settings.lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
+            ) SettingsSwitchRow(
+                icon = Icons.Outlined.BlurOn,
+                title = "Blur Inactive Lines",
+                checked = behavior.blurInactiveLines,
+                tag = "${tagPrefix}lyrics_behavior_blur_inactive",
+                onToggle = { onSetLyricsBehavior(behavior.copy(blurInactiveLines = it)) },
+            )
 
-        val behavior = settings.lyricsBehavior
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Waves,
-            title = "Word Scroll Sweep",
-            checked = behavior.wordSweepEnabled,
-            tag = "${tagPrefix}lyrics_behavior_word_sweep",
-            onToggle = { onSetLyricsBehavior(behavior.copy(wordSweepEnabled = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.VisibilityOff,
-            title = "Line Disappear (Past Lines)",
-            checked = behavior.lineDisappearPast,
-            tag = "${tagPrefix}lyrics_behavior_line_disappear",
-            onToggle = { onSetLyricsBehavior(behavior.copy(lineDisappearPast = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.BlurOn,
-            title = "Progressive Line Fade",
-            checked = behavior.progressiveLineFade,
-            tag = "${tagPrefix}lyrics_behavior_progressive_fade",
-            onToggle = { onSetLyricsBehavior(behavior.copy(progressiveLineFade = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.Subtitles,
-            title = "Only One Line",
-            checked = behavior.singleLineOnly,
-            tag = "${tagPrefix}lyrics_behavior_single_line",
-            onToggle = { onSetLyricsBehavior(behavior.copy(singleLineOnly = it)) },
-        )
-        SettingsSwitchRow(
-            icon = Icons.Outlined.BlurOn,
-            title = "Blur Inactive Lines",
-            checked = behavior.blurInactiveLines,
-            tag = "${tagPrefix}lyrics_behavior_blur_inactive",
-            onToggle = { onSetLyricsBehavior(behavior.copy(blurInactiveLines = it)) },
-        )
-
+        }
         SectionHeader("Lyrics Offset", modifier = Modifier.padding(top = 6.dp))
         Column(
             modifier = Modifier
@@ -768,40 +786,56 @@ internal fun LyricsCustomizationSection(
     }
 }
 
-private val stagePreviews = setOf(LyricsAnimationStyle.SPOTLIGHT, LyricsAnimationStyle.BIG_WORDS)
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun LyricEffectPreview(effect: LyricsAnimationStyle, replay: Int) {
-    val sample = app.dazzit.player.ui.components.lyricSample.lines[1]
+private fun LyricEffectPreview(settings: UserSettings, replay: Int) {
     val motion = LocalDazzitMotion.current
     val animate = motion.enabled && !LocalDeepPerformanceMode.current
-    val position = remember(effect, replay, animate) { mutableLongStateOf(if (animate) 1000L else 2000L) }
-    LaunchedEffect(position, motion.clampedSpeed) {
-        if (!animate) return@LaunchedEffect
-        val start = withFrameNanos { it }
-        while (position.longValue < 3_400L) {
-            withFrameNanos { now ->
-                position.longValue = 1000L + ((now - start) / 1_000_000f * motion.clampedSpeed).toLong()
-            }
+    val effect = settings.lyricsAnimationStyle
+    var frame by remember(effect, settings.lyricsWindowStyle, replay, animate) { mutableIntStateOf(if (animate) -1 else 35) }
+    var run by remember { mutableIntStateOf(0) }
+    var elapsed by remember(effect, settings.lyricsWindowStyle, replay) { mutableLongStateOf(0L) }
+    LaunchedEffect(effect, settings.lyricsWindowStyle, replay, frame, animate, run) {
+        if (!animate || frame >= 0) return@LaunchedEffect
+        elapsed = 0L
+        while (elapsed < 2400L) {
+            kotlinx.coroutines.delay(50)
+            elapsed += 50L
         }
     }
-    if (effect in stagePreviews) {
-        val lyrics = remember(sample) { TrackLyrics(listOf(sample), isSynced = true, sourceLabel = "") }
-        val ink = MaterialTheme.colorScheme.onSurface
-        Box(Modifier.fillMaxWidth().height(152.dp)) {
-            if (effect == LyricsAnimationStyle.BIG_WORDS) {
-                BigWordsStage(lyrics, 0, position, 1f, emptyMap(), romanize = false, swap = false, animate = animate) {}
-            } else {
-                SpotlightStage(lyrics, 0, position, 1f, ink, emptyMap(), romanize = false, swap = false, animate = animate) {}
-            }
-        }
-        return
+    val time = 1000L + when {
+        frame >= 0 -> frame * 24L
+        animate -> elapsed
+        else -> 840L
     }
-    LyricWordText(
-        line = sample, text = sample.text, nextTimeMs = null,
-        position = position, effect = effect, ink = MaterialTheme.colorScheme.onSurface,
-        style = HigType.title2, modifier = Modifier.padding(vertical = HigSpacing.x1),
-    )
+    val readings = remember { mapOf("青い格子" to "aoi kōshi") }
+    androidx.compose.runtime.CompositionLocalProvider(LocalPerTrackLyricsOffsetMs provides null) {
+        Box(Modifier.fillMaxWidth().height(264.dp).testTag("lyrics_live_preview")) {
+            CanvasLyricsStage(
+                track = null, lyrics = lyricSample, positionMs = time, isLoading = false, isPlaying = false,
+                controlsVisible = false, canvasBackdropEnabled = false, animationStyle = effect,
+                fontScale = settings.lyricsFontScale * .76f, centerAligned = settings.lyricsCenterAligned,
+                onSeekTo = {}, onLoadLrcFile = {}, autoRomanize = settings.autoRomanizeLyrics,
+                swapRomanizationAsMain = settings.swapRomanizationAsMain, lyricsWindowStyle = settings.lyricsWindowStyle,
+                lyricsBehavior = settings.lyricsBehavior, animateEntrance = false, fillsScreen = true, sampleReadings = readings,
+            )
+        }
+        BottomLyricsCaptionStrip(
+            lyrics = lyricSample,
+            positionMs = if (settings.lyricsBehavior.miniLayout == MiniLyricLayout.ROMANIZED_STACK) 3800L else time,
+            isLoading = false, visible = true, onOpenFullLyrics = {}, autoRomanize = settings.autoRomanizeLyrics,
+            swapRomanizationAsMain = settings.swapRomanizationAsMain, miniLyricsStyle = settings.miniLyricsStyle,
+            miniLayout = settings.lyricsBehavior.miniLayout, sampleReadings = readings,
+        )
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.half)) {
+        listOf(-1, 0, 35, 70, 100).forEach { pct ->
+            if (pct >= 0 || animate) FadeTargetChip(
+                label = if (pct < 0) "Play" else "$pct%", checked = frame == pct,
+                tag = "lyrics_frame_$pct", onToggle = { frame = pct; if (pct < 0) run++ },
+            )
+        }
+    }
 }
 
 /** Moving artwork, and which networks may carry it. */

@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.dazzit.player.R
 import app.dazzit.player.data.HomeFeedMode
+import app.dazzit.player.data.ownsLayout
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.hardware.JapaneseDictionary
 import app.dazzit.player.hardware.TrackLyrics
@@ -296,7 +297,7 @@ internal fun LyricDisplayButton(
             })
             Text("Style", gutter, style = HigType.headline)
             Column(gutter, verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-                LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle)
+                LyricStyleGallery(settings.lyricsWindowStyle, vm::setLyricsWindowStyle, active = !settings.lyricsAnimationStyle.ownsLayout)
             }
         }
     }
@@ -307,60 +308,26 @@ internal fun LyricStyleGallery(
     current: LyricsWindowStyle,
     select: (LyricsWindowStyle) -> Unit,
     tagPrefix: String = "",
+    active: Boolean = true,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val shape = ContinuousRoundedShape(HigRadius.menu)
-    val scroll = rememberScrollState()
-    val density = androidx.compose.ui.platform.LocalDensity.current
-    LaunchedEffect(scroll.maxValue) {
-        if (scroll.maxValue != Int.MAX_VALUE) {
-            scroll.scrollTo(with(density) { (152.dp * current.ordinal).roundToPx() })
-        }
-    }
-    Row(Modifier.fillMaxWidth().horizontalScroll(scroll), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
         LyricsWindowStyle.entries.forEach { style ->
-            val chosen = current == style
-            val paper = style == LyricsWindowStyle.PAPER
-            val ink = if (paper) Color(0xFF392317) else Color.White
-            val backdrop = when (style) {
-                LyricsWindowStyle.PAPER -> Color(0xFFF6EBD7)
-                LyricsWindowStyle.NOCTURNE -> Color(0xFF423776)
-                LyricsWindowStyle.SPOTIFY -> Color(0xFF176452)
-                LyricsWindowStyle.YOUTUBE_MUSIC -> Color(0xFF242731)
-                LyricsWindowStyle.KARAOKE_STAGE -> Color(0xFF552455)
-                LyricsWindowStyle.CINEMA -> Color(0xFF342F2B)
-                LyricsWindowStyle.MINIMAL_SINGLE_LINE -> Color(0xFF181A20)
-                else -> Color(0xFF74394B)
-            }
-            Column(
-                Modifier.width(144.dp).semantics { selected = chosen }
-                    .higPressable(onClick = { select(style) })
-                    .testTag(tagPrefix + "lyrics_window_" + style.name.lowercase(Locale.US)),
-                verticalArrangement = Arrangement.spacedBy(HigSpacing.half),
+            val chosen = active && current == style
+            val shape = ContinuousRoundedShape(HigRadius.menu)
+            Box(
+                Modifier.defaultMinSize(minHeight = HigSpacing.minTouch)
+                    .background(if (chosen) accent.copy(alpha = .15f) else Color.Transparent, shape)
+                    .border(1.dp, if (chosen) accent else MaterialTheme.colorScheme.outlineVariant, shape)
+                    .semantics { selected = chosen }.higPressable(onClick = { select(style) })
+                    .testTag(tagPrefix + "lyrics_window_" + style.name.lowercase(Locale.US))
+                    .padding(horizontal = HigSpacing.x2),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.fillMaxWidth().height(96.dp).clip(shape)
-                    .background(Brush.verticalGradient(listOf(backdrop, if (paper) Color(0xFFE9D8BF) else Color(0xFF10111A))))
-                    .border(if (chosen) 2.dp else 1.dp, if (chosen) accent else ink.copy(alpha = 0.16f), shape)
-                    .padding(HigSpacing.x2)) {
-                    val centered = style in listOf(LyricsWindowStyle.KARAOKE_STAGE, LyricsWindowStyle.NOCTURNE,
-                        LyricsWindowStyle.CINEMA, LyricsWindowStyle.MINIMAL_SINGLE_LINE)
-                    val split = style == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE
-                    if (split) Box(Modifier.align(Alignment.CenterStart).size(HigSpacing.x5)
-                        .background(ink.copy(alpha = 0.25f), ContinuousRoundedShape(HigRadius.control)))
-                    Column(Modifier.align(if (style == LyricsWindowStyle.CINEMA) Alignment.BottomCenter else Alignment.Center)
-                        .fillMaxWidth().padding(start = if (split) HigSpacing.x6 else 0.dp),
-                        horizontalAlignment = if (centered) Alignment.CenterHorizontally else Alignment.Start,
-                        verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-                        val single = style == LyricsWindowStyle.MINIMAL_SINGLE_LINE || style == LyricsWindowStyle.CINEMA
-                        if (!single) Box(Modifier.fillMaxWidth(0.55f).height(4.dp).background(ink.copy(alpha = 0.38f), CircleShape))
-                        Box(Modifier.fillMaxWidth(0.89f).height(if (paper) 5.dp else 8.dp)
-                            .background(if (style == LyricsWindowStyle.KARAOKE_STAGE) Color(0xFFFFD54F) else ink, CircleShape))
-                        if (!single) Box(Modifier.fillMaxWidth(0.72f).height(4.dp).background(ink.copy(alpha = 0.48f), CircleShape))
-                    }
-                }
                 Text(style.title, style = HigType.subheadline, color = if (chosen) accent else MaterialTheme.colorScheme.onSurface)
             }
         }
     }
-    Text(current.subtitle, style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    if (active) Text(current.subtitle, style = HigType.footnote, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

@@ -50,6 +50,8 @@ data class LyricLine(
     val wordsEstimated: Boolean = false,
     val wordConfidence: Float? = null,
     val timingConfidence: Float? = null,
+    val singerId: String? = null,
+    val backingVocal: Boolean = false,
 )
 
 @Serializable
@@ -359,6 +361,7 @@ object LyricsResolver {
         val parsed = mutableListOf<LyricLine>()
         val beginAttrRegex = Regex("begin=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
         val endAttrRegex = Regex("end=\"([^\"]+)\"", RegexOption.IGNORE_CASE)
+        val agent = Regex("""(?:^|\s)ttm:agent\s*=\s*["']([\w.-]+)["']""")
         matches.forEach { m ->
             val attrs = m.groupValues[1]
             val beginStr = beginAttrRegex.find(attrs)?.groupValues?.getOrNull(1)
@@ -371,7 +374,13 @@ object LyricsResolver {
             val text = timed.text
             val words = timed.words
             if (text.isNotBlank()) {
-                parsed.add(LyricLine(timeMs = startMs ?: words.firstOrNull()?.timeMs, endMs = endMs, text = text, words = words))
+                parsed.add(
+                    LyricLine(
+                        timeMs = startMs ?: words.firstOrNull()?.timeMs, endMs = endMs, text = text, words = words,
+                        singerId = agent.find(attrs)?.groupValues?.get(1),
+                        backingVocal = TTML_ROLE_REGEX.find(attrs)?.groupValues?.get(1) in setOf("x-bg", "background"),
+                    ),
+                )
             }
         }
         if (parsed.isEmpty()) return null
