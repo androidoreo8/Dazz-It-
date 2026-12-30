@@ -12,3 +12,7 @@ internal fun lyricsFollowLabel(smart: Boolean, locked: Boolean): String {
     val action = if (locked) "Resume" else "Stop"
     return if (smart) "$action Smart Sync" else "$action Auto-Scroll"
 }
+
+/** Keep the dock and a readable phrase above the transport on short portrait decks. */
+internal fun transportLimitDp(heightDp: Float): Float =
+    (heightDp - 184f).coerceAtLeast(heightDp * .35f)

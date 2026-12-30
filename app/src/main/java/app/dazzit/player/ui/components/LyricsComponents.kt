@@ -183,29 +183,32 @@ fun BottomLyricsCaptionStrip(
         }
     } ?: return
     val japaneseReady = rememberJapaneseDictionaryReady()
-    val romanized by produceState<String?>(
-        initialValue = if (!isLoading && !showPreIntro && autoRomanize) {
-            LyricsRomanizer.getCached(displayText, songContext)?.takeIf { it != displayText }
-        } else {
-            null
-        },
-        displayText,
-        songContext,
-        autoRomanize,
-        isLoading,
-        showPreIntro,
-        japaneseReady,
-    ) {
-        if (sampleReadings != null) {
-            value = sampleReadings[displayText]?.takeIf { autoRomanize }
-            return@produceState
+    // A new line must never inherit the previous asynchronous reading.
+    val romanized by key(displayText, songContext, autoRomanize) {
+        produceState<String?>(
+            initialValue = if (!isLoading && !showPreIntro && autoRomanize) {
+                LyricsRomanizer.getCached(displayText, songContext)?.takeIf { it != displayText }
+            } else {
+                null
+            },
+            displayText,
+            songContext,
+            autoRomanize,
+            isLoading,
+            showPreIntro,
+            japaneseReady,
+        ) {
+            if (sampleReadings != null) {
+                value = sampleReadings[displayText]?.takeIf { autoRomanize }
+                return@produceState
+            }
+            if (isLoading || showPreIntro || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
+                value = null
+                return@produceState
+            }
+            val converted = LyricsRomanizer.romanizeLine(displayText, songContext)
+            value = converted.takeIf { it.isNotBlank() && it != displayText }
         }
-        if (isLoading || showPreIntro || !autoRomanize || !LyricsRomanizer.needsRomanization(displayText)) {
-            value = null
-            return@produceState
-        }
-        val converted = LyricsRomanizer.romanizeLine(displayText, songContext)
-        value = converted.takeIf { it.isNotBlank() && it != displayText }
     }
 
     val colorScheme = MaterialTheme.colorScheme
@@ -284,13 +287,14 @@ fun BottomLyricsCaptionStrip(
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
-                targetState = displayText,
+                targetState = displayText to romanized,
+                contentKey = { it.first },
                 transitionSpec = {
                     miniLyricChange(motion, with(density) { (scaledPrimarySp * 0.4f).roundToPx() })
                 },
                 label = "bottomCaptionText",
-            ) { text ->
-                val (primaryText, secondaryText) = lyricLines(text, romanized, swapRomanizationAsMain)
+            ) { (text, reading) ->
+                val (primaryText, secondaryText) = lyricLines(text, reading, swapRomanizationAsMain)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactW) 6.dp else 8.dp),
@@ -478,6 +482,12 @@ fun CanvasLyricsStage(
         } else if (!autoRomanize || lyrics == null || lyrics.lines.isEmpty()) {
             romanizedLinesMap = emptyMap()
         } else {
+            // Publish the visible reading before converting the rest of a long track.
+            val first = lyrics.lines.getOrNull(activeLineIdx.coerceAtLeast(0))?.text
+            if (first != null && first !in romanizedLinesMap && LyricsRomanizer.needsRomanization(first)) {
+                val reading = LyricsRomanizer.romanizeLine(first, songLanguageContext)
+                if (reading.isNotBlank() && reading != first) romanizedLinesMap = romanizedLinesMap + (first to reading)
+            }
             romanizedLinesMap = LyricsRomanizer.romanizeLines(
                 lines = lyrics.lines.map { it.text },
                 title = track?.title.orEmpty(),
@@ -614,7 +624,7 @@ fun CanvasLyricsStage(
     androidx.compose.runtime.CompositionLocalProvider(
         LocalLyricsOwnColor provides (onBackdrop && lyricsStageColor(lyricsWindowStyle) != null),
     ) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
@@ -629,6 +639,7 @@ fun CanvasLyricsStage(
                 contentDescription = "Lyrics window (${lyricsWindowStyle.title} style)"
             },
     ) {
+        val compactPane = onCloseLyrics != null && maxHeight < 240.dp
         if (showBackdrop) {
             LyricsStyleBackdrop(
                 style = lyricsWindowStyle,
@@ -642,10 +653,11 @@ fun CanvasLyricsStage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (controlsVisible) 16.dp else 12.dp, vertical = 8.dp),
+                .padding(horizontal = if (compactPane) 6.dp else if (controlsVisible) 16.dp else 12.dp,
+                    vertical = if (compactPane) 0.dp else 8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (showChrome) {
+            if (showChrome && !compactPane) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -954,6 +966,8 @@ fun CanvasLyricsStage(
 
             if (showChrome) {
                 LyricsBottomActionBar(
+                    compactPane = compactPane,
+                    extraTools = if (compactPane) headerTrailing else null,
                     panel = lyricsPanel,
                     onPanel = { lyricsPanel = it },
                     showReturn = showLyricsReturn(hasLines, autoScrollFollowing, autoScrollLockedOff),

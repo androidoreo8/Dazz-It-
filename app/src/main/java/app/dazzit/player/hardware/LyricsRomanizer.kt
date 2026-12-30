@@ -180,6 +180,7 @@ object LyricsRomanizer {
      */
     fun clearCache() {
         lineCache.clear()
+        RomanizedTiming.clear()
     }
 
     private fun cacheKey(text: String, context: CjkLanguageContext): String =
@@ -296,6 +297,7 @@ object LyricsRomanizer {
         if (tokens.isEmpty()) return text
 
         val out = StringBuilder(text.length * 2)
+        val boundaries = ArrayList<RomanizedTiming.Token>()
         var lastWasWord = false
 
         for (token in tokens) {
@@ -342,11 +344,14 @@ object LyricsRomanizer {
             if (isWordToken && lastWasWord && out.isNotEmpty() && !out.last().isWhitespace() && !isOpeningPunctuation(out.last())) {
                 out.append(' ')
             }
+            boundaries += RomanizedTiming.Token(surface, out.length until out.length + converted.length)
             out.append(converted)
             lastWasWord = isWordToken && !isOpeningPunctuation(converted.last())
         }
 
-        return out.toString().trim()
+        val reading = out.toString().trim()
+        if (out.firstOrNull()?.isWhitespace() != true) RomanizedTiming.remember(text, reading, boundaries)
+        return reading
     }
 
     private fun romanizeKoreanAndChineseSegments(text: String): String {

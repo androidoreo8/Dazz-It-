@@ -52,6 +52,10 @@ private val lyricTokens = Regex("""[\p{IsHan}\p{IsHiragana}\p{IsKatakana}]\p{M}*
 internal fun lyricCues(line: LyricLine, text: String, nextTimeMs: Long?): List<LyricCue> {
     val start = line.timeMs ?: return emptyList()
     val end = listOfNotNull(line.endMs, nextTimeMs).filter { it > start }.minOrNull()
+    if (text != line.text && line.words.isNotEmpty()) {
+        val mapped = app.dazzit.player.hardware.RomanizedTiming.map(line, text)
+        if (mapped != null) return lyricCues(line.copy(text = text, words = mapped), text, nextTimeMs)
+    }
     // Match against the displayed string so spacing, repeated words and punctuation survive.
     if (text == line.text && line.words.isNotEmpty()) {
         var cursor = 0

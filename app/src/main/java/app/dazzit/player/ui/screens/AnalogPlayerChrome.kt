@@ -31,6 +31,10 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import app.dazzit.player.ui.components.transportLimitDp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -855,7 +859,17 @@ internal fun AnalogNowPlayingShell(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    controlsColumnBlock(Modifier.fillMaxWidth())
+                    if (uiState.showLyrics && isCompactVertical) {
+                        BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val limit = transportLimitDp(maxHeight.value).dp
+                            controlsColumnBlock(
+                                Modifier.fillMaxWidth().heightIn(max = limit)
+                                    .verticalScroll(rememberScrollState(), reverseScrolling = true),
+                            )
+                        }
+                    } else {
+                        controlsColumnBlock(Modifier.fillMaxWidth())
+                    }
                 }
             }
         }

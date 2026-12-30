@@ -3,6 +3,7 @@
 ## Surfans local review from fe88d2d
 
 - Both resume paths now require a matching live request before publishing resumed playback. Isolated pre/post guards reproduced false Playing on an empty URI-less resume. Two policy checks passed. No connected ADB device, so the reported first-play stall remains unconfirmed.
+- Short normal lyric panes move the header and tag warning into Tools. Compact analog decks reserve reading space. Japanese readings reuse word times only on exact tokenizer boundaries. Shared order and synthetic timing checks passed. Android layout, dictionary and Surfans route timing still need device review.
 
 ## Local lyrics review from build 159
 

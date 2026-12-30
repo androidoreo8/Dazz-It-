@@ -49,6 +49,8 @@ internal fun LyricsBottomActionBar(
     onRefreshLyrics: () -> Unit,
     onOpenEditTags: (() -> Unit)?,
     onSharePoster: (() -> Unit)?,
+    compactPane: Boolean = false,
+    extraTools: (@Composable () -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val hasLines = !lyrics?.lines.isNullOrEmpty()
@@ -62,7 +64,7 @@ internal fun LyricsBottomActionBar(
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (track?.needsTagFix == true) {
+        if (!compactPane && track?.needsTagFix == true) {
             Text(
                 "Fix tags · Online lookup skipped",
                 Modifier.testTag("lyrics_fix_tags_banner")
@@ -130,6 +132,11 @@ internal fun LyricsBottomActionBar(
                         onPanel(LyricsPanel.Tools)
                     }
                     HigPopoverMenu(panel == LyricsPanel.Tools, dismiss, alignEnd = true) {
+                        extraTools?.invoke()
+                        if (compactPane && track?.needsTagFix == true) {
+                            Text("Fix tags · Online lookup skipped", Modifier.padding(12.dp),
+                                style = HigType.footnote, color = colors.primary)
+                        }
                         var details by remember(lyrics) { mutableStateOf(false) }
                         if (lyrics != null) {
                             val timing = when {

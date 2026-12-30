@@ -1,11 +1,20 @@
 package app.dazzit.player
 
 import app.dazzit.player.ui.components.lyricsFollowLabel
+import app.dazzit.player.ui.components.transportLimitDp
 import app.dazzit.player.ui.components.showLyricsReturn
 import app.dazzit.player.ui.components.stepLyricsOffset
 import org.junit.Test
 
 class LyricsDockTest {
+    @Test fun shortDeckReservesLyricsAndKeepsTransportReachable() {
+        for (height in listOf(240f, 320f, 400f, 480f, 640f)) {
+            val limit = transportLimitDp(height)
+            check(limit >= height * .35f)
+            check(height - limit >= minOf(184f, height * .65f))
+        }
+    }
+
     @Test fun offsetIsAbsoluteAndClampedWithoutRoundingExistingValues() {
         check(stepLyricsOffset(125, false) == 25)
         check(stepLyricsOffset(-125, true) == -25)
