@@ -1,5 +1,9 @@
 # Status
 
+## Local review of 166 · USB verification
+
+Reproduced a gapless handoff where the previous song's completed frames verified the next song. Direct PCM now compares actual completions with the submitted frame boundary after transitions, seeks and processed audio. Old output callbacks and buffer readings are guarded on release or replacement. No change to volume, USB claims, samples or Rust fidelity rules. Host checks passed (431 Rust tests, isolated Kotlin and simulated USB). Physical Y700/TP65 checks and Android build remain pending. Local branch only.
+
 ## Candidate 166 · retry after Maven Central rate limit
 
 Run 52825856706 failed during ARM64 dependency resolution (HTTP 429) and does not count. No repositories, dependencies or tests were relaxed. The developer-only silent check now rejects active Direct USB, live playback workers and multiple Android outputs even when PreDazz cannot identify Main. It repeats that check during the trial and before reporting progress. Physical routing and sharing remain unverified. Fresh CI and signed APK verification required before staging.

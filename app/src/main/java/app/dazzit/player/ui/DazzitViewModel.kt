@@ -1705,6 +1705,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     internal fun markQueueStopped() {
+        if (localEngine.mainRoutes == null && !castActive && outgoing.get() == null) clearDirectFacts()
         listening.flush()
         persistPlaybackCheckpoint(force = true)
         corePlayer.updatePlaybackState(PlaybackState.Stopped)

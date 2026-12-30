@@ -28,6 +28,35 @@ internal fun keepUsbClock(
     strict: Boolean,
 ): Boolean = lockedHz == decodedHz || (mixed && !strict && decodedHz in 8_000..768_000)
 
+/** Rust counts completed source frames for the lifetime of one USB stream.
+ * A completion from an earlier track or a processed block cannot verify new PCM. */
+internal class UsbFrameDelivery {
+    private var submitted = 0L
+    private var boundary = 0L
+    private var track: String? = null
+    private var processedThrough = 0L
+
+    fun discontinuity() {
+        boundary = submitted
+        track = null
+    }
+
+    fun accepted(id: String?, frames: Int, processed: Boolean) {
+        if (id != track) {
+            boundary = submitted
+            track = id
+        }
+        submitted += frames
+        if (processed) {
+            processedThrough = submitted
+            boundary = submitted
+        }
+    }
+
+    fun processing(completed: Long) = processedThrough > 0 && completed <= processedThrough
+    fun delivered(completed: Long) = completed > boundary && completed <= submitted
+}
+
 /** Playback-thread owner. Both integer bypass and Rust mix output go through
  * the same sink, so there is exactly one USB volume and mute stage. */
 internal class UsbMixRoute(
@@ -42,7 +71,7 @@ internal class UsbMixRoute(
     private var converterRate = 0
     private var lastFacts: OutputFacts? = null
     private var lastTrack: String? = null
-    private var bufferedProcessing = 0L
+    private var delivery = UsbFrameDelivery()
     var heldRate = 0
         private set
 
@@ -61,6 +90,8 @@ internal class UsbMixRoute(
         if (usb.activeAltSetting?.channels != channels ||
             !keepUsbClock(usb.clockLockedRateHz, rate, mixed, strict)
         ) return false
+        delivery.discontinuity()
+        lastFacts = null
         heldRate = if (rate != usb.clockLockedRateHz) rate else 0
         return true
     }
@@ -68,6 +99,8 @@ internal class UsbMixRoute(
     /** False when a held clock had to be released and the DAC didn't reopen. */
     fun seek(format: AudioFormat): Boolean {
         resetConverter()
+        delivery.discontinuity()
+        lastFacts = null
         if (heldRate == 0) return true
         close()
         start(format)
@@ -104,21 +137,14 @@ internal class UsbMixRoute(
     private fun report(id: String, source: AudioFormat, bits: Int, samples: Int, processed: Boolean) {
         val usb = sink as? UsbDirectPcmSink ?: return
         val alt = usb.activeAltSetting ?: return
-        // Do not restore a clean path while earlier mixed PCM is still ahead
-        // of it in the ring or in the submitted USB transfers.
-        if (processed || usb.usesAppVolume) {
-            bufferedProcessing = -1
-        } else if (bufferedProcessing < 0) {
-            bufferedProcessing = (usb.health().bufferMs + 50L) * usb.clockLockedRateHz / 1000L
-        } else if (bufferedProcessing > 0) {
-            bufferedProcessing = (bufferedProcessing - samples / alt.channels).coerceAtLeast(0L)
-        }
+        delivery.accepted(id, samples / alt.channels, processed || usb.usesAppVolume)
+        val completed = usb.completedFrames()
         val actual = AudioFormat(usb.clockLockedRateHz, minOf(source.bitDepth, bits, alt.bitResolution), alt.channels)
         val facts = OutputFacts(
             usb.deviceId, OutputDeviceType.USB_DAC, MixerBehavior.EXCLUSIVE_DIRECT, actual,
-            effectsActive = processed || bufferedProcessing != 0L,
+            effectsActive = processed || usb.usesAppVolume || delivery.processing(completed),
             volumeMode = if (usb.usesAppVolume) VolumeMode.SOFTWARE else VolumeMode.HARDWARE,
-            verification = if (source.bitDepth in 16..32 && source == actual && !processed && usb.completedFrames() > 0L) {
+            verification = if (source.bitDepth in 16..32 && source == actual && !processed && !usb.usesAppVolume && delivery.delivered(completed)) {
                 Verification.VERIFIED
             } else Verification.ASSUMED,
         )
@@ -131,7 +157,15 @@ internal class UsbMixRoute(
 
     /** Send the last interpolated frames before the stream changes rate or goes back to integers. */
     private fun flushConverter(usb: UsbDirectStreamSink): Boolean {
-        val written = converter?.let { writeConverted(usb, it.convert(ByteArray(0), true)) } ?: true
+        val written = converter?.let {
+            val tail = it.convert(ByteArray(0), true)
+            val ok = writeConverted(usb, tail)
+            if (ok && tail.isNotEmpty()) {
+                val channels = requireNotNull(usb.activeAltSetting).channels
+                delivery.accepted(null, tail.size / 4 / channels, processed = true)
+            }
+            ok
+        } ?: true
         resetConverter()
         return written
     }
@@ -155,6 +189,6 @@ internal class UsbMixRoute(
         heldRate = 0
         lastFacts = null
         lastTrack = null
-        bufferedProcessing = 0L
+        delivery = UsbFrameDelivery()
     }
 }

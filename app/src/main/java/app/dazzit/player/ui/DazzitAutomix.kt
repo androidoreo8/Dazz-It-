@@ -272,6 +272,11 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
         path = nextTrack.uri?.toString() ?: nextTrack.title,
         codec = nextTrack.codec,
     )
+    // loadSource recomputes immediately using the last reported facts.
+    val pendingUsb = state.outputFacts
+        ?.takeIf { it.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT }
+        ?.copy(verification = app.dazzit.player.core.Verification.ASSUMED)
+    pendingUsb?.let { corePlayer.reportOutputFacts(it) }
     corePlayer.loadSource(nextSource, nextTrack.format)
     corePlayer.updatePlaybackState(PlaybackState.Playing(carriedMs, effectiveDur))
 
@@ -290,6 +295,7 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
             else if (consume) st.smartDjUpcoming.after(nextTrack.id) else st.smartDjUpcoming
         st.copy(
             activeTrack = nextTrack,
+            outputFacts = pendingUsb ?: st.outputFacts,
             durationMs = effectiveDur,
             positionMs = carriedMs,
             isPlaying = true,

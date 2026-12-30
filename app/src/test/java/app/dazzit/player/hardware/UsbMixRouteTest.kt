@@ -37,6 +37,29 @@ class UsbMixRouteTest {
     private val cd = AudioFormat(44_100, 16, 2)
 
     @Test
+    fun completionsMustReachTheCurrentTrackAndPassProcessedAudio() {
+        val frames = UsbFrameDelivery()
+        frames.accepted("a", 4, false)
+        assertTrue(frames.delivered(2))
+        frames.accepted("b", 2, false)
+        assertFalse(frames.delivered(2))
+        assertFalse(frames.delivered(4))
+        assertTrue(frames.delivered(5))
+        frames.accepted("b", 2, true)
+        frames.accepted(null, 2, true) // converter tail
+        frames.accepted("b", 4, false)
+        assertTrue(frames.processing(10))
+        assertFalse(frames.delivered(10))
+        assertFalse(frames.processing(11))
+        assertTrue(frames.delivered(11))
+        frames.discontinuity()
+        frames.accepted("b", 2, false)
+        assertFalse(frames.delivered(14))
+        assertTrue(frames.delivered(15))
+        assertFalse(frames.delivered(17))
+    }
+
+    @Test
     fun onlyAnOverlapMayHoldAnotherClock() {
         assertTrue(keepUsbClock(44_100, 44_100, mixed = false, strict = true))
         assertTrue(keepUsbClock(44_100, 96_000, mixed = true, strict = false))

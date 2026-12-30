@@ -119,6 +119,9 @@ internal fun DazzitViewModel.startPreparedTrack(
             directDsdPath = null,
             dsdReport = null,
             usbLockedRateHz = null,
+            usbSelectedAltSummary = null,
+            streamBufferMs = 0,
+            streamUnderruns = 0,
             usbHardwareVolumeRange = null,
             usbHardwareMuted = false,
             outputFacts = observedFacts,
@@ -287,7 +290,8 @@ internal fun DazzitViewModel.startPreparedTrack(
                 }
                 mainHandler.post { syncMediaSession(force = true) }
             },
-            onTierChanged = { isBitPerfect, encoding, sampleRate, channels ->
+            onTierChanged = tierChanged@{ isBitPerfect, encoding, sampleRate, channels ->
+                if (Thread.currentThread() !== localEngine.playbackThread || localEngine.mainRoutes == null) return@tierChanged
                 val currentActive = _uiState.value.activeTrack ?: track
                 val reportedFmt = if (currentActive.codec.isDsd() && sampleRate > 0 && channels > 0) {
                     val bits = when (encoding) {
@@ -371,7 +375,13 @@ internal fun DazzitViewModel.startPreparedTrack(
 internal fun DazzitViewModel.postStreamStats(bufferMs: Int, underruns: Int) {
     // Keep underrun diagnostics, but don't wake the UI to move an unseen buffer gauge.
     if (AppPowerPolicy.shouldThrottleBackgroundPosition() && underruns == _uiState.value.streamUnderruns) return
-    mainHandler.post { corePlayer.reportStreamStats(bufferMs, underruns) }
+    val generation = Thread.currentThread()
+    val sink = directMain?.get()
+    mainHandler.post {
+        if (generation !== localEngine.playbackThread || localEngine.mainRoutes == null) return@post
+        if (sink !== directMain?.get() || sink?.isNativeTransportActive == false) return@post
+        corePlayer.reportStreamStats(bufferMs, underruns)
+    }
 }
 
 internal fun DazzitViewModel.skipHiddenPosition(st: DazzitUiState, position: Long, duration: Long): Boolean =
@@ -430,6 +440,7 @@ internal fun DazzitViewModel.postPlaybackFailure(failure: app.dazzit.player.hard
         }
         listening.flush()
         persistPlaybackCheckpoint(force = true)
+        clearDirectFacts()
         appendProbeLog("Playback error: ${failure.message}")
         corePlayer.updatePlaybackState(PlaybackState.Stopped)
         _uiState.update {

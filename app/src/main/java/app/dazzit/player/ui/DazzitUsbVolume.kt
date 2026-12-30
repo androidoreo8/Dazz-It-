@@ -37,11 +37,12 @@ internal fun DazzitViewModel.postUsbClosed(sink: UsbDirectPcmSink) {
 
 internal fun DazzitViewModel.clearDirectFacts() {
     val state = _uiState.value
-    if (state.outputFacts?.mixerBehaviorGranted != MixerBehavior.EXCLUSIVE_DIRECT) return
+    if (state.outputFacts?.mixerBehaviorGranted !in setOf(MixerBehavior.EXCLUSIVE_DIRECT, MixerBehavior.BIT_PERFECT)) return
     val facts = audioProbe.observeActiveOutputFacts(state.activeTrack?.format, routedPorts = androidMainPorts())
     corePlayer.reportOutputFacts(facts)
     _uiState.update { it.copy(
-        usbHardwareVolumeRange = null, usbHardwareMuted = false,
+        usbHardwareVolumeRange = null, usbHardwareMuted = false, usbHardwareVolumeDb = 0f,
+        streamBufferMs = 0, streamUnderruns = 0,
         usbSelectedAltSummary = null, usbLockedRateHz = null,
         outputFacts = facts, outputStatus = corePlayer.currentStatus(),
     ) }
