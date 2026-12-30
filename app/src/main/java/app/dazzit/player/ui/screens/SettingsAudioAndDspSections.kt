@@ -226,10 +226,16 @@ internal fun LazyListScope.settingsAudioDacSection(
                     }
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Usb,
-                        title = "Open Connect",
+                        title = "Open app on DAC attach",
                         checked = policy.autoOpen,
                         tag = "usb_auto_open",
                         onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },
+                    )
+                    Text(
+                        if (!settings.tierBUsbExclusiveEnabled || policy.prompt == app.dazzit.player.data.UsbPrompt.PLAYBACK)
+                            "Auto-open is paused while Direct USB is off or permission waits for playback."
+                        else "Android may show an app chooser on attach. USB access can require permission again after unplugging.",
+                        style = MaterialTheme.typography.bodySmall,
                     )
                     if (settings.tierBUsbExclusiveEnabled) {
                         SectionHeader("USB Permission")

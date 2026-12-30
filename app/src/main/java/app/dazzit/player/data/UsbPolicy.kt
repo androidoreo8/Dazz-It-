@@ -25,6 +25,14 @@ data class UsbPolicy(
     val release: UsbRelease = UsbRelease.PAUSE,
     val delaySeconds: Int = 0,
 ) {
+    fun launchOnAttach(exclusive: Boolean) = exclusive && autoOpen && prompt != UsbPrompt.PLAYBACK
+
+    fun promptBeforePlayback(exclusive: Boolean, attached: Boolean) = exclusive && when (prompt) {
+        UsbPrompt.OPEN -> !attached
+        UsbPrompt.CONNECT -> attached
+        UsbPrompt.PLAYBACK -> false
+    }
+
     fun releasePaused(pausedMs: Long, backgroundMs: Long?, focusLost: Boolean): Boolean {
         val delay = delaySeconds * 1000L
         return when (release) {

@@ -23,7 +23,6 @@ import app.dazzit.player.stream.spotify.SpotifyManager
 import android.app.Application
 import android.content.ComponentName
 import android.content.pm.PackageManager
-import app.dazzit.player.data.UsbPrompt
 import app.dazzit.player.data.UsbPolicy
 import app.dazzit.player.data.UsbRelease
 import android.content.Context
@@ -447,7 +446,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }.getOrNull()
 
     /** Restores the Direct USB choice last made with this DAC connected. */
-    private fun applySavedDacPreference() {
+    internal fun applySavedDacPreference() {
         val saved = dacPreferenceKey()?.let { PerDacUsbPrefs.loadAll(getApplication<Application>())[it] }
         _uiState.update { it.copy(dacAppVolume = saved?.forceSoftwareVolume == true) }
         if (saved == null) return
@@ -467,7 +466,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             connectedDac = id
             pendingConnect = true
             askedOnOpen = false
-            applySavedDacPreference()
+            if (settingsReady) applySavedDacPreference()
             maybePromptForUsb()
         }
     }
@@ -997,7 +996,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     fun setAppVisible(active: Boolean) {
         AppPowerPolicy.update { it.copy(appVisible = active) }
         if (active) reconnect.start()
-        if (active && !visible && !awaitingPermission) askedOnOpen = false
+        val opening = active && !visible
+        if (opening && !awaitingPermission) askedOnOpen = false
         visible = active
         localEngine.backgroundSince = if (active) null else android.os.SystemClock.elapsedRealtime()
         if (!active) {
@@ -1006,17 +1006,15 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             persistPlaybackCheckpoint(force = true)
             app.dazzit.player.widget.WidgetUpdater.appHidden(getApplication())
         }
-        if (active) maybePromptForUsb()
+        if (opening) maybePromptForUsb()
     }
 
     internal fun maybePromptForUsb() {
         if (!visible || !settingsReady || askedOnOpen || awaitingPermission || pendingNative != null) return
         val state = _uiState.value
-        val timing = state.settings.usbPolicy.prompt
         val attached = pendingConnect
         pendingConnect = false
-        if (timing == UsbPrompt.PLAYBACK || (timing == UsbPrompt.CONNECT && !attached)) return
-        if (!state.settings.tierBUsbExclusiveEnabled) return
+        if (!state.settings.usbPolicy.promptBeforePlayback(state.settings.tierBUsbExclusiveEnabled, attached)) return
         val id = usbProbe.playbackDeviceId() ?: return
         askedOnOpen = true
         if (state.settings.dsdOutputMode != DsdOutputMode.NATIVE_RAW) {
@@ -1051,7 +1049,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
     fun setUsbPolicy(policy: UsbPolicy) {
         val old = _uiState.value.settings.usbPolicy
-        if (old.autoOpen != policy.autoOpen) configureUsbLaunch(policy.autoOpen)
+        configureUsbLaunch(policy.launchOnAttach(_uiState.value.settings.tierBUsbExclusiveEnabled))
         if (old.release == UsbRelease.NEVER && policy.release != old.release &&
             _uiState.value.playbackState is PlaybackState.Stopped) localEngine.releaseIdleUsb()
         localEngine.usbPolicy = policy
@@ -1083,6 +1081,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         usbProbe.requestPlaybackPermission { id ->
             awaitingPermission = false
             if (generation != permissionGeneration) return@requestPlaybackPermission
+            if (!_uiState.value.settings.tierBUsbExclusiveEnabled) return@requestPlaybackPermission
             if (id == null || id != expected) {
                 _uiState.update { it.copy(dsdReport = "USB access denied.", transientStatus = "USB access denied. Retry playback.") }
             } else {

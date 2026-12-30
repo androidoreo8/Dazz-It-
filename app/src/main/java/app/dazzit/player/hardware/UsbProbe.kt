@@ -82,22 +82,19 @@ class UsbProbe(
     private var toneRate: Int? = null
     private var toneBits = 24
     private var toneFeedback = true
-    private var pendingAction: PendingUsbAction = PendingUsbAction.ProbeOrTone
+    private val requests = UsbPermissionSlot<PendingUsbAction>()
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             when (i.action) {
                 action -> {
                     val dev = deviceFrom(i)
-                    val granted = i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
-                    if (dev != null && granted) {
-                        executePendingAction(dev)
-                    } else {
-                        val request = pendingAction
-                        if (request is PendingUsbAction.PlaybackPermission) {
-                            pendingAction = PendingUsbAction.ProbeOrTone
-                            request.complete(null)
-                        }
+                    val request = requests.finish(i.getIntExtra("request", -1), dev?.deviceId) ?: return
+                    if (dev != null && i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false) &&
+                        usb?.hasPermission(dev) == true && isConnected(dev.deviceId)
+                    ) executePendingAction(dev, request)
+                    else {
+                        if (request is PendingUsbAction.PlaybackPermission) request.complete(null)
                         onReport("USB permission was denied.")
                     }
                 }
@@ -105,15 +102,15 @@ class UsbProbe(
                     val dev = deviceFrom(i) ?: return
                     if (isAudio(dev)) {
                         val name = dev.productName ?: dev.deviceName
-                        val info = tryReadInfoIfPermitted(dev)
                         onReport("USB DAC attached: $name (VID 0x%04x PID 0x%04x)".format(Locale.US, dev.vendorId, dev.productId))
-                        onHotPlugChange?.invoke(true, dev.deviceId, name, info)
+                        onHotPlugChange?.invoke(true, dev.deviceId, name, null)
                     }
                 }
                 UsbManager.ACTION_USB_DEVICE_DETACHED -> {
                     val dev = deviceFrom(i) ?: return
                     if (isAudio(dev)) {
                         val name = dev.productName ?: dev.deviceName
+                        requests.detach(dev.deviceId)
                         onReport("USB DAC detached: $name")
                         onHotPlugChange?.invoke(false, dev.deviceId, name, null)
                     }
@@ -154,22 +151,8 @@ class UsbProbe(
         runCatching {
             val dev = mgr.deviceList.values.firstOrNull { isAudio(it) }
             if (dev != null) {
-                val info = tryReadInfoIfPermitted(dev)
-                onHotPlugChange?.invoke(true, dev.deviceId, dev.productName ?: dev.deviceName, info)
+                onHotPlugChange?.invoke(true, dev.deviceId, dev.productName ?: dev.deviceName, null)
             }
-        }
-    }
-
-    private fun tryReadInfoIfPermitted(dev: UsbDevice): UsbDacInfo? {
-        val mgr = usb ?: return null
-        if (!mgr.hasPermission(dev)) return null
-        val conn = mgr.openDevice(dev) ?: return null
-        return try {
-            UsbDescriptors.parse(conn.rawDescriptors)
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn.close()
         }
     }
 
@@ -178,7 +161,16 @@ class UsbProbe(
         onNoDevice: ((String) -> Unit)? = null,
     ) {
         ensureReceiverRegistered()
-        pendingAction = pending
+        if (!registered) {
+            val message = "USB permission receiver unavailable."
+            onNoDevice?.invoke(message) ?: onReport(message)
+            return
+        }
+        if (requests.busy) {
+            val message = "A USB permission request is already open."
+            onNoDevice?.invoke(message) ?: onReport(message)
+            return
+        }
         val mgr = usb
         if (mgr == null) {
             val msg = "USB host service unavailable."
@@ -195,20 +187,21 @@ class UsbProbe(
             return
         }
         if (mgr.hasPermission(dev)) {
-            executePendingAction(dev)
+            executePendingAction(dev, pending)
         } else {
-            val pi = PendingIntent.getBroadcast(
-                ctx,
-                0,
-                Intent(action).setPackage(ctx.packageName),
-                PendingIntent.FLAG_MUTABLE,
-            )
+            val token = requests.begin(dev.deviceId, pending)
             try {
+                val pi = PendingIntent.getBroadcast(
+                    ctx,
+                    token,
+                    Intent(action).setPackage(ctx.packageName).putExtra("request", token),
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT,
+                )
                 mgr.requestPermission(dev, pi)
-            } catch (e: SecurityException) {
-                pendingAction = PendingUsbAction.ProbeOrTone
-                if (pending is PendingUsbAction.PlaybackPermission) pending.complete(null)
-                onReport("USB permission denied.")
+            } catch (e: RuntimeException) {
+                requests.finish(token, dev.deviceId)
+                val message = "Could not request USB permission."
+                onNoDevice?.invoke(message) ?: onReport(message)
                 return
             }
             onReport("Asking Android for permission to access ${dev.deviceName}. Tap Allow.")
@@ -234,10 +227,9 @@ class UsbProbe(
         requestAudioDeviceOrRun(PendingUsbAction.PlaybackPermission(complete)) { complete(null) }
     }
 
-    private fun executePendingAction(dev: UsbDevice) {
-        when (val p = pendingAction) {
+    private fun executePendingAction(dev: UsbDevice, p: PendingUsbAction) {
+        when (p) {
             is PendingUsbAction.PlaybackPermission -> {
-                pendingAction = PendingUsbAction.ProbeOrTone
                 p.complete(dev.deviceId.takeIf { usb?.hasPermission(dev) == true })
             }
             is PendingUsbAction.ProbeOrTone -> act(dev)
@@ -253,6 +245,7 @@ class UsbProbe(
         toneBits: Int = 24,
         useFeedback: Boolean = true,
     ) {
+        if (requests.busy) return onReport("A USB permission request is already open.")
         this.takeover = takeover
         this.toneRate = toneRate
         this.toneBits = toneBits

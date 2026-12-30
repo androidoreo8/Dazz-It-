@@ -1,5 +1,9 @@
 # Status
 
+## USB consent · local only
+
+- Passive USB monitoring no longer opens DACs. Scope launch and permission timing to Direct USB and distinguish open from attach. Serialize probe requests and reject stale replies. Host policy checks passed, Android prompts pending.
+
 ## Swipe Bar · local only
 
 - Fresh and reset layouts use eight actions. More stays at the right. Added MixxIt!, saved profiles, lyric style, Quick Add and metadata editing. Existing pins remain intact.
