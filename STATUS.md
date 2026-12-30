@@ -1,5 +1,9 @@
 # Status
 
+## Server playlist metadata · local only
+
+Jellyfin playlist metadata follows page offsets and keeps repeat positions. Explicit genre arrays survive linked metadata saves. Existing bulk edit behavior has synthetic regression coverage. No server playback or file writer changes.
+
 ## Queue snapshots · local only
 
 Queue saves current and upcoming metadata in order, including repeated tracks. Local playlists retain fallback titles. Visible rows check supported local file access and identify unverified providers. No audio is copied.

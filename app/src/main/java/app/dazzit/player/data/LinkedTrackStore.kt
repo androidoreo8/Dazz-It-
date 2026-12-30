@@ -35,6 +35,7 @@ data class LinkedTrack(
     val bitrateKbps: Int = 0,
     val replayGainTrackDb: Float? = null,
     val replayGainAlbumDb: Float? = null,
+    val genres: List<String> = emptyList(),
 ) {
     fun toLibraryTrack(): LibraryTrack {
         val codec = LocalCodec.entries.firstOrNull { it.name == codecName } ?: LocalCodec.OPUS
@@ -52,6 +53,7 @@ data class LinkedTrack(
             coverUrl = if (ServerLinks.isServerTrack(id)) "" else coverUrl,
             replayGainTrackDb = replayGainTrackDb,
             replayGainAlbumDb = replayGainAlbumDb,
+            genres = genres,
         )
     }
 }
@@ -69,6 +71,7 @@ internal object LinkedTracks {
         if (ServerLinks.isServerTrack(track.id)) {
             return LinkedTrack(
                 id = track.id, title = track.title, artist = track.artist, album = track.album,
+                genres = track.genres,
                 durationMs = track.durationMs, codecName = track.codec.name,
                 sampleRate = track.format.sampleRate, bitDepth = track.format.bitDepth,
                 channels = track.format.channels, bitrateKbps = track.bitrateKbps,
@@ -80,6 +83,7 @@ internal object LinkedTracks {
         title = track.title,
         artist = track.artist,
         album = track.album,
+        genres = track.genres,
         durationMs = track.durationMs,
         videoId = track.videoId,
         coverUrl = track.coverUrl,

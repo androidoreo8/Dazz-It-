@@ -114,4 +114,26 @@ class MusicServerTest {
         assertEquals("Wrong username or password", error.message)
         assertThrows(ServerError::class.java) { serverAddress("https://alice:hunter2@music.example.org", ServerKind.JELLYFIN) }
     }
+
+    @Test fun playlistPagesKeepRepeatedEntriesAndExplicitGenres() = runBlocking {
+        val server = JellyfinServer(jellyfin) { url, _ ->
+            check("Limit=200" in url)
+            if ("StartIndex=0&" in url) {
+                """{"TotalRecordCount":3,"Items":[{"Id":"a","Genres":["A/B","Grid","grid"]},{"Id":"b"}]}"""
+            } else {
+                check("StartIndex=2&" in url)
+                """{"TotalRecordCount":3,"Items":[{"Id":"a"}]}"""
+            }
+        }
+        val songs = server.playlistSongs("sample")
+        check(songs.map { it.id } == listOf("a", "b", "a"))
+        check(songs.first().genres == listOf("A/B", "Grid"))
+        val saved = LinkedTracks.from(server.toTrack(songs.first()))
+        check(saved.toLibraryTrack().genres == songs.first().genres)
+    }
+
+    @Test fun interruptedPlaylistPageDoesNotReturnPartialSuccess() = runBlocking {
+        val server = JellyfinServer(jellyfin) { _, _ -> """{"TotalRecordCount":2,"Items":[]}""" }
+        check(runCatching { server.playlistSongs("sample") }.exceptionOrNull() is ServerError)
+    }
 }
