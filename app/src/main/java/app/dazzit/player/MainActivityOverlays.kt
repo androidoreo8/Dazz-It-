@@ -280,6 +280,7 @@ internal fun BoxScope.MainActivityOverlays(
             .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 6.dp),
     )
+    app.dazzit.player.ui.components.VolumeKeyEdgeFeedback(Modifier.align(Alignment.CenterEnd))
     app.dazzit.player.ui.components.CustomVolumeHudOverlay(
         modifier = Modifier
             .align(Alignment.CenterEnd)

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
@@ -164,6 +165,18 @@ object CustomVolumeHudBus {
     val events: StateFlow<CustomVolumeHudEvent?> = _events.asStateFlow()
     private var counter = 0L
 
+    // Keep physical key state separate from level changes, touch input and delayed cast replies.
+    private val _pressedKey = MutableStateFlow(0)
+    internal val pressedKey = _pressedKey.asStateFlow()
+
+    internal fun pressKey(direction: Int) {
+        if (!suppressedBySeekbar) _pressedKey.value = direction.coerceIn(-1, 1)
+    }
+
+    internal fun releaseKey(direction: Int = 0) {
+        if (direction == 0 || _pressedKey.value == direction) _pressedKey.value = 0
+    }
+
     @JvmOverloads
     fun show(volume01: Float, direction: Int = 0) {
         if (suppressedBySeekbar) return
@@ -202,6 +215,51 @@ private val HUD_WIDTH = 56.dp
 private val HUD_SLIM_WIDTH = 8.dp
 private val HUD_HEIGHT = 176.dp
 private val HUD_CORNER = 26.dp
+
+/** Android supplies the key, not its physical coordinates. Align each press with its half of the HUD. */
+@Composable
+internal fun VolumeKeyEdgeFeedback(modifier: Modifier = Modifier) {
+    if (!LocalDazzitMotion.current.enabled || LocalDeepPerformanceMode.current) return
+    val key by CustomVolumeHudBus.pressedKey.collectAsStateWithLifecycle()
+    Box(modifier.width(6.dp).height(HUD_HEIGHT)) {
+        VolumeKeyBulge(key > 0, Modifier.align(Alignment.TopEnd))
+        VolumeKeyBulge(key < 0, Modifier.align(Alignment.BottomEnd))
+    }
+}
+
+@Composable
+private fun VolumeKeyBulge(pressed: Boolean, modifier: Modifier) {
+    val depth = animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = higSnappySpring(),
+        label = "volumeKeyDepth",
+    )
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    Box(
+        modifier
+            .width(6.dp)
+            .height(HUD_HEIGHT / 2f)
+            .graphicsLayer {
+                val fraction = depth.value.coerceIn(0f, 1f)
+                transformOrigin = TransformOrigin(if (rtl) 0f else 1f, 0.5f)
+                scaleX = fraction
+                alpha = (fraction * 3f).coerceIn(0f, 1f)
+            }
+            .drawWithCache {
+                val edge = if (rtl) 0f else size.width
+                val tip = size.width - edge
+                val h = size.height
+                val outline = Path().apply {
+                    moveTo(edge, 0f)
+                    cubicTo(edge, h * 0.22f, tip, h * 0.24f, tip, h * 0.42f)
+                    lineTo(tip, h * 0.58f)
+                    cubicTo(tip, h * 0.76f, edge, h * 0.78f, edge, h)
+                    close()
+                }
+                onDrawBehind { drawPath(outline, Color.Black) }
+            },
+    )
+}
 
 /**
  * Apple Control Center / iPhone Duo Liquid Glass vertical volume capsule.

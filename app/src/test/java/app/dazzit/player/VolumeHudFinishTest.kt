@@ -153,6 +153,35 @@ class VolumeHudFinishTest {
     }
 
     @Test
+    fun onlyHardwareKeysIndentTheEdgeAndReleaseIsDirectional() {
+        with(CustomVolumeHudBus) {
+            suppressedBySeekbar = false
+            releaseKey()
+            try {
+                show(0.25f)
+                assertEquals(0, pressedKey.value)
+                pressKey(1)
+                pressKey(1)
+                assertEquals(1, pressedKey.value)
+                pressKey(-1)
+                releaseKey(1)
+                assertEquals(-1, pressedKey.value)
+                releaseKey(-1)
+                assertEquals(0, pressedKey.value)
+                pressKey(1)
+                releaseKey()
+                assertEquals(0, pressedKey.value)
+                suppressedBySeekbar = true
+                pressKey(-1)
+                assertEquals(0, pressedKey.value)
+            } finally {
+                suppressedBySeekbar = false
+                releaseKey()
+            }
+        }
+    }
+
+    @Test
     fun volumeHudBusSupportsDefaultAndExplicitDirection() {
         CustomVolumeHudBus.suppressedBySeekbar = false
         CustomVolumeHudBus.show(0.5f)

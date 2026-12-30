@@ -76,6 +76,7 @@ import app.dazzit.player.data.PlaylistFormat
 import app.dazzit.player.hardware.LibraryScanner
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.AppUiShellHost
+import app.dazzit.player.ui.components.CustomVolumeHudBus
 import app.dazzit.player.ui.components.EmbeddedArtCache
 import app.dazzit.player.ui.components.LaunchWave
 import app.dazzit.player.ui.components.LibraryCategory
@@ -131,8 +132,9 @@ class MainActivity : ComponentActivity() {
         if (!player.cast.active) return false
         if (player.cast.state.value.volume == null) return false
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+            if (hasWindowFocus()) CustomVolumeHudBus.pressKey(if (step > 0) 1 else -1)
             player.cast.adjustVolume(step) { level ->
-                app.dazzit.player.ui.components.CustomVolumeHudBus.show(level / 100f)
+                CustomVolumeHudBus.show(level / 100f)
             }
         }
         return true
@@ -152,8 +154,23 @@ class MainActivity : ComponentActivity() {
         AppPowerPolicy.interact()
         val surface = mainDapWindow
         // Without DAP keys the volume keys work even before the first page is ready.
-        val handled = if (surface != null && hasWindowFocus()) routeDap(surface, event) else volumeKey(event)
+        val handled = if (surface != null && hasWindowFocus()) {
+            routeDap(surface, event)
+        } else {
+            releaseVolumeEdge(event)
+            volumeKey(event)
+        }
         return handled || super.dispatchKeyEvent(event)
+    }
+
+    private fun releaseVolumeEdge(event: android.view.KeyEvent) {
+        // Release even if focus or DAP routing changed between the two key events.
+        if (event.action == android.view.KeyEvent.ACTION_UP) {
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_VOLUME_UP -> CustomVolumeHudBus.releaseKey(1)
+                android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> CustomVolumeHudBus.releaseKey(-1)
+            }
+        }
     }
 
     /** Reverse steps back. On a top page it goes to the tab bar, then leaves unless this is Home. */
@@ -168,6 +185,7 @@ class MainActivity : ComponentActivity() {
     }
 
     internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
+        releaseVolumeEdge(event)
         if (dapControls.dispatch(event, surface.menu, { key ->
                 dapKeys.value = true
                 // The first press only shows where focus is.
@@ -221,7 +239,8 @@ class MainActivity : ComponentActivity() {
                 val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                 val cur = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
                 val direction = if (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1
-                app.dazzit.player.ui.components.CustomVolumeHudBus.show(cur.toFloat() / max.toFloat(), direction)
+                CustomVolumeHudBus.pressKey(direction)
+                CustomVolumeHudBus.show(cur.toFloat() / max.toFloat(), direction)
             }
             return true
         }
@@ -241,7 +260,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (!hasFocus) dapControls.clear()
+        if (!hasFocus) {
+            CustomVolumeHudBus.releaseKey()
+            dapControls.clear()
+        }
     }
 
     private val player by lazy { PlaybackOwner.player(application) }
@@ -297,6 +319,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        CustomVolumeHudBus.releaseKey()
         player.flushListeningProgress()
         super.onPause()
     }
