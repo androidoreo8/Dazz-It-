@@ -49,7 +49,9 @@ class AudioOutputController(private val context: Context) {
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return emptyList()
         val rawDevices = runCatching { am.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }.getOrNull()
             ?: return emptyList()
-        val activeId = DapDirectOutput.routedDevice()?.id ?: preferredDeviceId
+        val activeId = DapDirectOutput.mainPortIds().singleOrNull()
+            ?: DapDirectOutput.routedDevice()?.id
+            ?: preferredDeviceId
         val wiredCount = rawDevices.count { isWiredPort(it.type) }
         val mapped = rawDevices.mapNotNull { info ->
             val kind = classifyDeviceType(info.type) ?: return@mapNotNull null
@@ -98,26 +100,8 @@ class AudioOutputController(private val context: Context) {
         if (isWiredPort(device.type) || device.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
             return DapDirectOutput.selectPort(context, device)
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching { am.setCommunicationDevice(device) }.getOrDefault(false)
-        } else {
-            @Suppress("DEPRECATION")
-            when (device.type) {
-                AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> {
-                    am.isSpeakerphoneOn = true
-                    true
-                }
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> {
-                    am.isSpeakerphoneOn = false
-                    am.startBluetoothSco()
-                    true
-                }
-                else -> {
-                    am.isSpeakerphoneOn = false
-                    true
-                }
-            }
-        }
+        // Media playback uses AudioTrack.setPreferredDevice (never voice-call setCommunicationDevice).
+        return DapDirectOutput.selectMediaDevice(context, device)
     }
 
     fun listCastRoutes(): List<CastRouteInfo> {

@@ -658,11 +658,13 @@ class LocalAudioEngine(
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .setBufferSizeInBytes(outputBufferBytes(sr, ch, outEnc, minBuf, !bitPerfectMode))
                     .build()
-                val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                    .firstOrNull {
-                        it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
-                            it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
-                    }
+                val usbOut = if (shouldPreferUsbOutput(bitPerfectMode)) {
+                    audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                        .firstOrNull {
+                            it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                                it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                        }
+                } else null
                 if (usbOut != null) created.preferredDevice = usbOut
                 DapDirectOutput.configureAudioTrack(context, audioManager, created, usbOut != null)
                 if (canWriteAndroid()) created.play()
@@ -1850,13 +1852,8 @@ class LocalAudioEngine(
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
 
-            val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                .firstOrNull {
-                    it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
-                        it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
-                }
-            if (usbOut != null) outTrack.preferredDevice = usbOut
-            DapDirectOutput.configureAudioTrack(context, audioManager, outTrack, hasUsbPreferred = usbOut != null)
+            // Tier C managed fallback respects HeadphoneJackOverride and Android's system output switcher.
+            DapDirectOutput.configureAudioTrack(context, audioManager, outTrack, hasUsbPreferred = false)
             // Tier C managed mixer: NEVER report bit-perfect.
             onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
             if (startPositionMs > 0L) {
@@ -2070,11 +2067,13 @@ class LocalAudioEngine(
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .setBufferSizeInBytes(outputBufferBytes(sr, channels, enc, minBuf, managed))
                     .build()
-                val usbOut = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-                    .firstOrNull {
-                        it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
-                            it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
-                    }
+                val usbOut = if (shouldPreferUsbOutput(!managed)) {
+                    audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                        .firstOrNull {
+                            it.type == android.media.AudioDeviceInfo.TYPE_USB_DEVICE ||
+                                it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                        }
+                } else null
                 if (usbOut != null) {
                     created.preferredDevice = usbOut
                 }

@@ -349,7 +349,7 @@ class UsbProbe(
         } catch (_: Exception) {
             null
         } finally {
-            claimed?.let { conn.releaseInterface(it) }
+            claimed?.let { conn.releaseAndReattach(it) }
             conn.close()
         }
     }
@@ -642,7 +642,7 @@ class UsbProbe(
             }
             return block(conn, claimedIface != null, note)
         } finally {
-            claimedIface?.let { conn.releaseInterface(it) }
+            claimedIface?.let { conn.releaseAndReattach(it) }
             conn.close()
         }
     }
@@ -881,7 +881,9 @@ class UsbProbe(
             sb.appendLine("  could not read rates: ${e.message}")
         } finally {
             claimed?.let {
-                sb.appendLine("  gave the interface back: ${conn.releaseInterface(it)}")
+                val released = runCatching { conn.releaseInterface(it) }.getOrDefault(false)
+                val reattached = runCatching { uniffi.dazzit_core.reattachUsbDriver(conn.fileDescriptor, it.id.toUByte()) }.getOrDefault(false)
+                sb.appendLine("  gave the interface back: $released (driver reattach: $reattached)")
             }
         }
         return sb.toString()

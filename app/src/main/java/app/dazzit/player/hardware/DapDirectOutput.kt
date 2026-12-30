@@ -155,6 +155,17 @@ object DapDirectOutput {
         return true
     }
 
+    /** Routes media AudioTrack directly to a USB/Bluetooth output and clears any stale jack/speaker override. */
+    @Synchronized
+    fun selectMediaDevice(context: Context, port: AudioDeviceInfo): Boolean {
+        selectedPort = null
+        AudioUiEnhancementPrefs.update(context) { it.copy(headphoneJackOverride = HeadphoneJackOverride.AUTO) }
+        val track = mainTrack?.get()?.takeIf { it.state == AudioTrack.STATE_INITIALIZED } ?: return false
+        val accepted = runCatching { track.setPreferredDevice(port) }.getOrDefault(false)
+        if (accepted) currentTrack = null
+        return accepted
+    }
+
     @Synchronized
     fun refreshRoute(context: Context, manager: AudioManager, reset: Boolean = false) {
         if (reset || manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).none { it.id == selectedPort }) {
@@ -326,6 +337,9 @@ object DapDirectOutput {
 
 internal fun isWiredPort(type: Int): Boolean =
     AudioOutputController.classifyDeviceType(type) == OutputEndpointKind.WIRED
+
+/** Only force a USB preferredDevice when an exclusive/direct Android output requires it. */
+internal fun shouldPreferUsbOutput(requireUsb: Boolean): Boolean = requireUsb
 
 internal fun preferredPortId(
     mode: HeadphoneJackOverride,

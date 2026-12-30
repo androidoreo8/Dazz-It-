@@ -529,6 +529,19 @@ pub fn uac2_db_to_raw_q8(gain_db: f32) -> i16 {
 }
 
 #[uniffi::export]
+pub fn reattach_usb_driver(fd: i32, interface_number: u8) -> bool {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        crate::usb::usbfs::reattach_kernel_driver(fd, interface_number)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, interface_number);
+        false
+    }
+}
+
+#[uniffi::export]
 pub fn usb_set_hardware_volume(
     fd: i32,
     raw_descriptors: Vec<u8>,

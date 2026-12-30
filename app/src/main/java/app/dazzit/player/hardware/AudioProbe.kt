@@ -133,6 +133,17 @@ class AudioProbe(private val am: AudioManager) {
         }
     }
 
+    /** Clears sticky Android 14+ BIT_PERFECT mixer preferences so processed/fallback tracks stay audible. */
+    fun clearPreferredMixerIfBitPerfect() {
+        if (!bitPerfectSupported) return
+        outputDevices().filter { isUsb(it) }.forEach { dev ->
+            val current = runCatching { am.getPreferredMixerAttributes(musicAttrs, dev) }.getOrNull()
+            if (current?.mixerBehavior == AudioMixerAttributes.MIXER_BEHAVIOR_BIT_PERFECT) {
+                runCatching { am.clearPreferredMixerAttributes(musicAttrs, dev) }
+            }
+        }
+    }
+
     fun negotiateTierABitPerfect(
         wantFormat: AudioFormat,
         allowBitPerfect: Boolean,

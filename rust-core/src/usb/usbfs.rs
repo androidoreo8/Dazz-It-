@@ -75,11 +75,20 @@ pub struct IsoPacketDesc {
     status: u32,
 }
 
+#[repr(C)]
+pub struct UsbDevFsIoctl {
+    ifno: i32,
+    ioctl_code: i32,
+    data: *mut c_void,
+}
+
 pub const USBDEVFS_CONTROL: u32 = ioc(READ | WRITE, 0, std::mem::size_of::<CtrlTransfer>());
 pub const USBDEVFS_SETINTERFACE: u32 = ioc(READ, 4, std::mem::size_of::<SetInterface>());
 pub const USBDEVFS_SUBMITURB: u32 = ioc(READ, 10, std::mem::size_of::<Urb>());
 pub const USBDEVFS_DISCARDURB: u32 = ioc(0, 11, 0);
 pub const USBDEVFS_REAPURBNDELAY: u32 = ioc(WRITE, 13, std::mem::size_of::<*mut c_void>());
+pub const USBDEVFS_IOCTL: u32 = ioc(READ | WRITE, 18, std::mem::size_of::<UsbDevFsIoctl>());
+pub const USBDEVFS_CONNECT: u32 = ioc(0, 23, 0);
 
 const URB_TYPE_ISO: u8 = 0;
 const URB_ISO_ASAP: u32 = 0x02;
@@ -191,6 +200,20 @@ pub fn set_interface(fd: i32, interface: u8, alt: u8) -> Result<(), PlayerError>
     ioctl(fd, USBDEVFS_SETINTERFACE, &mut s)
         .map(|_| ())
         .map_err(|e| io_err("set interface", e))
+}
+
+/// Ask Linux usbfs to rebind the kernel driver (e.g. `snd-usb-audio`) after releasing an interface.
+/// Best-effort: returns `false` if the device is gone, already bound, or the kernel refuses.
+pub fn reattach_kernel_driver(fd: i32, interface: u8) -> bool {
+    if fd < 0 {
+        return false;
+    }
+    let mut cmd = UsbDevFsIoctl {
+        ifno: i32::from(interface),
+        ioctl_code: USBDEVFS_CONNECT as i32,
+        data: std::ptr::null_mut(),
+    };
+    ioctl(fd, USBDEVFS_IOCTL, &mut cmd).is_ok()
 }
 
 // ---- the transport ----
@@ -1056,6 +1079,9 @@ mod tests {
         assert_eq!(USBDEVFS_SUBMITURB, 0x8038_550A);
         assert_eq!(USBDEVFS_DISCARDURB, 0x0000_550B);
         assert_eq!(USBDEVFS_REAPURBNDELAY, 0x4008_550D);
+        assert_eq!(std::mem::size_of::<UsbDevFsIoctl>(), 16);
+        assert_eq!(USBDEVFS_IOCTL, 0xC010_5512);
+        assert_eq!(USBDEVFS_CONNECT, 0x0000_5517);
     }
 
     #[cfg(target_pointer_width = "64")]
@@ -1084,6 +1110,7 @@ mod tests {
         };
         assert!(control_transfer(-1, &r, &mut buf).is_err());
         assert!(set_interface(-1, 2, 1).is_err());
+        assert!(!reattach_kernel_driver(-1, 0));
         let mut t = UsbFsTransport::new(-1, 7, 2, 8, 776, Some((0x83, 4)));
         assert!(t.submit(0, &[96], &[0u8; 96]).is_err());
         assert!(t.reap(Duration::ZERO).is_err());

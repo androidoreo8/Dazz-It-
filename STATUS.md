@@ -86,7 +86,21 @@ Classic Left and Classic Centered share the synced list and seek controls. Minim
 - Phase 1 keeps Spotlight text stable and anchors Kinetic Poster to measured phrase bounds. Existing preference IDs remain valid. Offline checks passed, including 413 Rust tests and three Kotlin fixture checks with isolated Compose compilation. Android rendering pending.
 - Phase 2 separates layouts, compatible word effects and mini surfaces. Duet uses explicit TTML paragraph agents. Settings uses the player renderers at four sample positions. Eight isolated Kotlin checks and the 413 Rust tests passed. Android compilation, rendering and device interaction await an SDK and independent review.
 
-## v2.0.0-beta.2 (159) — release candidate
+## v2.0.0-beta.3 (160) — emergency USB routing hotfix
+
+- Withdrew `v2.0.0-beta.2` as draft (tag `095e7158` and existing APK assets left intact). Built narrowly on `release/beta3-160` from `095e7158`, keeping `local/playlist159` (`354766e`) untouched.
+- Ported tested USB permission timing / single-flight request isolation (`3a15ef7`) and invalid/stale feedback pacing guard (`23bbcaa`).
+- Fixed Direct USB silence and ReChord silence after granting USB permission:
+  - Stop force-claiming `audioControlInterface` during track preparation (`lockClockWithTakeover = false` in `DazzitTrackSelection.kt`).
+  - Reattach Linux kernel driver (`USBDEVFS_IOCTL` + `USBDEVFS_CONNECT`, best-effort) after `releaseInterface` across `UsbDirectPcmSink`, `DirectDsdOutput`, `UsbProbe`, `DirectCheck`, and `PreDazzSheet`.
+  - Claim only `setOf(audioControlInterface, alt.interfaceNumber)` in `UsbDirectPcmSink` and let Rust `start_alt` perform the single verified `SET_CUR` + readback.
+  - Stop live `UsbDirectPcmSink` cleanly when turning Direct USB off (resuming PCM playback on Android output) or tapping Release USB.
+  - Clear sticky Android 14+ `MIXER_BEHAVIOR_BIT_PERFECT` mixer preferences when Bit-Perfect is disabled, `tierA` is unavailable, or DSP/Pure Mode-off changes audio.
+  - Route USB/Bluetooth selections in `AudioOutputController` through `AudioTrack.setPreferredDevice` (clearing stale jack/speaker overrides) instead of voice-call `setCommunicationDevice`, report actual active routed IDs, and stop forcing `preferredDevice = usbOut` on non-bit-perfect Android `AudioTrack`s.
+- **Verified locally:** `cargo fmt --check`, 416/416 Rust unit tests (including `USBDEVFS_IOCTL`/`USBDEVFS_CONNECT` ABI check and invalid feedback guard), `UsbAccessTest` (2/2), route preference checks (7 assertions), 20/20 release asset dry-run checks, and Kotlin syntax checks across 20 edited files.
+- **Pending CI & physical verification:** Android SDK unavailable locally; ARMv7/ARMv8 Gradle build, UniFFI generation, R8 register gate, Kotlin unit tests, and permanent APK signing run on GitHub Actions tag CI. Physical verification on Y700 + EPZ TP65 (permission grant/deny, Direct USB on/off, ReChord coexistence, Pure Mode toggle, Android/in-app output pickers) remains required after install.
+
+## v2.0.0-beta.2 (159) — withdrawn (draft)
 
 - Settings retains the landscape miniplayer during keyboard dismissal. Settings and Library swipebars follow the finger. Volume overlays ignore old presses.
 - Gapless seek keeps the audible successor. USB mixer verification requires a matching active route. Diagnostics preserve the playing source.

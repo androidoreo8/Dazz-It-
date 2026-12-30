@@ -349,9 +349,10 @@ private fun DazzitViewModel.playPrepared(
                 stateSnapshot.usbDacName != null
             ) {
                 withContext(Dispatchers.IO) {
+                    // Read-only query during preparation; never detach snd-usb-audio until the direct sink opens.
                     usbProbe.prepareConnectedDacForFormat(
                         wantFormat = track.format,
-                        lockClockWithTakeover = (stateSnapshot.usbTakeoverEnabled || stateSnapshot.settings.tierBUsbExclusiveEnabled) && !isDsdSource,
+                        lockClockWithTakeover = false,
                         isDsd = isDsdSource,
                         dsdMode = dsdMode,
                     )
@@ -383,6 +384,7 @@ private fun DazzitViewModel.playPrepared(
                 corePlayer.completeHardwareLock(pending)
                 pending
             } else {
+                audioProbe.clearPreferredMixerIfBitPerfect()
                 if (allowTierA) {
                     corePlayer.failHardwareRenegotiation(
                         fallbackAvailable = true,
@@ -407,9 +409,10 @@ private fun DazzitViewModel.playPrepared(
         stateSnapshot.settings.tierBUsbExclusiveEnabled &&
         stateSnapshot.usbDacName != null
     ) {
+        // Read-only query during preparation; never detach snd-usb-audio until the direct sink opens.
         val tierBPrep = usbProbe.prepareConnectedDacForFormat(
             wantFormat = track.format,
-            lockClockWithTakeover = (stateSnapshot.usbTakeoverEnabled || stateSnapshot.settings.tierBUsbExclusiveEnabled) && !isDsdSource,
+            lockClockWithTakeover = false,
             isDsd = isDsdSource,
             dsdMode = dsdMode,
         )
@@ -429,6 +432,7 @@ private fun DazzitViewModel.playPrepared(
     val tierA = if (!strictNative && !track.isReferenceTone) {
         audioProbe.negotiateTierABitPerfect(hardwareTargetFormat, allowTierA)
     } else null
+    if (tierA == null) audioProbe.clearPreferredMixerIfBitPerfect()
     val observedFacts = tierA?.facts?.copy(verification = app.dazzit.player.core.Verification.ASSUMED)
         ?: audioProbe.observeActiveOutputFacts(hardwareTargetFormat)
     corePlayer.reportOutputFacts(observedFacts)

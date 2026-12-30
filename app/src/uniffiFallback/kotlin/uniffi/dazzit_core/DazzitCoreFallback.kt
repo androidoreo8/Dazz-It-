@@ -172,6 +172,8 @@ fun startUsbPcmStream(
     useFeedback: Boolean,
 ): UsbPcmStream = missingNativeCore()
 
+fun reattachUsbDriver(fd: Int, interfaceNumber: UByte): Boolean = false
+
 class DirectDsd internal constructor() : AutoCloseable {
     fun nativeMode(): Boolean = false
     fun bits(): UByte = 0u

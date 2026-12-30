@@ -9,16 +9,25 @@ import android.hardware.usb.UsbManager
 import android.media.AudioFormat as AndroidFormat
 import app.dazzit.player.core.UsbAudioAltSetting
 import app.dazzit.player.core.usb.PcmPacker
-import app.dazzit.player.core.usb.Uac2Control
 import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.core.usb.UsbFormat
 import app.dazzit.player.core.usb.UsbSoftwareVolume
 import app.dazzit.player.core.usb.UsbDirectStreamSink
 import app.dazzit.player.core.usb.UsbStreamHealth
 import uniffi.dazzit_core.UsbPcmStream
+import uniffi.dazzit_core.reattachUsbDriver
 import uniffi.dazzit_core.startUsbPcmStream
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Releases a previously claimed USB interface and asks Linux usbfs to rebind the
+ * kernel audio driver (`snd-usb-audio`) so Android and other apps regain audio.
+ */
+internal fun UsbDeviceConnection.releaseAndReattach(iface: UsbInterface) {
+    runCatching { releaseInterface(iface) }
+    runCatching { reattachUsbDriver(fileDescriptor, iface.id.toUByte()) }
+}
 
 /**
  * Live Tier B USB PCM sink backed by Rust's usbfs isochronous worker (`start_usb_pcm_stream`).
@@ -167,7 +176,7 @@ internal class UsbDirectPcmSink private constructor(
         runCatching { stream.finishStats() }
         runCatching { stream.close() }
         claimedInterfaces.asReversed().forEach { iface ->
-            runCatching { connection.releaseInterface(iface) }
+            connection.releaseAndReattach(iface)
         }
         runCatching { connection.close() }
     }
@@ -207,7 +216,7 @@ internal class UsbDirectPcmSink private constructor(
                 val alt = UsbFormat.selectPcmAlt(info, effBits, effChannels)
                     ?: return OpenResult.Unavailable("Unsupported $effBits-bit/${effChannels}ch format")
 
-                val ifaceIds = (info.altSettings.map { it.interfaceNumber } + info.audioControlInterface).toSet()
+                val ifaceIds = setOf(info.audioControlInterface, alt.interfaceNumber)
                 for (id in ifaceIds) {
                     val iface = (0 until device.interfaceCount)
                         .map { device.getInterface(it) }
@@ -219,12 +228,7 @@ internal class UsbDirectPcmSink private constructor(
                     claimed.add(iface)
                 }
 
-                // Program UAC2 clock if writable before starting the isochronous worker.
-                if (info.clockRateWritable) {
-                    val (req, payload) = Uac2Control.setRateRequest(info, sampleRateHz)
-                    conn.controlTransfer(req.requestType, req.request, req.value, req.index, payload, payload.size, 1000)
-                }
-
+                // Rust start_alt() programs and reads back the UAC2 clock once before streaming.
                 val stream = startUsbPcmStream(
                     fd = conn.fileDescriptor,
                     rawDescriptors = raw,
@@ -252,7 +256,7 @@ internal class UsbDirectPcmSink private constructor(
                 return OpenResult.Unavailable(e.message ?: "Clock lock failed")
             } finally {
                 if (!started) {
-                    claimed.asReversed().forEach { runCatching { conn.releaseInterface(it) } }
+                    claimed.asReversed().forEach { conn.releaseAndReattach(it) }
                     runCatching { conn.close() }
                 }
             }

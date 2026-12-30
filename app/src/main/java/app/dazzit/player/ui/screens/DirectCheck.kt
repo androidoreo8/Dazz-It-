@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.hardware.releaseAndReattach
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,7 +92,7 @@ private fun LocalCheck.runCheck(context: Context, uri: Uri): String {
             }
             return playFile(file.fd, conn.fileDescriptor, conn.rawDescriptors)
         } finally {
-            claimed.asReversed().forEach { runCatching { conn.releaseInterface(it) } }
+            claimed.asReversed().forEach { conn.releaseAndReattach(it) }
             conn.close()
         }
     }

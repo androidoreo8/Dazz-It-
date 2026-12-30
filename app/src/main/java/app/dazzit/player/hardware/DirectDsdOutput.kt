@@ -44,7 +44,7 @@ internal class DirectDsdOutput private constructor(
         }
 
         private fun release(conn: UsbDeviceConnection, claimed: List<UsbInterface>) {
-            claimed.asReversed().forEach { runCatching { conn.releaseInterface(it) } }
+            claimed.asReversed().forEach { conn.releaseAndReattach(it) }
             conn.close()
         }
 
