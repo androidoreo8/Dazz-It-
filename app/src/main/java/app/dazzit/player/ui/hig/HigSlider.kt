@@ -89,6 +89,7 @@ fun HigSlider(
     val stops by rememberUpdatedState(steps)
 
     val dial = remember { SliderAdjustment() }
+    var dialStart by remember { mutableStateOf(value) }
     var dialValue by remember { mutableStateOf(value) }
     var adjusting by remember { mutableStateOf(false) }
     fun finishDial() {
@@ -145,7 +146,10 @@ fun HigSlider(
                 true
             }
             .dapTarget { action ->
-                if (!dial.active) dialValue = currentValue
+                if (!dial.active) {
+                    dialStart = currentValue
+                    dialValue = currentValue
+                }
                 val handled = enabled && dial.handle(action, { direction ->
                     val step = (range.endInclusive - range.start) / if (stops > 0) stops + 1 else 100
                     val next = higSliderValue(dialValue + direction * step, range, stops)
@@ -153,7 +157,12 @@ fun HigSlider(
                         dialValue = next
                         onChange(next)
                     }
-                }, ::finishDial)
+                }, ::finishDial, cancel = {
+                    val original = dialStart.coerceIn(range.start, range.endInclusive)
+                    if (dialValue != original) onChange(original)
+                    dialValue = original
+                    finishDial()
+                })
                 adjusting = dial.active
                 handled
             }

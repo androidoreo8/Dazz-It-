@@ -11,7 +11,8 @@ internal enum class Action(val label: String) {
     LEFT("Left"), RIGHT("Right"),
     SELECT("Select"), BACK("Back"), PLAY("Play / pause"),
     PREVIOUS("Previous track"), NEXT("Next track"), REWIND("Back 10 s"), FORWARD("Ahead 10 s"),
-    LIKE("Like / unlike"), APPS("Apps"), SWITCH_MODE("Switch Nav / Media"), RADIAL_MENU("Radial menu")
+    LIKE("Like / unlike"), APPS("Apps"), SWITCH_MODE("Switch Nav / Media"), RADIAL_MENU("Radial menu"),
+    NEXT_REGION("Next focus region"), PLAYER_HOME("Player / Home")
 }
 
 internal fun legacyPreset(mapping: Map<Button, Action>) = mapping == mapOf(
@@ -19,16 +20,19 @@ internal fun legacyPreset(mapping: Map<Button, Action>) = mapping == mapOf(
     Button.PREVIOUS to Action.BACK, Button.NEXT to Action.APPS, Button.PLAY to Action.PLAY,
 )
 
-internal fun resolveAction(key: Button, mapping: Action, enabled: Boolean, nav: Boolean): Action {
+internal fun resolveAction(key: Button, mapping: Action, enabled: Boolean, nav: Boolean, reverseWheel: Boolean = false): Action {
     if (mapping != Action.MODE) return mapping
     if (!enabled) return Action.SYSTEM
     return when (key) {
-        Button.UP -> if (nav) Action.EARLIER else Action.SYSTEM
-        Button.DOWN -> if (nav) Action.LATER else Action.SYSTEM
+        Button.UP, Button.DOWN -> when {
+            !nav -> Action.SYSTEM
+            (key == Button.UP) != reverseWheel -> Action.EARLIER
+            else -> Action.LATER
+        }
         Button.CENTER -> if (nav) Action.SELECT else Action.RADIAL_MENU
         Button.PLAY -> Action.PLAY
         Button.PREVIOUS -> if (nav) Action.BACK else Action.PREVIOUS
-        Button.NEXT -> if (nav) Action.APPS else Action.NEXT
+        Button.NEXT -> if (nav) Action.NEXT_REGION else Action.NEXT
     }
 }
 
@@ -37,11 +41,21 @@ internal fun holdAction(key: Button, mapping: Action, enabled: Boolean, nav: Boo
     return when (key) {
         Button.CENTER -> Action.RADIAL_MENU
         Button.PLAY -> Action.SWITCH_MODE
-        Button.PREVIOUS -> if (!nav && mapping == Action.MODE) Action.REWIND else null
-        Button.NEXT -> if (!nav && mapping == Action.MODE) Action.FORWARD else null
+        Button.PREVIOUS -> when {
+            mapping != Action.MODE -> null
+            nav -> Action.PLAYER_HOME
+            else -> Action.REWIND
+        }
+        Button.NEXT -> when {
+            mapping != Action.MODE -> null
+            nav -> Action.APPS
+            else -> Action.FORWARD
+        }
         else -> null
     }
 }
+
+internal fun unlockPocket(key: Button, heldMs: Long): Boolean = key == Button.CENTER && heldMs >= 800L
 
 internal const val AUTO_PLAY_REST_MS = 450L
 internal const val LETTER_JUMP_BURST_MIN_ITEMS = 40
@@ -118,12 +132,12 @@ internal class SliderAdjustment {
     var active = false
         private set
 
-    fun handle(action: Action, step: (Int) -> Unit, finish: () -> Unit): Boolean {
+    fun handle(action: Action, step: (Int) -> Unit, finish: () -> Unit, cancel: () -> Unit = finish): Boolean {
         if (!active && action != Action.SELECT) return false
         when (action) {
             Action.SELECT, Action.BACK -> {
                 active = !active
-                if (!active) finish()
+                if (!active) { if (action == Action.BACK) cancel() else finish() }
             }
             Action.EARLIER -> step(1)
             Action.LATER -> step(-1)

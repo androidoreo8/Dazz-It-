@@ -130,7 +130,7 @@ internal fun Modifier.seekGesture(
     val step by rememberUpdatedState(onStep)
     val stepEnd by rememberUpdatedState(onStepEnd)
 
-    // Center picks up the bar, the wheel moves it, and Center or Reverse plays from there.
+    // Center picks up the bar, the wheel moves it, Center confirms and Reverse cancels.
     val dial = remember(scrub) { SliderAdjustment() }
     val finishDial = {
         scrub.held = false
@@ -138,17 +138,21 @@ internal fun Modifier.seekGesture(
         Unit
     }
     val wheel = usingDapKeys()
-    if (!wheel && dial.active) LaunchedEffect(dial) { dial.handle(Action.BACK, {}, finishDial) }
+    val cancelDial = {
+        scrub.target = null
+        scrub.held = false
+    }
+    if (!wheel && dial.active) LaunchedEffect(dial) { dial.handle(Action.BACK, {}, finishDial, cancelDial) }
     val keys = if (!wheel) Modifier else Modifier
         .dapTarget { action ->
             val handled = duration > 0L && dial.handle(action, { direction ->
                 val stride = maxOf(5_000f / duration, 0.02f)
                 scrub.target = (scrub.shown(live) + direction * stride).coerceIn(0f, 1f)
-            }, finishDial)
+            }, finishDial, cancelDial)
             scrub.held = dial.active
             handled
         }
-        .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, finishDial) }
+        .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, finishDial, cancelDial) }
         .focusable()
 
     return this

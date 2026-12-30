@@ -1,5 +1,10 @@
 # Status
 
+## Surfans controls · local only
+
+- F20 mode adds reversible wheel direction, session-only pocket lock, Nav Forward traversal and hold shortcuts. Reverse cancels slider and seek edits. Existing app-window dispatcher only.
+- 18 isolated dispatch and policy tests passed with Android stubs. Actual firmware keys, Compose focus, pocket lock and screen-off behavior are pending device validation.
+
 ## GadgetActivated local review · build 159
 
 - Normal compact analog lyrics use the available height after insets. Cinema pages measured lines at cue boundaries. Poster wraps oversized words. Next Cue and karaoke use the selected script. Explicitly choosing Romanization First enables readings.

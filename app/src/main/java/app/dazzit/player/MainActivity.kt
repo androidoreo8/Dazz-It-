@@ -115,6 +115,8 @@ class MainActivity : ComponentActivity() {
     internal val dapKeys = mutableStateOf(false)
     internal val dapWindows = mutableMapOf<android.view.View, DapWindow>()
     internal var mainDapWindow: DapWindow? = null
+    internal val dapPocketLocked = mutableStateOf(false)
+    private val dapPlayerHome = mutableStateOf(false)
     private val showDapApps = androidx.compose.runtime.mutableStateOf(false)
 
     internal fun openDapApps() {
@@ -186,26 +188,48 @@ class MainActivity : ComponentActivity() {
 
     internal fun routeDap(surface: DapWindow, event: android.view.KeyEvent): Boolean {
         releaseVolumeEdge(event)
-        if (dapControls.dispatch(event, surface.menu, { key ->
+        val power = AppPowerPolicy.state.value
+        if (!power.screenInteractive || power.lockscreenVisible) {
+            dapControls.clear()
+            return false
+        }
+        // Session-only lock. Only the focused app's mapped keys participate.
+        if (dapPocketLocked.value && dapControls.enabled() && event.hasNoModifiers()) {
+            val key = app.dazzit.player.dap.buttonFor(event.keyCode) ?: return false
+            if (event.action == android.view.KeyEvent.ACTION_UP && !event.isCanceled &&
+                app.dazzit.player.dap.unlockPocket(key, event.eventTime - event.downTime)
+            ) {
+                dapPocketLocked.value = false
+                android.widget.Toast.makeText(this, "Keys unlocked", android.widget.Toast.LENGTH_SHORT).show()
+            }
+            return true
+        }
+        val modal = surface !== mainDapWindow || surface.menu
+        if (dapControls.dispatch(event, modal, { key ->
                 dapKeys.value = true
                 // The first press only shows where focus is.
                 if (surface.enter()) surface.forward(key) else true
             }) { action ->
                 when (action) {
-                    DapAction.BACK, DapAction.SELECT, DapAction.EARLIER, DapAction.LATER -> {
+                    DapAction.BACK, DapAction.SELECT, DapAction.EARLIER, DapAction.LATER, DapAction.NEXT_REGION -> {
                         dapKeys.value = true
                         surface.navigate(action) { dapBack(surface) }
                         surface.view.invalidate()
                     }
                     DapAction.RADIAL_MENU -> {
                         dapKeys.value = true
-                        if (surface.target?.invoke(action) != true) {
+                        if ((!modal && !dapControls.isNavMode()) || surface.target?.invoke(action) != true) {
                             DapRadialQuickMenuBus.toggle()
                         }
                     }
+                    DapAction.PLAYER_HOME -> {
+                        if (modal) surface.navigate(DapAction.BACK) { dapBack(surface) }
+                        else dapPlayerHome.value = true
+                    }
                     DapAction.APPS -> {
                         dapKeys.value = true
-                        openDapApps()
+                        if (modal) surface.navigate(DapAction.NEXT_REGION) { dapBack(surface) }
+                        else openDapApps()
                     }
                     DapAction.SWITCH_MODE -> {
                         dapKeys.value = dapControls.isNavMode()
@@ -281,6 +305,7 @@ class MainActivity : ComponentActivity() {
                 leavingForLock = false
                 return
             }
+            dapControls.clear()
             if (AppPowerPolicy.state.value.lockscreenVisible || isFinishing || isDestroyed) return
             val state = player.uiState.value
             if (!state.settings.lockscreenPlayer || !state.isPlaying) return
@@ -572,6 +597,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            LaunchedEffect(dapPlayerHome.value) {
+                if (!dapPlayerHome.value) return@LaunchedEffect
+                dapPlayerHome.value = false
+                dapKeys.value = true
+                if (uiState.activeTrack != null && !isPlayerExpanded &&
+                    navController.currentDestination?.hasRoute<NowPlayingRoute>() != true
+                ) {
+                    isPlayerExpanded = true
+                } else {
+                    isPlayerExpanded = false
+                    navigateTopLevel(PrimaryNavTab.HOME)
+                }
+            }
             val selectTab: (PrimaryNavTab) -> Unit = { tab ->
                 val before = navController.currentBackStackEntry
                 navigateTopLevel(tab)

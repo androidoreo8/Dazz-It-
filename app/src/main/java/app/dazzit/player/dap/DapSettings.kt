@@ -38,6 +38,7 @@ internal fun DapSettings(close: () -> Unit) {
     val alias = remember { ComponentName(context, "app.dazzit.player.DapHome") }
     var home by remember { mutableStateOf(pm.getComponentEnabledSetting(alias) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED) }
     var f20 by remember { mutableStateOf(context.dapPrefs().getBoolean(F20, false)) }
+    var reverse by remember { mutableStateOf(context.dapPrefs().getBoolean(REVERSE_WHEEL, false)) }
     var mappings by remember { mutableStateOf(Button.entries.associateWith { context.mapping(it) }) }
     fun save(values: Map<Button, Action>) {
         val editor = context.dapPrefs().edit()
@@ -86,11 +87,35 @@ internal fun DapSettings(close: () -> Unit) {
                     else {
                         context.dapPrefs().edit().putBoolean(F20, false).apply()
                         activity?.dapKeys?.value = false
+                        activity?.dapPocketLocked?.value = false
                     }
                 },
             )
-            if (f20) Text("Hold Play to switch modes or hold Center for the quick menu.",
-                style = MaterialTheme.typography.bodySmall)
+            if (f20) {
+                if (activity != null) {
+                    app.dazzit.player.ui.hig.HigToggleRow(
+                        title = "Pocket lock",
+                        checked = activity.dapPocketLocked.value,
+                        onCheckedChange = { locked ->
+                            activity.dapControls.clear()
+                            activity.dapPocketLocked.value = locked
+                        },
+                    )
+                    Text("Hold Center for one second to unlock the keys.", style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Hold Play to switch modes or Center for the quick menu.",
+                    style = MaterialTheme.typography.bodySmall)
+                Text("In Nav, hold Reverse for Player or Home and Forward for apps.",
+                    style = MaterialTheme.typography.bodySmall)
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    title = "Reverse navigation wheel",
+                    checked = reverse,
+                    onCheckedChange = {
+                        reverse = it
+                        context.dapPrefs().edit().putBoolean(REVERSE_WHEEL, it).apply()
+                    },
+                )
+            }
             Button.entries.forEach { button ->
                 var expanded by remember { mutableStateOf(false) }
                 Row(verticalAlignment = Alignment.CenterVertically) {

@@ -136,6 +136,23 @@ class DapControlsTest {
             Action.RADIAL_MENU), actions)
     }
 
+    @Test fun navTransportTapsAndHoldsAreExclusive() {
+        val ctx = RuntimeEnvironment.getApplication()
+        ctx.dapPrefs().edit().clear().commit()
+        ctx.enableF20()
+        val controls = DapControls(ctx)
+        val actions = mutableListOf<Action>()
+        for (key in listOf(KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+            for (duration in listOf(60L, 600L)) {
+                fun send(kind: Int, time: Long) = controls.dispatch(KeyEvent(20L, time, kind, key, 0),
+                    { error("unexpected") }, { actions.add(it) })
+                assertTrue(send(KeyEvent.ACTION_DOWN, 20L))
+                assertTrue(send(KeyEvent.ACTION_UP, 20L + duration))
+            }
+        }
+        assertEquals(listOf(Action.NEXT_REGION, Action.APPS, Action.BACK, Action.PLAYER_HOME), actions)
+    }
+
     @Test fun losingFocusCancelsAHoldAndSwallowsTheReleaseInTheNextWindow() {
         val ctx = RuntimeEnvironment.getApplication()
         ctx.dapPrefs().edit().clear().commit()

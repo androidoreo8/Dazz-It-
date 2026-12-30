@@ -30,6 +30,7 @@ internal fun buttonFor(code: Int): Button? = when (code) {
 
 internal fun Context.dapPrefs() = getSharedPreferences("dap_keys", Context.MODE_PRIVATE)
 
+internal const val REVERSE_WHEEL = "reverse_nav_wheel"
 internal const val F20 = "f20"
 internal const val NAV = "surfi_nav_mode"
 internal const val MIGRATED = "mapping_v2"
@@ -137,7 +138,7 @@ internal class DapControls(private val context: Context) {
         if (!event.hasNoModifiers() || event.isCanceled) return false
         val mapping = context.mapping(key)
         val nav = menu || isNavMode()
-        val action = resolveAction(key, mapping, enabled(), nav)
+        val action = resolveAction(key, mapping, enabled(), nav, prefs.getBoolean(REVERSE_WHEEL, false))
         if (action == Action.SYSTEM) return false
         val press = Press(action, holdAction(key, mapping, enabled(), nav))
         held[id] = press

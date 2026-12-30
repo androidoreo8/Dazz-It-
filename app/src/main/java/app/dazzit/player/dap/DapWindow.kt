@@ -188,9 +188,11 @@ internal class DapWindow(
             hushKeyboard()
             return
         }
-        if (target?.invoke(action) == true) return
+        // Forward leaves the collection's virtual cursor alone. Traverse
+        // actual Compose focus stops inside the current window instead.
+        if (action != Action.NEXT_REGION && target?.invoke(action) == true) return
         when (action) {
-            Action.EARLIER, Action.LATER -> {
+            Action.EARLIER, Action.LATER, Action.NEXT_REGION -> {
                 focus.moveFocus(first)
                 hushKeyboard()
             }
