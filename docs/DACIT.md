@@ -19,3 +19,16 @@ The code filters discovery, not authentication. The LAN can see it and PCM is un
 Use matching builds for Opus. Auto sends PCM except over Bluetooth, where it selects Opus. The OBS preset sends 48 kHz PCM. Select PC / OBS and TCP on a private network or USB tether. For Android → Windows start PC Receiver first. For Windows → Android start Receive on Android first. The PC receiver can route to an installed virtual cable for OBS.
 
 Automatic rate selection preserves the source when supported and uses reported common rates otherwise. Missing capability reports cannot prove hardware support. Strict USB and HAL require compatible hardware and no active DSP. Public direct playback support is advisory. Wi-Fi performance requests are subject to OS and background restrictions.
+
+### Verify a device (candidate 163)
+
+This checks one device identity on Android 13+ using network-scoped Wi-Fi discovery. It grants no playback access and does not secure or start any existing audio stream. Bluetooth bonds, BPA1 tokens and saved stream destinations are separate.
+
+1. Open DACIt → Connection settings → Verify a device on two devices on the same private Wi-Fi.
+2. On each device, scan the other screen with the system camera or type its full fingerprint. Compare both values directly. Never use a fingerprint sent by a stranger.
+3. Tap Host on one device, then Join on the other. Keep both screens open. Check for success on **both** devices. Each connection closes after verification.
+4. To check a saved device again, repeat Host and Join. To replace it or recover from one-sided pairing, forget the saved device on both screens and start again. Forget removes only local trust.
+
+Each installation uses a dedicated Android Keystore P-256 key. The QR contains only the full SHA-256 fingerprint of its encoded public key and a format prefix. Each side pins its peer before starting mutual TLS 1.3. One attempt uses a fresh TLS context and a single connection with fixed role and mode acknowledgements. No commands are supported. Private keys stay in Keystore. The local device and peer pins are stored together outside Android backup.
+
+The host advertises a generic DNS-SD service on the current Wi-Fi for at most one minute and accepts one connection on TCP 17349. Discovery uses the first service and cannot authenticate a device. Other hosts or LAN interference can interrupt pairing. Cancel, leaving the panel or pausing the activity ends the attempt. Attempts are spaced at least five seconds apart. No startup listener, automatic reconnect, VPN, cellular, IPv6-only, Bluetooth or cleartext fallback. Existing manual streams remain unencrypted.

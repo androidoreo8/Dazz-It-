@@ -73,9 +73,10 @@ internal fun DacItPanel(
     }
     val status = state.dacItStatus
     val busy = status != null || state.sendingTrack != null
+    var pairing by remember(busy, state.reconnectStatus) { mutableStateOf(false) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy, lifecycle) {
-        if (busy || !sending || pairedMode || !options.network) return@LaunchedEffect
+    LaunchedEffect(sending, link, legacy, pc, pairedMode, busy, lifecycle, pairing) {
+        if (pairing || busy || !sending || pairedMode || !options.network) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 peers = withContext(Dispatchers.IO) {
@@ -183,6 +184,10 @@ internal fun DacItPanel(
                 return@Column
             }
 
+            if (pairing && Build.VERSION.SDK_INT >= 33) {
+                DevicePairPanel { pairing = false }
+                return@Column
+            }
             val method = when {
                 pc -> "PC / OBS"
                 pairedMode -> "BPA1"
@@ -196,6 +201,12 @@ internal fun DacItPanel(
                 IconButton(onClick = { advanced = !advanced }) { Icon(Icons.Outlined.Tune, "Connection settings") }
             }
             if (advanced) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    app.dazzit.player.ui.hig.HigButton(
+                        text = "Verify a device", onClick = { pairing = true },
+                        style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    )
+                }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = pc, onClick = {
                         pc = true; link = DacLink.TCP; legacy = false; pairedMode = false; sending = false

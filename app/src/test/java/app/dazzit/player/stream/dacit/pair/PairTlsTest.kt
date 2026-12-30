@@ -58,7 +58,11 @@ class PairTlsTest {
     @Test fun mutualProofAndFreshRecheck() {
         val host = attempt(a, b)
         val client = attempt(b, a)
+        check(runCatching { host.verifiedPin() }.isFailure)
         check(exchange(host, client) == (true to true))
+        check(host.verifiedPin() == b.pin && client.verifiedPin() == a.pin)
+        host.cancel()
+        check(runCatching { host.verifiedPin() }.isFailure)
         check(exchange(host, client) == (false to false))
         check(exchange(attempt(a, b, b.pin), attempt(b, a, a.pin)) == (true to true))
         check(exchange(attempt(a, b), attempt(b, a, a.pin)) == (false to false))
@@ -70,6 +74,33 @@ class PairTlsTest {
         check(runCatching { attempt(a, b, wrong) }.isFailure)
         check(runCatching { attempt(a, a) }.isFailure)
         check(!validPin("123456"))
+    }
+
+    @Test fun repeatedAttemptsAreLimited() {
+        val limit = PairCooldown()
+        limit.acquire(0)
+        check(runCatching { limit.acquire(4999) }.isFailure)
+        limit.acquire(5000)
+    }
+
+    @Test fun qrContainsOnlyTheFullPublicPin() {
+        val pixels = qrPixels(a.pin)
+        check(decodePin(400, 400, pixels) == a.pin)
+        check(runCatching { qrPixels("123456") }.isFailure)
+        check(runCatching { decodePin(400, 400, IntArray(400 * 400)) }.isFailure)
+    }
+
+    @Test fun plaintextCannotAuthorizeACommand() {
+        val loop = InetAddress.getLoopbackAddress()
+        ServerSocket(0, 1, loop).use { listener ->
+            Socket(loop, listener.localPort).use { sender ->
+                sender.outputStream.write("PLAY\n".toByteArray())
+                sender.shutdownOutput()
+                listener.accept().use { socket ->
+                    check(runCatching { attempt(a, b).verify(a, socket, true) }.isFailure)
+                }
+            }
+        }
     }
 
     @Test fun deniedRevokedOrExpired() {

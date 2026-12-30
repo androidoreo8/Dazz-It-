@@ -48,6 +48,14 @@ private class PinnedPeer(private val expected: String) : X509TrustManager {
     }
 }
 
+internal class PairCooldown {
+    private var last: Long? = null
+    @Synchronized fun acquire(now: Long) {
+        check(last?.let { now - it < 5000L } != true)
+        last = now
+    }
+}
+
 /** Single-use foreground permission. No control capability or shared stream token. */
 internal class PairAttempt(
     private val local: String,
@@ -58,6 +66,7 @@ internal class PairAttempt(
     private val opened = now()
     private var consumed = false
     private var cancelled = false
+    private var proven = false
 
     init {
         require(validPin(local) && validPin(expected) && local != expected)
@@ -68,6 +77,12 @@ internal class PairAttempt(
 
     @Synchronized fun checkLive() {
         check(!cancelled && now() - opened in 0L until 60_000L)
+    }
+
+    @Synchronized fun verifiedPin(): String {
+        checkLive()
+        check(proven)
+        return expected
     }
 
     @Synchronized private fun consume(identity: PairIdentity) {
@@ -100,7 +115,10 @@ internal class PairAttempt(
             it.outputStream.apply { write(if (host) localAck else peerAck); flush() }
             val ack = if (host) peerAck else localAck
             check(ack.all { byte -> it.inputStream.read() == byte.toInt() })
+        }
+        synchronized(this) {
             checkLive()
+            proven = true
         }
     }
 }

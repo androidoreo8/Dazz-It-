@@ -1,8 +1,10 @@
 # Status
 
-## DACIt identity check · local checkpoint
+## v2.0.1-nightly.3 (163) · DACIt identity candidate
 
-Dedicated mutual TLS 1.3 proof with full public-key pins and single-use, expiring permission. No app entry point or command support yet. Three host TLS tests and scripts/check.sh passed (424 Rust tests). Android Keystore and device testing pending.
+Based on published d09554b. Android 13+ devices can check one another over private Wi-Fi with full QR or typed public-key fingerprints and Android Keystore mutual TLS. Both sides must opt in. Verification disconnects, saves one peer locally and supports manual recheck and forget. No playback commands, audio transfer, background reconnect, Bluetooth pairing or changes to existing streams. See docs/DACIT.md.
+
+Host TLS and QR tests, reconnect and privacy regression checks, and scripts/check.sh passed. Isolated API 36 compilation used a stub for shared HIG controls. Full CI and physical two-device Keystore, Wi-Fi discovery, camera, lifecycle, accessibility and small-screen tests pending.
 
 ## v2.0.1-nightly.2 (162) · second candidate from 76a26d7 and 16a1572
 

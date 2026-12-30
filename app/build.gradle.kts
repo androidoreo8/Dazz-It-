@@ -59,8 +59,8 @@ android {
         val origin = providers.environmentVariable("DAZZIT_AUTH_ORIGIN").orNull.orEmpty()
         require(origin.isEmpty() || origin.matches(Regex("https://[a-zA-Z0-9.-]+")))
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
-        versionCode = 162
-        versionName = "2.0.1-nightly.2"
+        versionCode = 163
+        versionName = "2.0.1-nightly.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -151,6 +151,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 
 dependencies {
     implementation(files("libs/discord_partner_sdk.jar"))
+    implementation("com.google.zxing:core:3.5.3")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("com.atilika.kuromoji:kuromoji-ipadic:0.9.0")
     implementation("net.crizin:korean-romanizer:2.0.1")
