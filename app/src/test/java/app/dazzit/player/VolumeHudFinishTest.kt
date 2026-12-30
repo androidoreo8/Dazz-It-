@@ -1,5 +1,10 @@
 package app.dazzit.player
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import app.dazzit.player.core.VolumeHudPlacement
+import app.dazzit.player.ui.components.volumeAlignment
 import app.dazzit.player.core.AudioUiEnhancementSettings
 import app.dazzit.player.core.GLASS_VOLUME_HUD_FINISHES
 import app.dazzit.player.core.parseVolumeHudFinish
@@ -15,6 +20,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VolumeHudFinishTest {
+
+    @Test
+    fun volumePositionsStayOnTheChosenSideAndInsideTheScreen() {
+        val placement = VolumeHudPlacement(barLeft = true, barPosition = 0.25f, upPosition = 0f, downPosition = 1f)
+        for (direction in LayoutDirection.entries) {
+            for (screen in listOf(IntSize(360, 800), IntSize(800, 360))) {
+                val bar = volumeAlignment(placement.barLeft, placement.barPosition)
+                val up = volumeAlignment(placement.keysLeft, placement.upPosition)
+                val down = volumeAlignment(placement.keysLeft, placement.downPosition)
+                assertEquals(IntOffset(0, (screen.height - 176) / 4), bar.align(IntSize(56, 176), screen, direction))
+                assertEquals(IntOffset(screen.width - 6, 0), up.align(IntSize(6, 88), screen, direction))
+                assertEquals(IntOffset(screen.width - 6, screen.height - 88), down.align(IntSize(6, 88), screen, direction))
+            }
+        }
+    }
+
+    @Test
+    fun volumePlacementRecoversFromInvalidPreferences() {
+        val fixed = VolumeHudPlacement(barPosition = Float.NaN, upPosition = -1f, downPosition = 2f).sanitized()
+        assertEquals(0.5f, fixed.barPosition, 0f)
+        assertEquals(0f, fixed.upPosition, 0f)
+        assertEquals(1f, fixed.downPosition, 0f)
+    }
 
     @Test
     fun volumeCapsuleStartsThinAndExpandsWithinItsTouchArea() {

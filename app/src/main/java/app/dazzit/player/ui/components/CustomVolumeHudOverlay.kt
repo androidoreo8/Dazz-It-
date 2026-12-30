@@ -72,7 +72,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -83,7 +82,6 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -213,40 +211,28 @@ internal fun volumeHudWidthPx(full: Int, slim: Int, expansion: Float): Int {
 
 private val HUD_WIDTH = 56.dp
 private val HUD_SLIM_WIDTH = 8.dp
-private val HUD_HEIGHT = 176.dp
+internal val HUD_HEIGHT = 176.dp
 private val HUD_CORNER = 26.dp
 
-/** Android supplies the key, not its physical coordinates. Align each press with its half of the HUD. */
 @Composable
-internal fun VolumeKeyEdgeFeedback(modifier: Modifier = Modifier) {
-    if (!LocalDazzitMotion.current.enabled || LocalDeepPerformanceMode.current) return
-    val key by CustomVolumeHudBus.pressedKey.collectAsStateWithLifecycle()
-    Box(modifier.width(6.dp).height(HUD_HEIGHT)) {
-        VolumeKeyBulge(key > 0, Modifier.align(Alignment.TopEnd))
-        VolumeKeyBulge(key < 0, Modifier.align(Alignment.BottomEnd))
-    }
-}
-
-@Composable
-private fun VolumeKeyBulge(pressed: Boolean, modifier: Modifier) {
+internal fun VolumeKeyBulge(pressed: Boolean, left: Boolean, modifier: Modifier, color: Color) {
     val depth = animateFloatAsState(
         targetValue = if (pressed) 1f else 0f,
         animationSpec = higSnappySpring(),
         label = "volumeKeyDepth",
     )
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Box(
         modifier
             .width(6.dp)
             .height(HUD_HEIGHT / 2f)
             .graphicsLayer {
                 val fraction = depth.value.coerceIn(0f, 1f)
-                transformOrigin = TransformOrigin(if (rtl) 0f else 1f, 0.5f)
+                transformOrigin = TransformOrigin(if (left) 0f else 1f, 0.5f)
                 scaleX = fraction
                 alpha = (fraction * 3f).coerceIn(0f, 1f)
             }
             .drawWithCache {
-                val edge = if (rtl) 0f else size.width
+                val edge = if (left) 0f else size.width
                 val tip = size.width - edge
                 val h = size.height
                 val outline = Path().apply {
@@ -256,7 +242,7 @@ private fun VolumeKeyBulge(pressed: Boolean, modifier: Modifier) {
                     cubicTo(tip, h * 0.76f, edge, h * 0.78f, edge, h)
                     close()
                 }
-                onDrawBehind { drawPath(outline, Color.Black) }
+                onDrawBehind { drawPath(outline, color) }
             },
     )
 }
@@ -272,6 +258,7 @@ private fun VolumeKeyBulge(pressed: Boolean, modifier: Modifier) {
 @Composable
 fun CustomVolumeHudOverlay(
     modifier: Modifier = Modifier,
+    left: Boolean = false,
 ) {
     val ctx = LocalContext.current
     remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
@@ -404,8 +391,7 @@ fun CustomVolumeHudOverlay(
         label = "volumeHudExpansion",
     )
     val shape = remember { ContinuousRoundedShape(HUD_CORNER) }
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val edgeX = if (isRtl) 0f else 1f
+    val edgeX = if (left) 0f else 1f
     val pct = (liveVol * 100f).roundToInt().coerceIn(0, 100)
 
     var hostPosX by remember { mutableFloatStateOf(0f) }
