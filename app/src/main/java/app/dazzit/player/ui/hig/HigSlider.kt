@@ -78,6 +78,7 @@ fun HigSlider(
     onValueChangeFinished: (() -> Unit)? = null,
     tint: Color = MaterialTheme.colorScheme.primary,
     trackColor: Color = rememberHigColors().fill,
+    rotary: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -117,7 +118,7 @@ fun HigSlider(
     Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(HigSpacing.minTouch)
+            .height(if (rotary) 120.dp else HigSpacing.minTouch)
             .alpha(if (enabled) 1f else 0.45f)
             .semantics {
                 if (!enabled) disabled()
@@ -168,7 +169,7 @@ fun HigSlider(
             }
             .onFocusChanged { if (!it.isFocused && dial.active) dial.handle(Action.BACK, {}, ::finishDial) }
             .focusable(enabled)
-            .pointerInput(enabled, rtl) {
+            .pointerInput(enabled, rtl, rotary) {
                 if (!enabled) return@pointerInput
                 val thumb = THUMB_WIDTH.dp.toPx()
                 fun travel() = (size.width - thumb).coerceAtLeast(1f)
@@ -185,7 +186,7 @@ fun HigSlider(
                     val down = awaitFirstDown()
                     val offset = down.position.x - thumbCenter()
                     // A touch on the thumb keeps its grip point; a touch on the track moves the thumb there.
-                    val onThumb = abs(offset) <= thumb * 0.75f
+                    val onThumb = rotary || abs(offset) <= thumb * 0.75f
                     val grip = if (onThumb) offset else 0f
                     held = onThumb
                     var moved = false
@@ -201,9 +202,9 @@ fun HigSlider(
                                 change.consume()
                                 commit(valueAt(change.position.x - grip))
                             }
-                        } else if (!onThumb && currentEvent.changes.any { it.id == down.id && !it.pressed && !it.isConsumed }) {
+                        } else if ((!onThumb || rotary) && currentEvent.changes.any { it.id == down.id && !it.pressed && !it.isConsumed }) {
                             moved = true
-                            commit(valueAt(down.position.x))
+                            commit(if (rotary) range.start else valueAt(down.position.x))
                         }
                     } finally {
                         held = false
@@ -213,7 +214,20 @@ fun HigSlider(
             },
     ) {
         if (adjusting) drawRoundRect(tint.copy(alpha = 0.22f), cornerRadius = CornerRadius(10.dp.toPx()))
-        drawSlider(if (rtl) 1f - fraction else fraction, rtl, if (animate) press else 0f, tint, trackColor)
+        if (rotary) {
+            val radius = size.minDimension * .44f
+            val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = 7.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            )
+            val origin = center - Offset(radius, radius)
+            val bounds = Size(radius * 2, radius * 2)
+            drawCircle(trackColor, radius * .84f)
+            drawArc(trackColor, 135f, 270f, false, origin, bounds, style = stroke)
+            drawArc(tint, 135f, 270f * fraction, false, origin, bounds, style = stroke)
+            val angle = Math.toRadians(135.0 + 270.0 * fraction)
+            val direction = Offset(kotlin.math.cos(angle).toFloat(), kotlin.math.sin(angle).toFloat())
+            drawCircle(tint, 6.dp.toPx(), center + direction * radius)
+        } else drawSlider(if (rtl) 1f - fraction else fraction, rtl, if (animate) press else 0f, tint, trackColor)
     }
 }
 

@@ -77,6 +77,8 @@ import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.core.dsp.ReplayGainMode
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.audible
+import app.dazzit.player.ui.soundDialActive
+import androidx.compose.runtime.collectAsState
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
@@ -152,7 +154,8 @@ object XmbAudioPipelineTelemetry {
         val facts = uiState.outputFacts
         val isPeer = track?.id?.startsWith("peer:") == true
         val extras = uiState.dspExtras()
-        val dspActive = DspChainComposer.changesAudio(
+        val dialActive = uiState.soundDialActive()
+        val dspActive = dialActive || DspChainComposer.changesAudio(
             peqEnabled = uiState.eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = extras,
@@ -204,6 +207,7 @@ object XmbAudioPipelineTelemetry {
 
         // 3. Processing
         val eqSummary = when {
+            dialActive -> "EasyEQ On"
             uiState.settings.graphicEqEnabled && dspActive -> "10-GEQ On"
             uiState.eqEnabled && dspActive -> "PEQ On"
             else -> "EQ Off"
@@ -364,12 +368,14 @@ object XmbAudioPipelineTelemetry {
         }
 
         val extras = uiState.dspExtras()
-        val dspActive = DspChainComposer.changesAudio(
+        val dialActive = uiState.soundDialActive()
+        val dspActive = dialActive || DspChainComposer.changesAudio(
             peqEnabled = uiState.eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = extras,
         )
         val dspDetail = when {
+            dialActive -> "EasyEQ"
             uiState.settings.graphicEqEnabled && dspActive -> "10-GEQ 32f"
             uiState.eqEnabled && dspActive -> "PEQ 32f"
             uiState.settings.tuning432.enabled && dspActive -> "${uiState.settings.tuning432.referenceLabel} 32f"
@@ -387,6 +393,7 @@ object XmbAudioPipelineTelemetry {
                 when {
                     uiState.settings.graphicEqEnabled -> "10-Band GEQ Active"
                     uiState.eqEnabled -> "PEQ: ${uiState.eqPreset.name} (${String.format(Locale.US, "%+.1f", uiState.eqPreset.preampDb)} dB)"
+                    dialActive -> "EasyEQ active"
                     dspActive -> "EQ Off (Other DSP active)"
                     else -> "EQ Flat / Bypassed"
                 },
@@ -562,7 +569,9 @@ fun XmbAudioPipelineSheet(
             }
         }
     }
+    val easy by app.dazzit.player.core.EasyEqPrefs.state.collectAsState()
     val stages = remember(
+        easy, uiState.eqAudition,
         uiState.activeTrack?.id,
         uiState.eqEnabled,
         uiState.eqPreset,
@@ -599,6 +608,7 @@ fun XmbAudioPipelineSheet(
     }
 
     val fidelityScore = remember(
+        easy, uiState.eqAudition,
         uiState.outputStatus,
         uiState.outputFacts,
         uiState.activeTrack?.id,
@@ -623,7 +633,7 @@ fun XmbAudioPipelineSheet(
         uiState.directDsdPath,
         uiState.streamUnderruns,
     ) {
-        val dspChanged = DspChainComposer.changesAudio(
+        val dspChanged = uiState.soundDialActive() || DspChainComposer.changesAudio(
             peqEnabled = uiState.audible().eqEnabled,
             peqPreset = uiState.eqPreset,
             extras = uiState.dspExtras(),

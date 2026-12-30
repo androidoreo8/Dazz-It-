@@ -192,7 +192,7 @@ fun PeqScreen(
             loading = false
         }
     }
-    val sampleRate = uiState.activeTrack?.format?.sampleRate ?: 48_000
+    val sampleRate = app.dazzit.player.core.dsp.SoundDial.rate(uiState.activeTrack?.format?.sampleRate)
     var selectedChannel by remember { mutableStateOf(0) }
     val dualEnabled = uiState.eqPreset.dualChannel
     androidx.compose.runtime.LaunchedEffect(dualEnabled) {
@@ -237,26 +237,24 @@ fun PeqScreen(
     val pinnedForDevice = uiState.settings.deviceEqBindings[uiState.activeOutputDeviceType.name]
     val dspExtras = uiState.dspExtras()
     val heard = uiState.audible()
-    val effectiveCurvePreset = remember(heard.eqEnabled, uiState.eqPreset, dspExtras) {
-        DspChainComposer.composeEffectivePreset(
-            peqEnabled = heard.eqEnabled,
-            peqPreset = uiState.eqPreset,
-            extras = dspExtras,
-        ) ?: PeqPreset(name = "Flat", preampDb = 0f, bands = emptyList())
-    }
-    val anyDspChangesAudio = remember(heard.eqEnabled, uiState.eqPreset, dspExtras) {
-        DspChainComposer.changesAudio(
-            peqEnabled = heard.eqEnabled,
-            peqPreset = uiState.eqPreset,
-            extras = dspExtras,
+    val easyState by app.dazzit.player.core.EasyEqPrefs.state.collectAsState()
+    val speaker by app.dazzit.player.core.SpeakerAutoEqEngine.state.collectAsState()
+    val bypass = uiState.settings.pureMode || uiState.eqAudition != null
+    val effectiveCurvePreset = remember(heard.eqEnabled, heard.eqPreset, dspExtras, easyState, speaker, sampleRate, bypass) {
+        val base = DspChainComposer.composeEffectivePreset(heard.eqEnabled, heard.eqPreset, dspExtras)
+        val output = if (bypass) base else app.dazzit.player.ui.composeOutputEq(
+            base, easyState.activeProfile, speaker, sampleRate,
         )
+        output ?: PeqPreset("Flat", 0f, emptyList())
     }
+    val anyDspChangesAudio = !effectiveCurvePreset.isFlat() || DspChainComposer.nonEqActive(dspExtras)
 
     val peqActive = heard.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)
     val geqActive = heard.settings.graphicEqEnabled && uiState.settings.graphicEqBandsDb.any { kotlin.math.abs(it) > 0.01f }
     val toneActive = heard.settings.toneEnabled && (kotlin.math.abs(uiState.settings.bassDb) > 0.01f || kotlin.math.abs(uiState.settings.trebleDb) > 0.01f)
-    val eqActiveInChain = peqActive || geqActive || toneActive
+    val eqActiveInChain = !effectiveCurvePreset.isFlat()
     val otherDspModules = buildList {
+        if (!bypass && easyState.activeProfile.dialActive && eqActiveInChain) add("EasyEQ")
         if (dspExtras.tuning432.enabled) add(dspExtras.tuning432.summaryLabel)
         if (dspExtras.tubeAmp.isAudiblyChanging()) add("Tube Amp")
         if (dspExtras.r2rDac.isAudiblyChanging()) add("R2R DAC")
@@ -466,6 +464,7 @@ fun PeqScreen(
                 if (activeTab == DspSectionTab.EASY_EQ) {
                     item(key = "easy_eq_tab") {
                         app.dazzit.player.ui.components.EasyEqTab(
+                            sampleRate = sampleRate, bypass = bypass,
                             onApplyDazzuApo = { name, apoText -> onImportText(name, apoText) },
                         )
                     }

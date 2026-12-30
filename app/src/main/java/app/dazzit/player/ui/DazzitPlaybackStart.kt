@@ -107,7 +107,7 @@ internal fun DazzitViewModel.startPreparedTrack(
         syncMediaSession(force = true)
         val current = _uiState.value
         val isDsd = track.codec.isDsd() && track.format.bitDepth == 1
-        val dspChangesAudio = DspChainComposer.changesAudio(
+        val dspChangesAudio = current.soundDialActive() || DspChainComposer.changesAudio(
             peqEnabled = current.audible().eqEnabled,
             peqPreset = current.audible().eqPreset,
             extras = current.dspExtras(),

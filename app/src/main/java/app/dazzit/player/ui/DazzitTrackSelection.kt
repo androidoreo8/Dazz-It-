@@ -315,7 +315,7 @@ private fun DazzitViewModel.playPrepared(
     val decimatingRequested = isDsdSource && dsdMode == DsdOutputMode.PCM_DECIMATE
     corePlayer.setDsdDecimating(decimatingRequested)
     val hardwareTargetFormat = hardwareTargetFormatFor(track, stateSnapshot.settings)
-    val dspChangesAudio = DspChainComposer.changesAudio(
+    val dspChangesAudio = stateSnapshot.soundDialActive() || DspChainComposer.changesAudio(
         peqEnabled = stateSnapshot.audible().eqEnabled,
         peqPreset = stateSnapshot.audible().eqPreset,
         extras = stateSnapshot.dspExtras(),
