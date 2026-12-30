@@ -2,6 +2,13 @@
 
 This build defaults to the **Beta** update channel. If you already chose a channel, your selection stays in place.
 
+### Playback and motion fixes
+
+- **Background playback** can advance to the next song without waiting for Cassette, Vinyl, CD Player or CD Tray animations. Stop after track still takes priority.
+- **Audio Pipeline** sends one glow from Source to Output, including across rows of different heights.
+- **Swipe volume** responds to a shorter vertical swipe on the seek bar. The solid bar glides between volume steps.
+- **Miniplayer** settles into the navigation bar with centered artwork. Search follows the dock as it changes height.
+
 ### What's new
 
 - **Local playback** uses Rust and AAudio for supported tracks, including Tube Amp, R-2R DAC, compression, soft limiting, channel balance and impulse correction. You can adjust these effects during playback.
@@ -18,5 +25,7 @@ This build defaults to the **Beta** update channel. If you already chose a chann
 **From v1.0.17-nightly.3 or earlier**, export your data in **Backup & Restore** before installing. The app ID changed in nightly.4. Install the [matching APK](https://github.com/androidoreo8/Dazz-It-/releases/tag/v2.0.0-beta.1), restore the backup and check your library before removing the old app.
 
 **From v1.0.17-nightly.4**, if Update keeps downloading without installing, install the matching ARMv7 or ARMv8 APK directly from the release page.
+
+Please try background playback with the screen off and check the miniplayer on your device. Physical DAC routing and battery life still need hardware testing.
 
 This beta uses the PolyForm Noncommercial 1.0.0 license. Earlier releases through v1.0.17-nightly.3 retain their MIT license.
