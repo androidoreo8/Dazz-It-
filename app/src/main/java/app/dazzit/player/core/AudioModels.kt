@@ -190,7 +190,16 @@ data class PeqPreset(
     val rightBands: List<PeqBand> = emptyList(),
     val leftTrimDb: Float = 0f,
     val rightTrimDb: Float = 0f,
+    // Runtime only. EasyEQ appends the same tail to each fallback channel.
+    internal val easyEqTail: Int = 0,
 ) {
+    internal fun nativeBands(): List<PeqBand> {
+        if (!dualChannel) return bands
+        // The native bridge has one cascade. Keep independent manual filters,
+        // including deliberately identical ones, but send the shared tail once.
+        return bands.dropLast(easyEqTail) + rightBands
+    }
+
     fun copyLeftToRight() = copy(rightBands = bands.toList(), rightTrimDb = leftTrimDb)
     fun copyRightToLeft() = copy(bands = rightBands.toList(), leftTrimDb = rightTrimDb)
     fun resetChannelTrims() = copy(leftTrimDb = 0f, rightTrimDb = 0f)

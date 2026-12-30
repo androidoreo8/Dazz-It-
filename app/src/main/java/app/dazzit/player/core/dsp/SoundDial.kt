@@ -67,12 +67,16 @@ object SoundDial {
         return apply(base, profile, rate) ?: PeqPreset("Off", 0f, emptyList())
     }
 
+    // Roundoff at DC/Nyquist on a cut can look like a tiny boost. It must
+    // neither engage the safety margin nor scale an entire cut down to zero.
+    private const val PEAK_EPSILON_DB = .0001f
+
     private fun ceiling(preset: PeqPreset, rate: Int): Float {
         val perChannel = PeqEngine.recommendedPreampDb(preset, rate)
         if (!preset.dualChannel) return perChannel
         // RustFidelityBridge currently serializes L + R as one mono cascade.
         // Budget for that topology too, without changing either manual channel.
-        val mono = PeqPreset(preset.name, 0f, preset.bands + preset.rightBands)
+        val mono = PeqPreset(preset.name, 0f, preset.nativeBands())
         return minOf(perChannel, PeqEngine.recommendedPreampDb(mono, rate))
     }
 
@@ -88,10 +92,11 @@ object SoundDial {
         val bands = copy?.bands(rate) ?: listOfNotNull(profile.intent.band(profile.strength, rate))
         if (bands.isEmpty() && (copy?.preamp ?: 0f) == 0f) return base
         val dry = base ?: PeqPreset("Sound Dial", 0f, emptyList())
-        val wet = DspChainComposer.mergeOverlayBands(dry, bands, false) ?: dry
+        val merged = DspChainComposer.mergeOverlayBands(dry, bands, false) ?: dry
+        val wet = if (merged.dualChannel) merged.copy(easyEqTail = dry.easyEqTail + bands.size) else merged
         // Compare at identical preamp. This is peak headroom, not perceived loudness.
         val safe = minOf(ceiling(dry, rate), ceiling(wet, rate))
-        val preamp = minOf(dry.preampDb, copy?.preamp ?: 0f, if (safe < 0f) safe - .5f else 0f)
+        val preamp = minOf(dry.preampDb, copy?.preamp ?: 0f, if (safe < -PEAK_EPSILON_DB) safe - .5f else 0f)
         val output = (if (copy == null && profile.baseline) dry else wet).copy(preampDb = preamp)
         recent = Cache(base, profile, rate, output)
         return output
@@ -102,7 +107,13 @@ object SoundDial {
         val target = PeqEngine.Response(source, rate)
         if (!graphic) {
             val filters = source.bands.map { DialFilter(it.kind.name, it.freqHz, it.gainDb, it.q) }
-            return DialConversion(SoundCopy(rate, source.preampDb, filters), 0f, 0f)
+            // Older moods alone can have less headroom than a new copy.
+            // Show the actual preamp change before Apply, even for matching filters.
+            val template = SoundCopy(rate, source.preampDb, filters)
+            val output = apply(null, profile.copy(useCopy = true, converted = template), rate)
+            val preamp = output?.preampDb ?: 0f
+            val delta = abs(preamp - source.preampDb)
+            return DialConversion(template.copy(preamp = preamp), delta, delta)
         }
         // Coordinate descent over actual constant-Q sections. Re-evaluate each
         // nonlinear RBJ section after the update rather than summing label gains.
@@ -138,12 +149,13 @@ object SoundDial {
         // the fitted peak within the target budget, then measure the final chain.
         val targetPeak = -PeqEngine.recommendedPreampDb(source, rate)
         val fitPeak = -PeqEngine.recommendedPreampDb(PeqPreset("GEQ", 0f, graphicBands(gains, rate)), rate)
-        if (fitPeak > targetPeak && targetPeak > 0f) {
-            for (i in gains.indices) gains[i] *= targetPeak / fitPeak
+        if (fitPeak > targetPeak + PEAK_EPSILON_DB) {
+            val scale = if (targetPeak <= PEAK_EPSILON_DB) 0f else targetPeak / fitPeak
+            for (i in gains.indices) if (gains[i] > 0f) gains[i] *= scale
         }
         val preset = PeqPreset("GEQ", 0f, graphicBands(gains, rate))
         val safe = PeqEngine.recommendedPreampDb(preset, rate)
-        val preamp = minOf(source.preampDb, if (safe < 0f) safe - .5f else 0f)
+        val preamp = minOf(source.preampDb, if (safe < -PEAK_EPSILON_DB) safe - .5f else 0f)
         val actual = PeqEngine.Response(preset.copy(preampDb = preamp), rate)
         val error = grid.map { abs(target.responseDbForChannel(0, it) - actual.responseDbForChannel(0, it)) }
         return DialConversion(SoundCopy(rate, preamp, graphic = gains.toList()),

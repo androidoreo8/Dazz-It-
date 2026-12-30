@@ -249,7 +249,7 @@ fun PeqScreen(
     }
     val anyDspChangesAudio = !effectiveCurvePreset.isFlat() || DspChainComposer.nonEqActive(dspExtras)
 
-    val peqActive = heard.eqEnabled && PeqEngine.changesAudio(uiState.eqPreset)
+    val peqActive = heard.eqEnabled && PeqEngine.changesAudio(heard.eqPreset)
     val geqActive = heard.settings.graphicEqEnabled && uiState.settings.graphicEqBandsDb.any { kotlin.math.abs(it) > 0.01f }
     val toneActive = heard.settings.toneEnabled && (kotlin.math.abs(uiState.settings.bassDb) > 0.01f || kotlin.math.abs(uiState.settings.trebleDb) > 0.01f)
     val eqActiveInChain = !effectiveCurvePreset.isFlat()
@@ -1035,6 +1035,7 @@ private fun PeqResponseCurve(
     val motion = LocalDazzitMotion.current
     val higColors = app.dazzit.player.ui.hig.rememberHigColors()
     val primary = MaterialTheme.colorScheme.primary
+    val curveTopHz = minOf(20_000, (sampleRate * .48).toInt())
     val showDual = preset.dualChannel || preset.trimForChannel(0) != preset.trimForChannel(1)
     val altCurve = remember(higColors.isDark, primary) {
         val cyan = if (higColors.isDark) {
@@ -1074,7 +1075,7 @@ private fun PeqResponseCurve(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "20 Hz — 20 kHz RESPONSE",
+                "20–$curveTopHz Hz",
                 style = MonoSmStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1094,7 +1095,7 @@ private fun PeqResponseCurve(
                     onClick = onOpenFullscreen,
                     modifier = Modifier.testTag("peq_open_fullscreen_button"),
                 ) {
-                    Text("Fullscreen", style = MaterialTheme.typography.labelMedium)
+                    Text("Edit PEQ", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -1118,7 +1119,7 @@ private fun PeqResponseCurve(
             val rightPath = if (showDual) Path() else null
             for (i in 0..steps) {
                 val t = i.toFloat() / steps.toFloat()
-                val freq = (20.0 * (1000.0).pow(t.toDouble())).toFloat()
+                val freq = (20.0 * (curveTopHz / 20.0).pow(t.toDouble())).toFloat()
                 val x = t * w
                 val leftDb = response.responseDbForChannel(0, freq).coerceIn(-18f, 18f)
                 val leftY = midY - (leftDb / 18f) * (h * 0.46f)

@@ -1,5 +1,12 @@
 # Status
 
+## EasyEQ Sound Dial review · local only
+
+- Five dial choices, preamp-matched A/B and an explicit Apply step for per-route PEQ or approximate GEQ copies. Saved mood values and manual EQ remain separate. Zero bypasses the dial.
+- Output changes now follow the profile switch. USB uses Wired. Fixed duplicate EasyEQ filters in native dual-channel playback, cut-only GEQ fitting, legacy copy preamp previews and low-rate graphs.
+- 413 Rust tests passed serially after a prior USB timing failure. Nine isolated Kotlin tests, two host integration checks, 15 syntax checks and 360 synthetic native probes passed. Worst sampled GEQ error was 0.92 dB RMS and 4.00 dB peak.
+- Missing Android SDK blocks app build. Verify the 384 × 476 dp layout, focus, switching, actual route rates and live audio transitions on device. No push or release.
+
 ## F20 viewport follow-up · local only
 
 - Reuse the measured lyric transport limit for portrait Default, CoverFlow and analog players. Added a 384 × 476 dp content-area regression. The shared slot compiled against cached Compose. Device rendering remains pending.

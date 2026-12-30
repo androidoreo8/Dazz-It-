@@ -5,6 +5,8 @@ import app.dazzit.player.core.dsp.*
 import app.dazzit.player.dap.Action
 import app.dazzit.player.dap.SliderAdjustment
 import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.sqrt
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Test
@@ -12,6 +14,7 @@ import org.junit.Test
 class SoundDialTest {
     @Test fun responseAndConversions() {
         var worst = 0f
+        var peak = 0f
         for (rate in listOf(8000, 16000, 32000, 44100, 48000, 96000, 192000, 768000)) {
             for (intent in SoundIntent.entries) for (strength in listOf(0, 35, 100)) {
                 val profile = EasyEqRouteProfile(intent = intent, strength = strength)
@@ -38,12 +41,24 @@ class SoundDialTest {
                     } else {
                         check(copy.graphic.size == 10)
                         worst = maxOf(worst, result.rmsDb)
-                        check(result.rmsDb < 1.6f) { "$rate $intent $result" }
+                        peak = maxOf(peak, result.peakDb)
+                        check(result.rmsDb < 1f && result.peakDb <= 4.01f) { "$rate $intent $result" }
+                        val a = PeqEngine.Response(source, rate)
+                        val b = PeqEngine.Response(applied, rate)
+                        val errors = (0..160).map { index ->
+                            val hz = 20f * (minOf(20000f, rate * .48f) / 20f).pow(index / 160f)
+                            abs(a.responseDbForChannel(0, hz) - b.responseDbForChannel(0, hz))
+                        }
+                        check(abs(errors.max() - result.peakDb) < .001f)
+                        check(abs(sqrt(errors.map { it * it }.average()) - result.rmsDb) < .001)
+                        if (intent == SoundIntent.SOFTER && strength > 0) {
+                            check(copy.graphic.any { it < 0f } && applied.preampDb == 0f)
+                        }
                     }
                 }
             }
         }
-        println("Worst GEQ RMS dB = $worst")
+        println("Worst GEQ RMS dB = $worst, peak dB = $peak")
     }
 
     @Test fun headroomAndBypass() {
@@ -54,7 +69,7 @@ class SoundDialTest {
         val wet = SoundDial.apply(base, profile, 48000)!!
         val dry = SoundDial.apply(base, profile.copy(baseline = true), 48000)!!
         check(dry.preampDb == wet.preampDb && dry.rightBands == base.rightBands)
-        check(wet.preampDb <= -20f && wet.rightBands.size == 3)
+        check(wet.preampDb <= -18f && wet.rightBands.size == 3)
         repeat(101) {
             val preset = SoundDial.apply(base, profile.copy(strength = it), 48000)!!
             val impulse = FloatArray(1024).apply { this[0] = .1f; this[1] = .1f }
@@ -121,5 +136,42 @@ class SoundDialTest {
         check(saved == 30 && draft == 30)
         press(Action.SELECT); press(Action.EARLIER); press(Action.SELECT)
         check(saved == 35 && !adjustment.active)
+    }
+
+    @Test fun outputChangesRespectManualSelection() {
+        val state = EasyEqState(activeRoute = EasyEqOutputRoute.BLUETOOTH)
+        for (output in OutputDeviceType.entries) {
+            check(state.copy(autoSwitchByDevice = false).routeFor(output) == state.activeRoute)
+        }
+        check(state.routeFor(OutputDeviceType.USB_DAC) == EasyEqOutputRoute.WIRED)
+        check(state.routeFor(OutputDeviceType.HEADSET) == EasyEqOutputRoute.WIRED)
+        check(state.routeFor(OutputDeviceType.SPEAKER) == EasyEqOutputRoute.SPEAKER)
+        check(state.routeFor(OutputDeviceType.OTHER) == state.activeRoute)
+        check(EasyEqState().routeFor(OutputDeviceType.BLUETOOTH) == state.activeRoute)
+    }
+
+    @Test fun nativeSharedTailIsAppliedOnce() {
+        val manual = PeqBand(true, FilterKind.PEAKING, 145f, 2f, 1.1f)
+        val base = PeqPreset("Dual", 0f, listOf(manual), true, listOf(manual))
+        val profile = EasyEqRouteProfile(enabled = true, bassDepth = .3f, intent = SoundIntent.PUNCHIER, strength = 50)
+        for (graphic in listOf(null, true, false)) {
+            val copy = graphic?.let { SoundDial.convert(profile, 48000, it).copy }
+            val selected = profile.copy(converted = copy, useCopy = copy != null)
+            val output = app.dazzit.player.ui.composeOutputEq(base, selected, SpeakerEqProfileState(), 48000)!!
+            val shared = SoundDial.source(selected, 48000).bands
+            check(output.nativeBands() == listOf(manual, manual) + shared)
+            check(output.bands == listOf(manual) + shared && output.rightBands == output.bands)
+            val mono = PeqPreset("Native", output.preampDb, output.nativeBands())
+            check(mono.preampDb <= PeqEngine.recommendedPreampDb(mono, 48000))
+        }
+    }
+
+    @Test fun legacyOnlyPreviewIncludesAppliedHeadroom() {
+        val old = EasyEqRouteProfile(enabled = true, bassDepth = 1f, loudnessComfort = 1f)
+        val source = SoundDial.source(old, 48000)
+        val preview = SoundDial.convert(old, 48000, false)
+        val applied = SoundDial.source(old.copy(converted = preview.copy, useCopy = true), 48000)
+        check(source.bands == applied.bands && preview.copy.preamp == applied.preampDb)
+        check(preview.peakDb > 0f && preview.peakDb == source.preampDb - applied.preampDb)
     }
 }

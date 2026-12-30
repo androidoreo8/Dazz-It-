@@ -152,7 +152,6 @@ internal fun composeOutputEq(
     rate: Int,
 ): app.dazzit.player.core.PeqPreset? {
     val overlayBands = buildList<PeqBand> {
-        addAll(easy.sourceBands(rate))
         if (speaker.speakerProfileEnabled) {
             speaker.speakerPeqBands.forEach { b ->
                 if (abs(b.gainDb) >= 0.05f) {
@@ -167,12 +166,14 @@ internal fun composeOutputEq(
             }
         }
     }
+    val legacy = easy.sourceBands(rate)
     val limiterOn = easy.outputLimiter || speaker.speakerProfileEnabled
     val bed = DspChainComposer.mergeOverlayBands(
         base = baseComposed,
-        extraBands = overlayBands,
+        extraBands = overlayBands + legacy,
         applyLimiterHeadroom = limiterOn,
         label = if (speaker.speakerProfileEnabled) "Speaker EQ" else "EasyEQ",
     )
-    return SoundDial.apply(bed, easy, rate)
+    val shared = if (bed?.dualChannel == true && legacy.isNotEmpty()) bed.copy(easyEqTail = legacy.size) else bed
+    return SoundDial.apply(shared, easy, rate)
 }

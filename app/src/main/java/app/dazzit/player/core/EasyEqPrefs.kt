@@ -72,6 +72,14 @@ data class EasyEqState(
     val activeRoute: EasyEqOutputRoute = EasyEqOutputRoute.SPEAKER,
     val profiles: Map<EasyEqOutputRoute, EasyEqRouteProfile> = EasyEqOutputRoute.entries.associateWith { EasyEqRouteProfile() },
 ) {
+    internal fun routeFor(device: OutputDeviceType): EasyEqOutputRoute =
+        if (!autoSwitchByDevice) activeRoute else when (device) {
+            OutputDeviceType.SPEAKER -> EasyEqOutputRoute.SPEAKER
+            OutputDeviceType.USB_DAC, OutputDeviceType.HEADSET -> EasyEqOutputRoute.WIRED
+            OutputDeviceType.BLUETOOTH -> EasyEqOutputRoute.BLUETOOTH
+            OutputDeviceType.OTHER -> activeRoute
+        }
+
     val activeProfile: EasyEqRouteProfile
         get() = profiles[activeRoute] ?: EasyEqRouteProfile()
 }
@@ -176,6 +184,13 @@ object EasyEqPrefs {
         val next = _state.value.copy(autoSwitchByDevice = enabled)
         _state.value = next
         persist(context, next)
+    }
+
+    internal fun followOutput(context: Context, device: OutputDeviceType) {
+        ensureLoaded(context)
+        val cur = _state.value
+        val route = cur.routeFor(device)
+        if (route != cur.activeRoute) selectRoute(context, route)
     }
 
     fun applyPreset(context: Context, preset: EasyEqPreset) {

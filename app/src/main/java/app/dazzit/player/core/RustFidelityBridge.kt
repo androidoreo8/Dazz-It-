@@ -154,8 +154,7 @@ object RustFidelityBridge {
         FilterKind.BAND_PASS -> RustFilterKind.BAND_PASS
     }
 
-    // Rust setEq uses this record only to check for processing. Report every active
-    // filter and one nonzero gain stage, even if other stages cancel that gain.
+    // Shared by the fidelity authority and the native mono playback cascade.
     internal fun PeqPreset.toRust(): RustPeqPreset = RustPeqPreset(
         name = name,
         preampDb = when {
@@ -163,7 +162,7 @@ object RustFidelityBridge {
             trimForChannel(0) != 0f -> trimForChannel(0)
             else -> trimForChannel(1)
         },
-        bands = (if (dualChannel) bands + rightBands else bands).map { b ->
+        bands = nativeBands().map { b ->
             RustPeqBand(
                 enabled = b.enabled,
                 kind = b.kind.toRust(),

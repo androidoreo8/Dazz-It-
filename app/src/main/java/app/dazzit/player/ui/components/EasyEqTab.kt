@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -144,7 +145,7 @@ fun EasyEqTab(
         ) {
             HigToggleRow(
                 title = "Auto-Switch by Output",
-                subtitle = "Remember separate settings for Speaker, Wired & Bluetooth",
+                subtitle = "Follow output changes. USB uses Wired.",
                 checked = state.autoSwitchByDevice,
                 onCheckedChange = { EasyEqPrefs.setAutoSwitch(context, it) },
             )
@@ -165,6 +166,7 @@ fun EasyEqTab(
                                 else Color.White.copy(alpha = 0.08f),
                             )
                             .higPressable(onClick = { EasyEqPrefs.selectRoute(context, route) })
+                            .heightIn(min = 44.dp)
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -182,7 +184,7 @@ fun EasyEqTab(
         // 3. 1-Tap Consumer Presets
         HigListSection(header = "Quick Sound Moods (${state.activeRoute.label})") {
             HigToggleRow(
-                title = "Moods & dynamics",
+                title = if (profile.activeCopy == null) "Moods & dynamics" else "Dynamics",
                 subtitle = when {
                     profile.activeCopy != null -> "Select a mood to return to the dial."
                     profile.enabled -> "Saved tuning · ${profile.presetName.replace('_', ' ')}"

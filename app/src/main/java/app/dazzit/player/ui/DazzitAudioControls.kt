@@ -323,6 +323,9 @@ internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
     val routeChanged = peqLibrary.refresh()
     val prevType = lastAppliedDeviceType
     lastAppliedDeviceType = info.deviceType
+    if (prevType != info.deviceType) {
+        app.dazzit.player.core.EasyEqPrefs.followOutput(getApplication<Application>(), info.deviceType)
+    }
     val activeFmt = _uiState.value.activeTrack?.let { hardwareTargetFormatFor(it, _uiState.value.settings) }
     val freshFacts = audioProbe.observeActiveOutputFacts(activeFmt)
     if (_uiState.value.activeTrack != null) {
