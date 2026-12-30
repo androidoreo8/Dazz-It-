@@ -1,5 +1,9 @@
 # Status
 
+## Queue snapshots · local only
+
+Queue saves current and upcoming metadata in order, including repeated tracks. Local playlists retain fallback titles. Visible rows check supported local file access and identify unverified providers. No audio is copied.
+
 ## Playlist import integrity · local only
 
 M3U and M3U8 retain ordered occurrences, unresolved rows and per-entry keys. Local metadata matching never opens playlist locations. Host import and JSON checks passed. Android UI and provider checks pending.

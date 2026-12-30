@@ -25,10 +25,9 @@ internal class PlaylistEdits(
         val clean = name.trim()
         if (clean.isEmpty()) return
         val newPl = CustomPlaylist(
-            id = "pl_${System.currentTimeMillis()}_${clean.hashCode()}",
+            id = "pl_${java.util.UUID.randomUUID()}",
             name = clean,
-            trackIds = initialTracks.map { it.id }.distinct(),
-        )
+        ).withReferences(app.dazzit.player.data.snapshotReferences(initialTracks))
         change { state ->
             val updated = listOf(newPl) + state.customPlaylists
             state.copy(

@@ -188,7 +188,7 @@ internal fun MusicServerBrowser(
                         HigListRow("Play all", subtitle = "${tracks.size} tracks", onClick = {
                             vm.playTrackList(tracks)
                         })
-                        if (tracks.size > 1) HigListRow("Save as playlist", onClick = {
+                        HigListRow("Save as playlist", onClick = {
                             vm.createPlaylist(page.title, tracks)
                             vm.setTransientStatus("Created ${page.title}")
                         })

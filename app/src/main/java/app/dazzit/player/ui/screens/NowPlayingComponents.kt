@@ -2273,6 +2273,23 @@ fun QueueSheet(
                     )
                 }
                 QueueSourceBadge(isStream = active.videoId != null)
+                val unlock = app.dazzit.player.ui.hig.LocalUnlockFirst.current
+                val model = LocalAudioTools.current
+                if (model != null && !active.isReferenceTone && upNext.none { it.isReferenceTone }) {
+                    IconButton(
+                        modifier = Modifier.size(48.dp).testTag("queue_save_playlist"),
+                        onClick = {
+                            if (unlock != null) unlock()
+                            else model.createPlaylist(
+                                "Queue · ${active.title.take(48)}",
+                                app.dazzit.player.data.queueSnapshot(active, upNext),
+                            )
+                        },
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.PlaylistAdd,
+                            contentDescription = "Save current track and Up Next as a playlist")
+                    }
+                }
             }
         }
 

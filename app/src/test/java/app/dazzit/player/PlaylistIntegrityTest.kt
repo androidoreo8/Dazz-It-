@@ -5,6 +5,9 @@ import app.dazzit.player.core.AudioFormat
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.*
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.PlaylistEdits
+import app.dazzit.player.ui.DazzitUiState
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Test
@@ -31,7 +34,8 @@ class PlaylistIntegrityTest {
             check(result.rows[1].title == "Absent")
             check(result.rows.map { it.key }.distinct().size == 5)
             val pl = CustomPlaylist("p", "Test").withReferences(result.rows)
-            val saved = Json.decodeFromString<CustomPlaylist>(Json.encodeToString(pl))
+            val codec = Json { encodeDefaults = true }
+            val saved = codec.decodeFromString<CustomPlaylist>(codec.encodeToString(pl))
             check(pl == saved)
             val rows = saved.displayRows(library.associateBy { it.id })
             check(rows.map { it.track } == listOf(a, null, null, b, a))
@@ -49,6 +53,31 @@ class PlaylistIntegrityTest {
         val parsed = PlaylistCodec.parse(lines.joinToString("\n") { "#EXTINF:1,Grid - Tile\n$it" }, "x.m3u")
         val rows = importM3u(parsed, listOf(file("a.flac"))).rows
         check(rows.size == lines.size && rows.all { it.issue == "Unsupported" && it.title.isEmpty() })
+    }
+
+    @Test fun queueSnapshotKeepsCurrentAndEveryRepeatedPosition() {
+        val first = file("grid.flac")
+        val second = file("tile.flac")
+        val upcoming = mutableListOf(second, first, first)
+        val entries = snapshotReferences(queueSnapshot(first, upcoming))
+        upcoming.clear()
+        check(entries.map { it.trackId } == listOf(first.id, second.id, first.id, first.id))
+        check(entries.map { it.key }.distinct().size == 4)
+        check(entries.map { it.title } == List(4) { "Tile" })
+    }
+
+    @Test fun moveAndRemoveTargetOnlyOneOccurrence() {
+        val state = MutableStateFlow(DazzitUiState())
+        val edits = PlaylistEdits(state) {}
+        val a = file("a.flac")
+        val b = file("b.flac")
+        edits.createPlaylist("Tiles", listOf(a, b, a))
+        val saved = state.value.customPlaylists.single()
+        val last = saved.entries.last()
+        edits.moveTrackInPlaylist(saved.id, 2, 0)
+        check(state.value.customPlaylists.single().entries.first() == last)
+        edits.removeOccurrence(saved.id, last.key)
+        check(state.value.customPlaylists.single().entries == saved.entries.take(2))
     }
 
     @Test fun legacyOrderSurvivesMissingTracksAndAppends() {

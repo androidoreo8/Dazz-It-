@@ -346,6 +346,7 @@ internal fun LibraryDrillDownOverlay(
                             }
                             return@itemsIndexed
                         }
+                        val sourceLabel = if (isCustomPlaylist) playlistSourceLabel(track) else ""
                         val isPlayingTrack = track.id == activeTrackId
                         val actualIdx = item.playableIndex
                         val isMissingStream = track.needsMatch(unavailable, recovery?.savedMatchId(track))
@@ -408,13 +409,7 @@ internal fun LibraryDrillDownOverlay(
                                     text = if (isMissingStream) {
                                         if (canRetry) "Unavailable · Tap to find a match" else "Unavailable"
                                     } else {
-                                        val source = when {
-                                            !isCustomPlaylist -> ""
-                                            track.canPlayOffline() -> "Local file · "
-                                            track.videoId != null || app.dazzit.player.stream.server.ServerLinks.isServerTrack(track.id) -> "Online · "
-                                            else -> "No local file · "
-                                        }
-                                        "$source${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
+                                        "$sourceLabel${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
                                     },
                                     style = MonoSmStyle,
                                     color = if (isMissingStream) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -455,5 +450,44 @@ internal fun LibraryDrillDownOverlay(
                 }
             }
         }
+    }
+}
+
+// A provider URI can represent a cloud item. Never open an unknown provider to test it.
+@Composable
+private fun playlistSourceLabel(track: LibraryTrack): String {
+    if (track.isReferenceTone) return "Test signal · "
+    if (!track.canPlayOffline()) {
+        return if (track.videoId != null || app.dazzit.player.stream.server.ServerLinks.isServerTrack(track.id) ||
+            app.dazzit.player.data.LinkedTracks.isRememberable(track)) "Online only · " else "No local file · "
+    }
+    val uri = track.uri ?: return "No local file · "
+    val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
+    return androidx.compose.runtime.key(uri) {
+        val status = androidx.compose.runtime.produceState("Indexed · ", uri) {
+            value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                val readable = try {
+                    when {
+                        uri.scheme == "file" -> java.io.File(uri.path.orEmpty()).let { it.isFile && it.canRead() }
+                        uri.authority == "com.android.externalstorage.documents" ||
+                            (uri.authority == "media" && uri.pathSegments.getOrNull(1) == "audio") ->
+                            resolver.openFileDescriptor(uri, "r")?.use { true } ?: false
+                        else -> null
+                    }
+                } catch (_: java.io.IOException) {
+                    false
+                } catch (_: SecurityException) {
+                    false
+                } catch (_: IllegalArgumentException) {
+                    false
+                }
+                when (readable) {
+                    true -> "Local file · "
+                    false -> "File unavailable · "
+                    null -> "Access unverified · "
+                }
+            }
+        }
+        status.value
     }
 }

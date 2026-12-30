@@ -108,3 +108,9 @@ internal fun sortedRows(rows: List<PlaylistDisplayRow>, tracks: List<LibraryTrac
         if (row.track == null) row else buckets.getValue(tracks[index].id).removeFirst().copy(playableIndex = index++)
     }
 }
+
+internal fun snapshotReferences(tracks: List<LibraryTrack>): List<PlaylistReference> =
+    tracks.map { PlaylistReference(UUID.randomUUID().toString(), it.id, it.title.take(160)) }
+
+internal fun queueSnapshot(active: LibraryTrack?, upcoming: List<LibraryTrack>): List<LibraryTrack> =
+    listOfNotNull(active) + upcoming
