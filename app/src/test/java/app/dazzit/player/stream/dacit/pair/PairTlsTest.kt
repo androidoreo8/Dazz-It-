@@ -32,8 +32,8 @@ class PairTlsTest {
                 path.delete()
             }
         }
-        private val a by lazy { fixture() }
-        private val b by lazy { fixture() }
+        internal val a by lazy { fixture() }
+        internal val b by lazy { fixture() }
         private val wrong = "F".repeat(64)
     }
 

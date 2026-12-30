@@ -32,3 +32,13 @@ This checks one device identity on Android 13+ using network-scoped Wi-Fi discov
 Each installation uses a dedicated Android Keystore P-256 key. The QR contains only the full SHA-256 fingerprint of its encoded public key and a format prefix. Each side pins its peer before starting mutual TLS 1.3. One attempt uses a fresh TLS context and a single connection with fixed role and mode acknowledgements. No commands are supported. Private keys stay in Keystore. The local device and peer pins are stored together outside Android backup.
 
 The host advertises a generic DNS-SD service on the current Wi-Fi for at most one minute and accepts one connection on TCP 17349. Discovery uses the first service and cannot authenticate a device. Other hosts or LAN interference can interrupt pairing. Cancel, leaving the panel or pausing the activity ends the attempt. Attempts are spaced at least five seconds apart. No startup listener, automatic reconnect, VPN, cellular, IPv6-only, Bluetooth or cleartext fallback. Existing manual streams remain unencrypted.
+
+### Control authorization (test only)
+
+The pairing screen still grants identity verification only. No user control session, player command handler or background listener is enabled. The test harness uses connected loopback sockets and synthetic identities.
+
+A new session requires a saved peer, fresh mutual TLS and complementary role decisions. Host and Join describe the network connection independently of who can control playback. Consent expires after one minute and cannot survive a new connection. Revocation closes the socket and invalidates the message policy. Pairing acknowledgements cannot be used as control messages.
+
+Only Pause and Resume requests can go to the player role. Only Playing, Paused and Idle state can come back. The receiving side checks its session identifier and the next sequence number. Each direction accepts up to four signals per second. A wrong role, invalid frame, replay or rate violation ends the session. No filenames, track identifiers, text commands, queue operations or audio are exchanged.
+
+For native loopback tests, run ControlGrantTest with the generated bindings and JVM property `uniffi.component.dazzit_core.libraryOverride` set to the matching host library path. Three tests require that host library and skip on an Android-only JVM test host. Rust policy tests run under `scripts/check.sh`.

@@ -1,8 +1,10 @@
 # Status
 
-## DACIt control policy · gated checkpoint
+## DACIt control authorization · gated integration
 
-Rust enforces role-specific signals, fresh session identifiers, sequence, rate and expiry. No player or UI hookup. Generated host bindings and ran scripts/check.sh (428 Rust tests). Android consent and loopback integration pending.
+A separate TLS session now checks the saved peer and a fresh, directional foreground grant. Rust permits only Pause and Resume toward the player role and Playing, Paused or Idle in reply. Sequence, nonce, rate and timeout checks fail closed. Revocation interrupts reads. A new pairing screen cancels old proof attempts. No control listener, user-facing toggle, playback handler or stream changes.
+
+Host checks passed with 428 Rust tests, 11 JVM tests including native Rust over mutual TLS loopback, four DACIt display checks and reconnect simulations. Host bindings regenerated. Isolated API 36 compile used HIG stubs. Physical Keystore, background lifecycle, Wi-Fi and playback acceptance pending.
 
 ## v2.0.1-nightly.3 (163) · DACIt identity candidate
 

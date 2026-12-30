@@ -104,8 +104,11 @@ internal class WifiProof(private val profile: PairProfile, peer: String) : Close
             port = PORT
             network = wifi
         }
-        nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
-        own(Closeable { nsd.unregisterService(listener) })
+        synchronized(this) {
+            attempt.checkLive()
+            nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, listener)
+            own(Closeable { nsd.unregisterService(listener) })
+        }
         check(withTimeout(5000) { ready.await() })
     }
 
@@ -123,8 +126,11 @@ internal class WifiProof(private val profile: PairProfile, peer: String) : Close
                 if (info.network == wifi && info.serviceType.trim('.') == SERVICE.trim('.')) found.complete(info)
             }
         }
-        nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, context.mainExecutor, listener)
-        own(Closeable { nsd.stopServiceDiscovery(listener) })
+        synchronized(this) {
+            attempt.checkLive()
+            nsd.discoverServices(SERVICE, NsdManager.PROTOCOL_DNS_SD, wifi, context.mainExecutor, listener)
+            own(Closeable { nsd.stopServiceDiscovery(listener) })
+        }
         val target = requireNotNull(withTimeout(30000) { found.await() })
         val resolved = CompletableDeferred<InetAddress?>()
         attempt.checkLive()

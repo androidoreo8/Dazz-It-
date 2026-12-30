@@ -93,19 +93,7 @@ internal class PairAttempt(
 
     fun verify(identity: PairIdentity, transport: Socket, host: Boolean) {
         consume(identity)
-        // Each attempt gets a fresh TLS context. No cached session or early data.
-        val context = SSLContext.getInstance("TLS").apply {
-            init(arrayOf(identity), arrayOf(PinnedPeer(expected)), null)
-        }
-        val tls = context.socketFactory.createSocket(transport, "dacit.invalid", transport.port, true) as SSLSocket
-        tls.use {
-            it.useClientMode = !host
-            if (host) it.needClientAuth = true
-            it.enabledProtocols = arrayOf("TLSv1.3")
-            it.soTimeout = 6000
-            it.startHandshake()
-            check(it.session.protocol == "TLSv1.3")
-            check(fingerprint(it.session.peerCertificates.single() as X509Certificate) == expected)
+        identity.withPinnedTls(expected, transport, host) {
             checkLive()
             // TLS 1.3 clients must wait for server confirmation of client auth.
             // The only permitted payload is a fixed, role-specific acknowledgement.
@@ -120,5 +108,30 @@ internal class PairAttempt(
             checkLive()
             proven = true
         }
+    }
+}
+
+// Shared TLS adapter only. Pairing and control have separate consent and wire formats.
+internal fun PairIdentity.withPinnedTls(
+    expected: String,
+    transport: Socket,
+    host: Boolean,
+    authenticated: (SSLSocket) -> Unit,
+) {
+    require(validPin(expected) && expected != pin)
+    // Each attempt gets a fresh TLS context. No cached session or early data.
+    val context = SSLContext.getInstance("TLS").apply {
+        init(arrayOf(this@withPinnedTls), arrayOf(PinnedPeer(expected)), null)
+    }
+    val tls = context.socketFactory.createSocket(transport, "dacit.invalid", transport.port, true) as SSLSocket
+    tls.use {
+        it.useClientMode = !host
+        if (host) it.needClientAuth = true
+        it.enabledProtocols = arrayOf("TLSv1.3")
+        it.soTimeout = 6000
+        it.startHandshake()
+        check(it.session.protocol == "TLSv1.3")
+        check(fingerprint(it.session.peerCertificates.single() as X509Certificate) == expected)
+        authenticated(it)
     }
 }
