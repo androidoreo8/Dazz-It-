@@ -667,6 +667,7 @@ fun CanvasLyricsStage(
             },
     ) {
         val compactPane = onCloseLyrics != null && maxHeight < 240.dp
+        val roomForHeader = maxHeight >= 160.dp
         if (classic) {
             val tint = if (track == null) MaterialTheme.colorScheme.primary else
                 app.dazzit.player.ui.theme.rememberArtworkPalette(track.uri, track.coverUrl, track.id).vibrant
@@ -688,7 +689,7 @@ fun CanvasLyricsStage(
                     vertical = if (compactPane) 0.dp else 8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            if (classic && hasLines && !compactPane && maxHeight >= 160.dp &&
+            if (classic && hasLines && !compactPane && roomForHeader &&
                 (track != null || sampleReadings != null)
             ) {
                 Row(

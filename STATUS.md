@@ -2,6 +2,7 @@
 
 ## v2.0.1-nightly.1 (161) · candidate only
 
+- Corrected the Classic lyrics header height check in the first combined Android build. The host harness passed 12 PCM configurations, 36 USB prompt cases, 10 release cases and 10 settings destinations with simulated platform calls.
 - Audio keeps playback and routing. DSP owns the equalizer, speed and pitch, effects, ReplayGain and Gaming Mode. Library Health groups tag conflicts, duplicate review and batch tools. Player display owns optional points and play counts. Diagnostics remain available.
 - Fresh library and interface sounds default off. Explicit choices and player sounds are retained. Spotify sync stays on the integration card. No changes to acquisition. Both ABI builds, rendered UI, physical volume, USB permission, release and reconnect tests pending.
 
