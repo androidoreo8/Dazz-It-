@@ -1,5 +1,9 @@
 # Status
 
+## Local after 168 · Settings title
+
+The fixed title follows the selected category once its large heading leaves the viewport. Short layouts have no large heading and use scroll position. Search results keep Settings. Both directions passed isolated position tests for all seven categories. Device layout and accessibility checks pending.
+
 ## Local after 168 · flight recorder
 
 Advanced → Diagnostics now has an optional in-memory recorder. Stop to review, copy or export. Frame budgets use reported deadlines or display refresh. Stage costs are observations, not proof of a CPU or GPU cause. Three JVM tests, an isolated telemetry and playback probe, isolated Android compilation and 433 Rust tests passed. Full Android and device checks pending.

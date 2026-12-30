@@ -383,6 +383,26 @@ fun SettingsScreen(
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
     val isShort = adaptive.isShortWindow
+    // AnimatedContent can briefly keep two lists alive. Only the selected page owns the title.
+    val titleLists = remember {
+        androidx.compose.runtime.mutableStateMapOf<SettingsCategory, androidx.compose.foundation.lazy.LazyListState>()
+    }
+    val fixedTitle by remember(activeCategory, isShort) {
+        derivedStateOf {
+            val list = titleLists[activeCategory]
+            val layout = list?.layoutInfo
+            val first = layout?.visibleItemsInfo?.firstOrNull()
+            settingsTitle(
+                category = activeCategory,
+                searching = searchQuery.isNotBlank(),
+                shortWindow = isShort,
+                scrolled = list?.canScrollBackward == true,
+                firstIndex = first?.index,
+                firstBottom = if (first == null) 0 else first.offset + first.size,
+                viewportStart = layout?.viewportStartOffset ?: 0,
+            )
+        }
+    }
     val showSettingsMiniplayer = app.dazzit.player.ui.theme.shouldShowSettingsMiniplayer(adaptive.usableHeight)
     val isCompactVertical = adaptive.isCompactVertical
     val imeVisible = rememberIsImeVisible()
@@ -464,7 +484,7 @@ fun SettingsScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = if (searchQuery.isBlank()) activeCategory.label else "Settings",
+                                text = fixedTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 1,
@@ -508,7 +528,9 @@ fun SettingsScreen(
                                 ),
                         ) {
                             Text(
-                                text = "Settings",
+                                text = fixedTitle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 style = if (adaptive.isTinyScreen || isShort) {
                                     MaterialTheme.typography.titleLarge
                                 } else {
@@ -639,6 +661,12 @@ fun SettingsScreen(
 
                     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                         val categoryListState = rememberLazyListState()
+                        androidx.compose.runtime.DisposableEffect(category, categoryListState) {
+                            titleLists[category] = categoryListState
+                            onDispose {
+                                if (titleLists[category] === categoryListState) titleLists.remove(category)
+                            }
+                        }
                         val result = selectedResult?.takeIf { it.category == category && category == activeCategory }
                         LaunchedEffect(result, categoryListState) {
                             val destination = settingsDestination(result?.id ?: return@LaunchedEffect) ?: return@LaunchedEffect
