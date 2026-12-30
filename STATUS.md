@@ -1,6 +1,6 @@
 # Status
 
-## DACIt control authorization · gated integration
+## v2.0.1-nightly.4 (164) · gated DACIt control authorization
 
 A separate TLS session now checks the saved peer and a fresh, directional foreground grant. Rust permits only Pause and Resume toward the player role and Playing, Paused or Idle in reply. Sequence, nonce, rate and timeout checks fail closed. Revocation interrupts reads. A new pairing screen cancels old proof attempts. No control listener, user-facing toggle, playback handler or stream changes.
 
@@ -10,7 +10,7 @@ Host checks passed with 428 Rust tests, 11 JVM tests including native Rust over 
 
 Based on published d09554b. Android 13+ devices can check one another over private Wi-Fi with full QR or typed public-key fingerprints and Android Keystore mutual TLS. Both sides must opt in. Verification disconnects, saves one peer locally and supports manual recheck and forget. No playback commands, audio transfer, background reconnect, Bluetooth pairing or changes to existing streams. See docs/DACIT.md.
 
-Host TLS and QR tests, reconnect and privacy regression checks, and scripts/check.sh passed. Isolated API 36 compilation used a stub for shared HIG controls. Full CI and physical two-device Keystore, Wi-Fi discovery, camera, lifecycle, accessibility and small-screen tests pending.
+Host TLS and QR tests, reconnect and privacy regression checks, and scripts/check.sh passed. Isolated API 36 compilation used a stub for shared HIG controls. CI 52808268769 passed on cddb91d. Both signed APKs match beta.3. Physical two-device Keystore, Wi-Fi discovery, camera, lifecycle, accessibility and small-screen tests pending.
 
 ## v2.0.1-nightly.2 (162) · second candidate from 76a26d7 and 16a1572
 
