@@ -1,5 +1,9 @@
 # Status
 
+## Calm lyrics · local only
+
+Classic Left and Classic Centered share the synced list and seek controls. Minimal Caption adds left and centered alignment to both mini paths. Saved styles remain unchanged. Android layout and device checks are pending.
+
 ## DACIt trust boundary · local only
 
 - Wireless stream startup and retry require manual selection because legacy addresses do not prove peer identity. USB streaming still requires its grant. Control-only stays unavailable pending authenticated pairing and transport.

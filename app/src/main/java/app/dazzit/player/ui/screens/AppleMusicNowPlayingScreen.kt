@@ -518,7 +518,7 @@ fun AppleMusicNowPlayingScreen(
                     AnimatedContent(
                         targetState = lyricSnapshot,
                         transitionSpec = {
-                            miniLyricChange(motion, with(density) { (primaryFontSp.sp * 0.4f).roundToPx() })
+                            miniLyricChange(motion, if (uiState.settings.lyricsBehavior.miniLayout.minimal) 0 else with(density) { (primaryFontSp.sp * 0.4f).roundToPx() })
                         },
                         label = "dazzleAppleLyrics",
                         // A romanisation arriving late must not replay the line change.
@@ -540,7 +540,9 @@ fun AppleMusicNowPlayingScreen(
                                 ),
                                 Color.White, Color.White.copy(alpha = .72f), if (systemFontScale > 1.25f) 1 else 2,
                             )
-                            LyricMeaning(snap.original, compact = true, align = TextAlign.Start)
+                            LyricMeaning(snap.original, compact = true,
+                                align = if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_CENTERED)
+                                    TextAlign.Center else TextAlign.Start)
                             if (isLyricsUnsynced) {
                                 Text(
                                     text = "UNSYNCED · AUTO-SCROLL",

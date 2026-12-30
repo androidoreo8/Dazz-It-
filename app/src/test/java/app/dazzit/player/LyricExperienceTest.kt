@@ -6,6 +6,35 @@ import app.dazzit.player.ui.components.*
 import org.junit.Test
 
 class LyricExperienceTest {
+    @Test fun calmPreviewTracksLinesInsteadOfWordFrames() {
+        val indices = listOf(0, 35, 70, 100).map { pct ->
+            lyricSample.lines.indexOfLast { (it.timeMs ?: Long.MAX_VALUE) <= calmSampleTime(pct * 24L) }
+        }
+        check(indices == listOf(0, 1, 1, 2))
+    }
+
+    @Test fun classicKeepsLineTrackingWithoutSavedWordEffects() {
+        for (style in LyricsWindowStyle.entries) {
+            check(LyricsWindowStyle.fromStoredName(style.name) == style)
+            if (!style.classic) continue
+            check(LyricsAnimationStyle.entries.filter { style.accepts(it) } == listOf(LyricsAnimationStyle.VINYL_SCROLL))
+            check(style.displayEffect(LyricsAnimationStyle.SHIMMER_SWEEP,
+                LyricsBehaviorConfig(wordSweepEnabled = true)) == LyricsAnimationStyle.VINYL_SCROLL)
+            check(style.effectForSelection(LyricsAnimationStyle.SPOTLIGHT) == LyricsAnimationStyle.VINYL_SCROLL)
+        }
+    }
+
+    @Test fun minimalCaptionsReserveOneSupportingLine() {
+        for (layout in listOf(MiniLyricLayout.MINIMAL_LEFT, MiniLyricLayout.MINIMAL_CENTERED)) {
+            check(layout.minimal && miniSecond(layout, "kōshi", "Panel") == "kōshi")
+            check(miniSecond(layout, " ", "Panel") == null)
+        }
+        check(minimalRows(false, false, 3) == 2)
+        check(minimalRows(false, false, 1) == 1)
+        check(minimalRows(false, true, 2) == 1)
+        check(minimalRows(true, false, 2) == 1)
+    }
+
     @Test fun miniCueUsesDisplayedIndexAcrossBlankMarkersAndBackwardSeek() {
         val lines = listOf("Grid", " ", "Panel", "", "Grid", "").mapIndexed { i, text ->
             LyricLine(i * 1000L, text)

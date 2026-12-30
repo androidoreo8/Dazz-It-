@@ -253,15 +253,17 @@ internal fun MultiLineLyricsListViewport(
     val partner = remember(lyrics, windowStyle) {
         if (windowStyle == LyricsWindowStyle.DUET) duetPartner(lyrics.lines) else null
     }
-    val centeredScroll = windowStyle == LyricsWindowStyle.APPLE_MUSIC || partner != null
+    val centeredScroll = windowStyle.classic || windowStyle == LyricsWindowStyle.APPLE_MUSIC || partner != null
     val stylePrefersStart = windowStyle == LyricsWindowStyle.APPLE_MUSIC ||
         windowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
         windowStyle == LyricsWindowStyle.SPOTIFY ||
         windowStyle == LyricsWindowStyle.YOUTUBE_MUSIC
-    val effectiveCenter = windowStyle == LyricsWindowStyle.NOCTURNE || (!stylePrefersStart && centerAligned)
+    val effectiveCenter = if (windowStyle.classic) windowStyle == LyricsWindowStyle.CLASSIC_CENTERED
+        else windowStyle == LyricsWindowStyle.NOCTURNE || (!stylePrefersStart && centerAligned)
     val effectiveAlign = if (effectiveCenter) TextAlign.Center else TextAlign.Start
 
     val verticalSpacing = when (windowStyle) {
+        LyricsWindowStyle.CLASSIC_LEFT, LyricsWindowStyle.CLASSIC_CENTERED -> (18f * fontScale).dp
         LyricsWindowStyle.APPLE_MUSIC -> 22.dp
         LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE -> 26.dp
         LyricsWindowStyle.SPOTIFY -> 16.dp
@@ -272,7 +274,7 @@ internal fun MultiLineLyricsListViewport(
     val hasActiveLock = lyrics.isSynced && activeLineIdx >= 0
     val motion = LocalDazzitMotion.current
     val animateScroll = motion.enabled && !LocalDeepPerformanceMode.current
-    val hidePast = behavior.lineDisappearPast || behavior.mode == LyricsBehaviorMode.LINE_DISAPPEAR
+    val hidePast = !windowStyle.classic && (behavior.lineDisappearPast || behavior.mode == LyricsBehaviorMode.LINE_DISAPPEAR)
     val translations = LocalLyricTranslation.current
     val focusedTranslation = lyrics.lines.getOrNull(scrollLine)?.let { translations.lines[it.text] }
 
@@ -418,6 +420,53 @@ private fun StyledLyricRow(
 ) {
     val motion = LocalDazzitMotion.current
     val canSeek = line.timeMs != null
+    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val press = if (onLongPress != null) {
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        Modifier.combinedClickable(
+            onClick = { if (canSeek) onClick() },
+            onLongClickLabel = "Share lyrics",
+            onLongClick = {
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
+                onLongPress()
+            },
+        )
+    } else if (canSeek) {
+        Modifier.clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
+
+    if (windowStyle.classic) {
+        val (lead, support) = lyricLines(line.text, romanizedText, swapRomanizationAsMain)
+        val ink = MaterialTheme.colorScheme.onSurface
+        val contrast by animateFloatAsState(
+            targetValue = if (isActive || !hasActiveLock) 1f else 0.62f,
+            animationSpec = if (motion.enabled && !LocalDeepPerformanceMode.current) motion.smoothSpringSpec()
+                else androidx.compose.animation.core.snap(),
+            label = "classicLineContrast",
+        )
+        Column(
+            Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).then(press)
+                .padding(vertical = 6.dp).graphicsLayer { alpha = contrast },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                lead, modifier = Modifier.fillMaxWidth(), color = ink, textAlign = textAlign,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = (23f * fontScale).sp, lineHeight = (32f * fontScale).sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+            if (!support.isNullOrBlank()) Text(
+                support, modifier = Modifier.fillMaxWidth(), textAlign = textAlign,
+                color = ink.copy(alpha = 0.85f), fontSize = (16f * fontScale).sp,
+                lineHeight = (22f * fontScale).sp,
+            )
+            LyricMeaning(line.text, fontScale, textAlign, ink, attribution = isActive || !hasActiveLock)
+        }
+        return
+    }
     val animate = motion.enabled && !LocalDeepPerformanceMode.current && windowStyle != LyricsWindowStyle.YOUTUBE_MUSIC
     val progressiveAlpha = if (!hasActiveLock) {
         0.92f
@@ -579,23 +628,6 @@ private fun StyledLyricRow(
     } else {
         // Anchor horizontal scaling at the left edge so active magnified lines never clip on the left.
         TransformOrigin(0f, 0.5f)
-    }
-
-    val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val press = if (onLongPress != null) {
-        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-        Modifier.combinedClickable(
-            onClick = { if (canSeek) onClick() },
-            onLongClickLabel = "Share lyrics",
-            onLongClick = {
-                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
-                onLongPress()
-            },
-        )
-    } else if (canSeek) {
-        Modifier.clickable(onClick = onClick)
-    } else {
-        Modifier
     }
 
     val rowModifier = Modifier

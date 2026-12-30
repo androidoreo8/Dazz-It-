@@ -48,7 +48,11 @@ enum class LyricsWindowStyle(
         title = "Minimal",
         badge = "",
         subtitle = "Single active line floating cleanly in center focus",
-    );
+    ),
+    CLASSIC_LEFT("Classic Left", "", "Steady left-aligned lines with gentle tracking"),
+    CLASSIC_CENTERED("Classic Centered", "", "Centered lines with gentle tracking");
+
+    val classic get() = this == CLASSIC_LEFT || this == CLASSIC_CENTERED
 
     companion object {
         val simplifiedEntries: List<LyricsWindowStyle> = entries
@@ -82,6 +86,10 @@ enum class MiniLyricLayout(val title: String) {
     NEXT("Next Cue"),
     ROMANIZED_STACK("Romanized Stack"),
     SPOTLIGHT("Mini Spotlight"),
+    MINIMAL_LEFT("Minimal Caption · Left"),
+    MINIMAL_CENTERED("Minimal Caption · Centered");
+
+    val minimal get() = this == MINIMAL_LEFT || this == MINIMAL_CENTERED
 }
 
 @Serializable
@@ -236,6 +244,7 @@ internal val LyricsAnimationStyle.ownsLayout: Boolean
 
 internal fun LyricsWindowStyle.accepts(effect: LyricsAnimationStyle): Boolean = when (this) {
     LyricsWindowStyle.KARAOKE_STAGE -> effect == LyricsAnimationStyle.PLAIN_SWEEP || effect == LyricsAnimationStyle.SHIMMER_SWEEP
+    LyricsWindowStyle.CLASSIC_LEFT, LyricsWindowStyle.CLASSIC_CENTERED,
     LyricsWindowStyle.YOUTUBE_MUSIC -> effect == LyricsAnimationStyle.VINYL_SCROLL
     LyricsWindowStyle.CINEMA -> effect == LyricsAnimationStyle.VINYL_SCROLL || effect == LyricsAnimationStyle.PLAIN_SWEEP
     else -> !effect.ownsLayout

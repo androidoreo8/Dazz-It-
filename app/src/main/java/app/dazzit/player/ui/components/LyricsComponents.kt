@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import app.dazzit.player.data.displayEffect
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.data.LyricsBehaviorConfig
+import app.dazzit.player.data.ownsLayout
 import app.dazzit.player.data.LyricsWindowStyle
 import app.dazzit.player.data.MiniLyricsStyle
 import app.dazzit.player.hardware.LyricsIntroQuips
@@ -309,7 +310,7 @@ fun BottomLyricsCaptionStrip(
                 targetState = displayText to romanized,
                 contentKey = { it.first },
                 transitionSpec = {
-                    miniLyricChange(motion, with(density) { (scaledPrimarySp * 0.4f).roundToPx() })
+                    miniLyricChange(motion, if (miniLayout.minimal) 0 else with(density) { (scaledPrimarySp * 0.4f).roundToPx() })
                 },
                 label = "bottomCaptionText",
             ) { (text, reading) ->
@@ -318,7 +319,7 @@ fun BottomLyricsCaptionStrip(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(if (isCompactW) 6.dp else 8.dp),
                 ) {
-                    if (miniLyricsStyle != MiniLyricsStyle.SEAMLESS_BORDERLESS) {
+                    if (!miniLayout.minimal && miniLyricsStyle != MiniLyricsStyle.SEAMLESS_BORDERLESS) {
                         Icon(
                             imageVector = Icons.Outlined.Lyrics,
                             contentDescription = null,
@@ -348,7 +349,9 @@ fun BottomLyricsCaptionStrip(
                             ),
                             colorScheme.onSurface, colorScheme.onSurfaceVariant.copy(alpha = 0.85f), adaptiveMaxLines,
                         )
-                        LyricMeaning(text, compact = true, ink = colorScheme.onSurface)
+                        LyricMeaning(text, compact = true, ink = colorScheme.onSurface,
+                            align = if (miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_LEFT)
+                                TextAlign.Start else TextAlign.Center)
                         if (isUnsynced && !isLoading && !showPreIntro) {
                         Text(
                             text = if (isHoldingIntro) "UNSYNCED · HOLDING INTRO" else "UNSYNCED · AUTO-SCROLL",
@@ -607,7 +610,8 @@ fun CanvasLyricsStage(
 
     val deepMode = LocalDeepPerformanceMode.current
 
-    val isStartAlignedStyle = lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
+    val classic = lyricsWindowStyle.classic && !animationStyle.ownsLayout
+    val isStartAlignedStyle = classic || lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC ||
         lyricsWindowStyle == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
         lyricsWindowStyle == LyricsWindowStyle.SPOTIFY ||
         lyricsWindowStyle == LyricsWindowStyle.YOUTUBE_MUSIC
@@ -663,7 +667,11 @@ fun CanvasLyricsStage(
             },
     ) {
         val compactPane = onCloseLyrics != null && maxHeight < 240.dp
-        if (showBackdrop) {
+        if (classic) {
+            val tint = if (track == null) MaterialTheme.colorScheme.primary else
+                app.dazzit.player.ui.theme.rememberArtworkPalette(track.uri, track.coverUrl, track.id).vibrant
+            Box(Modifier.fillMaxSize().background(tint.copy(alpha = 0.10f)))
+        } else if (showBackdrop) {
             LyricsStyleBackdrop(
                 style = lyricsWindowStyle,
                 track = track,
@@ -676,10 +684,30 @@ fun CanvasLyricsStage(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = if (compactPane) 6.dp else if (controlsVisible) 16.dp else 12.dp,
+                .padding(horizontal = if (compactPane) 6.dp else if (classic || controlsVisible) 16.dp else 12.dp,
                     vertical = if (compactPane) 0.dp else 8.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
+            if (classic && hasLines && !compactPane && maxHeight >= 160.dp &&
+                (track != null || sampleReadings != null)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StitchTrackArtwork(
+                        uri = track?.uri, coverUrl = track?.coverUrl.orEmpty(), contentDescription = null,
+                        modifier = Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)), maxDimPx = 96,
+                    )
+                    Text(
+                        track?.let { listOf(it.title, it.artist).filter { part -> part.isNotBlank() }.joinToString(" · ") }
+                            ?: "Paper Grid · Sample",
+                        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             if (showChrome && !compactPane) {
                 Row(
                     modifier = Modifier
@@ -757,7 +785,7 @@ fun CanvasLyricsStage(
                                 lyrics.lines.size.toLong()
                             LyricsIntroQuips.pickPreIntroQuip(seed)
                         }
-                        val effectiveSingleLine = lyrics.isSynced && !autoScrollLockedOff &&
+                        val effectiveSingleLine = !classic && lyrics.isSynced && !autoScrollLockedOff &&
                             (lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE || lyricsBehavior.singleLineOnly)
 
                         val wordStyle = lyricsWindowStyle.displayEffect(animationStyle, lyricsBehavior)
@@ -1134,6 +1162,7 @@ internal fun lyricsStageColor(style: LyricsWindowStyle): Color? = when (style) {
     LyricsWindowStyle.DUET,
     LyricsWindowStyle.APPLE_MUSIC,
     LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,
+    LyricsWindowStyle.CLASSIC_LEFT, LyricsWindowStyle.CLASSIC_CENTERED,
     LyricsWindowStyle.MINIMAL_SINGLE_LINE -> null
 }
 

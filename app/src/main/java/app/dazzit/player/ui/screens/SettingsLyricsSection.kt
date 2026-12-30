@@ -307,7 +307,7 @@ internal fun LyricsCustomizationSection(
             onToggle = onSetOnlineLyricsEnabled,
         )
 
-        if (!effect.ownsLayout && settings.lyricsWindowStyle !in listOf(
+        if (!effect.ownsLayout && !settings.lyricsWindowStyle.classic && settings.lyricsWindowStyle !in listOf(
                 LyricsWindowStyle.CINEMA, LyricsWindowStyle.KARAOKE_STAGE, LyricsWindowStyle.MINIMAL_SINGLE_LINE,
             )) {
             SettingsSwitchRow(
@@ -589,7 +589,7 @@ internal fun LyricsCustomizationSection(
             )
         }
 
-        SettingsSwitchRow(
+        if (!settings.lyricsWindowStyle.classic) SettingsSwitchRow(
             icon = Icons.Outlined.FormatAlignCenter,
             title = "Center Align",
             checked = settings.lyricsCenterAligned,
@@ -778,13 +778,15 @@ private fun LyricEffectPreview(settings: UserSettings, replay: Int) {
         animate -> elapsed
         else -> 840L
     }
+    val lineTime = app.dazzit.player.ui.components.calmSampleTime(time - 1000L)
+    val classic = settings.lyricsWindowStyle.classic && !effect.ownsLayout
     val readings = remember { mapOf("青い格子" to "aoi kōshi") }
     androidx.compose.runtime.CompositionLocalProvider(LocalPerTrackLyricsOffsetMs provides null) {
         // Leave the mini strip and frame controls in view on short players.
         val short = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.isShortWindow
         Box(Modifier.fillMaxWidth().height(if (short) 184.dp else 264.dp).testTag("lyrics_live_preview")) {
             CanvasLyricsStage(
-                track = null, lyrics = lyricSample, positionMs = time, isLoading = false, isPlaying = false,
+                track = null, lyrics = lyricSample, positionMs = if (classic) lineTime else time, isLoading = false, isPlaying = false,
                 controlsVisible = false, canvasBackdropEnabled = false, animationStyle = effect,
                 fontScale = settings.lyricsFontScale * .76f, centerAligned = settings.lyricsCenterAligned,
                 onSeekTo = {}, onLoadLrcFile = {}, autoRomanize = settings.autoRomanizeLyrics,
@@ -794,7 +796,11 @@ private fun LyricEffectPreview(settings: UserSettings, replay: Int) {
         }
         BottomLyricsCaptionStrip(
             lyrics = lyricSample,
-            positionMs = if (settings.lyricsBehavior.miniLayout == MiniLyricLayout.ROMANIZED_STACK) 3800L else time,
+            positionMs = when {
+                settings.lyricsBehavior.miniLayout.minimal -> lineTime
+                settings.lyricsBehavior.miniLayout == MiniLyricLayout.ROMANIZED_STACK -> 3800L
+                else -> time
+            },
             isLoading = false, visible = true, onOpenFullLyrics = null, autoRomanize = settings.autoRomanizeLyrics,
             swapRomanizationAsMain = settings.swapRomanizationAsMain, miniLyricsStyle = settings.miniLyricsStyle,
             miniLayout = settings.lyricsBehavior.miniLayout, sampleReadings = readings,
@@ -902,7 +908,7 @@ internal fun LyricsStyleControls(
             )
         }
     }
-    if (!effect.ownsLayout && settings.lyricsWindowStyle != LyricsWindowStyle.YOUTUBE_MUSIC) {
+    if (!effect.ownsLayout && !settings.lyricsWindowStyle.classic && settings.lyricsWindowStyle != LyricsWindowStyle.YOUTUBE_MUSIC) {
         SectionHeader("Word effect")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
             LyricsAnimationStyle.entries.filter {

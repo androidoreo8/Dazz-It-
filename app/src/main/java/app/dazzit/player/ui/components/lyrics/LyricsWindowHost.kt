@@ -22,6 +22,7 @@ fun LyricsWindowHost(
         LyricsWindowStyle.MINIMAL_SINGLE_LINE,
         -> CinemaFocusLyricsView(state, modifier)
         LyricsWindowStyle.DUET, LyricsWindowStyle.PAPER,
+        LyricsWindowStyle.CLASSIC_LEFT, LyricsWindowStyle.CLASSIC_CENTERED,
         LyricsWindowStyle.NOCTURNE,
         LyricsWindowStyle.APPLE_MUSIC,
         LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE,

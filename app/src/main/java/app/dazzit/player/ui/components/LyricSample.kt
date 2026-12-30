@@ -18,3 +18,6 @@ internal val lyricSample = TrackLyrics(
     ),
     isSynced = true, sourceLabel = "",
 )
+
+// Span three lines for tracking previews. Word effects use the middle phrase's own clock.
+internal fun calmSampleTime(elapsedMs: Long): Long = elapsedMs.coerceIn(0L, 2400L) * 2L

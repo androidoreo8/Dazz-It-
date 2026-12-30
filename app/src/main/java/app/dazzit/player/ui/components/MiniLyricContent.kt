@@ -3,6 +3,10 @@ package app.dazzit.player.ui.components
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
@@ -21,9 +25,13 @@ internal fun miniCueIndex(lines: List<LyricLine>, from: Int): Int {
 internal fun miniSecond(layout: MiniLyricLayout, support: String?, next: String?): String? =
     when (layout) {
         MiniLyricLayout.NEXT -> next
+        MiniLyricLayout.MINIMAL_LEFT, MiniLyricLayout.MINIMAL_CENTERED,
         MiniLyricLayout.ROMANIZED_STACK -> support
         else -> null
     }?.takeIf { it.isNotBlank() }
+
+internal fun minimalRows(hasSupport: Boolean, hasMeaning: Boolean, limit: Int): Int =
+    if (hasSupport || hasMeaning) 1 else limit.coerceIn(1, 2)
 
 @Composable
 internal fun MiniLyricContent(
@@ -41,6 +49,21 @@ internal fun MiniLyricContent(
     maxLines: Int,
 ) {
     val secondary = miniSecond(layout, support, next)
+    if (layout.minimal) {
+        val meaning = line != null && !LocalTranslationOnTop.current &&
+            LocalLyricTranslation.current.lines[line.text] != null
+        val align = if (layout == MiniLyricLayout.MINIMAL_LEFT) TextAlign.Start else TextAlign.Center
+        Text(
+            lead, modifier = Modifier.fillMaxWidth(), textAlign = align, color = ink,
+            style = primaryStyle.copy(shadow = null, fontWeight = FontWeight.SemiBold),
+            maxLines = minimalRows(secondary != null, meaning, maxLines), overflow = TextOverflow.Ellipsis,
+        )
+        if (!meaning && secondary != null) Text(
+            secondary, modifier = Modifier.fillMaxWidth(), textAlign = align, color = secondaryInk,
+            style = secondaryStyle.copy(shadow = null), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        return
+    }
     val rows = if (secondary != null || layout == MiniLyricLayout.FLOATING) 1 else maxLines
     if (layout == MiniLyricLayout.SPOTLIGHT && line?.timeMs != null) {
         LyricWordText(line, lead, nextMs, rememberUpdatedState(positionMs),
