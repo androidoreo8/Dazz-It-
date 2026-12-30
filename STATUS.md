@@ -1,5 +1,9 @@
 # Status
 
+## App lockscreen parity · local only, based on b22cfc3
+
+The app lockscreen now uses the player performance switch, shell and window refresh preference from the main player. Deck dispatch, navigation guards, Android keyguard and media notifications are unchanged. Bottom Button Size is persisted but unused by both player hosts. Host checks passed (428 Rust, three isolated Kotlin tests including 384 × 476 dp usable space, activity wiring and syntax). Full Android build and physical lock/unlock rendering pending.
+
 ## v2.0.1-nightly.4 (164) · gated DACIt control authorization
 
 A separate TLS session now checks the saved peer and a fresh, directional foreground grant. Rust permits only Pause and Resume toward the player role and Playing, Paused or Idle in reply. Sequence, nonce, rate and timeout checks fail closed. Revocation interrupts reads. A new pairing screen cancels old proof attempts. No control listener, user-facing toggle, playback handler or stream changes.
