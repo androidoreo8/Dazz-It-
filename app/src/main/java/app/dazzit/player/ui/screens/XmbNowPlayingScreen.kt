@@ -818,7 +818,7 @@ fun XmbNowPlayingScreen(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    controlsColumnBlock(Modifier.fillMaxWidth())
+                    LyricsTransportSlot(uiState.showLyrics, isCompactVertical, controlsColumnBlock)
                 }
             }
         }

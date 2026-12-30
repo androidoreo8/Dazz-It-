@@ -7,6 +7,17 @@ import app.dazzit.player.ui.components.stepLyricsOffset
 import org.junit.Test
 
 class LyricsDockTest {
+    @Test fun surfansAtObservedDensityKeepsReadingSpaceWithHeaderAndBars() {
+        val density = 200f / 160f
+        check(480f / density == 384f)
+        val content = (640f - 27f - 18f) / density
+        check(content == 476f)
+        for (header in listOf(0f, 64f, 96f)) {
+            val remaining = content - header
+            check(remaining - transportLimitDp(remaining) - 48f >= 136f)
+        }
+    }
+
     @Test fun shortDeckReservesLyricsAndKeepsTransportReachable() {
         for (height in listOf(240f, 320f, 400f, 480f, 640f)) {
             val limit = transportLimitDp(height)

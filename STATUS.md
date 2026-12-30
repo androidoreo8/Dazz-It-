@@ -1,5 +1,9 @@
 # Status
 
+## F20 viewport follow-up · local only
+
+- Reuse the measured lyric transport limit for portrait Default, CoverFlow and analog players. Added a 384 × 476 dp content-area regression. The shared slot compiled against cached Compose. Device rendering remains pending.
+
 ## Surfans controls · local only
 
 - F20 mode adds reversible wheel direction, session-only pocket lock, Nav Forward traversal and hold shortcuts. Reverse cancels slider and seek edits. Existing app-window dispatcher only.

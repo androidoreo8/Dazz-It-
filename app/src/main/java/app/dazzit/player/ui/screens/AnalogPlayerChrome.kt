@@ -31,10 +31,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import app.dazzit.player.ui.components.transportLimitDp
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -859,19 +855,7 @@ internal fun AnalogNowPlayingShell(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    if (uiState.showLyrics) {
-                        BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            // Use remaining space after insets, including short windows
-                            // whose width puts them above the Mini DAP breakpoint.
-                            val transport = if (maxHeight < 540.dp || isCompactVertical) {
-                                Modifier.heightIn(max = transportLimitDp(maxHeight.value).dp)
-                                    .verticalScroll(rememberScrollState(), reverseScrolling = true)
-                            } else Modifier
-                            controlsColumnBlock(Modifier.fillMaxWidth().then(transport))
-                        }
-                    } else {
-                        controlsColumnBlock(Modifier.fillMaxWidth())
-                    }
+                    LyricsTransportSlot(uiState.showLyrics, isCompactVertical, controlsColumnBlock)
                 }
             }
         }

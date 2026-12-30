@@ -680,9 +680,9 @@ fun CoverFlowNowPlayingScreen(
                         enter = fadeIn(motion.microSpringSpec()) + expandVertically(motion.smoothSpringSpec()),
                         exit = fadeOut(motion.microSpringSpec()) + shrinkVertically(motion.smoothSpringSpec()),
                     ) {
+                    LyricsTransportSlot(uiState.showLyrics, adaptive.isTinyScreen) { transport ->
                     Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
+                        modifier = transport
                             .padding(horizontal = adaptive.horizontalPadding)
                             .padding(bottom = if (adaptive.isTinyScreen) 8.dp else 18.dp),
                         verticalArrangement = Arrangement.spacedBy(if (adaptive.isTinyScreen) 6.dp else 10.dp),
@@ -771,6 +771,7 @@ fun CoverFlowNowPlayingScreen(
                                 onOpenAbCompare = { showAbCompareSheet = true },
                             )
                         }
+                    }
                     }
                     }
                 }
