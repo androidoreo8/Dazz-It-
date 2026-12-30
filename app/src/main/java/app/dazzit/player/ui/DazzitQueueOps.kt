@@ -1,5 +1,7 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.data.importM3u
+
 import android.app.Application
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -180,7 +182,27 @@ internal fun DazzitViewModel.importPlaylistUriImpl(uri: Uri) {
             setTransientStatus("Could not read playlist file")
             return@launch
         }
-        val parsed = PlaylistCodec.parse(rawText, displayName)
+        val parsed = withContext(Dispatchers.Default) { PlaylistCodec.parse(rawText, displayName) }
+        if (parsed.format == PlaylistFormat.M3U || parsed.format == PlaylistFormat.M3U8) {
+            val state = _uiState.value
+            val result = withContext(Dispatchers.Default) {
+                importM3u(parsed, state.queue + state.linkedTracks)
+            }
+            if (result.rows.isEmpty()) {
+                setTransientStatus("No playlist entries found")
+                return@launch
+            }
+            val playlist = CustomPlaylist(
+                id = "pl_${java.util.UUID.randomUUID()}", name = parsed.name,
+                trackIds = result.rows.map { it.trackId }, entries = result.rows,
+            )
+            val summary = result.summary
+            playlists.change { current ->
+                current.copy(customPlaylists = listOf(playlist) + current.customPlaylists,
+                    transientStatus = "Imported · $summary")
+            }
+            return@launch
+        }
         val matched = PlaylistCodec.matchPlaylistTracks(parsed, _uiState.value.queue)
         if (matched.isEmpty()) {
             setTransientStatus("No indexed tracks matched ${parsed.name} (${parsed.format.label})")

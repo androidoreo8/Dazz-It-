@@ -482,7 +482,7 @@ fun LibraryScreen(
         SpotifyEditSheet(target, vm, onDismiss = { editingSpotify = null })
     }
 
-    val openSpotlightForTrack: (LibraryTrack, String?, String?, String?) -> Unit = { track, titleOverride, subtitleOverride, badge ->
+    val openSpotlightForTrack: (LibraryTrack, String?, String?, String?, String?) -> Unit = { track, titleOverride, subtitleOverride, badge, occurrence ->
         val spotifyList = if (!uiState.localOnly && vm.spotify.isSignedIn) {
             uiState.spotifyPlaylists.singleOrNull { pl ->
                 !pl.isLikedSongs && (activeDrillDownItem?.customPlaylistId == "spotify_${pl.id}" ||
@@ -516,7 +516,10 @@ fun LibraryScreen(
                 app.dazzit.player.ui.components.SpotlightMenuAction(
                     "remove_from_playlist", if (playlistId.startsWith("spotify_")) "Remove from local copy" else "Remove from playlist",
                     Icons.Outlined.DeleteOutline, true,
-                ) { onRemoveTrackFromPlaylist(playlistId, track.id) }
+                ) {
+                    if (occurrence != null) vm.playlists.removeOccurrence(playlistId, occurrence)
+                    else onRemoveTrackFromPlaylist(playlistId, track.id)
+                }
             }),
         )
     }
@@ -527,6 +530,7 @@ fun LibraryScreen(
             item.title,
             item.subtitle,
             item.codecLabel,
+            null,
         )
         val kind = when (selectedCategory) {
             LibraryCategory.PLAYLISTS -> PinKind.PLAYLIST
@@ -642,7 +646,7 @@ fun LibraryScreen(
                                 modifier = Modifier.testTag("drilldown_header_title"),
                             )
                             Text(
-                                text = "${activeDrillDownItem.tracks.size} ${if (activeDrillDownItem.tracks.size == 1) "Track" else "Tracks"} · ${activeDrillDownItem.durationLabel}",
+                                text = if (activeDrillDownItem.playlistRows.isNotEmpty()) activeDrillDownItem.subtitle else "${activeDrillDownItem.tracks.size} ${if (activeDrillDownItem.tracks.size == 1) "Track" else "Tracks"} · ${activeDrillDownItem.durationLabel}",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -944,18 +948,18 @@ fun LibraryScreen(
                                 exportingPlaylistPair = drillItem.title to drillItem.tracks
                             },
                             onPlayTrackAt = { idx ->
-                                onPlayTrackList(drillItem.tracks, idx, false)
+                                val selected = drillItem.tracks.getOrNull(idx)
+                                if (selected != null && uiState.allowsPlayback(selected)) onPlayTrackList(drillItem.tracks, idx, false)
+                                else vm.setTransientStatus("This track isn’t available offline.")
                             },
-                            onMoveTrack = { fromIdx, toIdx ->
-                                drillItem.customPlaylistId?.let { plId ->
-                                    val ids = uiState.customPlaylists.firstOrNull { it.id == plId }?.trackIds.orEmpty()
-                                    val from = ids.indexOf(drillItem.tracks.getOrNull(fromIdx)?.id)
-                                    val to = ids.indexOf(drillItem.tracks.getOrNull(toIdx)?.id)
-                                    if (from >= 0 && to >= 0) onMoveTrackInPlaylist(plId, from, to)
-                                }
+                            onMoveTrack = { from, to ->
+                                drillItem.customPlaylistId?.let { onMoveTrackInPlaylist(it, from, to) }
                             },
-                            onMoreTrack = { track ->
-                                openSpotlightForTrack(track, null, null, null)
+                            onRemoveMissing = { key ->
+                                drillItem.customPlaylistId?.let { vm.playlists.removeOccurrence(it, key) }
+                            },
+                            onMoreTrack = { track, key ->
+                                openSpotlightForTrack(track, null, null, null, key)
                             },
                         )
                     } else {

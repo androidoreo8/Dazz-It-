@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.components
 
+import app.dazzit.player.data.displayRows
+import app.dazzit.player.data.PlaylistDisplayRow
+
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
@@ -116,6 +119,7 @@ data class LibraryBrowserItem(
     val customPlaylistId: String? = null,
     val playlistCoverKey: String? = null,
     val sourceFilterTag: app.dazzit.player.data.LibrarySourceFilter = app.dazzit.player.data.LibrarySourceFilter.LOCAL,
+    val playlistRows: List<PlaylistDisplayRow> = emptyList(),
 )
 
 private val EmptyPlaylistPlaceholderTrack = LibraryTrack(
@@ -309,7 +313,8 @@ fun buildCategoryItems(
             // Saved playlists belong to the Library. Filter by sourceTag below, independently
             // of the Home feed, even when the current playback queue omits their tracks.
             val customItems = customPlaylists.mapNotNull { pl ->
-                val plTracks = pl.trackIds.mapNotNull { trackById[it] }
+                val rows = pl.displayRows(trackById)
+                val plTracks = rows.mapNotNull { it.track }
                 if (cleanQuery.isNotEmpty() &&
                     !pl.name.lowercase(Locale.US).contains(cleanQuery) &&
                     plTracks.none(trackMatchesQuery)
@@ -327,7 +332,7 @@ fun buildCategoryItems(
                 LibraryBrowserItem(
                     id = "custom_playlist_${pl.id}",
                     title = pl.name,
-                    subtitle = "${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
+                    subtitle = "${rows.size} ${if (rows.size == 1) "Track" else "Tracks"}",
                     codecLabel = when (sourceTag) {
                         app.dazzit.player.data.LibrarySourceFilter.YOUTUBE -> "YOUTUBE"
                         app.dazzit.player.data.LibrarySourceFilter.SPOTIFY -> "SPOTIFY"
@@ -340,6 +345,7 @@ fun buildCategoryItems(
                     primaryTrack = lead,
                     tracks = plTracks,
                     customPlaylistId = pl.id,
+                    playlistRows = rows,
                     playlistCoverKey = pl.id,
                     sourceFilterTag = sourceTag,
                 )

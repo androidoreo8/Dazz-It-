@@ -1,5 +1,9 @@
 # Status
 
+## Playlist import integrity · local only
+
+M3U and M3U8 retain ordered occurrences, unresolved rows and per-entry keys. Local metadata matching never opens playlist locations. Host import and JSON checks passed. Android UI and provider checks pending.
+
 ## Folder selection · local only
 
 A tap on a track unavailable in Local Only leaves playback intact. Play All retains recursive order. Synthetic host cases passed. Android and Robolectric runs remain pending.

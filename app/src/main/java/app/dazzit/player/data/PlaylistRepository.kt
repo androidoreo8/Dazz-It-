@@ -17,6 +17,7 @@ data class CustomPlaylist(
     val name: String,
     val trackIds: List<String> = emptyList(),
     val createdAtMs: Long = System.currentTimeMillis(),
+    val entries: List<PlaylistReference> = emptyList(),
 )
 
 class PlaylistRepository(private val context: Context) {

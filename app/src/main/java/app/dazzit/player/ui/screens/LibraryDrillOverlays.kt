@@ -1,5 +1,10 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.data.PlaylistDisplayRow
+import app.dazzit.player.data.PlaylistReference
+import app.dazzit.player.data.sortedRows
+
+import app.dazzit.player.ui.canPlayOffline
 import app.dazzit.player.core.PlaylistSortOption
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -78,10 +83,15 @@ internal fun LibraryDrillDownOverlay(
     onExportPlaylist: () -> Unit,
     onPlayTrackAt: (Int) -> Unit,
     onMoveTrack: (Int, Int) -> Unit,
-    onMoreTrack: (LibraryTrack) -> Unit,
+    onMoreTrack: (LibraryTrack, String?) -> Unit,
+    onRemoveMissing: (String) -> Unit,
 ) {
     val tracks = groupItem.tracks
     val isCustomPlaylist = groupItem.customPlaylistId != null
+    val rows = remember(groupItem.playlistRows, tracks) {
+        if (groupItem.playlistRows.isNotEmpty()) sortedRows(groupItem.playlistRows, tracks)
+        else tracks.mapIndexed { i, track -> PlaylistDisplayRow(PlaylistReference("$i:${track.id}", track.id), track, i) }
+    }
     val recovery = LocalAudioTools.current
     val unavailable by app.dazzit.player.core.UnavailableTracksStore.ids.collectAsStateWithLifecycle()
 
@@ -93,7 +103,7 @@ internal fun LibraryDrillDownOverlay(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         val totalDurationLabel = formatDurationMs(tracks.sumOf { it.durationMs })
-        val countLabel = "${tracks.size} ${if (tracks.size == 1) "song" else "songs"}"
+        val countLabel = "${rows.size} ${if (rows.size == 1) "song" else "songs"}"
         val dirOrSub = groupItem.subtitle.substringBefore(" · ").ifBlank { "" }
         Column(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -262,7 +272,7 @@ internal fun LibraryDrillDownOverlay(
             }
         }
 
-        if (tracks.isEmpty()) {
+        if (rows.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -275,22 +285,16 @@ internal fun LibraryDrillDownOverlay(
             val drillListState = rememberLazyListState()
             val drillScope = rememberCoroutineScope()
             var drillReverseSort by remember { mutableStateOf(false) }
-            val displayedDrillTracks = remember(tracks, drillReverseSort) {
-                if (drillReverseSort) tracks.reversed() else tracks
-            }
-            val canReorder = isCustomPlaylist && tracks.size > 1 && !drillReverseSort && sortOption == PlaylistSortOption.MANUAL
-            val keyedDrillTracks = remember(displayedDrillTracks) {
-                val seen = HashMap<String, Int>()
-                displayedDrillTracks.map { t ->
-                    val copy = seen.merge(t.id, 1, Int::plus)
-                    ("${t.id}_$copy" as Any) to t
-                }
+            val canReorder = isCustomPlaylist && rows.size > 1 && !drillReverseSort && sortOption == PlaylistSortOption.MANUAL
+            val keyedDrillTracks = remember(rows, drillReverseSort) {
+                (if (drillReverseSort) rows.asReversed() else rows).map { (it.ref.key as Any) to it }
             }
             val drillReorder = app.dazzit.player.ui.hig.rememberHigLazyReorder(keyedDrillTracks, drillListState, onMoveTrack)
-            val drillBrowserItems = remember(displayedDrillTracks) {
-                displayedDrillTracks.map { t ->
+            val drillBrowserItems = remember(keyedDrillTracks) {
+                keyedDrillTracks.map { (_, item) ->
+                    val t = item.track ?: return@map groupItem.copy(id = item.ref.key, title = item.ref.issue, letter = '#')
                     LibraryBrowserItem(
-                        id = "drill_${t.id}",
+                        id = "drill_${item.ref.key}",
                         title = t.title,
                         subtitle = t.artist,
                         codecLabel = t.codec.name,
@@ -323,9 +327,27 @@ internal fun LibraryDrillDownOverlay(
                         drillReorder.items,
                         key = { _, row -> row.first },
                         contentType = { _, _ -> "drill_track" },
-                    ) { idx, (rowKey, track) ->
+                    ) { idx, (rowKey, item) ->
+                        val track = item.track
+                        if (track == null) {
+                            Row(
+                                modifier = higReorderRow(drillReorder, rowKey).fillMaxWidth().defaultMinSize(minHeight = 56.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    listOf(item.ref.issue.ifBlank { "Unavailable" }, item.ref.title)
+                                        .filter { it.isNotBlank() }.joinToString(" · "),
+                                    modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                androidx.compose.material3.TextButton(onClick = { onRemoveMissing(item.ref.key) }) {
+                                    Text("Remove")
+                                }
+                            }
+                            return@itemsIndexed
+                        }
                         val isPlayingTrack = track.id == activeTrackId
-                        val actualIdx = if (drillReverseSort) (tracks.lastIndex - idx) else idx
+                        val actualIdx = item.playableIndex
                         val isMissingStream = track.needsMatch(unavailable, recovery?.savedMatchId(track))
                         val canRetry = recovery != null && !recovery.uiState.value.localOnly && isMissingStream
                         Row(
@@ -344,7 +366,7 @@ internal fun LibraryDrillDownOverlay(
                                 )
                                 .dapTarget { action ->
                                     if (action == app.dazzit.player.dap.Action.RADIAL_MENU) {
-                                        onMoreTrack(track)
+                                        onMoreTrack(track, item.ref.key.takeIf { isCustomPlaylist })
                                         true
                                     } else false
                                 }
@@ -353,7 +375,7 @@ internal fun LibraryDrillDownOverlay(
                                         if (canRetry && recovery != null) recovery.matchTarget.value = track
                                         else onPlayTrackAt(actualIdx)
                                     },
-                                    onLongClick = { onMoreTrack(track) },
+                                    onLongClick = { onMoreTrack(track, item.ref.key.takeIf { isCustomPlaylist }) },
                                 )
                                 .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                                 .testTag("drilldown_track_${track.id}"),
@@ -386,7 +408,13 @@ internal fun LibraryDrillDownOverlay(
                                     text = if (isMissingStream) {
                                         if (canRetry) "Unavailable · Tap to find a match" else "Unavailable"
                                     } else {
-                                        "${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
+                                        val source = when {
+                                            !isCustomPlaylist -> ""
+                                            track.canPlayOffline() -> "Local file · "
+                                            track.videoId != null || app.dazzit.player.stream.server.ServerLinks.isServerTrack(track.id) -> "Online · "
+                                            else -> "No local file · "
+                                        }
+                                        "$source${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
                                     },
                                     style = MonoSmStyle,
                                     color = if (isMissingStream) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -401,7 +429,7 @@ internal fun LibraryDrillDownOverlay(
                                 )
                             }
                             IconButton(
-                                onClick = { onMoreTrack(track) },
+                                onClick = { onMoreTrack(track, item.ref.key.takeIf { isCustomPlaylist }) },
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("drilldown_more_${track.id}"),

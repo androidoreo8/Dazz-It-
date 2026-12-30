@@ -122,6 +122,10 @@ object PlaylistCodec {
 
     fun matchPlaylistTracks(parsed: ParsedPlaylist, libraryTracks: List<LibraryTrack>): List<LibraryTrack> {
         if (parsed.entries.isEmpty() || libraryTracks.isEmpty()) return emptyList()
+        if (parsed.format == PlaylistFormat.M3U || parsed.format == PlaylistFormat.M3U8) {
+            val lookup = libraryTracks.associateBy { it.id }
+            return importM3u(parsed, libraryTracks).rows.mapNotNull { lookup[it.trackId] }
+        }
         return parsed.entries.mapIndexedNotNull { index, entry ->
             val matched = findBestLibraryMatch(entry, libraryTracks) ?: return@mapIndexedNotNull null
             if (parsed.format != PlaylistFormat.CUE) return@mapIndexedNotNull matched
