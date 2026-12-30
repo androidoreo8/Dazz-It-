@@ -352,7 +352,7 @@ fun XmbNowPlayingScreen(
             }
 
         }
-        val isCompactVertical = adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
+        val isCompactVertical = adaptive.isShortWindow || adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
         val stageContent: @Composable (Modifier) -> Unit = { stageMod ->
             Box(
                 modifier = stageMod
@@ -818,7 +818,7 @@ fun XmbNowPlayingScreen(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    LyricsTransportSlot(uiState.showLyrics, isCompactVertical, controlsColumnBlock)
+                    LyricsTransportSlot(uiState.showLyrics, isCompactVertical, stagePadsStatusBar = true, controls = controlsColumnBlock)
                 }
             }
         }

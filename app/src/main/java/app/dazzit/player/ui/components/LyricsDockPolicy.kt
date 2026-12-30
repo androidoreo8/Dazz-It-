@@ -14,5 +14,5 @@ internal fun lyricsFollowLabel(smart: Boolean, locked: Boolean): String {
 }
 
 /** Keep the dock and a readable phrase above the transport on short portrait decks. */
-internal fun transportLimitDp(heightDp: Float): Float =
-    (heightDp - 184f).coerceAtLeast(heightDp * .35f)
+internal fun transportLimitDp(heightDp: Float, stageTopInsetDp: Float = 0f): Float =
+    (heightDp - stageTopInsetDp - 184f).coerceAtLeast(heightDp * .35f)

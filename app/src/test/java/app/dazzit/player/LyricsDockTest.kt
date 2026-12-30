@@ -12,6 +12,11 @@ class LyricsDockTest {
         check(480f / density == 384f)
         val content = (640f - 27f - 18f) / density
         check(content == 476f)
+        val top = 27f / density
+        val beforeStagePadding = (640f - 18f) / density
+        val limit = transportLimitDp(beforeStagePadding, top)
+        check(kotlin.math.abs(limit - transportLimitDp(content)) < .01f)
+        check(beforeStagePadding - limit - top - 48f >= 135.99f)
         for (header in listOf(0f, 64f, 96f)) {
             val remaining = content - header
             check(remaining - transportLimitDp(remaining) - 48f >= 136f)

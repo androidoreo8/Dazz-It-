@@ -1,5 +1,10 @@
 # Status
 
+## Compact viewport · local only
+
+- Surfans rechecked on beta.2 build 159, 384 × 512 dp edge to edge and 384 × 476 dp between bars. Use the latter for the existing short-window controls in both shells. Account for the status bar inside XMB and analog lyric stages. CoverFlow already removes it.
+- Ten host layout and dock checks and 413 Rust tests passed. Screen asleep, no current UI rendering verified.
+
 ## EasyEQ Sound Dial review · local only
 
 - Five dial choices, preamp-matched A/B and an explicit Apply step for per-route PEQ or approximate GEQ copies. Saved mood values and manual EQ remain separate. Zero bypasses the dial.

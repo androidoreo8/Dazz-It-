@@ -383,7 +383,7 @@ fun SettingsScreen(
         collapseState.setManualMode(uiState.settings.miniplayerManualToggleEnabled)
     }
     val isShort = adaptive.isShortWindow
-    val showSettingsMiniplayer = app.dazzit.player.ui.theme.shouldShowSettingsMiniplayer(adaptive.heightDp)
+    val showSettingsMiniplayer = app.dazzit.player.ui.theme.shouldShowSettingsMiniplayer(adaptive.usableHeight)
     val isCompactVertical = adaptive.isCompactVertical
     val imeVisible = rememberIsImeVisible()
     val hideBottomChromeForKeyboard = searchExpanded && imeVisible
@@ -503,13 +503,13 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = adaptive.horizontalPadding)
                                 .padding(
-                                    top = if (adaptive.isTinyScreen) 8.dp else 16.dp,
-                                    bottom = if (adaptive.isTinyScreen) 4.dp else 6.dp,
+                                    top = if (adaptive.isTinyScreen || isShort) 8.dp else 16.dp,
+                                    bottom = if (adaptive.isTinyScreen || isShort) 4.dp else 6.dp,
                                 ),
                         ) {
                             Text(
                                 text = "Settings",
-                                style = if (adaptive.isTinyScreen) {
+                                style = if (adaptive.isTinyScreen || isShort) {
                                     MaterialTheme.typography.titleLarge
                                 } else {
                                     MaterialTheme.typography.headlineMedium
@@ -521,7 +521,7 @@ fun SettingsScreen(
                 }
 
                 val normalizedQuery = searchQuery.trim().lowercase(Locale.US)
-                val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen) 6.dp else 14.dp
+                val settingsGutter = adaptive.horizontalPadding + if (adaptive.isTinyScreen || isShort) 6.dp else 14.dp
                 if (normalizedQuery.isNotBlank()) {
                     val rankedResults = remember(normalizedQuery, uiState.localOnly) {
                         SettingsSearchEngine.search(normalizedQuery).filterNot {

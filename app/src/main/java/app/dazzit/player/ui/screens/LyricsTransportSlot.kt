@@ -3,6 +3,9 @@ package app.dazzit.player.ui.screens
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -16,6 +19,7 @@ import app.dazzit.player.ui.components.transportLimitDp
 internal fun LyricsTransportSlot(
     showingLyrics: Boolean,
     tiny: Boolean,
+    stagePadsStatusBar: Boolean = false,
     controls: @Composable (Modifier) -> Unit,
 ) {
     if (!showingLyrics) {
@@ -25,7 +29,12 @@ internal fun LyricsTransportSlot(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val bounded = constraints.hasBoundedHeight && (maxHeight < 540.dp || tiny)
         val limit = if (bounded) {
-            Modifier.heightIn(max = transportLimitDp(maxHeight.value).dp)
+            // CoverFlow has already removed both bars. XMB and analog apply
+            // the top inset inside the weighted lyrics stage after this measure.
+            val top = if (stagePadsStatusBar) with(LocalDensity.current) {
+                WindowInsets.statusBars.getTop(this).toDp()
+            } else 0.dp
+            Modifier.heightIn(max = transportLimitDp(maxHeight.value, top.value).dp)
                 .verticalScroll(rememberScrollState(), reverseScrolling = true)
         } else Modifier
         controls(Modifier.fillMaxWidth().then(limit))

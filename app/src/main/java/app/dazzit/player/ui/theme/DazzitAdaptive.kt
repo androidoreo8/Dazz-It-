@@ -2,6 +2,9 @@ package app.dazzit.player.ui.theme
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -31,6 +34,7 @@ data class DazzitAdaptiveMetrics(
     val widthDp: Dp = 390.dp,
     val heightDp: Dp = 844.dp,
     val screenClass: DazzitScreenClass = DazzitScreenClass.COMPACT_PORTRAIT,
+    val verticalBars: Dp = 0.dp,
 ) {
     val isLandscape: Boolean
         get() = widthDp > heightDp && widthDp >= 420.dp
@@ -38,8 +42,11 @@ data class DazzitAdaptiveMetrics(
     val isTinyScreen: Boolean
         get() = screenClass == DazzitScreenClass.MICRO_COMPACT
 
+    // Keep edge-to-edge dimensions for deck geometry. Only chrome density
+    // depends on space between the system bars. The keyboard is independent.
+    val usableHeight: Dp get() = (heightDp - verticalBars).coerceAtLeast(0.dp)
     val isShortWindow: Boolean
-        get() = isShortScreenHeight(heightDp)
+        get() = isShortScreenHeight(usableHeight)
 
     val isCompactVertical: Boolean
         get() = isTinyScreen || isShortWindow || (isLandscape && heightDp < 520.dp)
@@ -165,10 +172,14 @@ fun ProvideDazzitAdaptive(
     content: @Composable () -> Unit,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val metrics = remember(maxWidth, maxHeight) {
+        val density = LocalDensity.current
+        val bars = WindowInsets.systemBars
+        val verticalBars = with(density) { (bars.getTop(this) + bars.getBottom(this)).toDp() }
+        val metrics = remember(maxWidth, maxHeight, verticalBars) {
             DazzitAdaptiveMetrics(
                 widthDp = maxWidth,
                 heightDp = maxHeight,
+                verticalBars = verticalBars,
                 screenClass = classifyScreenSize(maxWidth, maxHeight),
             )
         }

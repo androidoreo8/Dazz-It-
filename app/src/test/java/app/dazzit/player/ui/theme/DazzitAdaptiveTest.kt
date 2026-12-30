@@ -8,6 +8,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DazzitAdaptiveTest {
+    @Test fun edgeToEdgeSurfansUsesTheSpaceBetweenBars() {
+        val bars = ((27 + 18) / 1.25f).dp
+        val screen = DazzitAdaptiveMetrics(384.dp, 512.dp, classifyScreenSize(384.dp, 512.dp), bars)
+        assertEquals(476.dp, screen.usableHeight)
+        assertTrue(screen.isShortWindow)
+        assertFalse(screen.isTinyScreen)
+        assertFalse(shouldShowSettingsMiniplayer(screen.usableHeight))
+        assertEquals(44.dp, screen.miniplayerMinHeight)
+        assertEquals(44.dp, screen.navBarMinHeight)
+        assertFalse(screen.copy(verticalBars = 0.dp).isShortWindow)
+        assertFalse(screen.copy(widthDp = 1280.dp, heightDp = 800.dp).isShortWindow)
+    }
+
     @Test
     fun shortPortraitAndLandscapeTriggerCompactChrome() {
         val portraitDap = DazzitAdaptiveMetrics(320.dp, 427.dp, classifyScreenSize(320.dp, 427.dp))
