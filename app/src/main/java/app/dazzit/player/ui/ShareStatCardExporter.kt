@@ -70,11 +70,20 @@ object ShareStatCardExporter {
         return image
     }
 
+    private fun cachedPng(dir: File, label: String, bitmap: Bitmap): File {
+        val file = File.createTempFile("dazz_wazz_it_${label}_", ".png", dir)
+        check(writeRecapPng(
+            open = { FileOutputStream(file) },
+            encode = { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) },
+            discard = { file.delete() },
+        ))
+        return file
+    }
+
     fun sharePageBitmap(context: Context, bitmap: Bitmap, label: String = "recap") {
         val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
         val safeLabel = label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "recap" }
-        val outFile = File(dir, "dazz_wazz_it_${safeLabel}_${System.currentTimeMillis()}.png")
-        FileOutputStream(outFile).use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val outFile = cachedPng(dir, safeLabel, bitmap)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", outFile)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
@@ -103,15 +112,18 @@ object ShareStatCardExporter {
             val resolver = context.contentResolver
             val uri = resolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
                 ?: return false
-            resolver.openOutputStream(uri)?.use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-            } ?: return false
-            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-                values.clear()
-                values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
-            }
-            true
+            writeRecapPng(
+                open = { resolver.openOutputStream(uri) },
+                encode = { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) },
+                publish = {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                        values.clear()
+                        values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null) == 1
+                    } else true
+                },
+                discard = { resolver.delete(uri, null, null) },
+            )
         }.getOrDefault(false)
     }
 
@@ -319,12 +331,12 @@ object ShareStatCardExporter {
     ): Boolean {
         return runCatching {
             val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
-            val file = File(dir, "dazz_wazz_it_${range.name.lowercase()}.png")
             val bitmap = renderCardBitmap(stats, range)
-            FileOutputStream(file).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.PNG, 95, out)
+            val file = try {
+                cachedPng(dir, range.name.lowercase(), bitmap)
+            } finally {
+                bitmap.recycle()
             }
-            bitmap.recycle()
             val uri = FileProvider.getUriForFile(
                 context,
                 "${context.packageName}.fileprovider",

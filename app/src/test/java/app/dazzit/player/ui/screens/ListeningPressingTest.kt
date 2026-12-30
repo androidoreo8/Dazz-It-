@@ -29,6 +29,12 @@ class ListeningPressingTest {
         assertFalse(named.toString().contains("Secret"))
     }
 
+    @Test fun optInStillOmitsRelativePathsAndSingleSlashUris() {
+        val tracks = listOf("private/track.flac", "file:/storage/private", "mailto:private").map { song.copy(title = it) }
+        val model = listeningPressing(stats.copy(topTracks = tracks), "Year", date, true)
+        assertEquals(List(3) { "Withheld" }, model.tracks)
+    }
+
     @Test fun missingHistoryAndCountersOnlyAreDistinct() {
         val blank = listeningPressing(DazzWazzItSummary(), "Year", date, false)
         assertTrue(blank.empty)

@@ -35,7 +35,7 @@ internal fun listeningPressing(
         if (!showNames) return listOf("Names hidden")
         return names.take(3).map { raw ->
             val name = raw.replace(Regex("[\\p{Cc}\\p{Cf}]"), " ").trim()
-            if (name.isBlank() || name.contains("://") || name.startsWith("/") ||
+            if (name.isBlank() || '/' in name || name.startsWith("mailto:", ignoreCase = true) ||
                 name.contains('\\') || '@' in name) "Withheld" else name.take(120)
         }
     }

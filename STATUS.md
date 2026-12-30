@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.1-nightly.6 · candidate 166
+
+Listening Pressing withholds relative paths and single-slash URIs even with names enabled. Dazz Wazzit PNG exports use unique cache files and require successful encoding, close and gallery publication before reporting success. Failed writes trigger cleanup. Five isolated export and privacy tests passed. DualDazz remains a developer-only silent experiment. Candidate 165 passed both Android builds and signer verification. Candidate 166 needs CI, signature and physical checks.
+
 ## DualDazz · developer-only PreDazz entry
 
 Only builds with generated bindings and explicit -PdualDazzLab=true include the manual button on Android 16 or newer. Playback must be stopped. The lab checks for one wired or Android-managed USB output and one A2DP or LE headset. It sends silence only and releases both streams on failure, completion or cancellation. The two isolated Android route selection tests passed. Standard builds keep the lab hidden.
