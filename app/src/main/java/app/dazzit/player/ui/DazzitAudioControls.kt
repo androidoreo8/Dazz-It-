@@ -102,6 +102,7 @@ internal fun DazzitViewModel.stopAndResetImpl() {
     songReader?.close()
     songReader = null
     localEngine.stop()
+    directMain = null
     _uiState.update {
         it.copy(
             isPlaying = false,
@@ -247,17 +248,40 @@ internal fun DazzitViewModel.deleteImpulseImpl(name: String) {
 internal fun DazzitViewModel.syncDspChain(settings: UserSettings = _uiState.value.settings) {
     val st = _uiState.value
     playbackDsp.apply(st, settings, st.activeTrack)
+    val eff = st.copy(settings = settings).audible()
+    val dspChanges = app.dazzit.player.core.dsp.DspChainComposer.changesAudio(
+        peqEnabled = eff.eqEnabled,
+        peqPreset = eff.eqPreset,
+        extras = eff.dspExtras(eff.settings),
+    )
+    val easyActive = !eff.settings.pureMode &&
+        (app.dazzit.player.core.EasyEqPrefs.state.value.activeProfile.enabled ||
+            app.dazzit.player.core.SpeakerAutoEqEngine.state.value.speakerProfileEnabled)
+    if (!settings.tierABitPerfectEnabled || dspChanges || easyActive) {
+        audioProbe.clearPreferredMixerIfBitPerfect()
+    }
     _uiState.update { it.copy(outputStatus = corePlayer.currentStatus()) }
 }
 
 internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
     configureUsbLaunch(_uiState.value.settings.usbPolicy.launchOnAttach(enabled))
+    var resumeTrack: LibraryTrack? = null
+    var resumePos = 0L
     if (!enabled) {
+        val st = _uiState.value
+        val activeUsbPcm = directMain?.get()?.isNativeTransportActive == true
+        if (activeUsbPcm) {
+            resumeTrack = st.activeTrack?.takeIf { st.isPlaying && !it.codec.isDsd() }
+            resumePos = st.positionMs
+            if (st.activeTrack != null) restoredCheckpointPendingStartMs = st.positionMs
+            localEngine.stop()
+            directMain = null
+        }
         localEngine.releaseIdleUsb()
         approvedDac = null
         pendingNative = null
-        _uiState.update { it.copy(nativePrompt = false) }
-        if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
+        _uiState.update { it.copy(nativePrompt = false, usbLockedRateHz = null, usbSelectedAltSummary = null) }
+        if (st.activeTrack?.codec?.isDsd() == true) stopAndReset()
     }
     dacPreferenceKey()?.let { key ->
         val saved = PerDacUsbPrefs.get(getApplication<Application>(), key)
@@ -266,6 +290,11 @@ internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
     _uiState.update { it.copy(settings = it.settings.copy(tierBUsbExclusiveEnabled = enabled)) }
     syncDspChain()
     viewModelScope.launch { settingsStore.setTierBUsbExclusiveEnabled(enabled) }
+    val toResume = resumeTrack
+    if (toResume != null) {
+        resumeSource = toResume.id to resumePos
+        selectTrackAndPlay(toResume, recordInHistory = false, bypassMechanicalGate = true)
+    }
 }
 
 internal fun DazzitViewModel.setDacAppVolumeImpl(enabled: Boolean) {

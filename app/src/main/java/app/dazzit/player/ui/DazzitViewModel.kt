@@ -1058,14 +1058,30 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun releaseUsb() {
+        val st = _uiState.value
+        val activeUsbPcm = directMain?.get()?.isNativeTransportActive == true
         approvedDac = null
         askedOnOpen = true
         awaitingPermission = false
         permissionGeneration++
+        if (activeUsbPcm) {
+            if (st.activeTrack != null) restoredCheckpointPendingStartMs = st.positionMs
+            localEngine.stop()
+            directMain = null
+        }
         localEngine.releaseIdleUsb()
-        if (_uiState.value.activeTrack?.codec?.isDsd() == true) stopAndReset()
+        if (st.activeTrack?.codec?.isDsd() == true) stopAndReset()
+        else if (activeUsbPcm && st.isPlaying && st.activeTrack != null) {
+            pauseMain(st.activeTrack, st)
+        }
         _uiState.update { it.copy(usbLockedRateHz = null, usbSelectedAltSummary = null,
             directDsdPath = null, transientStatus = "USB released") }
+    }
+
+    override fun setTierABitPerfectEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(settings = it.settings.copy(tierABitPerfectEnabled = enabled)) }
+        if (!enabled) audioProbe.clearPreferredMixerIfBitPerfect()
+        super.setTierABitPerfectEnabled(enabled)
     }
 
     fun confirmNative(accepted: Boolean) {

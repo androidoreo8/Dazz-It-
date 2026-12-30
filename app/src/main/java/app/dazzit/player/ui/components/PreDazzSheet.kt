@@ -17,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
+import app.dazzit.player.hardware.releaseAndReattach
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import androidx.compose.foundation.BorderStroke
@@ -444,7 +445,7 @@ private fun openDirectUsbCue(context: Context, option: PreDazzRouteOption): Open
     } finally {
         if (!handedOff) {
             claimed.asReversed().forEach { iface ->
-                runCatching { conn.releaseInterface(iface) }
+                conn.releaseAndReattach(iface)
             }
             runCatching { conn.close() }
         }
@@ -546,7 +547,7 @@ private class PreDazzController(val readMain: () -> PreDazzMain) {
         activeUsbClaimedInterfaces = emptyList()
         if (conn != null) {
             claimed.asReversed().forEach { iface ->
-                runCatching { conn.releaseInterface(iface) }
+                conn.releaseAndReattach(iface)
             }
             runCatching { conn.close() }
         }

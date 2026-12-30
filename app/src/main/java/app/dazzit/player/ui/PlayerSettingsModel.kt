@@ -31,7 +31,7 @@ abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(
         viewModelScope.launch { settingsRepo.setAutoSwitchEqByDevice(enabled) }
     }
 
-    fun setTierABitPerfectEnabled(enabled: Boolean) {
+    open fun setTierABitPerfectEnabled(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setTierABitPerfectEnabled(enabled) }
     }
 
