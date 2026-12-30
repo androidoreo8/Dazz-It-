@@ -1,5 +1,9 @@
 # Status
 
+## Local review of 166 · receiver playback and Surfans
+
+A disconnected peer's last displayed track could enter Playing with an empty receiver. Button, mechanical and receiver resume paths now require a live primed session to report immediate playback. Managed fallback and disconnect clear stale USB details. Added an Android regression test. Host checks passed, including six synthetic receiver transitions, five telemetry cases and 18 isolated Kotlin tests. Full Android compile and Robolectric are pending because this host lacks an SDK. No device was connected for physical key, Back or lyric layout verification.
+
 ## Local review of 166 · USB verification
 
 Reproduced a gapless handoff where the previous song's completed frames verified the next song. Direct PCM now compares actual completions with the submitted frame boundary after transitions, seeks and processed audio. Old output callbacks and buffer readings are guarded on release or replacement. No change to volume, USB claims, samples or Rust fidelity rules. Host checks passed (431 Rust tests, isolated Kotlin and simulated USB). Physical Y700/TP65 checks and Android build remain pending. Local branch only.

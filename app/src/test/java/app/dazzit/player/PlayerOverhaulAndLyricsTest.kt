@@ -688,6 +688,28 @@ class PlayerOverhaulAndLyricsTest {
     }
 
     @Test
+    fun stoppedReceiverCannotResumeFromItsLastDisplayedTrack() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext<Application>())
+        vm._uiState.value = vm.uiState.value.copy(
+            activeTrack = sampleTrack("peer:fixture", "Synthetic"),
+            usbLockedRateHz = 44100, usbSelectedAltSummary = "alt 1", streamBufferMs = 60,
+        )
+        vm.receiverListener.onStop()
+        val stopped = vm.uiState.value
+        assertEquals(null, stopped.usbLockedRateHz)
+        assertEquals(null, stopped.usbSelectedAltSummary)
+        assertEquals(0, stopped.streamBufferMs)
+        vm.togglePlayPause(bypassMechanicalGate = true)
+        assertFalse(vm.uiState.value.isPlaying)
+        vm._uiState.value = stopped.copy(isMechanicalGatePending = true, mechanicalGateKind = MechanicalGateKind.RESUME)
+        vm.commitMechanicalPlayback()
+        assertFalse(vm.uiState.value.isPlaying)
+        vm.receiverListener.onResume()
+        assertFalse(vm.uiState.value.isPlaying)
+        assertEquals(app.dazzit.player.core.PlaybackState.Stopped, vm.uiState.value.playbackState)
+    }
+
+    @Test
     fun viewModelMechanicalGateBlocksImmediatePlayForMechanicalStylesAndAllowsHardwareBypass() {
         assertTrue(PlayerUiStyle.VINYL.isMechanicalGateStyle)
         assertTrue(PlayerUiStyle.CASSETTE.isMechanicalGateStyle)

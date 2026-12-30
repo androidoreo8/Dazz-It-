@@ -106,7 +106,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
 
     cancelMechanicalGate()
     if (track.id.startsWith("peer:")) {
-        pcmReceiverOutput.resume()
+        if (!pcmReceiverOutput.resume()) return
         val resumedState = PlaybackState.Playing(state.positionMs, state.durationMs)
         corePlayer.updatePlaybackState(resumedState)
         _uiState.update {

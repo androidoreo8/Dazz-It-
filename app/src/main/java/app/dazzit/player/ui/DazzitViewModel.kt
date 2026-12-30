@@ -1255,7 +1255,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         }
         if (track == null) return
         if (track.id.startsWith("peer:")) {
-            pcmReceiverOutput.resume()
+            if (!pcmReceiverOutput.resume()) return
             val resumedState = PlaybackState.Playing(st.positionMs, st.durationMs)
             corePlayer.updatePlaybackState(resumedState)
             _uiState.update { it.copy(isPlaying = true, playbackState = resumedState) }

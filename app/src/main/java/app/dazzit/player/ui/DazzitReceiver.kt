@@ -83,8 +83,8 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                         cur.copy(
                             outputFacts = facts,
                             outputStatus = corePlayer.currentStatus(),
-                            usbLockedRateHz = usbLockedRateHz ?: cur.usbLockedRateHz,
-                            usbSelectedAltSummary = usbAltSummary ?: cur.usbSelectedAltSummary,
+                            usbLockedRateHz = usbLockedRateHz,
+                            usbSelectedAltSummary = usbAltSummary,
                         )
                     }
                     mainHandler.post { syncMediaSession(force = true) }
@@ -228,7 +228,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     }
 
     override fun onResume() {
-        pcmReceiverOutput.resume()
+        if (_uiState.value.activeTrack?.id?.startsWith("peer:") != true || !pcmReceiverOutput.resume()) return
         val resumed = PlaybackState.Playing(_uiState.value.positionMs, _uiState.value.durationMs)
         corePlayer.updatePlaybackState(resumed)
         _uiState.update { it.copy(isPlaying = true, playbackState = resumed) }
@@ -261,6 +261,11 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 cur.copy(
                     isPlaying = false,
                     playbackState = PlaybackState.Stopped,
+                    outputFacts = null,
+                    usbLockedRateHz = null,
+                    usbSelectedAltSummary = null,
+                    streamBufferMs = 0,
+                    streamUnderruns = 0,
                     outputStatus = corePlayer.currentStatus(),
                     positionMs = 0L,
                 )
@@ -285,10 +290,15 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
             corePlayer.clearSource()
         }
         _uiState.update { cur ->
-            if (wasPeerTrack) {
+            if (wasPeerTrack && cur.activeTrack?.id?.startsWith("peer:") == true) {
                 cur.copy(
                     isPlaying = false,
                     playbackState = PlaybackState.Stopped,
+                    outputFacts = null,
+                    usbLockedRateHz = null,
+                    usbSelectedAltSummary = null,
+                    streamBufferMs = 0,
+                    streamUnderruns = 0,
                     outputStatus = corePlayer.currentStatus(),
                     transientStatus = if (reason != null) "Sender disconnected" else cur.transientStatus,
                 )

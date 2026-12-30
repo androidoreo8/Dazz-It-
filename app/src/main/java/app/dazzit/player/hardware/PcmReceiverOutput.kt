@@ -96,7 +96,7 @@ class PcmReceiverOutput(
     private val tubeAmpRef = AtomicReference(TubeAmpSettings())
     private val r2rDacRef = AtomicReference(R2rDacSettings())
 
-    private var consumerThread: Thread? = null
+    @Volatile private var consumerThread: Thread? = null
     private var tierABitPerfectEnabled = true
     private var tierBUsbExclusiveEnabled = true
     private var usbTakeoverEnabled = false
@@ -187,9 +187,15 @@ class PcmReceiverOutput(
         LiveAudioTelemetryBus.markIdle()
     }
 
-    fun resume() {
+    /** A disconnected sender can leave its last track on screen. Only a live,
+     * primed receiver can report immediate playback. Otherwise wait for data. */
+    fun resume(): Boolean = synchronized(lock) {
+        val session = ringSession ?: return false
+        if (!running.get() || drained.get() || consumerThread?.isAlive != true) return false
+        val ready = session.isPrimed()
         lastPacketNs = 0L
         paused.set(false)
+        ready
     }
 
     fun flush() {
