@@ -745,7 +745,7 @@ fun CanvasLyricsStage(
                             when {
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.BIG_WORDS -> {
                                     BigWordsStage(
-                                        lyrics, displayActiveLineIdx, wordPosition, fontScale, stageInk(lyricsWindowStyle),
+                                        lyrics, displayActiveLineIdx, wordPosition, fontScale,
                                         romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry,
                                     ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
                                 }

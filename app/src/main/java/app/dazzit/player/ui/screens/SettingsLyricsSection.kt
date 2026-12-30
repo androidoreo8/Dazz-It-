@@ -772,16 +772,16 @@ private val stagePreviews = setOf(LyricsAnimationStyle.SPOTLIGHT, LyricsAnimatio
 
 @Composable
 private fun LyricEffectPreview(effect: LyricsAnimationStyle, replay: Int) {
-    val sample = remember { LyricLine(timeMs = 0L, text = "Catch the light", endMs = 2_400L) }
+    val sample = app.dazzit.player.ui.components.lyricSample.lines[1]
     val motion = LocalDazzitMotion.current
     val animate = motion.enabled && !LocalDeepPerformanceMode.current
-    val position = remember(effect, replay, animate) { mutableLongStateOf(if (animate) 0L else 1_000L) }
+    val position = remember(effect, replay, animate) { mutableLongStateOf(if (animate) 1000L else 2000L) }
     LaunchedEffect(position, motion.clampedSpeed) {
         if (!animate) return@LaunchedEffect
         val start = withFrameNanos { it }
-        while (position.longValue < 2_400L) {
+        while (position.longValue < 3_400L) {
             withFrameNanos { now ->
-                position.longValue = ((now - start) / 1_000_000f * motion.clampedSpeed).toLong()
+                position.longValue = 1000L + ((now - start) / 1_000_000f * motion.clampedSpeed).toLong()
             }
         }
     }
@@ -790,7 +790,7 @@ private fun LyricEffectPreview(effect: LyricsAnimationStyle, replay: Int) {
         val ink = MaterialTheme.colorScheme.onSurface
         Box(Modifier.fillMaxWidth().height(152.dp)) {
             if (effect == LyricsAnimationStyle.BIG_WORDS) {
-                BigWordsStage(lyrics, 0, position, 1f, ink, emptyMap(), romanize = false, swap = false, animate = animate) {}
+                BigWordsStage(lyrics, 0, position, 1f, emptyMap(), romanize = false, swap = false, animate = animate) {}
             } else {
                 SpotlightStage(lyrics, 0, position, 1f, ink, emptyMap(), romanize = false, swap = false, animate = animate) {}
             }

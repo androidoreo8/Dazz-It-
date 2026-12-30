@@ -228,7 +228,7 @@ enum class LyricsAnimationStyle(
 ) {
     SPOTLIGHT("Spotlight", "Main"),
     VINYL_SCROLL("Line by Line", "Default"),
-    BIG_WORDS("Big Words", "Pop"),
+    BIG_WORDS("Kinetic Poster", "Phrase"),
     APPLE_WORD_GLOW("Dazzle Flow", "Smooth", isWordEffect = true),
     RISE_AND_GLOW("Rise and glow", "Glow", isWordEffect = true),
     SHIMMER_SWEEP("Shimmer sweep", "Shimmer", isWordEffect = true),

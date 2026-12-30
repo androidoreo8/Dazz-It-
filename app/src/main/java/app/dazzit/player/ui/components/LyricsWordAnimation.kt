@@ -100,16 +100,18 @@ internal fun LyricWordText(
     style: TextStyle,
     modifier: Modifier = Modifier,
     pending: Color = ink.copy(alpha = 0.44f),
+    motionAllowed: Boolean = true,
+    maxLines: Int = Int.MAX_VALUE,
 ) {
     if (effect == null || line.timeMs == null || text.isBlank() ||
         (line.wordConfidence != null && line.words.isEmpty())
     ) {
-        Text(text, modifier, color = ink, style = style)
+        Text(text, modifier, color = ink, style = style, maxLines = maxLines)
         return
     }
 
     val motion = LocalDazzitMotion.current
-    val animate = motion.enabled && !LocalDeepPerformanceMode.current
+    val animate = motionAllowed && motion.enabled && !LocalDeepPerformanceMode.current
     val cues = remember(line, text, nextTimeMs) { lyricCues(line, text, nextTimeMs) }
     val current by remember(cues, position) {
         derivedStateOf {
@@ -117,15 +119,16 @@ internal fun LyricWordText(
             cues.indexOfLast { it.startMs <= now }
         }
     }
+    val focus = effect == LyricsAnimationStyle.SPOTLIGHT
     if (!animate) {
         val cutoff = cues.getOrNull(current)?.range?.last?.plus(1) ?: 0
-        val highlighted = remember(text, cutoff, ink) {
+        val highlighted = remember(text, cues, cutoff, ink, focus) {
             buildAnnotatedString {
                 append(text)
-                if (cutoff > 0) addStyle(SpanStyle(color = ink), 0, cutoff)
+                if (cutoff > 0) addStyle(SpanStyle(color = ink), if (focus) cues[current].range.first else 0, cutoff)
             }
         }
-        Text(highlighted, modifier, color = pending, style = style)
+        Text(highlighted, modifier, color = pending, style = style, maxLines = maxLines)
         return
     }
     val layoutState = remember(text) { mutableStateOf<TextLayoutResult?>(null) }
@@ -140,7 +143,7 @@ internal fun LyricWordText(
     }
 
     Text(
-        text, color = pending, style = style,
+        text, color = pending, style = style, maxLines = maxLines,
         onTextLayout = { layoutState.value = it },
         modifier = modifier.drawWithCache {
             val layout = layoutState.value
@@ -150,6 +153,20 @@ internal fun LyricWordText(
             val em = style.fontSize.toPx()
             val start = cue.range.first
             val end = cue.range.last + 1
+            if (focus) {
+                // Preserve shaping, wrapping and baseline. Only two cached masks change at a cue boundary.
+                val lit = layout.getPathForRange(start, end)
+                val previous = cues.getOrNull(current - 1)?.let { layout.getPathForRange(it.range.first, it.range.last + 1) }
+                val light = Shadow(ink.copy(alpha = .52f), Offset.Zero, em * .12f)
+                return@drawWithCache onDrawWithContent {
+                    drawContent()
+                    val transfer = ((position.value - cue.startMs) / 112f).coerceIn(0f, 1f)
+                    if (previous != null && transfer < 1f) clipPath(previous) {
+                        drawText(layout, color = ink.copy(alpha = .65f * (1f - transfer)))
+                    }
+                    clipPath(lit) { drawText(layout, color = ink, shadow = light) }
+                }
+            }
             val before = if (start > 0) layout.getPathForRange(0, start) else null
             val after = if (end < text.length) layout.getPathForRange(end, text.length) else null
             val halo = if (glow) Shadow(ink.copy(alpha = 0.56f), Offset.Zero, em * 0.36f) else null
