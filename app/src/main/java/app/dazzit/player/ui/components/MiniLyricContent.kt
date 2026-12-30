@@ -10,6 +10,14 @@ import app.dazzit.player.data.MiniLyricLayout
 import app.dazzit.player.data.LyricsAnimationStyle
 import app.dazzit.player.hardware.LyricLine
 
+// Keep the index of the displayed line, including after seeking into a
+// blank timing marker. Never wrap a trailing silence to the first phrase.
+internal fun miniCueIndex(lines: List<LyricLine>, from: Int): Int {
+    if (from !in lines.indices) return -1
+    for (index in from..lines.lastIndex) if (lines[index].text.isNotBlank()) return index
+    return -1
+}
+
 internal fun miniSecond(layout: MiniLyricLayout, support: String?, next: String?): String? =
     when (layout) {
         MiniLyricLayout.NEXT -> next

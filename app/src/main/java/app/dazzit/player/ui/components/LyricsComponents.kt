@@ -190,18 +190,13 @@ fun BottomLyricsCaptionStrip(
             (lyrics?.lines?.size?.toLong() ?: 0L)
         LyricsIntroQuips.pickPreIntroQuip(seed)
     }
-    val displayText = remember(lyrics, activeIdx, isLoading, showPreIntro, preIntroQuip) {
+    val cueIndex = remember(lyrics, activeIdx) { miniCueIndex(lyrics?.lines.orEmpty(), activeIdx) }
+    val displayText = remember(lyrics, cueIndex, isLoading, showPreIntro, preIntroQuip) {
         when {
             isLoading -> "Searching lyrics..."
             lyrics == null || lyrics.lines.isEmpty() -> null
             showPreIntro -> preIntroQuip.text
-            activeIdx >= 0 && activeIdx < lyrics.lines.size -> {
-                lyrics.lines[activeIdx].text.takeIf { it.isNotBlank() }
-                    ?: lyrics.lines.drop(activeIdx).firstOrNull { it.text.isNotBlank() }?.text
-                    ?: lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
-            }
-            lyrics.isSynced -> null
-            else -> lyrics.lines.firstOrNull { it.text.isNotBlank() }?.text
+            else -> lyrics.lines.getOrNull(cueIndex)?.text
         }
     } ?: return
     val japaneseReady = rememberJapaneseDictionaryReady()
@@ -335,10 +330,11 @@ fun BottomLyricsCaptionStrip(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        val line = lyrics?.lines?.getOrNull(activeIdx)?.takeIf { it.text == text }
-                        val next = if (line != null) lyrics?.lines?.getOrNull(activeIdx + 1) else null
+                        val line = lyrics?.lines?.getOrNull(cueIndex)?.takeIf { it.text == text }
+                        val next = if (line != null && miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
+                            lyrics?.lines?.let { it.getOrNull(miniCueIndex(it, cueIndex + 1)) } else null
                         MiniLyricContent(
-                            miniLayout, line, effectivePosMs, next?.timeMs, primaryText, secondaryText,
+                            miniLayout, line, effectivePosMs, lyrics?.lines?.getOrNull(cueIndex + 1)?.timeMs, primaryText, secondaryText,
                             if (miniLayout == app.dazzit.player.data.MiniLyricLayout.NEXT)
                                 miniUpcomingText(next?.text, autoRomanize, swapRomanizationAsMain, songContext, japaneseReady, sampleReadings)
                             else null,

@@ -85,6 +85,7 @@ import app.dazzit.player.ui.components.AmbientAlbumMeshBackdrop
 import app.dazzit.player.ui.components.CanvasLyricsStage
 import app.dazzit.player.ui.components.lyricLines
 import app.dazzit.player.ui.components.miniLyricChange
+import app.dazzit.player.ui.components.miniCueIndex
 import app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs
 import app.dazzit.player.ui.components.LyricMeaning
 import app.dazzit.player.ui.components.FreeformEditableModule
@@ -233,12 +234,9 @@ fun AppleMusicNowPlayingScreen(
             }
         }
         if (activeIdx < 0) return@remember null
-        val safeIdx = activeIdx.coerceAtLeast(0)
-        val activeLine = lines.getOrNull(safeIdx)?.text?.trim()?.takeIf { it.isNotBlank() }
-            ?: lines.drop(safeIdx).firstOrNull { it.text.isNotBlank() }?.text?.trim()
-            ?: lines.firstOrNull { it.text.isNotBlank() }?.text?.trim()
-            ?: return@remember null
-        val nextText = lines.drop(safeIdx + 1).firstOrNull { it.text.isNotBlank() }?.text?.trim()
+        val safeIdx = miniCueIndex(lines, activeIdx)
+        val activeLine = lines.getOrNull(safeIdx)?.text?.trim() ?: return@remember null
+        val nextText = lines.getOrNull(miniCueIndex(lines, safeIdx + 1))?.text?.trim()
         Triple(activeLine, nextText, safeIdx)
     }
 

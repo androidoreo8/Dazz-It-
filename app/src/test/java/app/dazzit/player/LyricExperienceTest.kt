@@ -6,6 +6,16 @@ import app.dazzit.player.ui.components.*
 import org.junit.Test
 
 class LyricExperienceTest {
+    @Test fun miniCueUsesDisplayedIndexAcrossBlankMarkersAndBackwardSeek() {
+        val lines = listOf("Grid", " ", "Panel", "", "Grid", "").mapIndexed { i, text ->
+            LyricLine(i * 1000L, text)
+        }
+        val index = miniCueIndex(lines, 1)
+        check(index == 2 && lines[index].timeMs == 2000L)
+        check(miniCueIndex(lines, index + 1) == 4)
+        check(listOf(-1, 0, 3, 5, 6, 1).map { miniCueIndex(lines, it) } == listOf(-1, 0, 4, -1, -1, 2))
+    }
+
     @Test fun romanizationOrderKeepsOriginalAndRespectsExplicitTranslation() {
         check(lyricPair("格子", "kōshi", true) == "kōshi" to "格子")
         check(lyricPair("格子", "kōshi", false) == "格子" to "kōshi")

@@ -357,7 +357,7 @@ internal fun LyricsCustomizationSection(
                 tag = "${tagPrefix}lyrics_behavior_progressive_fade",
                 onToggle = { onSetLyricsBehavior(behavior.copy(progressiveLineFade = it)) },
             )
-            if (behavior.singleLineOnly) SettingsSwitchRow(
+            SettingsSwitchRow(
                 icon = Icons.Outlined.Subtitles,
                 title = "Only One Line",
                 checked = behavior.singleLineOnly,

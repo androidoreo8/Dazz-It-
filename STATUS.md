@@ -1,5 +1,10 @@
 # Status
 
+## Integration review · local only
+
+- All 11 checkpoints through f8e0ef9 reproduced from beta.2 in a temporary index. Restored the reversible Only One Line switch and aligned mini timing and next captions across blank markers.
+- 413 Rust tests, 56 isolated Kotlin checks and 360 synthetic native probes passed. All 65 changed Kotlin files parsed. Missing Android SDK blocks full app compilation and Android tests. Device acceptance pending. No release actions.
+
 ## Compact EQ and lyric settings · local only
 
 - Short screens open at the EQ tabs. Scroll up for the overview. Added rotary focus feedback and focus scrolling in EQ sheets, compacted lyric previews and corrected the active EasyEQ summary.
