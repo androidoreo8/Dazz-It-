@@ -7,7 +7,6 @@ import app.dazzit.player.core.DsdOutputMode
 import app.dazzit.player.core.OutputDeviceType
 import app.dazzit.player.core.OutputFacts
 import app.dazzit.player.core.PlaybackState
-import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.stream.server.ServerBytes
 import app.dazzit.player.stream.server.ServerLinks
@@ -107,17 +106,11 @@ internal fun DazzitViewModel.startPreparedTrack(
         syncMediaSession(force = true)
         val current = _uiState.value
         val isDsd = track.codec.isDsd() && track.format.bitDepth == 1
-        val dspChangesAudio = current.soundDialActive() || DspChainComposer.changesAudio(
-            peqEnabled = current.audible().eqEnabled,
-            peqPreset = current.audible().eqPreset,
-            extras = current.dspExtras(),
-        )
-        val wantsTierBDirectPcm = !isDsd &&
-            !track.isReferenceTone &&
-            current.settings.tierBUsbExclusiveEnabled &&
-            current.usbDacName != null &&
-            !dspChangesAudio &&
-            (current.volume >= 0.995f || current.dacAppVolume)
+        // Eligibility is independent of Android media volume and mixer support.
+        val usbDevice = if (current.settings.tierBUsbExclusiveEnabled && !isDsd && !track.isReferenceTone)
+            usbProbe.playbackDeviceId() else null
+        val usbEpoch = usbSession
+        val wantsTierBDirectPcm = usbDevice != null
         val dacAppVolume = current.dacAppVolume
         val nativeId = if (current.settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) approvedDac else null
         val directDsd = track.codec.isDsd() && current.settings.tierBUsbExclusiveEnabled &&
@@ -125,7 +118,9 @@ internal fun DazzitViewModel.startPreparedTrack(
         _uiState.update { it.copy(
             directDsdPath = null,
             dsdReport = null,
-            usbLockedRateHz = if (nativeId != null) null else it.usbLockedRateHz,
+            usbLockedRateHz = null,
+            usbHardwareVolumeRange = null,
+            usbHardwareMuted = false,
             outputFacts = observedFacts,
             outputStatus = corePlayer.currentStatus(),
         ) }
@@ -172,7 +167,8 @@ internal fun DazzitViewModel.startPreparedTrack(
                 openUsb@{ usbFormat ->
                     val generation = Thread.currentThread()
                     val routes = localEngine.mainRoutes ?: return@openUsb null
-                    if (generation !== localEngine.playbackThread) return@openUsb null
+                    if (generation !== localEngine.playbackThread || usbEpoch != usbSession ||
+                        !_uiState.value.settings.tierBUsbExclusiveEnabled) return@openUsb null
                     when (
                         val opened = UsbDirectPcmSink.open(
                             context = getApplication(),
@@ -180,52 +176,39 @@ internal fun DazzitViewModel.startPreparedTrack(
                             bitDepth = usbFormat.bitDepth,
                             channels = usbFormat.channels,
                             useFeedback = true,
-                            softwareGain = if (dacAppVolume) localEngine::softwareGain else null,
+                            expectedDevice = usbDevice,
+                            initialVolume = { _uiState.value.volume },
+                            forceSoftware = dacAppVolume,
+                            duck = localEngine::usbDuckGain,
+                            onLevel = ::postUsbLevel,
+                            onClosed = ::postUsbClosed,
                         )
                     ) {
                         is UsbDirectPcmSink.OpenResult.Ready -> {
                             val sink = opened.sink
-                            if (routes !== localEngine.mainRoutes) {
+                            if (routes !== localEngine.mainRoutes || usbEpoch != usbSession) {
                                 sink.closeQuietly()
                                 return@openUsb null
                             }
+                            pcmRequest = generation
                             directMain = java.lang.ref.WeakReference(sink)
                             routes.onDirectUsb(sink.deviceId)
-                            val directFacts = OutputFacts(
-                                deviceId = sink.deviceId,
-                                deviceType = OutputDeviceType.USB_DAC,
-                                mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
-                                actualFormat = usbFormat,
-                                effectsActive = false,
-                                volumeMode = if (dacAppVolume) app.dazzit.player.core.VolumeMode.SOFTWARE
-                                else app.dazzit.player.core.VolumeMode.HARDWARE,
-                                verification = app.dazzit.player.core.Verification.VERIFIED,
-                            )
-                            mainHandler.post {
-                                if (routes !== localEngine.mainRoutes || !sink.isNativeTransportActive) return@post
-                                appendProbeLog("Tier B USB PCM · ${usbFormat.formatted()} · alt ${sink.activeAltSetting?.altSetting ?: "-"}")
-                                corePlayer.reportOutputFacts(directFacts)
-                                _uiState.update {
-                                    if (it.activeTrack?.format == usbFormat) {
-                                        it.copy(
-                                            usbLockedRateHz = usbFormat.sampleRate,
-                                            outputFacts = directFacts,
-                                            outputStatus = corePlayer.currentStatus(),
-                                        )
-                                    } else it
-                                }
-                                syncMediaSession(force = true)
-                            }
+                            // Opening and queueing PCM are not proof of delivery.
+                            appendProbeLog("USB PCM · ${usbFormat.formatted()} · alt ${sink.activeAltSetting?.altSetting}")
                             sink
                         }
                         is UsbDirectPcmSink.OpenResult.Unavailable -> {
+                            appendProbeLog("USB open · ${opened.reason}")
+                            if (usbEpoch != usbSession || pcmRequest === generation) {
+                                error("USB unavailable. Check the output and press Play.")
+                            }
                             if (tierA == null) {
                                 mainHandler.post {
                                     if (routes !== localEngine.mainRoutes) return@post
                                     appendProbeLog("Tier B PCM fallback · ${opened.reason}")
                                     _uiState.update {
                                         if (it.activeTrack?.format == usbFormat) {
-                                            it.copy(transientStatus = "Direct USB unavailable (${opened.reason}) — AudioTrack")
+                                            it.copy(transientStatus = "Direct USB unavailable (${opened.reason}) — Android output")
                                         } else it
                                     }
                                 }
@@ -237,13 +220,17 @@ internal fun DazzitViewModel.startPreparedTrack(
             } else null,
             onUsbOutput = { id, facts ->
                 val generation = Thread.currentThread()
+                val sink = directMain?.get()
                 mainHandler.post {
                     if (generation !== localEngine.playbackThread || localEngine.mainRoutes == null) return@post
+                    if (sink == null || !sink.isNativeTransportActive || sink !== directMain?.get()) return@post
                     if (_uiState.value.activeTrack?.id != id || outgoing.get() != null || castActive) return@post
+                    appendProbeLog("USB PCM · ${sink.completedFrames()} frames completed · ${facts.volumeMode} · ${facts.verification}")
                     corePlayer.reportOutputFacts(facts)
                     _uiState.update {
                         it.copy(
                             usbLockedRateHz = facts.actualFormat?.sampleRate,
+                            usbSelectedAltSummary = sink.activeAltSetting?.let { "alt ${it.altSetting} · ${it.bitResolution} bit" },
                             outputFacts = facts,
                             outputStatus = corePlayer.currentStatus(),
                         )
@@ -317,7 +304,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                         sampleRate == tierA.negotiatedFormat.sampleRate && channels == tierA.negotiatedFormat.channels
                 }
                 lastMixerCheck = -400L
-                val freshFacts = audioProbe.observeActiveOutputFacts(reportedFmt)
+                val freshFacts = audioProbe.observeActiveOutputFacts(reportedFmt, routedPorts = androidMainPorts())
                 corePlayer.reportOutputFacts(freshFacts)
                 _uiState.update { st ->
                     st.copy(

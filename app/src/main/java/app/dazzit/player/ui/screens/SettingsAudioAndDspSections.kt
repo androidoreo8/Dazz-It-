@@ -188,7 +188,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                     )
                     app.dazzit.player.ui.components.AudioPathStatusAndControlsCard(
                         tierABitPerfectEnabled = settings.tierABitPerfectEnabled,
-                        tierBUsbExclusiveEnabled = settings.tierBUsbExclusiveEnabled,
+                        tierBUsbExclusiveEnabled = uiState.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
                         usbDacConnected = uiState.usbDacName != null,
                         dapDirectEnabled = dapCfg.enabled,
                         playAlongsideOtherApps = settings.playAlongsideOtherApps,
@@ -226,7 +226,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                     }
                     SettingsSwitchRow(
                         icon = Icons.Outlined.Usb,
-                        title = "Open app on DAC attach",
+                        title = androidx.compose.ui.res.stringResource(app.dazzit.player.R.string.usb_open_on_connect),
                         checked = policy.autoOpen,
                         tag = "usb_auto_open",
                         onToggle = { onUsbPolicy(policy.copy(autoOpen = it)) },

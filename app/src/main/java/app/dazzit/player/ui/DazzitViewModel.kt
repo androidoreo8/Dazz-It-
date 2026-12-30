@@ -139,7 +139,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     internal val audioManager = application.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     internal val audioProbe = AudioProbe(audioManager)
     internal val localEngine = LocalAudioEngine(application, audioManager)
+    @Volatile internal var usbSession = 0L
+    @Volatile internal var pcmRequest: Thread? = null
     @Volatile internal var directMain: java.lang.ref.WeakReference<UsbDirectPcmSink>? = null
+
+    internal fun ownsPcmRequest() = pcmRequest != null && pcmRequest === localEngine.playbackThread &&
+        (directMain?.get()?.isNativeTransportActive == true || _uiState.value.playbackState is PlaybackState.Paused)
 
     internal fun directUsbId() = directMain?.get()?.takeIf { it.isNativeTransportActive }?.deviceId
         ?: localEngine.directDsdDeviceId
@@ -312,6 +317,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     if (lostMain) pauseForOutputLoss(PlaybackAutoRulesPrefs.load(getApplication()).pauseOnDacDisconnect)
                     // A second DAC can be attached, claimed and removed entirely by Cue.
                     if (!lostMain && deviceId != (activeUsb ?: connectedDac ?: approvedDac ?: pendingNative?.second)) return@post
+                    usbSession++
                     if (directMain?.get()?.deviceId == deviceId) directMain = null
                     connectedDac = null
                     pendingConnect = false
@@ -445,13 +451,14 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         PerDacUsbPrefs.deviceKey(device.vendorId, device.productId, deviceName = device.productName)
     }.getOrNull()
 
-    /** Restores the Direct USB choice last made with this DAC connected. */
+    /** A saved opt-out may restrict access. A remembered DAC cannot turn Direct USB back on. */
     internal fun applySavedDacPreference() {
         val saved = dacPreferenceKey()?.let { PerDacUsbPrefs.loadAll(getApplication<Application>())[it] }
         _uiState.update { it.copy(dacAppVolume = saved?.forceSoftwareVolume == true) }
         if (saved == null) return
-        if (saved.directModeEnabled != _uiState.value.settings.tierBUsbExclusiveEnabled) {
-            setTierBUsbExclusiveEnabled(saved.directModeEnabled)
+        val enabled = _uiState.value.settings.tierBUsbExclusiveEnabled
+        if (enabled && !app.dazzit.player.data.directUsbAllowed(enabled, saved.directModeEnabled)) {
+            setTierBUsbExclusiveEnabled(false)
         }
     }
 
@@ -464,7 +471,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val id = usbProbe.playbackDeviceId()
         if (id != null) {
             connectedDac = id
-            pendingConnect = true
+            pendingConnect = visible || pendingConnect
             askedOnOpen = false
             if (settingsReady) applySavedDacPreference()
             maybePromptForUsb()
@@ -579,7 +586,10 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                 val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
                 if (state.settings.usbPolicy.release == UsbRelease.FOCUS) {
                     localEngine.focusLost = true
-                    if (state.isPlaying && state.activeTrack?.codec?.isDsd() == true) togglePlayPause()
+                    if (state.isPlaying && directUsbId() != null) {
+                        togglePlayPause()
+                        return@post
+                    }
                 }
                 if (autoRules.pauseOnOtherMediaStart && recapPreviewSession != null) {
                     pauseRecapPreview(explicit = true)
@@ -1051,15 +1061,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val old = _uiState.value.settings.usbPolicy
         configureUsbLaunch(policy.launchOnAttach(_uiState.value.settings.tierBUsbExclusiveEnabled))
         if (old.release == UsbRelease.NEVER && policy.release != old.release &&
-            _uiState.value.playbackState is PlaybackState.Stopped) localEngine.releaseIdleUsb()
+            _uiState.value.playbackState !is PlaybackState.Paused) localEngine.releaseIdleUsb()
         localEngine.usbPolicy = policy
         _uiState.update { it.copy(settings = it.settings.copy(usbPolicy = policy)) }
         viewModelScope.launch { settingsRepo.setUsbPolicy(policy) }
     }
 
     fun releaseUsb() {
+        usbSession++
+        pendingNative = null
+        _uiState.update { it.copy(nativePrompt = false) }
         val st = _uiState.value
-        val activeUsbPcm = directMain?.get()?.isNativeTransportActive == true
+        val activeUsbPcm = ownsPcmRequest()
         approvedDac = null
         askedOnOpen = true
         awaitingPermission = false
@@ -1068,6 +1081,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             if (st.activeTrack != null) restoredCheckpointPendingStartMs = st.positionMs
             localEngine.stop()
             directMain = null
+            clearDirectFacts()
         }
         localEngine.releaseIdleUsb()
         if (st.activeTrack?.codec?.isDsd() == true) stopAndReset()
@@ -1095,8 +1109,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val generation = permissionGeneration
         awaitingPermission = true
         usbProbe.requestPlaybackPermission { id ->
-            awaitingPermission = false
             if (generation != permissionGeneration) return@requestPlaybackPermission
+            awaitingPermission = false
             if (!_uiState.value.settings.tierBUsbExclusiveEnabled) return@requestPlaybackPermission
             if (id == null || id != expected) {
                 _uiState.update { it.copy(dsdReport = "USB access denied.", transientStatus = "USB access denied. Retry playback.") }
@@ -1402,6 +1416,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             restoredCheckpointPendingStartMs = state.positionMs
             localEngine.invalidateOutput()
             directMain = null
+            clearDirectFacts()
         }
         if (state.isPlaying || state.isMechanicalGatePending) pauseMain(track, state)
         setTransientStatus("Paused · Output disconnected")
@@ -1543,6 +1558,12 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val cur = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
         val vol01 = (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+        val direct = directMain?.get()?.takeIf { it.isNativeTransportActive }
+        if (direct != null) {
+            // System route changes are not permission to turn up the DAC.
+            if (vol01 < _uiState.value.volume) setVolumeImpl(vol01)
+            return
+        }
         if (kotlin.math.abs(_uiState.value.volume - vol01) > 0.001f) {
             localEngine.setVolume(vol01)
             _uiState.update { it.copy(volume = vol01) }

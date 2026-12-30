@@ -248,6 +248,7 @@ class PcmReceiverOutput(
         val vendor = prefs.path == ReceiverPath.VENDOR
         var mixerId: Int? = null
         var usbSink: UsbDirectPcmSink? = null
+        var pendingUsbFacts: OutputFacts? = null
         var audioTrack: AudioTrack? = null
         var audioTrackEncoding = AndroidFormat.ENCODING_PCM_16BIT
 
@@ -276,8 +277,9 @@ class PcmReceiverOutput(
                             actualFormat = format,
                             effectsActive = false,
                             volumeMode = VolumeMode.HARDWARE,
-                            verification = Verification.VERIFIED,
+                            verification = Verification.ASSUMED,
                         )
+                        pendingUsbFacts = facts
                         cb.onOutputFactsObserved(facts, format.sampleRate, altText)
                     }
                     is UsbDirectPcmSink.OpenResult.Unavailable -> {
@@ -420,6 +422,11 @@ class PcmReceiverOutput(
                             null,
                         )
                     } else if (activeUsb.writeMsbI32(samples)) {
+                        if (pendingUsbFacts != null && activeUsb.completedFrames() > 0L) {
+                            cb.onOutputFactsObserved(pendingUsbFacts.copy(verification = Verification.VERIFIED),
+                                format.sampleRate, activeUsb.activeAltSetting?.let { "alt ${it.altSetting} · ${it.bitResolution}b/${it.subslotBytes}B" })
+                            pendingUsbFacts = null
+                        }
                         LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
                         wroteViaUsb = true
                     } else if (running.get()) {

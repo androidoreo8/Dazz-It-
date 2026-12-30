@@ -106,7 +106,7 @@ internal class UsbMixRoute(
         val alt = usb.activeAltSetting ?: return
         // Do not restore a clean path while earlier mixed PCM is still ahead
         // of it in the ring or in the submitted USB transfers.
-        if (processed) {
+        if (processed || usb.usesAppVolume) {
             bufferedProcessing = -1
         } else if (bufferedProcessing < 0) {
             bufferedProcessing = (usb.health().bufferMs + 50L) * usb.clockLockedRateHz / 1000L
@@ -118,7 +118,7 @@ internal class UsbMixRoute(
             usb.deviceId, OutputDeviceType.USB_DAC, MixerBehavior.EXCLUSIVE_DIRECT, actual,
             effectsActive = processed || bufferedProcessing != 0L,
             volumeMode = if (usb.usesAppVolume) VolumeMode.SOFTWARE else VolumeMode.HARDWARE,
-            verification = if (source.bitDepth in 16..32 && source == actual && !processed) {
+            verification = if (source.bitDepth in 16..32 && source == actual && !processed && usb.completedFrames() > 0L) {
                 Verification.VERIFIED
             } else Verification.ASSUMED,
         )

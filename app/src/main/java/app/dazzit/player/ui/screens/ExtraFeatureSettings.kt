@@ -42,7 +42,17 @@ internal fun DacAppVolumeRow(vm: DazzitViewModel) {
         onToggle = vm::setDacAppVolume,
     )
     Text(
-        "For $dac, from the next song. Not bit-perfect.",
+        when {
+            state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT &&
+                state.usbHardwareVolumeRange != null && state.usbHardwareMuted -> "DAC muted"
+            state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT &&
+                state.outputFacts?.volumeMode == app.dazzit.player.core.VolumeMode.HARDWARE &&
+                state.usbHardwareVolumeRange != null -> "DAC volume · %.2f dB".format(state.usbHardwareVolumeDb)
+            state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT &&
+                state.outputFacts?.volumeMode == app.dazzit.player.core.VolumeMode.SOFTWARE -> "App volume · PCM adjusted"
+            state.dacAppVolume -> "App volume for $dac from the next playback."
+            else -> "Uses the DAC’s volume control when available, otherwise app volume."
+        },
         Modifier.padding(start = 50.dp, end = HigSpacing.x2),
         style = HigType.footnote,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

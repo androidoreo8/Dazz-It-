@@ -687,6 +687,14 @@ const STOP_TIMEOUT: Duration = Duration::from_millis(200);
 const DRAIN_PROGRESS_TIMEOUT: Duration = Duration::from_secs(1);
 
 impl UsbPcmStreamHandle {
+    pub fn completed_frames(&self) -> u64 {
+        if self.finished() {
+            0
+        } else {
+            self.ring.completed_frames()
+        }
+    }
+
     pub(crate) fn finished(&self) -> bool {
         self.ring.stopped() || self.worker.as_ref().is_none_or(|w| w.is_finished())
     }
@@ -820,7 +828,7 @@ pub(crate) fn start_alt(
     let ring_capacity_frames = if dsd {
         rate as usize / 8
     } else {
-        (rate as usize).max(44_100)
+        (rate as usize / 8).max(4096)
     };
     let ring = SharedPcmRingBuffer::new(channels, rate, ring_capacity_frames);
     let ring_for_thread = Arc::clone(&ring);

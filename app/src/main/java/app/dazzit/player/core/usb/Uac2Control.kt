@@ -74,6 +74,7 @@ object Uac2Control {
         request(info, REQ_CUR, 4)
 
     fun effectiveVolumeChannels(info: UsbDacInfo): List<Int> = when {
+        0 in info.volumeChannels -> listOf(0)
         info.volumeChannels.isNotEmpty() -> info.volumeChannels
         info.hasHardwareVolume -> listOf(0)
         else -> emptyList()
@@ -103,6 +104,7 @@ object Uac2Control {
         gainDb: Float,
         range: Uac2VolumeRange? = null,
     ): List<Pair<UsbControlRequest, ByteArray>> {
+        if (!gainDb.isFinite()) err("invalid volume")
         if (!info.hasHardwareVolume) err("this DAC does not expose hardware volume")
         val raw = dbToRawQ8(gainDb).let { r ->
             if (range != null) clampVolumeRaw(r, range) else r
@@ -118,7 +120,8 @@ object Uac2Control {
         muted: Boolean,
     ): List<Pair<UsbControlRequest, ByteArray>> {
         if (!info.hasHardwareMute) err("this DAC does not expose hardware mute")
-        val channels = if (info.volumeChannels.isEmpty()) listOf(0) else info.volumeChannels
+        // UsbDescriptors advertises only master mute, independent of L/R volume.
+        val channels = listOf(0)
         val payload = byteArrayOf(if (muted) 1 else 0)
         return channels.map { ch ->
             featureRequest(info, FU_MUTE_CONTROL, ch, REQ_CUR, 1, isSet = true) to payload.copyOf()

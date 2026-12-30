@@ -103,6 +103,7 @@ internal fun DazzitViewModel.stopAndResetImpl() {
     songReader = null
     localEngine.stop()
     directMain = null
+    clearDirectFacts()
     _uiState.update {
         it.copy(
             isPlaying = false,
@@ -153,8 +154,10 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
         _uiState.update { it.copy(transientStatus = "Native DSD stopped. Use DAC volume.") }
     }
     val prevVol = state.volume
+    if (!volume01.isFinite()) return
     val requested = volume01.coerceIn(0f, 1f)
-    val direct = state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT
+    val pcm = directMain?.get()?.takeIf { it.isNativeTransportActive }
+    val direct = pcm != null || localEngine.directDsdDeviceId != null
     val clamped = if (direct || audioManager.isVolumeFixed) requested else {
         val stream = AudioManager.STREAM_MUSIC
         val max = audioManager.getStreamMaxVolume(stream).coerceAtLeast(1)
@@ -167,6 +170,7 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
         }
         audioManager.getStreamVolume(stream).coerceIn(0, max).toFloat() / max
     }
+    pcm?.requestVolume(clamped, clamped > prevVol)
     localEngine.setVolume(clamped)
     _uiState.update { it.copy(volume = clamped) }
     if (kotlin.math.abs(prevVol - clamped) > 0.001f && app.dazzit.player.data.Iso226LoudnessPrefs.state.value.enabled) {
@@ -265,17 +269,18 @@ internal fun DazzitViewModel.syncDspChain(settings: UserSettings = _uiState.valu
 
 internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
     configureUsbLaunch(_uiState.value.settings.usbPolicy.launchOnAttach(enabled))
-    var resumeTrack: LibraryTrack? = null
-    var resumePos = 0L
     if (!enabled) {
+        usbSession++
+        permissionGeneration++
+        awaitingPermission = false
         val st = _uiState.value
-        val activeUsbPcm = directMain?.get()?.isNativeTransportActive == true
+        val activeUsbPcm = ownsPcmRequest()
         if (activeUsbPcm) {
-            resumeTrack = st.activeTrack?.takeIf { st.isPlaying && !it.codec.isDsd() }
-            resumePos = st.positionMs
             if (st.activeTrack != null) restoredCheckpointPendingStartMs = st.positionMs
             localEngine.stop()
             directMain = null
+            clearDirectFacts()
+            if (st.isPlaying && st.activeTrack != null) pauseMain(st.activeTrack, st)
         }
         localEngine.releaseIdleUsb()
         approvedDac = null
@@ -290,10 +295,19 @@ internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
     _uiState.update { it.copy(settings = it.settings.copy(tierBUsbExclusiveEnabled = enabled)) }
     syncDspChain()
     viewModelScope.launch { settingsStore.setTierBUsbExclusiveEnabled(enabled) }
-    val toResume = resumeTrack
-    if (toResume != null) {
-        resumeSource = toResume.id to resumePos
-        selectTrackAndPlay(toResume, recordInHistory = false, bypassMechanicalGate = true)
+    if (enabled) {
+        val st = _uiState.value
+        val track = st.activeTrack
+        val id = usbProbe.playbackDeviceId()
+        if (id != null && usbProbe.hasPlaybackPermission(id) && st.isPlaying && track?.uri != null &&
+            track.videoId == null && !track.codec.isDsd() && !track.isReferenceTone &&
+            !castActive && outgoing.get() == null && dacItRx.get() == null && !track.id.startsWith("peer:")
+        ) {
+            restoredCheckpointPendingStartMs = st.positionMs
+            selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = true)
+        } else if (id != null && !usbProbe.hasPlaybackPermission(id)) {
+            setTransientStatus("Direct USB needs access · ${st.settings.usbPolicy.prompt.label}")
+        }
     }
 }
 
@@ -351,6 +365,7 @@ internal fun DazzitViewModel.unpinEqForActiveDeviceImpl() {
 }
 
 internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
+    if (directUsbId() != null) return
     val info = audioProbe.activeOutputDeviceInfo()
     val routeChanged = peqLibrary.refresh()
     val prevType = lastAppliedDeviceType
@@ -359,7 +374,7 @@ internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
         app.dazzit.player.core.EasyEqPrefs.followOutput(getApplication<Application>(), info.deviceType)
     }
     val activeFmt = _uiState.value.activeTrack?.let { hardwareTargetFormatFor(it, _uiState.value.settings) }
-    val freshFacts = audioProbe.observeActiveOutputFacts(activeFmt)
+    val freshFacts = audioProbe.observeActiveOutputFacts(activeFmt, routedPorts = androidMainPorts())
     if (_uiState.value.activeTrack != null) {
         corePlayer.reportOutputFacts(freshFacts)
     }

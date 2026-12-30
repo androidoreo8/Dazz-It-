@@ -64,10 +64,12 @@ internal fun DazzitViewModel.clearBitPerfectImpl() {
 }
 
 internal fun DazzitViewModel.readUsbDescriptorsImpl(takeover: Boolean) {
+    if (directUsbId() != null) return setTransientStatus("Release USB before probing")
     usbProbe.start(takeover = takeover)
 }
 
 internal fun DazzitViewModel.playUsbTestToneImpl(rate: Int, bits: Int, useFeedback: Boolean) {
+    if (directUsbId() != null) return setTransientStatus("Release USB before probing")
     usbProbe.start(takeover = false, toneRate = rate, toneBits = bits, useFeedback = useFeedback)
 }
 
@@ -80,6 +82,7 @@ internal fun DazzitViewModel.setUsbTakeoverEnabledImpl(enabled: Boolean) {
 }
 
 internal fun DazzitViewModel.readUsbHardwareVolumeImpl() {
+    if (directUsbId() != null) return setTransientStatus("Release USB before probing")
     val takeover = _uiState.value.usbTakeoverEnabled
     usbProbe.readHardwareVolume(takeover = takeover) { snapshot, report ->
         mainHandler.post {
@@ -89,7 +92,7 @@ internal fun DazzitViewModel.readUsbHardwareVolumeImpl() {
                     st.copy(
                         usbDacInfo = snapshot.dacInfo,
                         usbDacName = snapshot.deviceName,
-                        usbHardwareVolumeRange = snapshot.range ?: st.usbHardwareVolumeRange,
+                        usbHardwareVolumeRange = snapshot.range?.takeIf { snapshot.currentDb?.isFinite() == true && it.minDb.isFinite() && it.stepRaw > 0 },
                         usbHardwareVolumeDb = snapshot.currentDb ?: st.usbHardwareVolumeDb,
                         usbHardwareMuted = snapshot.muted,
                     )
@@ -100,9 +103,10 @@ internal fun DazzitViewModel.readUsbHardwareVolumeImpl() {
 }
 
 internal fun DazzitViewModel.setUsbHardwareVolumeDbImpl(gainDb: Float) {
+    if (directUsbId() != null) return setTransientStatus("Release USB before probing")
     val st = _uiState.value
-    val range = st.usbHardwareVolumeRange
-    _uiState.update { it.copy(usbHardwareVolumeDb = gainDb) }
+    val range = st.usbHardwareVolumeRange ?: return setTransientStatus("Read the DAC volume first")
+    if (!gainDb.isFinite() || gainDb !in range.minDb..minOf(0f, range.maxDb)) return
     usbProbe.setHardwareVolumeDb(
         gainDb = gainDb,
         range = range,
@@ -118,6 +122,7 @@ internal fun DazzitViewModel.setUsbHardwareVolumeDbImpl(gainDb: Float) {
 }
 
 internal fun DazzitViewModel.setUsbHardwareMuteImpl(muted: Boolean) {
+    if (directUsbId() != null) return setTransientStatus("Release USB before probing")
     val takeover = _uiState.value.usbTakeoverEnabled
     usbProbe.setHardwareMute(muted = muted, takeover = takeover) { appliedMuted, report ->
         mainHandler.post {

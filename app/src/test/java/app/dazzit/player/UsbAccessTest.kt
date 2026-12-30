@@ -1,5 +1,7 @@
 package app.dazzit.player
 
+import app.dazzit.player.data.UsbRelease
+import app.dazzit.player.data.directUsbAllowed
 import app.dazzit.player.data.UsbPolicy
 import app.dazzit.player.data.UsbPrompt
 import app.dazzit.player.hardware.UsbPermissionSlot
@@ -11,8 +13,27 @@ class UsbAccessTest {
             val policy = UsbPolicy(autoOpen = true, prompt = timing)
             check(policy.promptBeforePlayback(exclusive, true) == (exclusive && timing == UsbPrompt.CONNECT))
             check(policy.promptBeforePlayback(exclusive, false) == (exclusive && timing == UsbPrompt.OPEN))
+            check(policy.promptAtPlayback(exclusive, true) == (exclusive && timing == UsbPrompt.PLAYBACK))
+            check(!policy.promptAtPlayback(exclusive, false))
             check(policy.launchOnAttach(exclusive) == (exclusive && timing != UsbPrompt.PLAYBACK))
             check(!policy.copy(autoOpen = false).launchOnAttach(exclusive))
+        }
+    }
+
+    @Test fun savedDevicesCannotOverrideOff() {
+        for (saved in listOf(true, false, null)) {
+            check(!directUsbAllowed(false, saved))
+            check(directUsbAllowed(true, saved) == (saved != false))
+        }
+    }
+
+    @Test fun releaseOnlyWhenPolicyIsDue() {
+        for (release in UsbRelease.entries) {
+            val policy = UsbPolicy(release = release, delaySeconds = 2)
+            check(!policy.releasePaused(1999, null, false))
+            check(policy.releasePaused(2000, 500, false) == (release == UsbRelease.PAUSE))
+            check(policy.releasePaused(3000, 2000, false) == (release in listOf(UsbRelease.PAUSE, UsbRelease.BACKGROUND)))
+            check(policy.releasePaused(1, null, true) == (release == UsbRelease.FOCUS))
         }
     }
 

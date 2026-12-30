@@ -242,12 +242,26 @@ class MainActivity : ComponentActivity() {
             }) return true
         // The volume editor draws its own preview above the sheet. Keep other dialogs unchanged.
         if (app.dazzit.player.ui.components.isVolumeEditor(surface.view)) return volumeKey(event)
-        if (surface !== mainDapWindow) return dapControls.enabled() && speakerVolumeKey(event)
+        if (surface !== mainDapWindow && player.directMain?.get()?.isNativeTransportActive != true) return dapControls.enabled() && speakerVolumeKey(event)
         return volumeKey(event)
     }
 
     private fun volumeKey(event: android.view.KeyEvent): Boolean {
         if (speakerVolumeKey(event)) return true
+        val directionUsb = when (event.keyCode) {
+            android.view.KeyEvent.KEYCODE_VOLUME_UP -> 1
+            android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> -1
+            else -> 0
+        }
+        if (directionUsb != 0 && player.directMain?.get()?.isNativeTransportActive == true) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN) {
+                val level = (player.uiState.value.volume + 0.02f * directionUsb).coerceIn(0f, 1f)
+                player.setVolume(level)
+                CustomVolumeHudBus.pressKey(directionUsb)
+                CustomVolumeHudBus.show(level, directionUsb)
+            }
+            return true
+        }
         if (
             (event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&

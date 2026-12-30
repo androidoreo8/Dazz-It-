@@ -541,6 +541,44 @@ pub fn reattach_usb_driver(fd: i32, interface_number: u8) -> bool {
     }
 }
 
+/// Readback for the selected playback Feature Unit, never a requested level.
+#[derive(Clone, Debug, uniffi::Record)]
+pub struct UsbPcmLevel {
+    pub range: VolumeRange,
+    pub current_raw: i16,
+    pub fraction: f32,
+    pub muted: bool,
+}
+
+/// Only the playback worker calls this, while it owns both USB interfaces.
+/// None means no safe control was found before writing. A failed write stops playback.
+#[uniffi::export]
+pub fn usb_pcm_level(
+    fd: i32,
+    raw: Vec<u8>,
+    interface: u8,
+    alternate: u8,
+    fraction: f32,
+    raise_from: Option<i16>,
+) -> Result<Option<UsbPcmLevel>, PlayerError> {
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        crate::usb::level::apply(
+            &raw,
+            interface,
+            alternate,
+            fraction,
+            raise_from,
+            |request, data| crate::usb::usbfs::control_transfer(fd, request, data),
+        )
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        let _ = (fd, raw, interface, alternate, fraction, raise_from);
+        Ok(None)
+    }
+}
+
 #[uniffi::export]
 pub fn usb_set_hardware_volume(
     fd: i32,
@@ -640,6 +678,15 @@ pub fn start_usb_pcm_stream(
 
 #[uniffi::export]
 impl UsbPcmStream {
+    /// Real source frames in successful OUT completions, excluding underrun padding.
+    pub fn completed_frames(&self) -> u64 {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        if let Some(h) = self.inner.lock().unwrap().as_ref() {
+            return h.completed_frames();
+        }
+        0
+    }
+
     pub fn push_pcm_i32(&self, interleaved_msb_i32: Vec<i32>) -> u32 {
         #[cfg(any(target_os = "linux", target_os = "android"))]
         {

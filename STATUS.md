@@ -1,5 +1,11 @@
 # Status
 
+## First USB candidate · integrated beta.3 and playlist159
+
+- Owner confirmed beta.3 restored sound on Y700 + TP65. The remaining mixer report needs hardware retesting. No device was connected for this pass.
+- Direct PCM now attempts the selected DAC at low levels and keeps compatible processed PCM on USB. Only completed source transfers qualify for verification. Rust checks the playback Feature Unit, range and actual level. Mute, ducking, software gain, processed or unconfirmed output cannot qualify. Disabling active direct output pauses to avoid a jump to a louder route.
+- Saved DAC choices cannot override Direct USB off. PCM idle claims now follow release policy. Open on Connect is searchable. 422 host Rust tests and seven isolated Kotlin tests passed. Android builds and physical acceptance pending.
+
 ## Server playlist metadata · local only
 
 Jellyfin playlist metadata follows page offsets and keeps repeat positions. Explicit genre arrays survive linked metadata saves. Existing bulk edit behavior has synthetic regression coverage. No server playback or file writer changes.

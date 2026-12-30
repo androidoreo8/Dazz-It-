@@ -213,7 +213,7 @@ fun ProbeScreen(
                 item {
                     val volRange = uiState.usbHardwareVolumeRange
                     val minDb = volRange?.minDb ?: -60f
-                    val maxDb = (volRange?.maxDb ?: 0f).coerceAtLeast(minDb + 1f)
+                    val maxDb = minOf(0f, volRange?.maxDb ?: 0f).coerceAtLeast(minDb + 0.001f)
                     var draftDb by remember(uiState.usbHardwareVolumeDb, minDb, maxDb) {
                         mutableFloatStateOf(uiState.usbHardwareVolumeDb.coerceIn(minDb, maxDb))
                     }
@@ -424,7 +424,7 @@ fun ProbeScreen(
                                     app.dazzit.player.ui.hig.HigSwitch(
                                         checked = uiState.usbHardwareMuted,
                                         onCheckedChange = onSetUsbHardwareMute,
-                                        enabled = hasRealUsbConnected && (dacInfo?.hasHardwareMute != false),
+                                        enabled = hasRealUsbConnected && dacInfo?.hasHardwareMute == true && uiState.usbLockedRateHz == null,
                                         modifier = Modifier.testTag("probe_usb_mute_switch"),
                                     )
                                 }
@@ -435,7 +435,7 @@ fun ProbeScreen(
                                 onValueChange = { draftDb = it },
                                 onValueChangeFinished = { onSetUsbHardwareVolumeDb(draftDb) },
                                 valueRange = minDb..maxDb,
-                                enabled = hasRealUsbConnected && (dacInfo?.hasHardwareVolume != false),
+                                enabled = hasRealUsbConnected && volRange != null && dacInfo?.hasHardwareVolume == true && uiState.usbLockedRateHz == null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("probe_usb_vol_slider"),

@@ -723,7 +723,7 @@ class UsbProbe(
                 }
 
                 if (info.hasHardwareMute) {
-                    val muteCh = if (info.volumeChannels.isEmpty()) 0 else info.volumeChannels.first()
+                    val muteCh = 0
                     val muteReply = transfer(ctrlConn, Uac2Control.getMuteRequest(info, muteCh))
                     sb.appendLine("  GET_CUR mute ch $muteCh -> code ${muteReply.code}")
                     if (muteReply.code >= 1) {
@@ -779,7 +779,11 @@ class UsbProbe(
                     codes += code
                     if (code < payload.size) allOk = false
                 }
-                val appliedDb = requests.firstOrNull()?.second?.let { Uac2Control.parseVolumeDb(it) } ?: gainDb
+                val appliedDb = Uac2Control.parseVolumeDb(requests.first().second)
+                allOk = allOk && requests.all { (req, _) ->
+                    val reply = transfer(ctrlConn, Uac2Control.getCurrentVolumeRequest(info, req.value and 255))
+                    reply.code == 2 && Uac2Control.parseVolumeDb(reply.data) == appliedDb
+                }
                 val msg = if (allOk) {
                     "USB hardware volume set to %.2f dB (ch=%d)".format(Locale.US, appliedDb, requests.size)
                 } else {
@@ -824,6 +828,8 @@ class UsbProbe(
                     codes += code
                     if (code < payload.size) allOk = false
                 }
+                val read = transfer(ctrlConn, Uac2Control.getMuteRequest(info, 0))
+                allOk = allOk && read.code == 1 && (read.data[0].toInt() != 0) == muted
                 val msg = if (allOk) {
                     "USB hardware mute ${if (muted) "ON" else "OFF"}"
                 } else {

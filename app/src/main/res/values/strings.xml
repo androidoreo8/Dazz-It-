@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="usb_open_on_connect">Open on Connect</string>
     <string name="app_name">Dazz It!</string>
     <string name="nav_player">Player</string>
     <string name="nav_eq">Parametric EQ</string>

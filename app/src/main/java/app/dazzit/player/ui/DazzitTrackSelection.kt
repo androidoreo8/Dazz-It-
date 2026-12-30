@@ -1,7 +1,6 @@
 package app.dazzit.player.ui
 
 import app.dazzit.player.stream.*
-import app.dazzit.player.data.UsbPrompt
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.DsdOutputMode
@@ -51,8 +50,8 @@ internal fun DazzitViewModel.choose(
     streamJob?.cancel()
     cancelMechanicalGate()
     val settings = _uiState.value.settings
-    if (route == null && visible && !track.isReferenceTone && settings.tierBUsbExclusiveEnabled &&
-        settings.usbPolicy.prompt == UsbPrompt.PLAYBACK &&
+    if (route == null && !track.isReferenceTone &&
+        settings.usbPolicy.promptAtPlayback(settings.tierBUsbExclusiveEnabled, visible) &&
         !(track.codec.isDsd() && settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) &&
         !awaitingPermission && !askedOnOpen
     ) {
@@ -65,7 +64,7 @@ internal fun DazzitViewModel.choose(
                 if (generation == permissionGeneration) {
                     awaitingPermission = false
                     askedOnOpen = true
-                    choose(track, history, switching, bypassMechanicalGate)
+                    choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance)
                 }
             }
             return

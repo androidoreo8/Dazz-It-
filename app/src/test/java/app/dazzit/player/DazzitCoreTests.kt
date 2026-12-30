@@ -1095,9 +1095,9 @@ class DazzitCoreTests {
 
         val muteCapable = info.copy(hasHardwareMute = true)
         val setMutes = Uac2Control.setMuteRequests(muteCapable, muted = true)
-        assertEquals(2, setMutes.size)
+        assertEquals(1, setMutes.size)
         assertEquals(0x21, setMutes[0].first.requestType)
-        assertEquals((0x01 shl 8) or 1, setMutes[0].first.value)
+        assertEquals(0x01 shl 8, setMutes[0].first.value)
         assertEquals(1, setMutes[0].second[0].toInt())
     }
 

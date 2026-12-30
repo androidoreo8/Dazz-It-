@@ -165,6 +165,7 @@ class LocalAudioEngine(
 
     // Hold only an idle claim. Never close an fd while native URBs are in flight.
     private val idleUsb = AtomicReference<DirectDsdOutput.Lease?>(null)
+    private val idlePcm = AtomicReference<AutoCloseable?>(null)
     private val usbPause = Object()
     private fun wakeUsbPause() = synchronized(usbPause) { usbPause.notifyAll() }
 
@@ -186,14 +187,14 @@ class LocalAudioEngine(
     @Volatile private var pausedAt = 0L
     @Volatile private var releaseRequested = false
 
-    private fun PlayRequest.awaitPausedUsb() {
+    private fun PlayRequest.awaitPausedUsb(pcm: Boolean = false) {
         synchronized(usbPause) {
-            if (!isPausedFlag.get() || stopRequested.get() || idleUsb.get() == null) return
+            if (!isPausedFlag.get() || stopRequested.get() || (if (pcm) idlePcm.get() else idleUsb.get()) == null) return
             val policy = usbPolicy
             val now = SystemClock.elapsedRealtime()
             val background = backgroundSince
             if (policy.releasePaused(now - pausedAt, background?.let { now - it }, focusLost)) {
-                idleUsb.getAndSet(null)
+                if (pcm) idlePcm.getAndSet(null) else idleUsb.getAndSet(null)
             } else {
                 val start = when (policy.release) {
                     UsbRelease.PAUSE -> pausedAt
@@ -207,8 +208,34 @@ class LocalAudioEngine(
         }?.close()
     }
 
+    private fun PlayRequest.parkPcm(route: UsbMixRoute) {
+        val lease = (route.sink as? UsbDirectPcmSink)?.retire() ?: return
+        route.close()
+        idlePcm.getAndSet(lease)?.close()
+        if (releaseRequested || playbackThread !== Thread.currentThread()) {
+            if (idlePcm.compareAndSet(lease, null)) lease.close()
+        }
+    }
+
+    private fun PlayRequest.pauseUsbPcm(route: UsbMixRoute, format: AudioFormat) {
+        if (!route.active) {
+            isPausedFlag.awaitResume { stopRequested.get() }
+            return
+        }
+        parkPcm(route)
+        while (isPausedFlag.get() && !stopRequested.get()) {
+            if (idlePcm.get() != null) awaitPausedUsb(pcm = true)
+            else isPausedFlag.awaitResume { stopRequested.get() }
+        }
+        if (stopRequested.get()) return
+        idlePcm.getAndSet(null)?.close()
+        route.start(format)
+        check(route.active) { "USB unavailable. Check the output before resuming." }
+    }
+
     fun releaseIdleUsb() {
         releaseRequested = true
+        idlePcm.getAndSet(null)?.close()
         idleUsb.getAndSet(null)?.close()
         wakeUsbPause()
     }
@@ -298,6 +325,8 @@ class LocalAudioEngine(
     fun setVolume(volume01: Float) {
         volumeRef.set(volume01.coerceIn(0f, 1f))
     }
+
+    fun usbDuckGain(): Float = duckGainTargetRef.get()
 
     /** The level a DAC without its own volume control should get. */
     fun softwareGain(): Float = playbackGain(volumeRef.get(), duckGainTargetRef.get(), appliesSystemVolume = false)
@@ -449,6 +478,7 @@ class LocalAudioEngine(
         onError: (PlaybackFailure) -> Unit,
     ) {
         stop()
+        idlePcm.getAndSet(null)?.close()
         if (!directDsd || !sourceCodec.isDsd()) releaseIdleUsb()
         releaseRequested = false
         focusLost = false
@@ -549,6 +579,8 @@ class LocalAudioEngine(
         var mixHold: MixOutputHold? = null
         val usbRoute = UsbMixRoute(usbDirectSink, usbDirectOpener, onUsbOutput)
         try {
+            if (usbDirectOpener != null && isPausedFlag.get()) isPausedFlag.awaitResume { stopRequested.get() }
+            if (stopRequested.get()) return
             usbRoute.start(sourceFormat)
             val effFadeInMs = if (usbRoute.active) 0L else fadeInMs
             // Keep native playback setup outside this register-sensitive loop.
@@ -1049,10 +1081,8 @@ class LocalAudioEngine(
             fun dropUsb(reason: String) {
                 if (usbRoute.sink == null) return
                 usbRoute.close()
-                // Start Android at the current level, never above it.
-                currentSmoothedGain = managedGain()
-                activeBitPerfectReported = null
-                if (!stopRequested.get()) onUsbFallback(reason)
+                // Android's media level can be much higher, even when USB was muted.
+                if (!stopRequested.get()) error(reason.substringBefore(". Using") + ". Check output and press Play.")
             }
 
             /** Mixed, processed or held-clock PCM. The sink owns gain and mute on USB. */
@@ -1402,7 +1432,7 @@ class LocalAudioEngine(
                 }
 
                 if (isPausedFlag.get()) {
-                    isPausedFlag.awaitResume { stopRequested.get() }
+                    pauseUsbPcm(usbRoute, activeSourceFormat)
                     continue
                 }
 
@@ -1440,9 +1470,7 @@ class LocalAudioEngine(
                         track = null
                     }
                     if (!usbRoute.seek(activeSourceFormat)) {
-                        currentSmoothedGain = managedGain()
-                        activeBitPerfectReported = null
-                        onUsbFallback("Direct USB unavailable. Using Android output.")
+                        error("USB unavailable. Check output and press Play.")
                     }
                     seekHeadBaseFrames = track?.let { it.playbackHeadPosition.toLong() and 0xFFFFFFFFL } ?: 0L
                     playedFrames = 0L
@@ -1538,6 +1566,7 @@ class LocalAudioEngine(
 
                             val usbInteger = usbRoute.active &&
                                 usbRoute.sink?.clockLockedRateHz == sampleRate &&
+                                usbRoute.sink?.activeAltSetting?.channels == channels &&
                                 integerPcmBits(pcmEncoding) != 0 &&
                                 !isAnyAudiophileDspActive() &&
                                 effFadeInMs <= 0L
@@ -1549,12 +1578,12 @@ class LocalAudioEngine(
                             // Seamless mixing stays on the DAC. A song already resampled to a held
                             // clock also stays there until a seek or its natural end.
                             val keepUsb = usbRoute.supports(sampleRate, channels) &&
-                                (!allowExclusiveSolo || usbRoute.heldRate != 0)
+                                (!allowExclusiveSolo || !usbInteger || usbRoute.heldRate != 0)
                             if (!wroteUsbDirect && !keepUsb) {
                                 dropUsb("Direct USB unavailable for this format. Using Android output.")
                             }
 
-                            val useTierA = !wroteUsbDirect &&
+                            val useTierA = !usbRoute.active && !wroteUsbDirect &&
                                 allowExclusiveSolo &&
                                 mixHold == null &&
                                 canUseTierABitPerfect(sampleRate, channels, pcmEncoding) &&
@@ -1730,12 +1759,17 @@ class LocalAudioEngine(
                 track?.let { letFinish(it, trackFrames) }
                 if (isPausedFlag.get()) {
                     // Paused in the last moment: the next song waits for Play.
-                    isPausedFlag.awaitResume { stopRequested.get() }
+                    usbRoute.finish()
+                    if (usbRoute.active) parkPcm(usbRoute)
+                    while (isPausedFlag.get() && !stopRequested.get()) {
+                        if (idlePcm.get() != null) awaitPausedUsb(pcm = true) else isPausedFlag.awaitResume { stopRequested.get() }
+                    }
                     track?.let { letFinish(it, trackFrames) }
                 }
                 // The next play request may claim the same interface immediately.
                 // Drain, join and release the old clock before posting completion.
                 usbRoute.finish()
+                if (usbPolicy.release == UsbRelease.NEVER) parkPcm(usbRoute)
                 usbRoute.close()
                 if (!stopRequested.get()) onCompleted()
             }
@@ -1749,8 +1783,10 @@ class LocalAudioEngine(
             if (automixBridge != null) {
                 automixBridge.onStatus(app.dazzit.player.core.AutomixStatus(enabled = automixBridge.isEnabled()))
             }
-            activeStream?.close()
+            if (stopRequested.get() && usbPolicy.release == UsbRelease.NEVER && !releaseRequested) parkPcm(usbRoute)
             usbRoute.close()
+            if (usbPolicy.release != UsbRelease.NEVER || releaseRequested) idlePcm.getAndSet(null)?.close()
+            activeStream?.close()
             preloaded?.releaseQuietly()
             try {
                 track?.stop()

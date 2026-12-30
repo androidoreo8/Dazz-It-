@@ -11,7 +11,8 @@ import app.dazzit.player.core.UsbAudioAltSetting
 import app.dazzit.player.core.usb.PcmPacker
 import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.core.usb.UsbFormat
-import app.dazzit.player.core.usb.UsbSoftwareVolume
+import uniffi.dazzit_core.UsbPcmLevel
+import uniffi.dazzit_core.usbPcmLevel
 import app.dazzit.player.core.usb.UsbDirectStreamSink
 import app.dazzit.player.core.usb.UsbStreamHealth
 import uniffi.dazzit_core.UsbPcmStream
@@ -42,7 +43,8 @@ internal class UsbDirectPcmSink private constructor(
     private val connection: UsbDeviceConnection,
     private val claimedInterfaces: List<UsbInterface>,
     private val stream: UsbPcmStream,
-    private val softwareGain: (() -> Float)? = null,
+    private val volume: UsbPlaybackVolume?,
+    private val onClosed: (UsbDirectPcmSink) -> Unit,
 ) : UsbDirectStreamSink {
 
     sealed interface OpenResult {
@@ -51,9 +53,10 @@ internal class UsbDirectPcmSink private constructor(
     }
 
     private val closed = AtomicBoolean(false)
-    private val softwareVolume = softwareGain?.let { UsbSoftwareVolume(activeAltSetting?.bitResolution ?: 24) }
-    /** The app's level control sits in this path, so it is never reported as untouched. */
-    val usesAppVolume get() = softwareVolume != null
+    val usesAppVolume get() = volume?.scaled == true
+    fun requestVolume(level: Float, raise: Boolean) = volume?.request(level, raise)
+    fun completedFrames() = if (closed.get()) 0L else stream.completedFrames().toLong()
+
     @Volatile
     private var transportHealthy = true
 
@@ -98,7 +101,7 @@ internal class UsbDirectPcmSink private constructor(
             }
         }
         if (ints.isEmpty()) return true
-        if (softwareGain != null) softwareVolume?.apply(ints, softwareGain.invoke())
+        volume?.apply(ints)
         return writeMsbI32(ints)
     }
 
@@ -152,7 +155,7 @@ internal class UsbDirectPcmSink private constructor(
             bufferMs = ms,
             underruns = underruns,
             queuedFrames = 0,
-            framesConsumed = 0L,
+            framesConsumed = completedFrames(),
         )
     }
 
@@ -166,19 +169,26 @@ internal class UsbDirectPcmSink private constructor(
     fun finishPlayback() {
         if (!isNativeTransportActive) return
         markEndOfStream()
-        runCatching { stream.finishStats() }
+        val stats = stream.finishStats()
+        check(stats.urbsCompleted > 0uL && stats.packetErrors == 0uL) { "USB playback was not confirmed." }
     }
 
     override fun closeQuietly() {
-        if (!closed.compareAndSet(false, true)) return
+        retire()?.close()
+    }
+
+    /** End native I/O before retaining an idle claim for the user's hold policy. */
+    fun retire(): AutoCloseable? {
+        if (!closed.compareAndSet(false, true)) return null
         transportHealthy = false
         runCatching { stream.stop() }
         runCatching { stream.finishStats() }
         runCatching { stream.close() }
-        claimedInterfaces.asReversed().forEach { iface ->
-            connection.releaseAndReattach(iface)
+        onClosed(this)
+        return AutoCloseable {
+            claimedInterfaces.asReversed().forEach { connection.releaseAndReattach(it) }
+            runCatching { connection.close() }
         }
-        runCatching { connection.close() }
     }
 
     companion object {
@@ -188,17 +198,23 @@ internal class UsbDirectPcmSink private constructor(
             bitDepth: Int,
             channels: Int,
             useFeedback: Boolean = true,
-            softwareGain: (() -> Float)? = null,
+            initialVolume: (() -> Float)? = null,
+            forceSoftware: Boolean = false,
+            duck: () -> Float = { 1f },
+            onLevel: (UsbDirectPcmSink, Float, UsbPcmLevel?) -> Unit = { _, _, _ -> },
+            onClosed: (UsbDirectPcmSink) -> Unit = {},
+            expectedDevice: Int? = null,
         ): OpenResult {
             val manager = context.getSystemService(UsbManager::class.java)
                 ?: return OpenResult.Unavailable("USB host unavailable")
-            val device: UsbDevice = manager.deviceList.values.firstOrNull { dev ->
+            val device: UsbDevice = manager.deviceList.values.singleOrNull { dev ->
                 (0 until dev.interfaceCount).any { idx ->
                     val iface = dev.getInterface(idx)
                     iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO && iface.interfaceSubclass == 2
                 }
             } ?: return OpenResult.Unavailable("No USB DAC attached")
 
+            if (expectedDevice != null && device.deviceId != expectedDevice) return OpenResult.Unavailable("DAC changed")
             if (!manager.hasPermission(device)) {
                 return OpenResult.Unavailable("USB permission required")
             }
@@ -237,9 +253,17 @@ internal class UsbDirectPcmSink private constructor(
                     channels = effChannels.toUByte(),
                     useFeedback = useFeedback,
                 )
-                started = true
-                return OpenResult.Ready(
-                    UsbDirectPcmSink(
+                lateinit var sink: UsbDirectPcmSink
+                val volume = initialVolume?.let { current ->
+                    UsbPlaybackVolume(alt.bitResolution, current(), forceSoftware, duck,
+                        control = { level, prior ->
+                            usbPcmLevel(conn.fileDescriptor, raw, alt.interfaceNumber.toUByte(),
+                                alt.altSetting.toUByte(), level, prior)
+                        },
+                        report = { level, read -> onLevel(sink, level, read) },
+                    )
+                }
+                sink = UsbDirectPcmSink(
                         deviceId = device.deviceId,
                         deviceName = device.deviceName,
                         activeAltSetting = alt,
@@ -247,9 +271,11 @@ internal class UsbDirectPcmSink private constructor(
                         connection = conn,
                         claimedInterfaces = claimed,
                         stream = stream,
-                        softwareGain = softwareGain,
-                    )
+                        volume = volume,
+                        onClosed = onClosed,
                 )
+                started = true
+                return OpenResult.Ready(sink)
             } catch (e: LinkageError) {
                 return OpenResult.Unavailable("Native USB core unavailable")
             } catch (e: Exception) {

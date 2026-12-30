@@ -14,6 +14,11 @@ use crate::usb::tone::ToneGen;
 
 /// Source of interleaved MSB-justified `i32` PCM frames for the USB isochronous scheduler.
 pub trait PcmFrameSource {
+    fn submitted(&mut self, _slot: usize) {}
+    fn completed(&mut self, _slot: usize, _errors: u32) -> Result<(), PlayerError> {
+        Ok(())
+    }
+
     /// Unlike EOF, cancellation abandons queued transfers immediately.
     fn cancelled(&self) -> bool {
         false
@@ -113,6 +118,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 struct SharedRingInner {
+    completed_frames: u64,
     samples: VecDeque<i32>,
     capacity_samples: usize,
     eof: bool,
@@ -129,12 +135,17 @@ pub struct SharedPcmRingBuffer {
 }
 
 impl SharedPcmRingBuffer {
+    pub fn completed_frames(&self) -> u64 {
+        self.state.lock().unwrap().completed_frames
+    }
+
     pub fn new(channels: u8, sample_rate: u32, capacity_frames: usize) -> Arc<Self> {
         let ch = channels.max(1) as usize;
         Arc::new(Self {
             channels: channels.max(1),
             sample_rate: sample_rate.max(1),
             state: Mutex::new(SharedRingInner {
+                completed_frames: 0,
                 samples: VecDeque::with_capacity(capacity_frames * ch),
                 capacity_samples: capacity_frames * ch,
                 eof: false,
@@ -208,6 +219,8 @@ impl SharedPcmRingBuffer {
 }
 
 pub struct SharedPcmRingConsumer {
+    building: u64,
+    submitted: Vec<u64>,
     pub(crate) stop_on_underrun: bool,
     ring: Arc<SharedPcmRingBuffer>,
 }
@@ -216,12 +229,30 @@ impl SharedPcmRingConsumer {
     pub fn new(ring: Arc<SharedPcmRingBuffer>) -> Self {
         Self {
             ring,
+            building: 0,
+            submitted: Vec::new(),
             stop_on_underrun: false,
         }
     }
 }
 
 impl PcmFrameSource for SharedPcmRingConsumer {
+    fn submitted(&mut self, slot: usize) {
+        if self.submitted.len() <= slot {
+            self.submitted.resize(slot + 1, 0);
+        }
+        self.submitted[slot] = std::mem::take(&mut self.building);
+    }
+
+    fn completed(&mut self, slot: usize, errors: u32) -> Result<(), PlayerError> {
+        if errors != 0 {
+            return Err(err("USB packet error"));
+        }
+        self.ring.state.lock().unwrap().completed_frames +=
+            std::mem::take(&mut self.submitted[slot]);
+        Ok(())
+    }
+
     fn cancelled(&self) -> bool {
         self.ring.stopped()
     }
@@ -260,6 +291,7 @@ impl PcmFrameSource for SharedPcmRingConsumer {
             }
         }
         let to_read = frames.min(available_frames);
+        self.building += to_read as u64;
         for _ in 0..(to_read * ch) {
             if let Some(s) = guard.samples.pop_front() {
                 out.push(s);
@@ -414,6 +446,7 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
                 stats.bytes_sent += data.len() as u64;
                 crc.update(&data);
                 t.submit(slot, &lengths, &data)?;
+                src.submitted(slot);
                 stats.urbs_submitted += 1;
                 inflight += 1;
             }
@@ -453,12 +486,14 @@ pub fn run_stream<T: IsoTransport, S: PcmFrameSource>(
                 }
                 inflight -= 1;
                 stats.urbs_completed += 1;
+                src.completed(slot, packet_errors)?;
                 stats.packet_errors += packet_errors as u64;
                 if let Some((lengths, data)) = build_urb(&mut sizer, src, p, &mut stats.frames_sent)
                 {
                     stats.bytes_sent += data.len() as u64;
                     crc.update(&data);
                     t.submit(slot, &lengths, &data)?;
+                    src.submitted(slot);
                     stats.urbs_submitted += 1;
                     inflight += 1;
                 }
@@ -559,6 +594,33 @@ mod tests {
             packets_per_urb: 8,
             max_packet: 776,
         }
+    }
+
+    #[test]
+    fn only_successful_source_frames_count_as_delivery() {
+        for rate in [44100, 48000, 96000, 192000] {
+            let ring = SharedPcmRingBuffer::new(2, rate, 4096);
+            ring.push_interleaved(&[0; 4096]);
+            ring.mark_eof();
+            let mut consumer = SharedPcmRingConsumer::new(ring.clone());
+            let mut mock = Mock::new(8);
+            assert_eq!(ring.completed_frames(), 0);
+            let stats = run_stream(&mut mock, &params(rate, 4, 8), &mut consumer).unwrap();
+            assert_eq!(stats.frames_sent, 2048);
+            assert_eq!(ring.completed_frames(), 2048);
+        }
+        let ring = SharedPcmRingBuffer::new(2, 48000, 4096);
+        let mut consumer = SharedPcmRingConsumer::new(ring.clone());
+        consumer.read_interleaved_frames(48, 2, &mut vec![]);
+        consumer.submitted(0);
+        consumer.completed(0, 0).unwrap();
+        assert_eq!(ring.completed_frames(), 0);
+        ring.push_interleaved(&[0; 96]);
+        ring.mark_eof();
+        let mut mock = Mock::new(8);
+        mock.errors_every = Some(1);
+        assert!(run_stream(&mut mock, &params(48000, 4, 8), &mut consumer).is_err());
+        assert_eq!(ring.completed_frames(), 0);
     }
 
     #[test]

@@ -154,6 +154,7 @@ data class UsbStreamStats(
 )
 
 class UsbPcmStream internal constructor() : AutoCloseable {
+    fun completedFrames(): ULong = 0uL
     fun pushPcmI32(interleavedMsbI32: List<Int>): UInt = missingNativeCore()
     fun markEof() = Unit
     fun stop() = Unit
@@ -171,6 +172,9 @@ fun startUsbPcmStream(
     channels: UByte,
     useFeedback: Boolean,
 ): UsbPcmStream = missingNativeCore()
+
+data class UsbPcmLevel(val range: VolumeRange, val currentRaw: Short, val fraction: Float, val muted: Boolean)
+fun usbPcmLevel(fd: Int, raw: ByteArray, `interface`: UByte, alternate: UByte, fraction: Float, raiseFrom: Short?): UsbPcmLevel? = missingNativeCore()
 
 fun reattachUsbDriver(fd: Int, interfaceNumber: UByte): Boolean = false
 

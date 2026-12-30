@@ -193,7 +193,7 @@ object XmbAudioPipelineTelemetry {
             val engineTag = when {
                 isPeer -> "BPA1 Native"
                 isDirectDsd -> "Direct DSD"
-                uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia"
+                facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "USB PCM"
                 else -> null
             }
             if (engineTag != null) "$outBits · $rateLabel · $engineTag" else "$outBits · $rateLabel"
@@ -274,10 +274,9 @@ object XmbAudioPipelineTelemetry {
             deviceName.contains("earfun", ignoreCase = true) ||
             deviceName.contains("wh-", ignoreCase = true) ||
             deviceName.contains("wf-", ignoreCase = true)
-        val isDirectActive = uiState.outputStatus == OutputStatus.BIT_PERFECT ||
-            facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT
+        val isDirectActive = facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT
         val transportLabel = when {
-            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled && isDirectActive -> "USB Direct"
+            isDirectActive -> "USB Direct"
             uiState.usbDacName != null -> "USB Audio"
             isBluetooth -> "Bluetooth"
             else -> "Device"
@@ -299,6 +298,7 @@ object XmbAudioPipelineTelemetry {
             uiState.outputStatus == OutputStatus.BIT_PERFECT -> "bit-perfect"
             uiState.outputStatus == OutputStatus.LOSSY || isBluetooth -> "lossy codec"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "direct PCM"
+            isDirectActive -> "direct PCM"
             else -> "system mixer"
         }
         val outputLine = if (track == null) {
@@ -359,7 +359,7 @@ object XmbAudioPipelineTelemetry {
                 isPeer -> "BPA1 Native PCM"
                 track.videoId != null -> "InnerTube (${track.codec.name})"
                 track.codec.isDsd() -> "Direct DSD / DsdFilter"
-                uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Rust Symphonia / Native"
+                uiState.outputFacts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "Direct PCM"
                 else -> "MediaCodec / Symphonia"
             }
             val kbpsText = if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "Variable"
@@ -426,13 +426,13 @@ object XmbAudioPipelineTelemetry {
 
         val facts = uiState.outputFacts
         val routeDetail = when {
-            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled -> "Tier B USB"
+            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "Tier B USB"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT -> "Tier A Direct"
             uiState.usbDacName != null -> "USB AudioTrack"
             else -> "AudioTrack"
         }
         val routeSecondary = when {
-            uiState.usbDacName != null && uiState.settings.tierBUsbExclusiveEnabled ->
+            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT ->
                 "Exclusive USBDEVFS Isochronous · ${uiState.usbSelectedAltSummary ?: "Direct PCM/DSD"}"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT ->
                 "Android 14+ Bit-Perfect Mixer Attributes"
@@ -644,7 +644,7 @@ fun XmbAudioPipelineSheet(
             track = uiState.activeTrack,
             dspActive = dspChanged,
             appVolume = uiState.volume,
-            usbTakeoverEnabled = uiState.settings.tierBUsbExclusiveEnabled,
+            usbTakeoverEnabled = uiState.outputFacts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT,
             directDsdPath = uiState.directDsdPath,
             streamUnderruns = uiState.streamUnderruns,
         )

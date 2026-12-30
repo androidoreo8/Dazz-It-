@@ -56,6 +56,7 @@ internal fun settingsDestination(id: String): SettingsDestination? {
         "gapless" -> row(2, "settings_gapless_toggle", id)
         "replaygain" -> row(2, "settings_replaygain_status", "gapless")
         "dsd_output" -> SettingsDestination(3, "dsd_mode")
+        "usb_auto_open" -> row(3, id, "dac_routing")
         "dac_app_volume" -> row(3, "settings_dac_app_volume", "dac_routing")
         "bit_perfect" -> row(3, "settings_tier_a_toggle", "dac_routing")
         "cast_speakers" -> row(4, id)
