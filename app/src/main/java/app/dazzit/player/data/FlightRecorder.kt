@@ -21,10 +21,14 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         var measured: Int = 0, var missed: Int = 0, var lost: Int = 0, var window: String? = null, var environment: String? = null,
     )
     private val history = arrayOfNulls<Second>(60)
+    private var latestBucket = 0
     private fun bucket(ms: Long): Second {
         val second = ms / 1000
-        val index = (second % history.size).toInt()
-        return history[index]?.takeIf { it.second == second } ?: Second(second).also { history[index] = it }
+        history[latestBucket]?.let {
+            if (it.second == second) return it
+            latestBucket = (latestBucket + 1) % history.size
+        }
+        return Second(second).also { history[latestBucket] = it }
     }
 
     @Synchronized fun windowSample(hz: Float?, preferred: Int?, actual: Int?, saver: Boolean?, thermal: Int?, focus: Boolean?, modeHz: Float? = null, gc: Long? = null) {
@@ -52,6 +56,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
     }
 
     @Synchronized fun clear() {
+        latestBucket = 0
         history.fill(null)
         count = 0
         cursor = 0
@@ -183,7 +188,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
             appendLine("Measured stages in us. Suspected contributors only. CPU/GPU cause unknown. -1 unavailable.")
             for (b in seconds.sortedBy { it.second }) {
                 val estimate = if (b.duration > 0) kotlin.math.round(b.intervals * 1e9 / b.duration).toInt().toString() else "unknown"
-                append("+${b.second}s lastDisplayHz=${b.hz} activeFPS=$estimate intervals=${b.intervals} over=${b.missed}/${b.measured} lost=${b.lost}")
+                append("+${b.second}s lastDisplayHz=${if (b.hz > 0) b.hz else "unknown"} activeFPS=$estimate intervals=${b.intervals} over=${b.missed}/${b.measured} lost=${b.lost}")
                 b.environment?.let { append(" $it") }
                 b.window?.let { append(" $it") }
                 appendLine()

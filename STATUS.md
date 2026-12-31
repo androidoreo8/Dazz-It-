@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.8 · candidate 186
+
+Require device-local Startup Volume consent and cancel delayed requests on pause. Preserve sparse recorder samples. Test Dazz Off room rules offline without enabling live play.
+
 ## 2.0.3-nightly.7 · candidate 185
 
 Share listening totals by QR after preview. Local Library ignores hidden streaming filters, and Draw stays out of folders without a reliable scope. The official link points to public build 184.

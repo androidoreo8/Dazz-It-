@@ -3,6 +3,19 @@ package app.dazzit.player.data
 import org.junit.Test
 
 class RecorderConsentTest {
+    @Test fun sparseEnvironmentSamplesUseAllSlotsWithoutInventingDisplayRate() {
+        var now = 0L
+        val r = FlightRecorder { now }
+        r.enable(true)
+        repeat(61) { i ->
+            now = i * 5_000_000_000L
+            r.sample(20, i.toLong(), 0)
+        }
+        val rows = r.report().lines().filter { it.startsWith("+") }
+        check(rows.size == 60 && rows.first().startsWith("+5s ") && rows.last().startsWith("+300s "))
+        check(rows.all { "lastDisplayHz=unknown" in it })
+    }
+
     @Test fun oldInstallExplicitChoiceRestartAndLateRead() {
         var stored: Boolean? = null
         val first = FlightRecorder()

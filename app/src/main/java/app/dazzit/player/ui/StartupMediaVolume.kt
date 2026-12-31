@@ -3,6 +3,7 @@ package app.dazzit.player.ui
 import android.content.Intent
 import android.media.AudioManager
 import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.hardware.StartupVolume
@@ -11,11 +12,12 @@ import kotlinx.coroutines.launch
 
 private val coldLaunch = StartupVolume()
 
-internal fun ComponentActivity.applyStartupMediaVolume(restored: Boolean, model: () -> DazzitViewModel) {
+internal fun ComponentActivity.applyStartupMediaVolume(restored: Boolean, model: () -> DazzitViewModel): kotlinx.coroutines.Job? {
     if (!coldLaunch.claim(!restored && intent?.action == Intent.ACTION_MAIN &&
             intent?.hasCategory(Intent.CATEGORY_LAUNCHER) == true &&
-            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)) return
-    lifecycleScope.launch {
+            intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0)) return null
+    return lifecycleScope.launch {
+        lifecycle.currentStateFlow.first { it == Lifecycle.State.RESUMED }
         val vm = model()
         val settings = vm.settingsStore.settingsFlow.first()
         if (!settings.startupVolumeEnabled || isFinishing || isDestroyed) return@launch

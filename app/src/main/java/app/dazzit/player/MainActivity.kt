@@ -367,13 +367,19 @@ class MainActivity : ComponentActivity() {
         AppPowerPolicy.refreshScreen(this)
     }
 
+    private var startupVolumeJob: kotlinx.coroutines.Job? = null
+
     override fun onPause() {
+        startupVolumeJob?.cancel()
+        startupVolumeJob = null
         CustomVolumeHudBus.releaseKey()
         player.flushListeningProgress()
         super.onPause()
     }
 
     override fun onStop() {
+        startupVolumeJob?.cancel()
+        startupVolumeJob = null
         freezeMonitor?.cancel(false)
         leavingForLock = !isChangingConfigurations &&
             getSystemService(android.os.PowerManager::class.java)?.isInteractive == false
@@ -434,7 +440,7 @@ class MainActivity : ComponentActivity() {
             screenOffRegistered = true
         }
         super.onCreate(savedInstanceState)
-        applyStartupMediaVolume(savedInstanceState != null) { player }
+        startupVolumeJob = applyStartupMediaVolume(savedInstanceState != null) { player }
         if (savedInstanceState == null && app.dazzit.player.share.DazzMeHub.acceptView(intent)) {
             setIntent(Intent(this, MainActivity::class.java))
         }

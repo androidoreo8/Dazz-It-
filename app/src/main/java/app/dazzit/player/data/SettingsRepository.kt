@@ -25,6 +25,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.catch
@@ -96,6 +97,17 @@ class SettingsRepository(private val context: Context) {
 
     // Resolving the canonical path can touch disk. Do it once, on first use.
     private val store by lazy { context.dazzitDataStore }
+
+    // A restored legacy flag is indistinguishable from local consent. Never migrate it.
+    private val startupStore by lazy {
+        val file = java.io.File(context.noBackupFilesDir, "startup_volume.preferences_pb")
+        dazzitSettingsDataStores.computeIfAbsent(file.canonicalPath) {
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                produceFile = { file },
+            )
+        }
+    }
 
     private object Keys : BackupPreferenceSchema() {
         val LIBRARY_THEME = stringPreferencesKey("library_theme")
@@ -356,12 +368,14 @@ class SettingsRepository(private val context: Context) {
 
     val settingsFlow: Flow<UserSettings> = flow {
         val cache = SettingsDecodeCache()
-        store.data.catch { emit(emptyPreferences()) }.collect { prefs ->
-            emit(readSettings(prefs, cache))
-        }
+        val preferences = store.data.catch { emit(emptyPreferences()) }
+        val startup = startupStore.data.catch { emit(emptyPreferences()) }
+        preferences.combine(startup) { prefs, device ->
+            readSettings(prefs, cache, device)
+        }.collect { emit(it) }
     }.flowOn(Dispatchers.Default)
 
-    private fun readSettings(prefs: Preferences, cache: SettingsDecodeCache): UserSettings {
+    private fun readSettings(prefs: Preferences, cache: SettingsDecodeCache, device: Preferences): UserSettings {
         val libraryTheme = LibraryTheme.fromStoredName(prefs[Keys.LIBRARY_THEME])
         val defaultLibraryStyle = DefaultLibraryStyle.fromStoredName(prefs[Keys.DEFAULT_LIBRARY_STYLE])
         val seekbarName = prefs[Keys.SEEKBAR_STYLE] ?: SeekbarStyle.CENTERED_WAVE.name
@@ -573,8 +587,9 @@ class SettingsRepository(private val context: Context) {
                 cache.decode(prefs, Keys.PLAYER_DOCK_ACTIONS_JSON) { PlayerDockAction.DEFAULT_IDS },
             ),
             playerDockButtonScale = (prefs[Keys.PLAYER_DOCK_BUTTON_SCALE] ?: 1.0f).coerceIn(0.75f, 1.40f),
-            startupVolumeEnabled = prefs[Keys.STARTUP_VOLUME_ENABLED] ?: false,
-            startupVolumePercent = prefs[Keys.STARTUP_VOLUME_PERCENT]?.takeIf { it in 0..100 } ?: 10,
+            startupVolumeEnabled = device[Keys.STARTUP_VOLUME_ENABLED] == true &&
+                device[Keys.STARTUP_VOLUME_PERCENT]?.let { it in 0..100 } == true,
+            startupVolumePercent = device[Keys.STARTUP_VOLUME_PERCENT]?.takeIf { it in 0..100 } ?: 10,
             queueAutoContinueEnabled = prefs[Keys.QUEUE_AUTO_CONTINUE_ENABLED] ?: true,
             recentSearches = cache.decode(prefs, Keys.RECENT_SEARCHES_JSON) { emptyList<String>() }.take(12),
             gaplessPlaybackEnabled = prefs[Keys.GAPLESS_PLAYBACK_ENABLED] ?: true,
@@ -1317,8 +1332,16 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setStartupVolume(enabled: Boolean?, percent: Int?) {
-        enabled?.let { save(Keys.STARTUP_VOLUME_ENABLED, it) }
-        percent?.takeIf { it in 0..100 }?.let { save(Keys.STARTUP_VOLUME_PERCENT, it) }
+        startupStore.edit { local ->
+            if (enabled == false) local[Keys.STARTUP_VOLUME_ENABLED] = false
+            if (percent != null && percent !in 0..100) return@edit
+            if (percent != null) local[Keys.STARTUP_VOLUME_PERCENT] = percent
+            if (enabled == true) {
+                val level = local[Keys.STARTUP_VOLUME_PERCENT]
+                if (level == null || level !in 0..100) local[Keys.STARTUP_VOLUME_PERCENT] = 10
+                local[Keys.STARTUP_VOLUME_ENABLED] = true
+            }
+        }
     }
 
     suspend fun setQueueAutoContinueEnabled(enabled: Boolean) {

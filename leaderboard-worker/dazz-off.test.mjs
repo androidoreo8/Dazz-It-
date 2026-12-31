@@ -1,0 +1,131 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { command, createRoom } from "./dazz-off.mjs";
+
+function claims(uid) {
+  return { uid, firebase: { sign_in_provider: "google.com" } };
+}
+
+async function fixture(overrides = {}) {
+  let time = 10;
+  const deck = [0, 1, 2, 3, 8].map((tier, i) => ({ correct: i % 4, tier }));
+  const room = await createRoom({
+    verifyIdToken: async c => ({ h: claims("host"), g: claims("guest"), x: claims("other") })[c],
+    now: () => time, hostCredential: "h", invitee: "guest", approved: true,
+    mode: "intro", deck, ...overrides,
+  });
+  const send = (credential, ...args) => room.receive(credential, command(room.room, ...args));
+  async function start() {
+    await send("g", "preview");
+    await send("g", "accept");
+  }
+  return { ...room, send, start, deck, setTime: n => time = n };
+}
+
+test("client IDs, anonymous users, self-invite and absent consent cannot open a room", async () => {
+  for (const change of [
+    { approved: false }, { invitee: "host" }, { hostCredential: "deviceId" },
+    { verifyIdToken: async () => ({ uid: "host" }) }, { mode: "unknown" }, { deck: [] },
+  ]) await assert.rejects(fixture(change));
+});
+
+test("only the invited account can preview and explicitly accept once", async () => {
+  const { send } = await fixture();
+  await assert.rejects(send("h", "answer", 0, 0));
+  await assert.rejects(send("x", "status"));
+  assert.equal((await send("g", "status")).state, "invited");
+  await assert.rejects(send("g", "accept"));
+  await assert.rejects(send("x", "preview"));
+  await assert.rejects(send("bad", "preview"));
+  assert.deepEqual(await send("g", "preview"), {
+    state: "invited", mode: "intro", rounds: 5, expires: 120010, tiers: [0, 1, 2, 3, 8],
+  });
+  await assert.rejects(send("h", "accept"));
+  const race = await Promise.allSettled([send("g", "accept"), send("g", "accept")]);
+  assert.equal(race.filter(r => r.status === "fulfilled").length, 1);
+  await assert.rejects(send("g", "preview"));
+});
+
+test("strict bounded v1, no scores or opponent IDs, no cross-room replay", async () => {
+  const { start, receive, room } = await fixture();
+  await start();
+  const answer = command(room, "answer", 0, 0);
+  for (const body of [
+    command((await fixture()).room, "answer", 0, 0),
+    answer.replace('"v":1', '"v":2'), answer.replace('"turn":0', '"turn":0,"turn":1'),
+    answer.replace('"choice":0', '"choice":4'), answer.replace('"choice":0', '"choice":false'),
+    answer.replace("}", ',"score":999}'), answer.replace("}", ',"uid":"host"}'),
+    "x".repeat(257), "{}", "null", "{",
+  ]) await assert.rejects(receive("g", body));
+  assert.deepEqual(await receive("g", answer), { state: "active", turn: 0 });
+});
+
+test("expiry, rollback, decline, disconnect and host cancellation never yield a result", async () => {
+  for (const action of ["expiry", "clock", "decline", "offline", "cancel", "timeout"]) {
+    const { send, setTime, disconnect } = await fixture();
+    await send("g", "preview");
+    if (action === "expiry") setTime(120010);
+    if (action === "clock") setTime(9);
+    if (action === "decline") await send("g", "cancel");
+    if (action === "offline") disconnect("host");
+    if (action === "cancel") await send("h", "cancel");
+    if (action === "timeout") {
+      await send("g", "accept");
+      setTime(900010);
+    }
+    await assert.rejects(send("g", "accept"));
+    await assert.rejects(send("h", "answer", 0, 0));
+    await assert.rejects(send("g", "result"));
+  }
+});
+
+test("in-flight authorization cannot outlive a disconnect", async () => {
+  let complete;
+  const { send, start, disconnect } = await fixture({
+    verifyIdToken: token => token === "pending" ? new Promise(resolve => complete = resolve)
+      : claims(token === "h" ? "host" : "guest"),
+  });
+  await start();
+  const pending = send("pending", "answer", 0, 0);
+  disconnect("guest");
+  complete(claims("host"));
+  await assert.rejects(pending);
+});
+
+test("Iz streak scores come only from the hidden server deck and completed paired turns", async () => {
+  const { send, start, deck, room, disconnect } = await fixture();
+  deck[0].correct = 3;
+  await start();
+  await assert.rejects(send("g", "answer", 1, 0));
+  for (let i = 0; i < 5; i++) {
+    await assert.rejects(send("h", "result"));
+    const calls = await Promise.allSettled([send("h", "answer", i, i % 4), send("h", "answer", i, i % 4)]);
+    assert.equal(calls.filter(r => r.status === "fulfilled").length, 1);
+    assert.equal((await send("h", "status")).turn, i);
+    await send("g", "answer", i, i === 2 ? 0 : i % 4);
+    assert.equal((await send("h", "status")).turn, i + 1);
+    await assert.rejects(send("h", "answer", i, i % 4));
+  }
+  const expected = { v: 1, room, mode: "intro", scores: [168, 81] };
+  await assert.rejects(send("x", "result"));
+  await assert.rejects(send("g", "cancel"));
+  assert.deepEqual(await send("g", "result"), expected);
+  disconnect("host");
+  assert.deepEqual(await send("h", "result"), expected);
+});
+
+test("keep all nine server tiers aligned with IzSession.kt", async () => {
+  const kotlin = readFileSync(new URL("../app/src/main/java/app/dazzit/player/ui/screens/IzSession.kt", import.meta.url), "utf8");
+  const tiers = kotlin.match(/IZ_TIER_BASE_POINTS = listOf\(([^)]+)\)/)[1].split(",").map(Number);
+  assert.equal(tiers.length, 9);
+  for (const [tier, points] of tiers.entries()) {
+    const { start, send } = await fixture({ deck: Array(5).fill({ tier, correct: 0 }) });
+    await start();
+    for (let i = 0; i < 5; i++) {
+      await send("h", "answer", i, 0);
+      await send("g", "answer", i, 1);
+    }
+    assert.deepEqual((await send("g", "result")).scores, [15 * points, 0]);
+  }
+});

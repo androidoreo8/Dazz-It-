@@ -894,7 +894,7 @@ private fun FlightControls(status: (String) -> Unit) {
         },
     )
     Text(
-        "Stays on until you stop it. The last 256 events and 60 timing summaries stay in memory only. Stop to freeze, start to replace.",
+        "Stays on until you stop it. Up to 256 events and 60 timing summaries stay in memory only. Stop to freeze, start to replace.",
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 12.dp),
     )
