@@ -58,10 +58,11 @@ internal fun DazzitViewModel.enqueue(track: LibraryTrack, first: Boolean) {
 }
 
 internal fun DazzitViewModel.playFromUpNextImpl(index: Int) {
-    playbackQueue.take(index)?.let {
-        upNextEdited = true
-        selectTrackAndPlay(it)
-    }
+    var consumed: QueueConsumption? = null
+    val track = playbackQueue.take(index) { consumed = it } ?: return
+    upNextEdited = true
+    unreadable.reset()
+    choose(track, history = true, switching = false, consumed = consumed)
 }
 
 internal fun DazzitViewModel.removeFromUpNextImpl(index: Int) {

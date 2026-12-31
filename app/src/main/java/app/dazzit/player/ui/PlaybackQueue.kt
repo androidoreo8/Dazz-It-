@@ -3,6 +3,8 @@ package app.dazzit.player.ui
 import app.dazzit.player.core.SongVersions
 import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.smart.SmartSessionMemory
+import app.dazzit.player.stream.StreamFailureAction
+import app.dazzit.player.stream.streamFailureDropsTrack
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlin.math.abs
@@ -156,10 +158,44 @@ internal class TransitionPreview {
     }
 }
 
+/** The two queue views before an eager take and the exact tail installed by it. */
+internal class QueueConsumption(
+    val upNext: List<LibraryTrack>,
+    val upcoming: List<LibraryTrack>,
+    val note: String?,
+    val tail: List<LibraryTrack>,
+    val revision: Long,
+)
+
 internal class PlaybackQueue(
     private val state: MutableStateFlow<DazzitUiState>,
     private val preview: TransitionPreview = TransitionPreview(),
 ) {
+    // Clearing an already-empty tail is a user edit too. StateFlow conflates equal empty lists.
+    private val revision = java.util.concurrent.atomic.AtomicLong()
+
+    /** A connection failure has no provider action. Only a confirmed unavailable song is removed. */
+    fun onStreamFailure(track: LibraryTrack, take: QueueConsumption?, action: StreamFailureAction? = null) {
+        if (action != null && streamFailureDropsTrack(action)) {
+            fun same(item: LibraryTrack) = item.id == track.id ||
+                (track.videoId != null && item.videoId == track.videoId)
+            state.update { st ->
+                st.copy(
+                    queue = st.queue.filterNot(::same),
+                    upNextQueue = st.upNextQueue.filterNot(::same),
+                    smartDjUpcoming = st.smartDjUpcoming.filterNot(::same),
+                )
+            }
+            return
+        }
+        if (take == null) return
+        state.update { st ->
+            if (revision.get() != take.revision || st.upNextQueue !== take.tail ||
+                st.smartDjUpcoming !== take.tail || st.localOnly
+            ) st else st.copy(upNextQueue = take.upNext, smartDjUpcoming = take.upcoming, smartDjNote = take.note)
+        }
+    }
+
     fun enqueue(track: LibraryTrack, first: Boolean) {
         state.update { st ->
             if (!st.allowsPlayback(track)) return@update st.copy(transientStatus = "Switch to Mixed to queue online tracks")
@@ -176,17 +212,26 @@ internal class PlaybackQueue(
         }
     }
 
-    fun take(index: Int): LibraryTrack? {
+    fun take(index: Int, onConsumed: (QueueConsumption) -> Unit = {}): LibraryTrack? {
         while (true) {
             val before = state.value
             val item = before.upNextQueue.getOrNull(index) ?: return null
             if (!before.allowsPlayback(item)) return null
             val tail = before.playableTracks(before.upNextQueue.drop(index + 1))
-            if (state.compareAndSet(before, before.copy(upNextQueue = tail, smartDjUpcoming = tail))) return item
+            val version = revision.incrementAndGet()
+            if (state.compareAndSet(before, before.copy(upNextQueue = tail, smartDjUpcoming = tail))) {
+                onConsumed(QueueConsumption(before.upNextQueue, before.smartDjUpcoming, before.smartDjNote, tail, version))
+                return item
+            }
         }
     }
 
-    fun advance(manual: Boolean, memory: SmartSessionMemory, unreadable: UnreadableTracks? = null): NextTrack? {
+    fun advance(
+        manual: Boolean,
+        memory: SmartSessionMemory,
+        unreadable: UnreadableTracks? = null,
+        onConsumed: (QueueConsumption) -> Unit = {},
+    ): NextTrack? {
         while (true) {
             val st = state.value
             val next = nextTrack(st, manual = manual) { temperature ->
@@ -201,7 +246,11 @@ internal class PlaybackQueue(
             val tail = st.playableTracks(pending).drop(1)
             val note = if (next.origin == Origin.DJ)
                 "${st.smartDjChapterTitle ?: "Smart DJ"} · Playing ${next.track.title}" else st.smartDjNote
-            if (state.compareAndSet(st, st.copy(upNextQueue = tail, smartDjUpcoming = tail, smartDjNote = note))) return next
+            val version = revision.incrementAndGet()
+            if (state.compareAndSet(st, st.copy(upNextQueue = tail, smartDjUpcoming = tail, smartDjNote = note))) {
+                onConsumed(QueueConsumption(st.upNextQueue, st.smartDjUpcoming, st.smartDjNote, tail, version))
+                return next
+            }
         }
     }
 
@@ -226,6 +275,7 @@ internal class PlaybackQueue(
     }
 
     fun clearUpNext() {
+        revision.incrementAndGet()
         state.update {
             it.copy(
                 upNextQueue = emptyList(),

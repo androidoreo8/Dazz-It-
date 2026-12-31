@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.4-nightly.7 · candidate 196 — Keep Up Next on stream failures and honor offline downloads in Mixed mode (Cloud review only)
+
+Based on 195 (6898cf87), which reused the internal nightly.6 display name with a unique version code. Restore the consumed Up Next selection on temporary stream or connection failures if the queue has not changed. Route explicit downloads locally, match saved downloads, and detach an unused remote reader when switching to a local match. Includes synthetic queue and URI regression tests. Native online service playback and device behavior remain unverified. No tag or release approved.
+
 ## 2.0.4-nightly.6 · candidate 195 — Search Squig catalogs locally, select IEM targets and save graphs offline (Cloud review only)
 
 Choose a source under Models. Under Targets, select an IEM or a reviewer target. A first visit indexes available reviewer metadata. Refresh updates the index, and the download icon saves individual normalized curves for offline use. Search separates reviewer names from model generations. Eleven focused JVM tests passed locally for search and persistence. Verify Android CI, compact screens, offline selection after restart, and real-device EQ separately. No release approved.

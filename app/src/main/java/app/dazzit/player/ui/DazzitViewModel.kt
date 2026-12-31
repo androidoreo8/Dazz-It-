@@ -1161,11 +1161,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         _uiState.update { it.copy(youtubeLikedTracks = emptyList()) }
     }
 
-    internal fun localMatch(track: LibraryTrack): LibraryTrack? {
-        val target = track.recording()
-        return _uiState.value.queue.filter { it.uri != null && target.matches(it.recording()) }
-            .maxByOrNull { if (it.codec.isLossless()) 1 else 0 }
-    }
+    internal fun localMatch(track: LibraryTrack): LibraryTrack? =
+        _uiState.value.matchOfflineRecording(track)
 
     fun switchSource() {
         if (_uiState.value.localOnly) return
@@ -1687,7 +1684,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     internal fun advancePlayback(manual: Boolean, bypassMechanicalGate: Boolean = false, failedTrack: LibraryTrack? = null) {
-        val next = playbackQueue.advance(manual, smartMemory, failedTrack?.let { unreadable })
+        var consumed: QueueConsumption? = null
+        val next = playbackQueue.advance(manual, smartMemory, failedTrack?.let { unreadable }) { consumed = it }
         if (next == null) {
             if (failedTrack != null) return
             val st = _uiState.value
@@ -1703,7 +1701,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             reason = if (manual) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE,
         )
         choose(next.track, history = next.origin != Origin.REPEAT, switching = false,
-            bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT)
+            bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT, consumed = consumed)
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
     }
 

@@ -27,6 +27,7 @@ internal fun DazzitViewModel.choose(
     bypassMechanicalGate: Boolean = false,
     remotePosition: Long = 0L,
     queueAdvance: Boolean = false,
+    consumed: QueueConsumption? = null,
 ) {
     // A new selection invalidates any official-player offer left by a previous
     // track's refusal, on every path (including early/local returns below).
@@ -67,7 +68,7 @@ internal fun DazzitViewModel.choose(
                 if (generation == permissionGeneration) {
                     awaitingPermission = false
                     askedOnOpen = true
-                    choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance)
+                    choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance, consumed)
                 }
             }
             return
@@ -102,7 +103,7 @@ internal fun DazzitViewModel.choose(
         playPrepared(chosen, history, reader, bypassMechanicalGate)
     }
     // Bypass saved online replacements and stream resolution for local copies.
-    if (state.localOnly) return play(track)
+    if (state.localOnly || track.isOfflineDownload()) return play(track)
     if (ServerLinks.isServerTrack(track.id)) {
         val ref = ServerLinks.parse(track.id)
         if (ref == null || state.settings.resolveServer(ref) == null) {
@@ -209,8 +210,14 @@ internal fun DazzitViewModel.choose(
             withContext(Dispatchers.IO) {
                 val local = if (options.preferLocal && !switching) localMatch(track) else null
                 local ?: songs.prepare(track, options, coroutineContext, musicLogin.session) { reader = it }.let { ready ->
-                    if (options.preferLocal && !switching && track.durationMs <= 0)
-                        localMatch(ready) ?: ready else ready
+                    val matched = if (options.preferLocal && !switching && track.durationMs <= 0)
+                        localMatch(ready) else null
+                    if (matched != null) {
+                        // A downloaded file can retain a video ID but must not use the remote reader.
+                        reader?.close()
+                        reader = null
+                    }
+                    matched ?: ready
                 }
             }
         } catch (e: kotlinx.coroutines.CancellationException) {
@@ -228,6 +235,7 @@ internal fun DazzitViewModel.choose(
             }
             if (app.dazzit.player.stream.isOffline(getApplication()) ||
                 app.dazzit.player.stream.isConnectionTrouble(failure)) {
+                playbackQueue.onStreamFailure(track, consumed)
                 setTransientStatus("Couldn't reach the song. Check your connection and try again.")
                 return@launch
             }
@@ -237,16 +245,11 @@ internal fun DazzitViewModel.choose(
             // and unmarked for a later retry. (The old addon probe never queried
             // this track, so its "metadata found in addon" claim was false.)
             val action = app.dazzit.player.stream.streamFailureAction(failure)
-            val drop = app.dazzit.player.stream.streamFailureDropsTrack(action)
-            if (drop) {
+            if (streamFailureDropsTrack(action)) {
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
-            _uiState.update { st ->
-                st.copy(
-                    queue = if (drop) st.queue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.queue,
-                    upNextQueue = if (drop) st.upNextQueue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.upNextQueue,
-                ).withStreamFailure(action, track.videoId)
-            }
+            playbackQueue.onStreamFailure(track, consumed, action)
+            _uiState.update { it.withStreamFailure(action, track.videoId) }
             return@launch
         }
         _uiState.update {

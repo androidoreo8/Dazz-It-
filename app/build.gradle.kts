@@ -61,8 +61,8 @@ android {
         buildConfigField("String", "AUTH_ORIGIN", "\"$origin\"")
         val dualLab = hasGeneratedUniffi && providers.gradleProperty("dualDazzLab").orNull == "true"
         buildConfigField("boolean", "DUAL_DAZZ_LAB", dualLab.toString())
-        versionCode = 195
-        versionName = "2.0.4-nightly.6"
+        versionCode = 196
+        versionName = "2.0.4-nightly.7"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

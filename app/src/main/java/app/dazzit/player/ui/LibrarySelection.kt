@@ -78,3 +78,12 @@ internal fun radioQueue(
     other.shuffle(random)
     return familiar + other
 }
+
+internal fun LibraryTrack.isOfflineDownload() = id.startsWith("dl:") && !isReferenceTone && canPlayOffline()
+
+internal fun DazzitUiState.matchOfflineRecording(track: LibraryTrack): LibraryTrack? {
+    val target = track.recording()
+    return (queue.asSequence() + savedTracks.asSequence().filter { it.isOfflineDownload() })
+        .filter { !it.isReferenceTone && it.canPlayOffline() && target.matches(it.recording()) }
+        .maxByOrNull { if (it.codec.isLossless()) 1 else 0 }
+}
