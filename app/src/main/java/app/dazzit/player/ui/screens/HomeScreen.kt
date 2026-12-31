@@ -111,6 +111,8 @@ fun HomeScreen(
     val isCompactVertical = adaptive.isCompactVertical
     val density = LocalDensity.current
     val dockBackdrop = rememberDockBackdrop()
+    val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scrolling = remember(homeList) { derivedStateOf { homeList.isScrollInProgress } }
     val landscape = adaptive.isLandscape
     val cornerMargins = if (landscape) rememberPortraitPlaySwipeCornerMargins() else null
     val extraActions = LocalPlayerExtraActions.current
@@ -261,6 +263,7 @@ fun HomeScreen(
                             MusicHomeFeedList(
                                 uiState = uiState,
                                 feedState = feedState,
+                                homeListState = homeList,
                                 halfScreenHeroHeight = heroCardHeight,
                                 dockInset = dockInset,
                                 horizontalPadding = hPad,
@@ -290,6 +293,7 @@ fun HomeScreen(
                     // In landscape the controls float above the feed, leaving the rail and list usable.
                     StitchDockDeck(
                         backdrop = dockBackdrop,
+                        scrolling = scrolling,
                         modifier = Modifier
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)

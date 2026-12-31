@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.2-nightly.8 · candidate 177 · scrolling glass
+
+Home and Settings use one-third resolution for the dock blur input while the list moves, returning to half resolution at rest. Rim, text, icons and lens stay native. Existing blur opt-outs remain. GPU timing and visual acceptance pending.
+
 ## 2.0.2-nightly.7 · candidate 176 · display pacing
 
 Recheck the saved supported mode on resume and focus. Avoid requesting idle modes for interactive targets. Telemetry estimates cadence from consecutive intended timestamps, reports dropped samples and compares frame cost with the supplied deadline or display refresh. The cause of the owner’s intermittent slowdown is still unconfirmed.

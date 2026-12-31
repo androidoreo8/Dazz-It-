@@ -135,6 +135,7 @@ internal fun MusicHomeFeedList(
     uiState: DazzitUiState,
     feedState: MusicHomeFeedState,
     halfScreenHeroHeight: Dp,
+    homeListState: androidx.compose.foundation.lazy.LazyListState = rememberLazyListState(),
     dockInset: Dp = 0.dp,
     horizontalPadding: Dp,
     onSelectTrack: (LibraryTrack) -> Unit,
@@ -341,7 +342,6 @@ internal fun MusicHomeFeedList(
         onDisplayedSongsChanged(vibeFilteredSongs)
     }
 
-    val homeListState = rememberLazyListState()
     // A row added above the hero would otherwise sit just off screen.
     LaunchedEffect(topContent != null) {
         if (topContent != null && homeListState.firstVisibleItemIndex <= 1 &&

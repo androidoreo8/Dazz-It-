@@ -290,11 +290,12 @@ fun Modifier.higMaterial(
         val targetTint = resolveHigSurfaceColor(material, colors.isDark, policy)
         val animatedTint = if (progress >= 0.999f) targetTint else targetTint.copy(alpha = targetTint.alpha * focusCurve(progress))
         val targetRadius = material.blurRadius * stepFraction
+        val scale = dockBlurScale()
         val hazeTints = remember(animatedTint) { listOf(HazeTint(animatedTint)) }
         this
             .clip(shape)
             .hazeEffect(state = activeHaze) {
-                inputScale = HalfHazeInputScale
+                inputScale = scale
                 backgroundColor = if (progress >= 0.999f) base else Color.Transparent
                 tints = hazeTints
                 blurRadius = targetRadius

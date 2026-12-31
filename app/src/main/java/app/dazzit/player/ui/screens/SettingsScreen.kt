@@ -389,6 +389,9 @@ fun SettingsScreen(
     val titleLists = remember {
         androidx.compose.runtime.mutableStateMapOf<SettingsCategory, androidx.compose.foundation.lazy.LazyListState>()
     }
+    val dockScrolling = remember(activeCategory) {
+        derivedStateOf { titleLists[activeCategory]?.isScrollInProgress == true }
+    }
     val fixedTitle by remember(activeCategory, isShort) {
         derivedStateOf {
             val list = titleLists[activeCategory]
@@ -1449,6 +1452,7 @@ fun SettingsScreen(
             }
             StitchDockDeck(
                 backdrop = dockBackdrop,
+                scrolling = dockScrolling,
                 modifier = Modifier
                     .fillMaxWidth()
                     .widthIn(max = adaptive.contentMaxWidth)

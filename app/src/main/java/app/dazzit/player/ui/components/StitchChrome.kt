@@ -1103,9 +1103,13 @@ internal fun dockUnderlapsPage(): Boolean {
 internal fun StitchDockDeck(
     backdrop: dev.chrisbanes.haze.HazeState?,
     modifier: Modifier,
+    scrolling: State<Boolean>? = null,
     content: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
-    androidx.compose.runtime.CompositionLocalProvider(app.dazzit.player.ui.hig.LocalHigHazeState provides backdrop) {
+    androidx.compose.runtime.CompositionLocalProvider(
+        app.dazzit.player.ui.hig.LocalHigHazeState provides backdrop,
+        app.dazzit.player.ui.hig.LocalDockScrolling provides scrolling,
+    ) {
         Box(modifier = modifier, content = content)
     }
 }

@@ -466,6 +466,17 @@ internal val LocalInsideHazeSurface = staticCompositionLocalOf { false }
 @OptIn(ExperimentalHazeApi::class)
 internal val HalfHazeInputScale: HazeInputScale = HazeInputScale.Fixed(0.5f)
 
+internal val LocalDockScrolling = androidx.compose.runtime.compositionLocalOf<androidx.compose.runtime.State<Boolean>?> { null }
+
+@OptIn(ExperimentalHazeApi::class)
+private val movingDockScale = HazeInputScale.Fixed(1f / 3f)
+
+// Only blurred pixels change resolution. Read the flag here, not in the list or its parent.
+@Composable
+@OptIn(ExperimentalHazeApi::class)
+internal fun dockBlurScale(): HazeInputScale =
+    if (LocalDockScrolling.current?.value == true) movingDockScale else HalfHazeInputScale
+
 // Pages are transparent over the shell. Fill gaps in the captured scene with the same
 // color as the host so blurring text never exposes an unrelated gray surface behind it.
 @Composable
@@ -648,8 +659,9 @@ fun Modifier.higLiquidGlass(
                 val blurDp = blurRadiusForFinish(finish, style, isOverlay)
                 val faceTints = remember(face) { listOf(HazeTint(face)) }
                 val fallback = remember(base) { HazeTint(base.copy(alpha = 0.80f)) }
+                val scale = dockBlurScale()
                 clipped.hazeEffect(state = activeHaze) {
-                    inputScale = HalfHazeInputScale
+                    inputScale = scale
                     backgroundColor = scene
                     blurRadius = blurDp
                     noiseFactor = 0f
@@ -730,11 +742,12 @@ fun Modifier.higLiquidGlass(
     val flatRim = palette.onSurface.copy(alpha = if (finish == SurfaceFinish.TRANSLUCENT) 0.16f else 0.12f)
 
     val baseLayer = if (canBlur && activeHaze != null) {
+        val scale = dockBlurScale()
         val resolvedTints = remember(resolvedTint) { listOf(HazeTint(resolvedTint)) }
         this
             .clip(shape)
             .hazeEffect(state = activeHaze) {
-                inputScale = HalfHazeInputScale
+                inputScale = scale
                 backgroundColor = base
                 blurRadius = radius
                 noiseFactor = noise
@@ -916,10 +929,10 @@ private fun GlassBackdrop(
     }
     val fallback = remember(base) { HazeTint(base.copy(alpha = 0.80f)) }
     val blurDp = blurRadiusForFinish(SurfaceFinish.LIQUID, style, overlay)
+    val scale = dockBlurScale()
     Box(layer.hazeEffect(state = source) {
-        // Downsample the blurred scene to half-res (4x less GPU fillrate during scroll).
         // The AGSL lens, rim and foreground content remain at native resolution.
-        inputScale = HalfHazeInputScale
+        inputScale = scale
         backgroundColor = base
         blurRadius = blurDp
         noiseFactor = 0f
