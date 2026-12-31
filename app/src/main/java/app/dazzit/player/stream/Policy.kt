@@ -43,7 +43,11 @@ data class StreamSettings(
             try {
                 return attempt(Resolver.entries.first { it != preferred })
             } catch (fallbackError: Exception) {
-                if (fallbackError is CancellationException || !isConnectionTrouble(e)) throw fallbackError
+                if (fallbackError is CancellationException) throw fallbackError
+                // A sign-in refusal from the authorized primary path is the
+                // actionable cause; don't mask it with a generic fallback error.
+                if (streamFailureAction(e) == StreamFailureAction.SIGN_IN_REQUIRED) throw e
+                if (!isConnectionTrouble(e)) throw fallbackError
                 throw e
             }
         }

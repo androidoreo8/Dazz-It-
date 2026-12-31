@@ -33,9 +33,15 @@ class StreamFailureHotfixTest {
     }
 
     @Test fun unavailableAndNoStreamClassify() {
+        // Generic UNPLAYABLE/"Video unavailable" is also a needs-sign-in/blocked
+        // refusal (observed for known-playable videos), so it must not drop.
+        assertEquals(
+            StreamFailureAction.NO_PLAYABLE_STREAM,
+            streamFailureAction(IOException("YouTube player: UNPLAYABLE: Video unavailable")),
+        )
         assertEquals(
             StreamFailureAction.TRACK_UNAVAILABLE,
-            streamFailureAction(IOException("YouTube player: UNPLAYABLE: Video unavailable")),
+            streamFailureAction(IOException("YouTube player: UNPLAYABLE: This video is private")),
         )
         assertEquals(
             StreamFailureAction.NO_PLAYABLE_STREAM,
@@ -65,7 +71,8 @@ class StreamFailureHotfixTest {
         assertFalse(streamFailureDropsTrack(StreamFailureAction.NO_PLAYABLE_STREAM))
         assertFalse(streamFailureDropsTrack(StreamFailureAction.UNKNOWN))
         // And the classifier agrees for representative failures.
-        assertTrue(streamFailureDropsTrack(streamFailureAction(IOException("UNPLAYABLE: Video unavailable"))))
+        assertFalse(streamFailureDropsTrack(streamFailureAction(IOException("UNPLAYABLE: Video unavailable"))))
+        assertTrue(streamFailureDropsTrack(streamFailureAction(IOException("UNPLAYABLE: This video is private"))))
         assertFalse(streamFailureDropsTrack(streamFailureAction(IOException("No playable stream"))))
         assertFalse(streamFailureDropsTrack(streamFailureAction(IOException("boom"))))
     }
@@ -89,7 +96,21 @@ class StreamFailureHotfixTest {
         val unplayable = playerPlayabilityError(
             JSONObject("""{"playabilityStatus":{"status":"UNPLAYABLE","reason":"Video unavailable"}}""")
         )
-        assertEquals(StreamFailureAction.TRACK_UNAVAILABLE, streamFailureAction(unplayable!!))
+        assertEquals(StreamFailureAction.NO_PLAYABLE_STREAM, streamFailureAction(unplayable!!))
+    }
+
+    @Test fun resolvePreservesSignInFailureOverGenericFallback() {
+        val failure = runCatching {
+            app.dazzit.player.stream.StreamSettings(fallback = true).resolve<String> { resolver ->
+                when (resolver) {
+                    app.dazzit.player.stream.Resolver.InnerTube ->
+                        throw IOException("InnerTube session expired (HTTP 401)")
+                    else -> throw IOException("YouTube player: UNPLAYABLE: Video unavailable")
+                }
+            }
+        }.exceptionOrNull()
+        assertNotNull(failure)
+        assertEquals(StreamFailureAction.SIGN_IN_REQUIRED, streamFailureAction(failure!!))
     }
 
     @Test fun playabilityErrorPassesOkResponses() {

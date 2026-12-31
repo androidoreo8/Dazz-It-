@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.4-nightly.2 · candidate 190 — every-song streaming refusal follow-up
+
+Owner confirmed nightly.1 still failed on every song with "YouTube can't play this track". That classification was wrong: generic UNPLAYABLE/"Video unavailable" is also YouTube's refusal for blocked/sign-in-gated player requests (verified with a known-playable CC video), so it no longer marks/drops tracks — only a positively private video does. The primary player request no longer stops at the first 200 refusal: all existing legitimate attempts (signed-in origins/versions, anonymous) are tried before failing, an expired sign-in is surfaced instead of being masked by a generic fallback error, and the fallback resolver prefers a sign-in cause. No session forwarding to other client endpoints and no provider bypass. Playback can still be refused by YouTube (e.g. dead sign-in or network block); the app now says so truthfully and keeps the queue intact.
+
 ## 2.0.4-nightly.1 · candidate 189 — [published](https://github.com/androidoreo8/Dazz-It-/releases/tag/v2.0.4-nightly.1) urgent streaming hotfix
 
 Published from exact `ae3f69b`: candidate CI 52942846351 and tag CI 52945800740 all four jobs green; final attached APKs verified (signer = beta.3, package/version/ABI) and both downloads HTTP 200. Nightly .4, .8 and beta.4 drafts remain private.

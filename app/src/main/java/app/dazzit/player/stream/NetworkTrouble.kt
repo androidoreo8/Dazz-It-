@@ -50,13 +50,15 @@ internal fun streamFailureAction(error: Throwable): StreamFailureAction {
             // Age/login refusals can clear with a valid sign-in; never drop the track.
             return StreamFailureAction.SIGN_IN_REQUIRED
         }
-        if (lower.contains("unplayable") || lower.contains("video unavailable") ||
-            lower.contains("this video is private")
-        ) {
+        if (lower.contains("this video is private") || lower.contains("video is private")) {
             return StreamFailureAction.TRACK_UNAVAILABLE
         }
         if (lower.contains("cipher")) sawCipher = true
-        if (lower.contains("no playable") || lower.contains("no direct audio") ||
+        // Generic UNPLAYABLE / "Video unavailable" is also YouTube's refusal for
+        // blocked or sign-in-gated player requests (seen for known-playable
+        // videos), so it must not be treated as a confirmed dead track.
+        if (lower.contains("unplayable") || lower.contains("video unavailable") ||
+            lower.contains("no playable") || lower.contains("no direct audio") ||
             lower.contains("no audio streams") || lower.contains("unsupported audio")
         ) {
             sawNoStream = true

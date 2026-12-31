@@ -101,6 +101,8 @@ internal fun request(
     }
 
     var lastError: Exception? = null
+    var sessionError: Exception? = null
+    var playabilityError: IOException? = null
     for ((attemptSession, origin, clientVersion) in attempts) {
         val client = JSONObject()
             .put("clientName", "WEB_REMIX")
@@ -109,8 +111,20 @@ internal fun request(
             .put("gl", gl)
         val payload = cloneArgs(args).put("context", JSONObject().put("client", client))
         try {
-            return fetch(url = url, body = payload, session = attemptSession, origin = origin)
+            val response = fetch(url = url, body = payload, session = attemptSession, origin = origin)
+            // A 200 can still refuse playback. For the player endpoint, that is
+            // not success: record it and let the remaining legitimate attempts
+            // (other origin/version, anonymous) have their chance.
+            if (endpoint == "player") {
+                val refused = playerPlayabilityError(response)
+                if (refused != null) {
+                    playabilityError = refused
+                    continue
+                }
+            }
+            return response
         } catch (e: InnerTubeSessionExpiredException) {
+            sessionError = e
             lastError = e
             continue
         } catch (e: IOException) {
@@ -121,7 +135,9 @@ internal fun request(
             if (!retryable) throw e
         }
     }
-    throw lastError ?: IOException("InnerTube request failed")
+    // An expired sign-in is the most actionable cause; surface it before a
+    // generic refusal from a later anonymous attempt.
+    throw sessionError ?: playabilityError ?: lastError ?: IOException("InnerTube request failed")
 }
 
 internal fun objects(value: Any?): Sequence<JSONObject> = sequence {
@@ -480,6 +496,7 @@ private object InnerTubeMedia {
 
     fun formats(id: String, preferOpus: Boolean): List<Stream> {
         var lastErr: Exception? = null
+        var signInErr: Exception? = null
         for (client in CLIENTS) {
             try {
                 val raw = postRustSpec(id, client)
@@ -509,9 +526,12 @@ private object InnerTubeMedia {
                 throw IOException("Rust InnerTube resolver unavailable", e)
             } catch (e: Exception) {
                 lastErr = e
+                if (signInErr == null && streamFailureAction(e) == StreamFailureAction.SIGN_IN_REQUIRED) {
+                    signInErr = e
+                }
             }
         }
-        throw lastErr ?: IOException("No direct audio streams returned by InnerTube")
+        throw signInErr ?: lastErr ?: IOException("No direct audio streams returned by InnerTube")
     }
 }
 
