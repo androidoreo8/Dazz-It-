@@ -1,8 +1,12 @@
 # Status
 
-## 2.0.4-nightly.2 · candidate 190 — every-song streaming refusal follow-up
+## 2.0.4-nightly.3 · candidate 191 — hold nightly.2, remove retry-on-refusal
 
-Owner confirmed nightly.1 still failed on every song with "YouTube can't play this track". That classification was wrong: generic UNPLAYABLE/"Video unavailable" is also YouTube's refusal for blocked/sign-in-gated player requests (verified with a known-playable CC video), so it no longer marks/drops tracks — only a positively private video does. The primary player request no longer stops at the first 200 refusal: all existing legitimate attempts (signed-in origins/versions, anonymous) are tried before failing, an expired sign-in is surfaced instead of being masked by a generic fallback error, and the fallback resolver prefers a sign-in cause. No session forwarding to other client endpoints and no provider bypass. Playback can still be refused by YouTube (e.g. dead sign-in or network block); the app now says so truthfully and keeps the queue intact.
+Independent review held candidate 190 (tag v2.0.4-nightly.2 left unpublished): retrying other origins/versions/anonymous after an explicit playability/access refusal could circumvent provider restrictions. That retry is removed — an explicit refusal is preserved and surfaced with an actionable status. Kept from 190: generic UNPLAYABLE no longer drops tracks, expired sign-in is reported instead of masked, and queue retention for non-confirmed failures. No protected media fetching, no bypass.
+
+## 2.0.4-nightly.2 (held, unpublished) · candidate 190 — every-song streaming refusal follow-up
+
+Owner confirmed nightly.1 still failed on every song with "YouTube can't play this track". That classification was wrong: generic UNPLAYABLE/"Video unavailable" is also YouTube's refusal for blocked/sign-in-gated player requests (verified with a known-playable CC video), so it no longer marks/drops tracks — only a positively private video does. An expired sign-in is surfaced instead of being masked by a generic fallback error, and the fallback resolver prefers a sign-in cause. (An earlier 190 draft also retried after explicit refusals; review held it and nightly.3 removes that.) No session forwarding to other client endpoints and no provider bypass. Playback can still be refused by YouTube (e.g. dead sign-in or network block); the app now says so truthfully and keeps the queue intact.
 
 ## 2.0.4-nightly.1 · candidate 189 — [published](https://github.com/androidoreo8/Dazz-It-/releases/tag/v2.0.4-nightly.1) urgent streaming hotfix
 

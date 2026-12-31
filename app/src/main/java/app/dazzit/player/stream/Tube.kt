@@ -102,7 +102,6 @@ internal fun request(
 
     var lastError: Exception? = null
     var sessionError: Exception? = null
-    var playabilityError: IOException? = null
     for ((attemptSession, origin, clientVersion) in attempts) {
         val client = JSONObject()
             .put("clientName", "WEB_REMIX")
@@ -111,18 +110,12 @@ internal fun request(
             .put("gl", gl)
         val payload = cloneArgs(args).put("context", JSONObject().put("client", client))
         try {
-            val response = fetch(url = url, body = payload, session = attemptSession, origin = origin)
-            // A 200 can still refuse playback. For the player endpoint, that is
-            // not success: record it and let the remaining legitimate attempts
-            // (other origin/version, anonymous) have their chance.
-            if (endpoint == "player") {
-                val refused = playerPlayabilityError(response)
-                if (refused != null) {
-                    playabilityError = refused
-                    continue
-                }
-            }
-            return response
+            // An explicit playability/access refusal in a 200 response is
+            // preserved and surfaced by the caller. We do not retry other
+            // origins/versions/clients to seek a usable stream around it;
+            // only transport/HTTP failures and expired-session handling below
+            // (pre-existing attempts) continue the loop.
+            return fetch(url = url, body = payload, session = attemptSession, origin = origin)
         } catch (e: InnerTubeSessionExpiredException) {
             sessionError = e
             lastError = e
@@ -137,7 +130,7 @@ internal fun request(
     }
     // An expired sign-in is the most actionable cause; surface it before a
     // generic refusal from a later anonymous attempt.
-    throw sessionError ?: playabilityError ?: lastError ?: IOException("InnerTube request failed")
+    throw sessionError ?: lastError ?: IOException("InnerTube request failed")
 }
 
 internal fun objects(value: Any?): Sequence<JSONObject> = sequence {
