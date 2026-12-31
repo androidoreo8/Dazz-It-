@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.4-nightly.4 · candidate 192 — official-player fallback for refused streams (not published)
+
+Regression audit result: the 153→154 boundary (`0f9eb18`) changed only the fallback resolver — NewPipe's deciphering/client rotation was replaced by direct-URL-only Rust clients. No post-boundary diffs exist in the resolver, cache, policy or network files, and the queue/session wiring is unchanged. So every-song failure is the provider refusing all currently supported native player requests; restoring deciphering/extraction is out of scope and forbidden. What 192 adds: when native resolution is refused, the status pill offers a user-tapped "Open in YouTube" button that opens the official YouTube Music watch page for that exact track (nothing launches automatically). Queue retention from 191 stays, the status says playback happens there not in Dazz It!, and no queue/active/playing state changes. Synthetic/Robolectric tests cover URL validation, no-auto-launch, tap-only launch, and queue-state preservation. Build 191 CI (52954014660) never completed — its Android jobs stayed in progress from 11:11Z; Rust passed. Nightly.2 remains held/unpublished. Not tagged or published pending separate review; device playback unverified.
+
 ## 2.0.4-nightly.3 · candidate 191 — hold nightly.2, remove retry-on-refusal
 
 Independent review held candidate 190 (tag v2.0.4-nightly.2 left unpublished): retrying other origins/versions/anonymous after an explicit playability/access refusal could circumvent provider restrictions. That retry is removed — an explicit refusal is preserved and surfaced with an actionable status. Kept from 190: generic UNPLAYABLE no longer drops tracks, expired sign-in is reported instead of masked, and queue retention for non-confirmed failures. No protected media fetching, no bypass.

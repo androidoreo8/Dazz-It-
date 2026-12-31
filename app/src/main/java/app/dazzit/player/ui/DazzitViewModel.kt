@@ -1522,11 +1522,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun setTransientStatus(message: String?) {
-        _uiState.update { it.copy(transientStatus = message) }
+        _uiState.update { it.copy(transientStatus = message, streamOpenExternalVideoId = null) }
     }
 
     fun clearTransientStatus() {
-        _uiState.update { it.copy(transientStatus = null) }
+        _uiState.update { it.copy(transientStatus = null, streamOpenExternalVideoId = null) }
     }
 
     fun dismissMiniplayer() {

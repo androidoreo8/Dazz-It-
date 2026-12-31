@@ -88,6 +88,18 @@ internal fun streamFailureMessage(action: StreamFailureAction): String = when (a
     StreamFailureAction.UNKNOWN -> "Couldn't fetch this track from YouTube"
 }
 
+/**
+ * Official-player fallback id: only a well-formed 11-character video id can be
+ * opened in the official YouTube Music app/browser. Anything else yields null
+ * (no action offered, nothing launched automatically).
+ */
+internal fun officialYouTubeVideoId(videoId: String?): String? =
+    videoId?.trim()?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{11}")) }
+
+/** Official watch URL for a validated id, or null. Never a stream URL. */
+internal fun officialYouTubeWatchUrl(videoId: String?): String? =
+    officialYouTubeVideoId(videoId)?.let { "https://music.youtube.com/watch?v=$it" }
+
 /** True when a song may still exist and only the connection or the server failed. */
 internal fun isConnectionTrouble(error: Throwable): Boolean =
     generateSequence(error) { it.cause }.take(8).any {

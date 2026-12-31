@@ -104,6 +104,8 @@ data class DazzitUiState(
     val showLyrics: Boolean = false,
     val xmbDockIndex: Int = 2,
     val transientStatus: String? = null,
+    /** Video id offered for user-initiated opening in the official YouTube app after a stream refusal. */
+    val streamOpenExternalVideoId: String? = null,
     val eqEnabled: Boolean = false,
     val eqPreset: PeqPreset = PeqEngine.flatDefault(),
     /** Heard instead of the saved EQ and effects while a listening test runs. Never saved. */

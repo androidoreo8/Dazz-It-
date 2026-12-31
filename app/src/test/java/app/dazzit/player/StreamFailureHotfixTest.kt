@@ -1,17 +1,27 @@
 package app.dazzit.player
 
+import android.app.Application
+import android.content.Intent
+import androidx.test.core.app.ApplicationProvider
 import app.dazzit.player.stream.StreamFailureAction
+import app.dazzit.player.stream.officialYouTubeVideoId
+import app.dazzit.player.stream.officialYouTubeWatchUrl
 import app.dazzit.player.stream.playerPlayabilityError
 import app.dazzit.player.stream.streamFailureAction
 import app.dazzit.player.stream.streamFailureDropsTrack
 import app.dazzit.player.stream.streamFailureMessage
+import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.offerOfficialYouTubeFallback
+import app.dazzit.player.ui.openStreamInYouTube
 import java.io.IOException
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -111,6 +121,68 @@ class StreamFailureHotfixTest {
         }.exceptionOrNull()
         assertNotNull(failure)
         assertEquals(StreamFailureAction.SIGN_IN_REQUIRED, streamFailureAction(failure!!))
+    }
+
+    @Test fun officialWatchUrlOnlyForValidIds() {
+        assertEquals("aqz-KE-bpKQ", officialYouTubeVideoId("aqz-KE-bpKQ"))
+        assertEquals("aqz-KE-bpKQ", officialYouTubeVideoId("  aqz-KE-bpKQ "))
+        assertEquals(
+            "https://music.youtube.com/watch?v=aqz-KE-bpKQ",
+            officialYouTubeWatchUrl("aqz-KE-bpKQ"),
+        )
+        for (bad in listOf(null, "", "short", "aqz-KE-bpKQextra", "bad id!2345", "../etc/passwd")) {
+            assertNull(officialYouTubeVideoId(bad))
+            assertNull(officialYouTubeWatchUrl(bad))
+        }
+    }
+
+    @Test fun officialFallbackLaunchesOnlyOnUserTapAndKeepsQueueState() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DazzitViewModel(app)
+        awaitStartup(vm)
+        val shadow = Shadows.shadowOf(app)
+
+        // Offering the fallback must launch nothing by itself.
+        vm.offerOfficialYouTubeFallback("aqz-KE-bpKQ")
+        assertEquals("aqz-KE-bpKQ", vm.uiState.value.streamOpenExternalVideoId)
+        assertNull(shadow.nextStartedActivity)
+
+        val queueBefore = vm.uiState.value.queue
+        val activeBefore = vm.uiState.value.activeTrack
+        val playingBefore = vm.uiState.value.isPlaying
+
+        vm.openStreamInYouTube()
+
+        val intent = shadow.nextStartedActivity
+        assertNotNull(intent)
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals("https://music.youtube.com/watch?v=aqz-KE-bpKQ", intent.data.toString())
+        // Queue/active/playing untouched; offer consumed; status is truthful.
+        assertEquals(queueBefore, vm.uiState.value.queue)
+        assertEquals(activeBefore, vm.uiState.value.activeTrack)
+        assertEquals(playingBefore, vm.uiState.value.isPlaying)
+        assertNull(vm.uiState.value.streamOpenExternalVideoId)
+        assertTrue(vm.uiState.value.transientStatus!!.contains("YouTube Music"))
+        assertTrue(vm.uiState.value.transientStatus!!.contains("not in Dazz It"))
+    }
+
+    @Test fun officialFallbackInvalidIdIsNoOp() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DazzitViewModel(app)
+        awaitStartup(vm)
+        vm.offerOfficialYouTubeFallback("not-a-valid-id!")
+        vm.offerOfficialYouTubeFallback(null)
+        assertNull(vm.uiState.value.streamOpenExternalVideoId)
+        vm.openStreamInYouTube()
+        assertNull(Shadows.shadowOf(app).nextStartedActivity)
+    }
+
+    private fun awaitStartup(vm: DazzitViewModel, timeoutMs: Long = 3_000L) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (!vm.uiState.value.isStartupReady && System.currentTimeMillis() < deadline) {
+            ShadowLooper.idleMainLooper(16L, java.util.concurrent.TimeUnit.MILLISECONDS)
+            Thread.sleep(10L)
+        }
     }
 
     @Test fun playabilityErrorPassesOkResponses() {

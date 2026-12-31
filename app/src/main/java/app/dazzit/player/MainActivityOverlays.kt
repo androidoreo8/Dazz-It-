@@ -1,6 +1,7 @@
 package app.dazzit.player
 
 import app.dazzit.player.ui.hig.cardVeil
+import app.dazzit.player.ui.openStreamInYouTube
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -219,6 +220,17 @@ internal fun BoxScope.MainActivityOverlays(
                                 vm.clearTransientStatus()
                             },
                         )
+                        // User-initiated official-player fallback for a refused stream.
+                        // Shown only after a failure offered it; never auto-launches.
+                        if (uiState.streamOpenExternalVideoId != null) {
+                            Spacer(Modifier.width(6.dp))
+                            app.dazzit.player.ui.hig.HigButton(
+                                text = "Open in YouTube",
+                                style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
+                                size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                                onClick = { vm.openStreamInYouTube() },
+                            )
+                        }
                         if (issueActionLabel != null) {
                             Spacer(Modifier.width(6.dp))
                             app.dazzit.player.ui.hig.HigButton(

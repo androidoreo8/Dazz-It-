@@ -213,7 +213,7 @@ internal fun DazzitViewModel.choose(
             val localFallback = withContext(Dispatchers.IO) { runCatching { localMatch(track) }.getOrNull() }
             if (localFallback != null) {
                 app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
-                _uiState.update { it.copy(transientStatus = "Playing local") }
+                _uiState.update { it.copy(transientStatus = "Playing local", streamOpenExternalVideoId = null) }
                 play(localFallback, null)
                 return@launch
             }
@@ -233,19 +233,62 @@ internal fun DazzitViewModel.choose(
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
             val msg = app.dazzit.player.stream.streamFailureMessage(action)
+            // Offer (never auto-launch) the official player for this exact track.
+            // The queue entry is retained above unless positively confirmed.
+            val externalId = app.dazzit.player.stream.officialYouTubeVideoId(track.videoId)
             _uiState.update { st ->
                 st.copy(
                     queue = if (drop) st.queue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.queue,
                     upNextQueue = if (drop) st.upNextQueue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.upNextQueue,
                     transientStatus = msg,
+                    streamOpenExternalVideoId = externalId,
                 )
             }
             return@launch
         }
-        _uiState.update { it.copy(transientStatus = if (prepared.videoId == null) "Playing local" else null) }
+        _uiState.update {
+            it.copy(
+                transientStatus = if (prepared.videoId == null) "Playing local" else null,
+                streamOpenExternalVideoId = null,
+            )
+        }
         if (prepared.videoId == null) reader?.close()
         if (prepared.videoId != null) refreshSavedSongCount()
         play(prepared, reader.takeIf { prepared.videoId != null })
+    }
+}
+
+/**
+ * Records that a refused stream may be opened in the official YouTube app.
+ * Offer only: nothing launches until the user taps the status-pill action.
+ */
+internal fun DazzitViewModel.offerOfficialYouTubeFallback(videoId: String?) {
+    val id = app.dazzit.player.stream.officialYouTubeVideoId(videoId) ?: return
+    _uiState.update { it.copy(streamOpenExternalVideoId = id) }
+}
+
+/**
+ * User-initiated official-player fallback. Opens the official YouTube Music
+ * watch page for the offered track; Dazz It! queue, active track and playing
+ * state are untouched and no native playback is claimed — the status says so.
+ */
+internal fun DazzitViewModel.openStreamInYouTube() {
+    val url = app.dazzit.player.stream.officialYouTubeWatchUrl(_uiState.value.streamOpenExternalVideoId)
+        ?: return
+    _uiState.update { st ->
+        st.copy(
+            streamOpenExternalVideoId = null,
+            transientStatus = "Opening in YouTube Music — this track plays there, not in Dazz It!",
+        )
+    }
+    runCatching {
+        getApplication<android.app.Application>().startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            },
+        )
+    }.onFailure {
+        setTransientStatus("No YouTube app or browser found")
     }
 }
 
