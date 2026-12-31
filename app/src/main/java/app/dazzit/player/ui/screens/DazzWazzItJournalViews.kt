@@ -645,6 +645,7 @@ internal fun JournalTrendsView(
 
 @Composable
 internal fun JournalStatCardView(
+    totals: app.dazzit.player.share.PressingStats?,
     stats: ListeningStatsData,
     range: JournalRange,
     onSelectRange: (JournalRange) -> Unit,
@@ -711,6 +712,14 @@ internal fun JournalStatCardView(
                 onClick = onShareSide,
                 modifier = Modifier.fillMaxWidth().testTag("pressing_share"),
             )
+            if (totals != null) {
+                app.dazzit.player.ui.hig.HigButton(
+                    text = "Preview totals QR",
+                    onClick = { app.dazzit.player.share.DazzMeHub.previewStats(totals) },
+                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
+                    modifier = Modifier.fillMaxWidth().testTag("pressing_totals"),
+                )
+            }
         } else Button(
             onClick = {
                 val ok = ShareStatCardExporter.exportAndShareCard(context, stats, range)

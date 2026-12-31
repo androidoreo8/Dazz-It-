@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.7 · candidate 185
+
+Share listening totals by QR after preview. Local Library ignores hidden streaming filters, and Draw stays out of folders without a reliable scope. The official link points to public build 184.
+
 ## 2.0.3-nightly.6 · candidate 184
 
 Review appearance, inactive EQ, DACIt pairing and local quiz QR codes in Dazz Me. Preview local Dazz Draw songs before queueing. No online matching or private transfers.

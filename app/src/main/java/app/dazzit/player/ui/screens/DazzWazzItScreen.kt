@@ -620,6 +620,9 @@ fun DazzWazzItScreen(
                             onSelectRange = { selectedRange = it },
                         )
                         JournalTab.CARD -> JournalStatCardView(
+                            totals = app.dazzit.player.share.PressingStats.from(
+                                selectedRange, summary.totalPlays, summary.totalListeningMs,
+                            ),
                             stats = statsData,
                             range = selectedRange,
                             onSelectRange = { selectedRange = it },

@@ -8,6 +8,7 @@ import app.dazzit.player.data.LibrarySourceFilter
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.screens.allowsLocalDraw
 import app.dazzit.player.ui.screens.localDrawCatalog
+import app.dazzit.player.ui.screens.visibleLibrarySource
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +30,14 @@ class LibraryDrawTest {
         check(localDrawCatalog(all, sequenceOf(other), emptySet()).isEmpty())
         check(localDrawCatalog(all + other, sequenceOf(one), emptySet()).isEmpty())
         check(localDrawCatalog(emptyList(), sequenceOf(one), emptySet()).isEmpty())
+    }
+
+    @Test fun hiddenChipCannotOverrideLocalMode() {
+        for (saved in LibrarySourceFilter.entries) {
+            val local = visibleLibrarySource(HomeFeedMode.LOCAL, saved)
+            check(local == LibrarySourceFilter.LOCAL && allowsLocalDraw(HomeFeedMode.LOCAL, local))
+            check(visibleLibrarySource(HomeFeedMode.MIXED, saved) == saved)
+        }
     }
 
     @Test fun onlineViewsDoNotUseTheLocalCatalog() {

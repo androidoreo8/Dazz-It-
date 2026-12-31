@@ -21,9 +21,10 @@ import app.dazzit.player.ui.hig.HigSheet
 
 internal object DazzMeHub {
     // A known published release, independent of the local development build.
-    private const val PUBLIC_VERSION = "2.0.2-nightly.7"
+    private const val PUBLIC_VERSION = "2.0.3-nightly.6"
     private sealed interface Page {
         data object Menu : Page
+        data class Stats(val totals: PressingStats, val sending: Boolean) : Page
         data class Release(val version: String) : Page
         data class Layout(val value: LayoutOffer?) : Page
         data class Eq(val code: String?) : Page
@@ -40,6 +41,11 @@ internal object DazzMeHub {
         error = null
     }
 
+    fun previewStats(totals: PressingStats) {
+        error = null
+        page = Page.Stats(totals, sending = true)
+    }
+
     private fun dismiss() {
         page = null
         error = null
@@ -48,6 +54,7 @@ internal object DazzMeHub {
     private fun receive(raw: String) {
         open()
         if (raw.length <= 1024) {
+            PressingStats.parse(raw)?.let { page = Page.Stats(it, sending = false); return }
             ReleaseLink.parse(raw)?.let { page = Page.Release(it); return }
             LayoutOffer.parse(raw)?.let { page = Page.Layout(it); return }
             MatchChallenge.parse(raw)?.let { page = Page.Match(it); return }
@@ -90,6 +97,19 @@ internal object DazzMeHub {
                     Text("Dazz Me!", style = MaterialTheme.typography.headlineSmall)
                     error?.let { Text(it) }
                     when (current) {
+                        is Page.Stats -> {
+                            val totals = current.totals
+                            Text("Listening Pressing · ${totals.label}", style = MaterialTheme.typography.titleMedium)
+                            Text("${totals.plays} plays · ${totals.duration}")
+                            if (current.sending) {
+                                var visible by remember { mutableStateOf(false) }
+                                Text("Anyone can scan these totals. Names and dates stay private.")
+                                if (visible) OfferQr(totals.link)
+                                HigButton(if (visible) "Hide QR" else "Show totals QR", { visible = !visible })
+                            } else {
+                                Text("Shared totals are self-reported and won’t change your stats.")
+                            }
+                        }
                         is Page.Fingerprint -> {
                             // DevicePairing.load replaces the active session. Wait for a deliberate tap.
                             Text("Check this fingerprint on the other device.")
@@ -132,7 +152,7 @@ internal object DazzMeHub {
                         }
                     }
                     if (current !is Page.Match && current !is Page.Pairing) {
-                        HigButton(if (current == Page.Menu) "Close" else "Cancel", ::dismiss, style = HigButtonStyle.Tinted)
+                        HigButton(if (current == Page.Menu || current is Page.Stats) "Close" else "Cancel", ::dismiss, style = HigButtonStyle.Tinted)
                     }
                 }
             }

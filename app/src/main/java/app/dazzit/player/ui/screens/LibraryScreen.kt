@@ -293,6 +293,7 @@ fun LibraryScreen(
         (localLiked + uiState.youtubeLikedTracks + spotifyLiked).distinctBy { it.videoId ?: it.id }
     }
 
+    val visibleSource = visibleLibrarySource(uiState.settings.homeFeedMode, uiState.settings.librarySourceFilter)
     val (headerTitle, items) = remember(
         filteredQueue,
         uiState.customPlaylists,
@@ -326,7 +327,7 @@ fun LibraryScreen(
             youtubeMusicPlaylists = uiState.youtubeMusicPlaylists,
             playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
             homeFeedMode = uiState.settings.homeFeedMode,
-            sourceFilter = uiState.settings.librarySourceFilter,
+            sourceFilter = visibleSource,
             linkedTracks = uiState.linkedTracks,
         )
     }
@@ -752,11 +753,11 @@ fun LibraryScreen(
                                 .weight(1f)
                                 .testTag("library_header_count"),
                         )
-                        LibraryDrawButton(
+                        if (selectedCategory != LibraryCategory.FOLDERS && activeDrillDownItem == null) LibraryDrawButton(
                             items = items,
                             filteredQueue = filteredQueue,
                             mode = uiState.settings.homeFeedMode,
-                            source = uiState.settings.librarySourceFilter,
+                            source = visibleSource,
                             onEnqueue = onEnqueueTrack,
                         )
                         IconButton(
@@ -1034,7 +1035,7 @@ fun LibraryScreen(
                                     youtubeMusicPlaylists = uiState.youtubeMusicPlaylists,
                                     playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
                                     homeFeedMode = uiState.settings.homeFeedMode,
-                                    sourceFilter = uiState.settings.librarySourceFilter,
+                                    sourceFilter = visibleSource,
                                     linkedTracks = uiState.linkedTracks,
                                 ).let { (_, list) -> list to Unit }
                             }

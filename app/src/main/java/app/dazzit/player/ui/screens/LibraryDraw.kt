@@ -6,6 +6,9 @@ import app.dazzit.player.stream.isCatalogOnlyTrackId
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.canPlayOffline
 
+internal fun visibleLibrarySource(mode: HomeFeedMode, saved: LibrarySourceFilter): LibrarySourceFilter =
+    if (mode == HomeFeedMode.LOCAL) LibrarySourceFilter.LOCAL else saved
+
 internal fun allowsLocalDraw(mode: HomeFeedMode, source: LibrarySourceFilter): Boolean =
     when (source) {
         LibrarySourceFilter.LOCAL -> true
