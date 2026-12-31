@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.2-nightly.6 · candidate 175 · Settings scrolling
+
+The search dock follows the existing collapse spring at placement. Padding is measured without rebuilding the dock, and the scroll indicator fades in its layer. Device frame times pending.
+
 ## 2.0.2-nightly.5 · candidate 174 · spectrum restart
 
 A silent 64-frame restart could inherit a 24 or 48 kHz cutoff from old samples. The analyzer now zero-pads the new window and refreshes every cached width on restart or rate change. No change to playback or clipping latches.

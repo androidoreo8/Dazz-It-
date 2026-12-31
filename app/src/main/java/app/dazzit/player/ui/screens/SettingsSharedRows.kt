@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import app.dazzit.player.dap.dapScroll
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
@@ -1002,7 +1003,6 @@ internal fun SettingsRightEdgeScrollRail(
         animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
         label = "settingsRightEdgeScrollAlpha",
     )
-    if (pillAlpha <= 0.01f) return
 
     Box(
         modifier = modifier
@@ -1015,7 +1015,8 @@ internal fun SettingsRightEdgeScrollRail(
                 .width(3.dp)
                 .height(64.dp)
                 .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = pillAlpha)),
+                .graphicsLayer { alpha = pillAlpha }
+                .background(MaterialTheme.colorScheme.onSurface),
         )
     }
 }

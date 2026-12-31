@@ -155,6 +155,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.offset
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.platform.LocalFocusManager
 import app.dazzit.player.ui.components.searchReveal
 import app.dazzit.player.ui.components.rememberIsImeVisible
@@ -1453,7 +1455,6 @@ fun SettingsScreen(
                     .align(if (adaptive.isLandscape) Alignment.BottomEnd else Alignment.BottomCenter)
                     .onSizeChanged { measuredDockHeight.intValue = it.height },
             ) {
-                val surfaceTopPadding = stitchDockTopPadding(isCompactVertical, collapseFraction.value, isShort)
                 val cornerMargins = if (adaptive.isLandscape) rememberPortraitPlaySwipeCornerMargins() else null
                 val placement = if (cornerMargins != null) {
                     Modifier.align(Alignment.BottomEnd)
@@ -1487,7 +1488,7 @@ fun SettingsScreen(
                                 .fillMaxWidth()
                                 .padding(horizontal = adaptive.horizontalPadding)
                                 .padding(
-                                    top = surfaceTopPadding + 2.dp,
+                                    top = stitchDockTopPadding(isCompactVertical, collapseFraction.value, isShort) + 2.dp,
                                     bottom = if (searchExpanded) 8.dp else 4.dp,
                                 ).then(reveal),
                             shape = searchShape,
@@ -1567,7 +1568,14 @@ fun SettingsScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = adaptive.horizontalPadding)
-                                        .padding(top = surfaceTopPadding),
+                                        .layout { measurable, constraints ->
+                                            val progress = if (isCompactVertical || isShort) 0f else collapseFraction.value
+                                            val top = stitchDockTopPadding(isCompactVertical, progress, isShort).roundToPx()
+                                            val child = measurable.measure(constraints.offset(vertical = -top))
+                                            layout(child.width, constraints.constrainHeight(child.height + top)) {
+                                                child.placeRelative(0, top)
+                                            }
+                                        },
                                 ) {
                                     AnimatedVisibility(
                                         visible = uiState.isMiniplayerVisible,
@@ -1658,24 +1666,19 @@ fun SettingsScreen(
                         contentAlignment = Alignment.BottomStart,
                     ) {
                         if (lowerChromeHeightPx > 0) {
-                            val anchor = with(density) {
-                                stitchActionPillOffset(
-                                    lowerHeight = lowerChromeHeightPx,
-                                    slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
-                                    pillHeight = pillHeightPx,
-                                    footerSpacing = adaptive.footerSpacing,
-                                    compact = isCompactVertical,
-                                    short = adaptive.isShortWindow,
-                                    fraction = collapseFraction.value,
-                                )
-                            }
-                            val placement = androidx.compose.animation.core.animateIntOffsetAsState(
-                                targetValue = anchor,
-                                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-                                label = "searchDockAnchor",
-                            )
+                            // Follow the existing spring in placement without retargeting a second spring.
                             actionDock(
-                                Modifier.offset { placement.value }
+                                Modifier.offset {
+                                    stitchActionPillOffset(
+                                        lowerHeight = lowerChromeHeightPx,
+                                        slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
+                                        pillHeight = pillHeightPx,
+                                        footerSpacing = adaptive.footerSpacing,
+                                        compact = isCompactVertical,
+                                        short = isShort,
+                                        fraction = collapseFraction.value,
+                                    )
+                                }
                                 .onSizeChanged {
                                     pillWidthPx = it.width
                                     pillHeightPx = it.height
