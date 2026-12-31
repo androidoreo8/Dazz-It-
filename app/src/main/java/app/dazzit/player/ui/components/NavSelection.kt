@@ -69,6 +69,13 @@ private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float
 /** Where the tabs sit along their bar, in pixels. [inset] is the gap before the first pill. */
 internal data class NavTrack(val stride: Float, val width: Float, val height: Float, val inset: Float = 0f)
 
+/** Match the category strip to the primary bar, preserving full-size touch slots on both. */
+internal fun Density.primaryNavTrack(stride: Float, barHeight: Dp): NavTrack {
+    val width = (stride - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
+    val height = (barHeight - 10.dp).coerceIn(32.dp, 42.dp).toPx()
+    return NavTrack(stride, width, height, (stride - width) / 2f)
+}
+
 /**
  * The sliding pill. One is shared by the bars of every screen, so it travels on when the screen changes.
  * It is only read while drawing, so no tab is measured again.

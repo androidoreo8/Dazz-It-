@@ -63,9 +63,8 @@ private fun fetch(
             c.outputStream.use { it.write(body.toString().toByteArray()) }
         }
         val code = c.responseCode
-        if ((code == 401 || code == 403) && session != null) {
-            throw InnerTubeSessionExpiredException(code)
-        }
+        if (code == 401 && session != null) throw InnerTubeSessionExpiredException(code)
+        if (code == 403) throw YouTubeAccessDenied()
         if (code >= 400) {
             throw IOException("InnerTube HTTP $code")
         }
@@ -117,6 +116,7 @@ internal fun request(
             // (pre-existing attempts) continue the loop.
             return fetch(url = url, body = payload, session = attemptSession, origin = origin)
         } catch (e: InnerTubeSessionExpiredException) {
+            if (endpoint == "player") throw e
             sessionError = e
             lastError = e
             continue
@@ -551,7 +551,11 @@ internal fun youtubeMusicVideoUrl(title: String, artist: String): String? {
     }
 }
 
+internal class YouTubeAccessDenied : IOException("YouTube access denied (HTTP 403)")
+internal class PlayerRefusal(message: String) : IOException(message)
+
 private data class CachedResolvedStream(
+    val scope: Any?,
     val stream: Stream,
     val expiresAtMs: Long,
 )
@@ -581,16 +585,17 @@ internal fun playerPlayabilityError(response: JSONObject): IOException? {
     if (status.isEmpty() || status.equals("OK", ignoreCase = true)) return null
     val reason = playability.optString("reason").trim()
         .replace(Regex("[^\\x20-\\x7E]"), " ").take(80)
-    return IOException(if (reason.isEmpty()) "YouTube player: $status" else "YouTube player: $status: $reason")
+    return PlayerRefusal(if (reason.isEmpty()) "YouTube player: $status" else "YouTube player: $status: $reason")
 }
 
 internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSession? = null): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
-    val cacheKey = "$id:${resolver.name}:${session?.hasValidAuth == true}"
+    val cacheKey = "$id:${resolver.name}"
+    val scope = session?.playbackScope
     val now = System.currentTimeMillis()
     resolvedStreamCache[cacheKey]?.let { cached ->
-        if (cached.expiresAtMs > now) return cached.stream
-        resolvedStreamCache.remove(cacheKey)
+        if (cached.scope === scope && cached.expiresAtMs > now) return cached.stream
+        resolvedStreamCache.remove(cacheKey, cached)
     }
     var sawCipherOnly = false
     val formats = if (resolver == Resolver.InnerTubeAlt) {
@@ -638,6 +643,6 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
     if (resolvedStreamCache.size > 48) {
         resolvedStreamCache.entries.removeIf { it.value.expiresAtMs <= now }
     }
-    resolvedStreamCache[cacheKey] = CachedResolvedStream(selected, now + STREAM_URL_CACHE_TTL_MS)
+    resolvedStreamCache[cacheKey] = CachedResolvedStream(scope, selected, now + STREAM_URL_CACHE_TTL_MS)
     return selected
 }

@@ -1,8 +1,13 @@
 # Status
 
-## 2.0.4-nightly.7 · candidate 196 — Keep Up Next on stream failures and honor offline downloads in Mixed mode (Cloud review only)
+## 2.0.4-nightly.8 · candidate 197 — portrait Library and playback session fixes (review only)
 
-Based on 195 (6898cf87), which reused the internal nightly.6 display name with a unique version code. Restore the consumed Up Next selection on temporary stream or connection failures if the queue has not changed. Route explicit downloads locally, match saved downloads, and detach an unused remote reader when switching to a local match. Includes synthetic queue and URI regression tests. Native online service playback and device behavior remain unverified. No tag or release approved.
+Reserve the measured dock once for the default portrait wheel and its rail. The stacked Library categories use the primary navigation pill geometry and an unmasked rim. Distinguish account verification, age checks, 401 and 403, keep access refusals from clearing a saved account, and isolate cached playback URLs per session. Explicit player refusals stop resolution. Native playback remains unverified. Test on device with the original portrait layout, all three category positions, and an authorized account. No release approved for 197.
+
+
+## 2.0.4-nightly.7 · candidate 196 — Keep Up Next on stream failures and honor offline downloads in Mixed mode (published nightly.7)
+
+Based on 195 (6898cf87), which reused the internal nightly.6 display name with a unique version code. Restore the consumed Up Next selection on temporary stream or connection failures if the queue has not changed. Route explicit downloads locally, match saved downloads, and detach an unused remote reader when switching to a local match. Includes synthetic queue and URI regression tests. Native online service playback and device behavior remain unverified. Release CI 52962733175 passed.
 
 ## 2.0.4-nightly.6 · candidate 195 — Search Squig catalogs locally, select IEM targets and save graphs offline (Cloud review only)
 

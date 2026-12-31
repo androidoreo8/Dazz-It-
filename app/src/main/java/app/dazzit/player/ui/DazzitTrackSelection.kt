@@ -206,10 +206,11 @@ internal fun DazzitViewModel.choose(
     }
     streamJob = viewModelScope.launch {
         var reader: ReadAhead? = null
+        val playbackSession = musicLogin.session
         val prepared = try {
             withContext(Dispatchers.IO) {
                 val local = if (options.preferLocal && !switching) localMatch(track) else null
-                local ?: songs.prepare(track, options, coroutineContext, musicLogin.session) { reader = it }.let { ready ->
+                local ?: songs.prepare(track, options, coroutineContext, playbackSession) { reader = it }.let { ready ->
                     val matched = if (options.preferLocal && !switching && track.durationMs <= 0)
                         localMatch(ready) else null
                     if (matched != null) {
@@ -249,7 +250,8 @@ internal fun DazzitViewModel.choose(
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
             playbackQueue.onStreamFailure(track, consumed, action)
-            _uiState.update { it.withStreamFailure(action, track.videoId) }
+            val message = playbackFailureMessage(failure, playbackSession?.hasValidAuth == true)
+            _uiState.update { it.withStreamFailure(action, track.videoId, message) }
             return@launch
         }
         _uiState.update {
@@ -273,8 +275,11 @@ internal fun DazzitViewModel.beginTrackSelection() {
     _uiState.update { it.copy(youTubeOffer = null) }
 }
 
-internal fun DazzitUiState.withStreamFailure(action: StreamFailureAction, videoId: String?): DazzitUiState {
-    val message = streamFailureMessage(action)
+internal fun DazzitUiState.withStreamFailure(
+    action: StreamFailureAction,
+    videoId: String?,
+    message: String = streamFailureMessage(action),
+): DazzitUiState {
     return copy(
         transientStatus = message,
         youTubeOffer = officialYouTubeVideoId(videoId)?.let { YouTubeOffer(it, message) },

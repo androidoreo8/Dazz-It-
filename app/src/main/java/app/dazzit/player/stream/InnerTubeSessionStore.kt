@@ -23,6 +23,9 @@ internal data class InnerTubeSession(
     val avatarUrl: String? = null,
     val updatedAtEpochMs: Long = System.currentTimeMillis(),
 ) {
+    // Identity only: never retain credentials in the playback cache.
+    internal val playbackScope = Any()
+
     val hasValidAuth: Boolean
         get() = cookieHeader.isNotBlank() && sapisid.isNotBlank()
 }

@@ -176,6 +176,7 @@ internal fun rememberMusicHomeFeedState(
         } catch (_: InnerTubeSessionExpiredException) {
             ensureActive()
             if (vm.uiState.value.localOnly) return@LaunchedEffect
+            if (session == null || vm.musicLogin.session !== session) return@LaunchedEffect
             vm.musicLogin.handleSessionExpired()
             vm.clearYoutubeLikedTracks()
             feedState.message = "Session expired — sign in again"

@@ -164,6 +164,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 
+// The portrait wheel centers its focused card in the stage. Reserve the measured
+// dock height for both wheel and rail, even when the dock surface is translucent.
+internal fun libraryStageUnderlapsDock(
+    theme: LibraryTheme,
+    landscape: Boolean,
+    translucent: Boolean,
+): Boolean = landscape || (translucent && theme != LibraryTheme.DEFAULT)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LibraryScreen(
@@ -574,7 +582,7 @@ fun LibraryScreen(
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
         // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.
-        val floatingDock = (adaptive.isLandscape || dockUnderlapsPage()) &&
+        val floatingDock = libraryStageUnderlapsDock(currentTheme, adaptive.isLandscape, dockUnderlapsPage()) &&
             activeDrillDownItem == null && selectedCategory != LibraryCategory.FOLDERS &&
             items.isNotEmpty() && !searchExpanded
         val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }

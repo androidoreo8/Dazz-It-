@@ -39,7 +39,7 @@ data class StreamSettings(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (!fallback) throw e
+            if (!fallback || e is InnerTubeSessionExpiredException || e is YouTubeAccessDenied || e is PlayerRefusal) throw e
             try {
                 return attempt(Resolver.entries.first { it != preferred })
             } catch (fallbackError: Exception) {

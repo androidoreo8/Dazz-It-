@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.NavigationGlass
@@ -111,6 +112,7 @@ internal fun SubpageSwipePillBar(
     dockBackdrop: HazeState?,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    alignWithPrimary: Boolean = false,
     content: @Composable (Int, Color, Boolean) -> Unit,
 ) {
     val adaptive = LocalDazzitAdaptive.current
@@ -130,13 +132,22 @@ internal fun SubpageSwipePillBar(
     var dragVelocity by remember(pill) { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
-    val cross = if (vertical || !adaptive.isCompactVertical) HigSpacing.x6 else HigSpacing.minTouch
+    val stacked = alignWithPrimary && !vertical && !adaptive.useNavigationRail && LocalAppUiShell.current == AppUiShell.XROSS_MEDIA_BAR
+    val cross = when {
+        stacked -> adaptive.navBarMinHeight
+        vertical || !adaptive.isCompactVertical -> HigSpacing.x6
+        else -> HigSpacing.minTouch
+    }
+    val gap = if (stacked) 0.dp else HigSpacing.half
     val frame = if (vertical) Modifier.size(railWidth, subpageRailHeight)
-        else Modifier.fillMaxWidth().height(cross + HigSpacing.half * 2)
+        else Modifier.fillMaxWidth().height(cross + gap * 2)
 
     BoxWithConstraints(modifier.then(frame)) {
-        val gap = HigSpacing.half
-        val extent = if (vertical) HigSpacing.x6 else ((maxWidth - gap * 2) / 3.25f - gap).coerceAtLeast(HigSpacing.minTouch)
+        val extent = when {
+            vertical -> HigSpacing.x6
+            stacked -> (maxWidth / PrimaryNavTab.entries.size).coerceAtLeast(HigSpacing.minTouch)
+            else -> ((maxWidth - gap * 2) / 3.25f - gap).coerceAtLeast(HigSpacing.minTouch)
+        }
         val density = LocalDensity.current
         val stride = with(density) { (extent.roundToPx() + gap.roundToPx()).toFloat() }
         val viewport = with(density) { (if (vertical) maxHeight else maxWidth).roundToPx() - gap.roundToPx() * 2 }
@@ -230,7 +241,7 @@ internal fun SubpageSwipePillBar(
             }
         }
         NavigationGlass(
-            shape = CircleShape,
+            shape = if (stacked) primaryNavShape() else CircleShape,
             hazeState = dockBackdrop,
             contentAlignment = Alignment.Center,
             lightVelocity = { if (vertical) Offset(0f, speed()) else Offset(speed(), 0f) },
@@ -249,16 +260,22 @@ internal fun SubpageSwipePillBar(
                 val stops = arrayOf(0f to Color.Transparent, 0.06f to Color.Black, 0.94f to Color.Black, 1f to Color.Transparent)
                 if (vertical) Brush.verticalGradient(*stops) else Brush.horizontalGradient(*stops)
             }
-            val strip = Modifier.padding(gap)
+            // The three full slots need the same uninterrupted outer selection rim as the bar below.
+            val fade = if (stacked) Modifier else Modifier
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
                 .drawWithContent {
                     drawContent()
                     drawRect(mask, blendMode = BlendMode.DstIn)
                 }
+            val strip = Modifier.padding(gap).then(fade)
                 .dapScroll(scroll, horizontal = !vertical)
                 .then(if (vertical) Modifier.verticalScroll(scroll, enabled = false) else Modifier.horizontalScroll(scroll, enabled = false))
                 .navPill(pill, navSelectionColor(), vertical = vertical) { size ->
-                    val track = if (vertical) NavTrack(stride, size.width, itemPx) else NavTrack(stride, itemPx, size.height)
+                    val track = when {
+                        stacked -> primaryNavTrack(stride, cross)
+                        vertical -> NavTrack(stride, size.width, itemPx)
+                        else -> NavTrack(stride, itemPx, size.height)
+                    }
                     // snapTo has zero velocity. Use the live finger velocity for the same droplet geometry during a grab.
                     if (!dragging || !animate) track else {
                         val rect = navPillBounds(track, size, pill.position.value, dragVelocity / stride, vertical, LayoutDirection.Ltr)

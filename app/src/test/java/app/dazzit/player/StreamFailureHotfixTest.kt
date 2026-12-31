@@ -3,6 +3,11 @@ package app.dazzit.player
 import android.app.Application
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import app.dazzit.player.stream.InnerTubeSession
+import app.dazzit.player.stream.InnerTubeSessionExpiredException
+import app.dazzit.player.stream.StreamSettings
+import app.dazzit.player.stream.YouTubeAccessDenied
+import app.dazzit.player.stream.playbackFailureMessage
 import app.dazzit.player.stream.StreamFailureAction
 import app.dazzit.player.stream.officialYouTubeVideoId
 import app.dazzit.player.stream.officialYouTubeWatchUrl
@@ -28,6 +33,38 @@ import org.robolectric.shadows.ShadowLooper
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class StreamFailureHotfixTest {
+
+    @Test fun playbackLinksCannotBeReusedAcrossAccountSessions() {
+        val session = InnerTubeSession("fixture", "fixture")
+        assertSame(session.playbackScope, session.playbackScope)
+        assertNotSame(session.playbackScope, session.copy().playbackScope)
+    }
+
+    @Test fun explicitRefusalsAreNotRetriedOrReportedAsMissingAccounts() {
+        val refused = requireNotNull(playerPlayabilityError(
+            JSONObject("""{"playabilityStatus":{"status":"LOGIN_REQUIRED","reason":"Sign in"}}"""),
+        ))
+        for (failure in listOf(refused, InnerTubeSessionExpiredException(401), YouTubeAccessDenied())) {
+            var attempts = 0
+            val result = runCatching {
+                StreamSettings().resolve<String> {
+                    attempts++
+                    throw failure
+                }
+            }
+            assertSame(failure, result.exceptionOrNull())
+            assertEquals(1, attempts)
+        }
+        assertTrue(playbackFailureMessage(refused, true).contains("saved account"))
+        assertTrue(playbackFailureMessage(refused, false).contains("Sign in"))
+        assertTrue(playbackFailureMessage(YouTubeAccessDenied(), true).contains("403"))
+        assertTrue(playbackFailureMessage(InnerTubeSessionExpiredException(401), true).contains("401"))
+        val bot = IOException("LOGIN_REQUIRED: Sign in to confirm you're not a bot · PRIVATE")
+        val age = IOException("LOGIN_REQUIRED: Sign in to confirm your age")
+        assertTrue(playbackFailureMessage(bot, true).contains("verification"))
+        assertFalse(playbackFailureMessage(bot, true).contains("PRIVATE"))
+        assertTrue(playbackFailureMessage(age, true).contains("age verification"))
+    }
 
     @Test fun signInRefusalsClassifyAsSignIn() {
         assertEquals(

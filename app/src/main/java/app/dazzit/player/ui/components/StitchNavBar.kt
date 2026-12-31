@@ -172,6 +172,9 @@ fun resolveCollapsedLeftNavTab(
     previousTab?.takeIf { it != activeTab }
         ?: if (activeTab == PrimaryNavTab.HOME) PrimaryNavTab.LIBRARY else PrimaryNavTab.HOME
 
+@Composable
+internal fun primaryNavShape() = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
+
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun StitchPrimaryNavBar(
@@ -222,9 +225,8 @@ fun StitchPrimaryNavBar(
         resolveCollapsedLeftNavTab(activeTab, previousTab)
     }
 
-    val navShape = if (liquidSurfaceActive()) CircleShape else RoundedCornerShape(14.dp)
+    val navShape = primaryNavShape()
     val pillState = rememberNavPill(activeTab.ordinal)
-    val pillHeight = (adaptive.navBarMinHeight - 10.dp).coerceIn(32.dp, 42.dp)
     app.dazzit.player.ui.hig.NavigationGlass(
         modifier = modifier
             .fillMaxWidth()
@@ -261,9 +263,7 @@ fun StitchPrimaryNavBar(
                     .defaultMinSize(minHeight = adaptive.navBarMinHeight)
                     .height(IntrinsicSize.Min)
                     .navPill(pillState, navSelectionColor(indicatorAlpha)) { row ->
-                        val stride = row.width / tabCount
-                        val pill = (stride - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
-                        NavTrack(stride, pill, pillHeight.toPx(), (stride - pill) / 2f)
+                        primaryNavTrack(row.width / tabCount, adaptive.navBarMinHeight)
                     },
                 verticalAlignment = Alignment.CenterVertically,
             ) {

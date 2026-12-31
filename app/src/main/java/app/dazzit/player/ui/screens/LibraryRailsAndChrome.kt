@@ -258,6 +258,7 @@ internal fun LibraryCategoryTabs(
     val vertical = LocalDazzitAdaptive.current.isLandscape
     SubpageSwipePillBar(
         count = LibraryCategory.entries.size,
+        alignWithPrimary = true,
         selectedIndex = selected.ordinal,
         label = { LibraryCategory.entries[it].label },
         tag = { index ->

@@ -79,6 +79,24 @@ internal fun streamFailureAction(error: Throwable): StreamFailureAction {
 internal fun streamFailureDropsTrack(action: StreamFailureAction): Boolean =
     action == StreamFailureAction.TRACK_UNAVAILABLE
 
+/** Never expose raw player responses or infer an expired login from an access denial. */
+internal fun playbackFailureMessage(error: Throwable, signedIn: Boolean): String {
+    val action = streamFailureAction(error)
+    for (cause in generateSequence(error) { it.cause }.take(8)) {
+        if (cause is YouTubeAccessDenied) return "YouTube denied playback for this request (403)."
+        if (cause is InnerTubeSessionExpiredException && cause.statusCode == 401)
+            return "YouTube rejected this session (401). Sign in again in Sources."
+        val reason = cause.message.orEmpty().lowercase()
+        if ("confirm your age" in reason || "age_restricted" in reason || "age-restricted" in reason || "age verification" in reason)
+            return "This track requires age verification in YouTube."
+        if ("not a bot" in reason || "automated" in reason && "traffic" in reason)
+            return "YouTube requested a verification check. Open YouTube to continue."
+    }
+    if (signedIn && action == StreamFailureAction.SIGN_IN_REQUIRED)
+        return "YouTube requested sign-in despite a saved account. Check your session in Sources."
+    return streamFailureMessage(action)
+}
+
 /** Short, truthful status shown when a streaming track cannot be prepared. */
 internal fun streamFailureMessage(action: StreamFailureAction): String = when (action) {
     StreamFailureAction.SIGN_IN_REQUIRED ->
