@@ -301,8 +301,7 @@ object XmbAudioPipelineTelemetry {
             isBluetooth -> "Bluetooth"
             else -> "Device"
         }
-        val outRateHz = uiState.usbLockedRateHz?.takeIf { isDirectActive }
-            ?: facts?.actualFormat?.sampleRate
+        val outRateHz = facts?.actualFormat?.sampleRate
             ?: track?.format?.sampleRate
             ?: 0
         val outRateLabel = formatKhzSpaced(outRateHz)
@@ -468,8 +467,11 @@ object XmbAudioPipelineTelemetry {
         }
 
         val dacDetail = when {
-            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT && uiState.usbLockedRateHz != null ->
-                "${uiState.usbLockedRateHz / 1000}k Lock"
+            facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT &&
+                facts.deviceType == OutputDeviceType.USB_DAC &&
+                uiState.usbLockedRateHz != null && uiState.usbLockedRateHz > 0 &&
+                uiState.usbLockedRateHz == facts.actualFormat?.sampleRate ->
+                "${formatKhzCompact(uiState.usbLockedRateHz)} Lock"
             else -> deviceName
         }
         val volSummary = when {

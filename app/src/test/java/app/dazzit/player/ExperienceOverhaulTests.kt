@@ -223,6 +223,17 @@ class ExperienceOverhaulTests {
         ))
         assertEquals("Tier B USB", direct[2].stageDetail)
         assertEquals("96k Lock", direct[3].stageDetail)
+        val cd = uiState.copy(
+            outputFacts = facts.copy(
+                mixerBehaviorGranted = MixerBehavior.EXCLUSIVE_DIRECT,
+                actualFormat = track.format.copy(sampleRate = 44_100),
+            ),
+            usbLockedRateHz = 44_100,
+        )
+        assertEquals("44.1k Lock", XmbAudioPipelineTelemetry.buildNodes(cd)[3].stageDetail)
+        val stale = cd.copy(usbLockedRateHz = 96_000)
+        assertEquals("EPZ TP65", XmbAudioPipelineTelemetry.buildNodes(stale)[3].stageDetail)
+        assertTrue(XmbAudioPipelineTelemetry.buildFlowStages(stale, null)[3].detailLine.contains("44.1 kHz"))
         val speaker = XmbAudioPipelineTelemetry.buildNodes(uiState.copy(
             activeOutputDeviceName = "Speaker",
             outputFacts = facts.copy(deviceType = OutputDeviceType.SPEAKER, mixerBehaviorGranted = MixerBehavior.DEFAULT),

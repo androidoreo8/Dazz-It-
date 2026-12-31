@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.2-nightly.4 · candidate 173 · USB clock display
+
+The pipeline displayed 44.1 kHz as 44k. It now preserves fractional rates, requires the displayed lock to agree with direct USB format, and favors current output facts over stale readings. Hardware verification pending.
+
 ## After 172 · partial underrun test
 
 The mock callback requests 960 frames with only 480 ready. Progress stays at 10 ms and every stereo marker survives across both cues. All 434 Rust tests passed. No playback logic changed.
