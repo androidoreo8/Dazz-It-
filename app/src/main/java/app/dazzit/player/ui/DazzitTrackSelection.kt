@@ -27,6 +27,9 @@ internal fun DazzitViewModel.choose(
     remotePosition: Long = 0L,
     queueAdvance: Boolean = false,
 ) {
+    // A new selection invalidates any official-player offer left by a previous
+    // track's refusal, on every path (including early/local returns below).
+    beginTrackSelection()
     val state = _uiState.value
     val track = if (state.allowsPlayback(requested)) requested else {
         state.localCandidates().firstOrNull {
@@ -112,7 +115,9 @@ internal fun DazzitViewModel.choose(
     if (replacement != null || (app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) &&
             track.uri == null && track.videoId == null)) {
         val spotifyTrackId = track.id.removePrefix("spotify:")
-        _uiState.update { it.copy(transientStatus = "Finding a match…", smartDjActive = false) }
+        _uiState.update {
+            it.copy(transientStatus = "Finding a match…", smartDjActive = false, streamOpenExternalVideoId = null)
+        }
         streamJob = viewModelScope.launch {
             var reader: ReadAhead? = null
             val failures = MatchFailures()
@@ -163,6 +168,7 @@ internal fun DazzitViewModel.choose(
             _uiState.update {
                 it.copy(
                     transientStatus = if (matched.videoId == null) "Playing local match" else "Streaming match",
+                    streamOpenExternalVideoId = null,
                 )
             }
             app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
@@ -193,7 +199,9 @@ internal fun DazzitViewModel.choose(
         return
     }
     if (track.videoId == null) return play(track)
-    _uiState.update { it.copy(transientStatus = "Loading song…", smartDjActive = false) }
+    _uiState.update {
+        it.copy(transientStatus = "Loading song…", smartDjActive = false, streamOpenExternalVideoId = null)
+    }
     streamJob = viewModelScope.launch {
         var reader: ReadAhead? = null
         val prepared = try {
@@ -256,6 +264,15 @@ internal fun DazzitViewModel.choose(
         if (prepared.videoId != null) refreshSavedSongCount()
         play(prepared, reader.takeIf { prepared.videoId != null })
     }
+}
+
+/**
+ * Production entry transition for a new track selection: any official-player
+ * offer from a previous track's refusal is stale and must be dropped before
+ * status updates or early returns can show it against the new track.
+ */
+internal fun DazzitViewModel.beginTrackSelection() {
+    _uiState.update { it.copy(streamOpenExternalVideoId = null) }
 }
 
 /**

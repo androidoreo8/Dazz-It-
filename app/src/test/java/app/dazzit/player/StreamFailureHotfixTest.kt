@@ -11,6 +11,7 @@ import app.dazzit.player.stream.streamFailureAction
 import app.dazzit.player.stream.streamFailureDropsTrack
 import app.dazzit.player.stream.streamFailureMessage
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.beginTrackSelection
 import app.dazzit.player.ui.offerOfficialYouTubeFallback
 import app.dazzit.player.ui.openStreamInYouTube
 import java.io.IOException
@@ -164,6 +165,30 @@ class StreamFailureHotfixTest {
         assertNull(vm.uiState.value.streamOpenExternalVideoId)
         assertTrue(vm.uiState.value.transientStatus!!.contains("YouTube Music"))
         assertTrue(vm.uiState.value.transientStatus!!.contains("not in Dazz It"))
+    }
+
+    @Test fun newSelectionInvalidatesStaleOfficialOffer() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = DazzitViewModel(app)
+        awaitStartup(vm)
+        val shadow = Shadows.shadowOf(app)
+
+        // Refusal for track A offers A. Selecting track B goes through the
+        // production entry transition used first by choose(); the stale offer
+        // must be gone and must not launch anything.
+        vm.offerOfficialYouTubeFallback("aqz-KE-bpKQ")
+        assertEquals("aqz-KE-bpKQ", vm.uiState.value.streamOpenExternalVideoId)
+        vm.beginTrackSelection()
+        assertNull(vm.uiState.value.streamOpenExternalVideoId)
+        vm.openStreamInYouTube()
+        assertNull(shadow.nextStartedActivity)
+
+        // Status replacement through the production setter also invalidates.
+        vm.offerOfficialYouTubeFallback("aqz-KE-bpKQ")
+        vm.setTransientStatus("Loading song…")
+        assertNull(vm.uiState.value.streamOpenExternalVideoId)
+        vm.openStreamInYouTube()
+        assertNull(shadow.nextStartedActivity)
     }
 
     @Test fun officialFallbackInvalidIdIsNoOp() {
