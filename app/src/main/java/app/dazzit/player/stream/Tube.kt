@@ -431,7 +431,7 @@ data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rat
 private object InnerTubeMedia {
     private val CLIENTS = listOf("ANDROID_MUSIC", "IOS_MUSIC", "WEB_REMIX")
 
-    private fun postRustSpec(id: String, client: String): String {
+    private fun postRustSpec(id: String, client: String, session: InnerTubeSession? = null): String {
         val spec = JSONObject(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client))
         val url = spec.getString("url")
         val body = spec.getString("body_json")
@@ -447,6 +447,10 @@ private object InnerTubeMedia {
                     }
                 }
             }
+            // The mobile clients increasingly refuse anonymous player requests
+            // (LOGIN_REQUIRED) where the signed-in user would be allowed through.
+            // Carry the same opt-in session the primary resolver uses.
+            if (session != null && session.hasValidAuth) InnerTubeAuthInterceptor.apply(c, session)
             c.doOutput = true
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -478,11 +482,11 @@ private object InnerTubeMedia {
         return null
     }
 
-    fun formats(id: String, preferOpus: Boolean): List<Stream> {
+    fun formats(id: String, preferOpus: Boolean, session: InnerTubeSession? = null): List<Stream> {
         var lastErr: Exception? = null
         for (client in CLIENTS) {
             try {
-                val raw = postRustSpec(id, client)
+                val raw = postRustSpec(id, client, session)
                 val parsed = JSONObject(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, 0u))
                 val arr = parsed.optJSONArray("streams") ?: continue
                 val out = mutableListOf<Stream>()
@@ -557,6 +561,20 @@ internal fun invalidateResolvedStreamCache(id: String) {
     resolvedStreamCache.keys.filter { it.startsWith("$id:") }.forEach { resolvedStreamCache.remove(it) }
 }
 
+/**
+ * Returns an IOException describing a non-OK playabilityStatus, or null when the
+ * response claims playback is allowed. Status and a short reason only — never
+ * URLs or tokens from the response.
+ */
+internal fun playerPlayabilityError(response: JSONObject): IOException? {
+    val playability = response.optJSONObject("playabilityStatus") ?: return null
+    val status = playability.optString("status").trim()
+    if (status.isEmpty() || status.equals("OK", ignoreCase = true)) return null
+    val reason = playability.optString("reason").trim()
+        .replace(Regex("[^\\x20-\\x7E]"), " ").take(80)
+    return IOException(if (reason.isEmpty()) "YouTube player: $status" else "YouTube player: $status: $reason")
+}
+
 internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSession? = null): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
     val cacheKey = "$id:${resolver.name}:${session?.hasValidAuth == true}"
@@ -565,14 +583,28 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
         if (cached.expiresAtMs > now) return cached.stream
         resolvedStreamCache.remove(cacheKey)
     }
+    var sawCipherOnly = false
     val formats = if (resolver == Resolver.InnerTubeAlt) {
-        InnerTubeMedia.formats(id, deviceSupportsOpus)
+        InnerTubeMedia.formats(id, deviceSupportsOpus, session)
     } else {
         val response = request("player", JSONObject().put("videoId", id), session)
-        val list = response.getJSONObject("streamingData").getJSONArray("adaptiveFormats")
+        // A 200 can still refuse playback (LOGIN_REQUIRED bot check, UNPLAYABLE...).
+        // Surface status+reason instead of dying on a missing streamingData key,
+        // so the other resolver and the user message get the real cause.
+        playerPlayabilityError(response)?.let { throw it }
+        val streamingData = response.optJSONObject("streamingData")
+            ?: throw IOException("No playable stream (no streamingData)")
+        val list = streamingData.getJSONArray("adaptiveFormats")
         (0 until list.length()).mapNotNull {
             val f = list.getJSONObject(it)
             val mime = f.optString("mimeType")
+            if (f.optString("url").isBlank() &&
+                (f.optString("signatureCipher").isNotBlank() || f.optString("cipher").isNotBlank()) &&
+                mime.startsWith("audio/")
+            ) {
+                // Remembered for the error below; captured var, single-threaded map.
+                sawCipherOnly = true
+            }
             val codec = when {
                 mime.startsWith("audio/webm") && mime.contains("opus") -> LocalCodec.OPUS
                 mime.startsWith("audio/mp4") -> LocalCodec.AAC
@@ -591,7 +623,9 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
         it.url.startsWith("https://") &&
             URL(it.url).host.endsWith(".googlevideo.com") &&
             (opus || it.codec != LocalCodec.OPUS)
-    }.maxByOrNull { it.kbps } ?: throw IOException("No playable stream")
+    }.maxByOrNull { it.kbps } ?: throw IOException(
+        if (sawCipherOnly) "No playable stream (cipher-protected formats only)" else "No playable stream",
+    )
     if (resolvedStreamCache.size > 48) {
         resolvedStreamCache.entries.removeIf { it.value.expiresAtMs <= now }
     }

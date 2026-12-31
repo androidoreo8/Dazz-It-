@@ -148,7 +148,8 @@ class SongCache(
         if (preCue && options.mode == CacheMode.FULL) throw IOException("No cached audio")
         root.mkdirs()
         val generation = epoch
-        return options.resolve { resolver ->
+        try {
+            return options.resolve { resolver ->
             job.ensureActive()
             val stream = resolveStream(id, resolver, session)
             val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()
@@ -216,6 +217,12 @@ class SongCache(
                 if (reader == null) temp.deleteRecursively()
                 else if (!handedOff) reader.close()
             }
+            }
+        } catch (e: Exception) {
+            // A resolved URL can go stale before its cache TTL. Drop it so the
+            // next attempt re-resolves instead of replaying the dead URL.
+            if (e !is kotlinx.coroutines.CancellationException) invalidateResolvedStreamCache(id)
+            throw e
         }
     }
 

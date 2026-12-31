@@ -20,6 +20,62 @@ internal class MatchFailures {
     }
 }
 
+/** Why a stream resolution failed, in user-actionable terms. */
+internal enum class StreamFailureAction {
+    /** YouTube wants a (valid) sign-in before playing. Retryable after signing in. */
+    SIGN_IN_REQUIRED,
+    /** YouTube says this specific track cannot be played (removed, private, region). */
+    TRACK_UNAVAILABLE,
+    /** YouTube answered but gave no directly playable audio stream. */
+    NO_PLAYABLE_STREAM,
+    /** Anything else; no claim about the cause. */
+    UNKNOWN,
+}
+
+/**
+ * Classifies a stream-resolution failure from the exception chain.
+ * Messages only: never includes URLs, cookies or tokens.
+ */
+internal fun streamFailureAction(error: Throwable): StreamFailureAction {
+    var sawCipher = false
+    var sawNoStream = false
+    for (e in generateSequence(error) { it.cause }.take(8)) {
+        val msg = e.message.orEmpty()
+        val lower = msg.lowercase()
+        if (lower.contains("login_required") || lower.contains("please sign in") ||
+            lower.contains("sign in to confirm") || lower.contains("sign-in required") ||
+            lower.contains("session expired")
+        ) {
+            return StreamFailureAction.SIGN_IN_REQUIRED
+        }
+        if (lower.contains("unplayable") || lower.contains("video unavailable") ||
+            lower.contains("this video is private") || lower.contains("age_restricted") ||
+            lower.contains("age-restricted")
+        ) {
+            return StreamFailureAction.TRACK_UNAVAILABLE
+        }
+        if (lower.contains("cipher")) sawCipher = true
+        if (lower.contains("no playable") || lower.contains("no direct audio") ||
+            lower.contains("no audio streams") || lower.contains("unsupported audio")
+        ) {
+            sawNoStream = true
+        }
+    }
+    return when {
+        sawCipher || sawNoStream -> StreamFailureAction.NO_PLAYABLE_STREAM
+        else -> StreamFailureAction.UNKNOWN
+    }
+}
+
+/** Short, truthful status shown when a streaming track cannot be prepared. */
+internal fun streamFailureMessage(action: StreamFailureAction): String = when (action) {
+    StreamFailureAction.SIGN_IN_REQUIRED ->
+        "YouTube sign-in needed to stream. Sign in to YouTube Music in Settings, then try again."
+    StreamFailureAction.TRACK_UNAVAILABLE -> "YouTube can't play this track"
+    StreamFailureAction.NO_PLAYABLE_STREAM -> "YouTube didn't return a playable stream for this track"
+    StreamFailureAction.UNKNOWN -> "Couldn't fetch this track from YouTube"
+}
+
 /** True when a song may still exist and only the connection or the server failed. */
 internal fun isConnectionTrouble(error: Throwable): Boolean =
     generateSequence(error) { it.cause }.take(8).any {

@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.4-nightly.1 · candidate 189 — urgent streaming hotfix
+
+Owner report (Redmi Note 14 Pro Plus, YouTube feature): "Stream unavailable (metadata found in addon)" — metadata/search worked, playback failed. That message came from probing whether *any* enabled addon was reachable; it never queried the track, so the claim was false, and the track was marked unavailable and dropped from the queue. Fixes: the fallback Rust resolver now carries the user's opt-in YouTube sign-in instead of always going anonymous (mobile clients increasingly answer anonymous player requests with LOGIN_REQUIRED); the primary resolver surfaces playabilityStatus/reason and cipher-only failures instead of dying on a missing `streamingData` key; a stale cached stream URL is invalidated after a failed prepare; failures are classified (sign-in needed / track unavailable / no playable stream) with a truthful message, and sign-in refusals keep the track queued for retry. Synthetic-fixture tests only; no protected media fetched. Live proof still needed on the Redmi — if playback still fails, the new message states the real reason. Base is exact 186 (Startup Volume device-only safeguards included); P2.5 work in pair163 untouched; version code 189 leaves 188 for that WIP.
+
 ## 2.0.3-nightly.8 · candidate 186
 
 Require device-local Startup Volume consent and cancel delayed requests on pause. Preserve sparse recorder samples. Test Dazz Off room rules offline without enabling live play.

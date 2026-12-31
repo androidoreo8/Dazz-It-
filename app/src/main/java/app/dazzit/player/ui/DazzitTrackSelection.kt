@@ -13,7 +13,6 @@ import app.dazzit.player.core.dsp.DspChainComposer
 import app.dazzit.player.stream.server.ServerBytes
 import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.stream.server.resolveServer
-import app.dazzit.player.hardware.AddonSourceManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -223,22 +222,20 @@ internal fun DazzitViewModel.choose(
                 setTransientStatus("Couldn't reach the song. Check your connection and try again.")
                 return@launch
             }
-            val addonFound = withContext(Dispatchers.IO) {
-                val addons = _uiState.value.settings.addonSources.normalized().sources.filter { it.enabled && it.url.isNotBlank() }
-                addons.any { entry ->
-                    runCatching { AddonSourceManager.probeAddonMetadata(entry, moduleSecurityRepo) }.getOrNull()?.isSuccess == true
-                }
+            // Report the resolver's actual failure. A sign-in refusal is not a
+            // missing track: keep it queued and unmarked so signing in and
+            // retrying can still play it. (The old addon probe never queried
+            // this track, so its "metadata found in addon" claim was false.)
+            val action = app.dazzit.player.stream.streamFailureAction(failure)
+            if (action != app.dazzit.player.stream.StreamFailureAction.SIGN_IN_REQUIRED) {
+                app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
-            app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
-            val msg = if (addonFound) {
-                "Stream unavailable (metadata found in addon)"
-            } else {
-                "Missing from all fetched sources"
-            }
+            val msg = app.dazzit.player.stream.streamFailureMessage(action)
             _uiState.update { st ->
+                val drop = action != app.dazzit.player.stream.StreamFailureAction.SIGN_IN_REQUIRED
                 st.copy(
-                    queue = st.queue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) },
-                    upNextQueue = st.upNextQueue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) },
+                    queue = if (drop) st.queue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.queue,
+                    upNextQueue = if (drop) st.upNextQueue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.upNextQueue,
                     transientStatus = msg,
                 )
             }
