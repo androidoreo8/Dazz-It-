@@ -6,6 +6,7 @@ import app.dazzit.player.core.BackupBundleCodec
 import app.dazzit.player.core.BackupPreference
 
 private val excludedKeys = setOf(
+    "startup_volume_enabled", "startup_volume_percent",
     "subsonic_servers_json", "jellyfin_servers_json", "network_shares_json",
     "scrobble_config_json", "discord_presence_config_json", "addon_sources_json",
     "lyrics_providers_json", "allow_local_http_for_modules", "recent_searches_json",

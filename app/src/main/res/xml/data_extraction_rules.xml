@@ -4,6 +4,7 @@
         <exclude domain="file" path="datastore/dazzit_settings.preferences_pb" />
         <exclude domain="file" path="datastore/dazzit_settings.preferences_pb.tmp" />
         <exclude domain="sharedpref" path="innertube_cookie_secure.xml" />
+        <exclude domain="sharedpref" path="dazzit_recorder.xml" />
         <exclude domain="sharedpref" path="spotify_session_secure.xml" />
         <exclude domain="sharedpref" path="muzo_connect_secure.xml" />
         <exclude domain="sharedpref" path="dazzit_discord_secure.xml" />
@@ -15,6 +16,7 @@
         <exclude domain="file" path="datastore/dazzit_settings.preferences_pb" />
         <exclude domain="file" path="datastore/dazzit_settings.preferences_pb.tmp" />
         <exclude domain="sharedpref" path="innertube_cookie_secure.xml" />
+        <exclude domain="sharedpref" path="dazzit_recorder.xml" />
         <exclude domain="sharedpref" path="spotify_session_secure.xml" />
         <exclude domain="sharedpref" path="muzo_connect_secure.xml" />
         <exclude domain="sharedpref" path="dazzit_discord_secure.xml" />

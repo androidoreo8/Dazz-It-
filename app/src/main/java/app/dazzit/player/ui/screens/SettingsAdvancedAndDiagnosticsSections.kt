@@ -887,10 +887,14 @@ private fun FlightControls(status: (String) -> Unit) {
         title = "Flight recorder",
         checked = enabled,
         tag = "settings_flight",
-        onToggle = recorder::enable,
+        onToggle = { on ->
+            app.dazzit.player.data.recorderConsent.choose(on) {
+                context.getSharedPreferences("dazzit_recorder", 0).edit().putBoolean("consent_v1", it).apply()
+            }
+        },
     )
     Text(
-        "Keeps 256 timing and playback events in memory. Stop to freeze, restart to replace.",
+        "Stays on until you stop it. The last 256 events and 60 timing summaries stay in memory only. Stop to freeze, start to replace.",
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier.padding(horizontal = 12.dp),
     )

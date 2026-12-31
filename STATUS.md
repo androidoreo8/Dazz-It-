@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.5 · candidate 183
+
+Remember explicit Flight recorder consent on this device, retain short timing summaries and exclude Startup Volume from backups. Y700 slowdown still under investigation.
+
 ## 2.0.3-nightly.4 · candidate 182
 
 Limit Add Folder to the selected tree, make all-storage scanning one-time, keep Search visible during dock transitions and ask before downloading Japanese readings.

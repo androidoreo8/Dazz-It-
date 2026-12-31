@@ -137,7 +137,7 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Primary Bottleneck",
+                        text = "Top frame overrun score",
                         style = MonoSmStyle,
                         color = highlightColor,
                     )

@@ -58,6 +58,7 @@ class BackupRoundTripTest {
             "last_played_track", "last_position_ms", "install_time", "seen_version",
             "updater_snoozed_until_ms", "updater_never_remind_version", "r2r_dac_json",
             "tier_b_usb_exclusive_enabled", "usb_prompt", "device_eq_bindings_json", "graphic_eq_enabled",
+            "startup_volume_enabled", "startup_volume_percent",
         )) assertFalse(key, isPortableSetting(key))
         for (key in listOf("player_ui_style", "lyrics_offset_ms", "animation_speed", "download_folders")) {
             assertTrue(key, isPortableSetting(key))

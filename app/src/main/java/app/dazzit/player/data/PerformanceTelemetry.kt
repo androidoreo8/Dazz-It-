@@ -45,7 +45,8 @@ data class LocationPerfStats(
             frameCount < 10 -> "Warmup"
             lagginessScore >= 45f -> "Lag Hotspot"
             lagginessScore >= 20f -> "Moderate"
-            else -> "Smooth"
+            slowFrames == 0 -> "Within budget"
+            else -> "Few overruns"
         }
 }
 
@@ -246,10 +247,10 @@ object PerformanceTelemetry {
             ),
         )
         snapshot.worstLocation?.let { w ->
-            appendLine(String.format(Locale.US, "Primary Bottleneck: %s (%.1f ms avg, %s, %s)", w.location, w.avgFrameMs, w.budgetLabel, w.fpsLabel))
+            appendLine(String.format(Locale.US, "Top frame overrun score: %s (%.1f ms avg, %s, %s)", w.location, w.avgFrameMs, w.budgetLabel, w.fpsLabel))
         }
         if (snapshot.locations.isNotEmpty()) {
-            appendLine("\nLocations (Laggiest -> Smoothest):")
+            appendLine("\nLocations by overrun score:")
             snapshot.locations.forEach { loc ->
                 appendLine(
                     String.format(
@@ -312,6 +313,12 @@ object PerformanceTelemetry {
 fun AttachFrameMetricsTelemetry(enabled: Boolean) {
     val context = LocalContext.current
     val power by AppPowerPolicy.state.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(context) {
+        val saved = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { context.getSharedPreferences("dazzit_recorder", 0).getBoolean("consent_v1", false) }.getOrNull()
+        }
+        recorderConsent.restore(saved)
+    }
     val recording by flight.enabled.collectAsState()
     val visible = power.screenInteractive && power.appVisible
     val listening = (enabled || recording) && visible
@@ -324,6 +331,11 @@ fun AttachFrameMetricsTelemetry(enabled: Boolean) {
                 val thermal = if (android.os.Build.VERSION.SDK_INT >= 29)
                     runCatching { pm?.currentThermalStatus }.getOrNull() else null
                 flight.sample((rt.totalMemory() - rt.freeMemory()) / 1048576, gc ?: -1L, thermal ?: -1)
+                val window = (context as? Activity)?.window
+                val display = window?.decorView?.display
+                flight.windowSample(display?.refreshRate, window?.attributes?.preferredDisplayModeId,
+                    display?.mode?.modeId, pm?.isPowerSaveMode, thermal, window?.decorView?.hasWindowFocus(),
+                    display?.mode?.refreshRate, gc)
                 kotlinx.coroutines.delay(5000)
             }
         }

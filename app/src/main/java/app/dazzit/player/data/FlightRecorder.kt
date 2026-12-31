@@ -15,6 +15,24 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         var value: Long = 0, var budget: Long = 0, var layout: Long = -1,
         var draw: Long = -1, var sync: Long = -1, var interval: Long = 0, var dropped: Int = 0, var refresh: Float = 0f,
     )
+    // Keep recent evidence even when navigating back to Diagnostics wraps the frame ring.
+    private data class Second(
+        val second: Long, var hz: Float = 0f, var intervals: Int = 0, var duration: Long = 0,
+        var measured: Int = 0, var missed: Int = 0, var lost: Int = 0, var window: String? = null, var environment: String? = null,
+    )
+    private val history = arrayOfNulls<Second>(60)
+    private fun bucket(ms: Long): Second {
+        val second = ms / 1000
+        val index = (second % history.size).toInt()
+        return history[index]?.takeIf { it.second == second } ?: Second(second).also { history[index] = it }
+    }
+
+    @Synchronized fun windowSample(hz: Float?, preferred: Int?, actual: Int?, saver: Boolean?, thermal: Int?, focus: Boolean?, modeHz: Float? = null, gc: Long? = null) {
+        if (!active.value) return
+        bucket((now() - start) / 1_000_000).window =
+            "windowHz=$hz modeHz=$modeHz processGC=$gc requestedMode=$preferred activeMode=$actual saver=$saver thermal=$thermal focused=$focus"
+    }
+
     private val slots = Array(256) { Slot() }
     private var count = 0
     private var cursor = 0
@@ -34,6 +52,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
     }
 
     @Synchronized fun clear() {
+        history.fill(null)
         count = 0
         cursor = 0
         lastStamp = 0
@@ -76,6 +95,19 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         s.draw = draw
         s.sync = sync
         s.dropped = dropped
+        if (!fallback) {
+            val b = bucket(s.ms)
+            b.hz = s.refresh
+            b.lost += dropped
+            if (s.interval > 0) {
+                b.duration += s.interval
+                b.intervals++
+            }
+            if (s.budget > 0) {
+                b.measured++
+                if (total > s.budget) b.missed++
+            }
+        }
     }
 
     @Synchronized fun operation(name: String, ms: Float) {
@@ -96,6 +128,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         if (!active.value) return
         append(Kind.CACHE, hits).layout = misses
         append(Kind.MEMORY, heapMb).apply { layout = gcCount; draw = thermal.toLong() }
+        bucket((now() - start) / 1_000_000).environment = "heapMB=$heapMb processGC=$gcCount thermalStatus=$thermal"
     }
 
     @Synchronized fun pcmOpen(path: PcmPath, rate: Int, channels: Int, decoded: Pcm, output: Pcm) {
@@ -127,10 +160,11 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
 
     // Copy only on explicit request. Sort and format outside the capture lock.
     fun report(): String {
-        val rows = synchronized(this) {
+        val (seconds, rows) = synchronized(this) {
+            history.filterNotNull().map { it.copy() } to
             List(count) { slots[(cursor + slots.size - count + it) % slots.size].copy() }
         }
-        if (rows.isEmpty()) return "No events recorded"
+        if (rows.isEmpty() && seconds.isEmpty()) return "No events recorded"
         val frames = rows.filter { it.kind == Kind.FRAME }
         val times = frames.map { it.value }.sorted()
         fun percentile(p: Int) = if (times.isEmpty()) "unknown" else
@@ -147,6 +181,13 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
             appendLine("Measured frame us p50 ${percentile(50)} p95 ${percentile(95)} p99 ${percentile(99)}")
             appendLine("Over budget ${timed.count { it.value > it.budget }}/${timed.size} known deadlines or refresh estimates. Dropped reports ${frames.sumOf { it.dropped }}")
             appendLine("Measured stages in us. Suspected contributors only. CPU/GPU cause unknown. -1 unavailable.")
+            for (b in seconds.sortedBy { it.second }) {
+                val estimate = if (b.duration > 0) kotlin.math.round(b.intervals * 1e9 / b.duration).toInt().toString() else "unknown"
+                append("+${b.second}s lastDisplayHz=${b.hz} activeFPS=$estimate intervals=${b.intervals} over=${b.missed}/${b.measured} lost=${b.lost}")
+                b.environment?.let { append(" $it") }
+                b.window?.let { append(" $it") }
+                appendLine()
+            }
             for (s in rows) {
                 append("#${s.id} +${s.ms}ms ${s.kind}")
                 when (s.kind) {
