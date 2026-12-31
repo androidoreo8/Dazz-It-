@@ -152,7 +152,15 @@ internal fun StreamingSettings(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 app.dazzit.player.ui.hig.HigCheckmark(visible = options.preferred == resolver, size = 18.dp)
-                Text(resolver.name, Modifier.padding(12.dp))
+                Column(Modifier.padding(12.dp)) {
+                    Text(resolver.name)
+                    Text(
+                        if (resolver == Resolver.InnerTube) "Uses your YouTube Music session when available"
+                        else "Guest only · Does not use your YouTube Music account",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         @Composable

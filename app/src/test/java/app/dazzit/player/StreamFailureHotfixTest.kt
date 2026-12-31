@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import app.dazzit.player.stream.InnerTubeSession
 import app.dazzit.player.stream.InnerTubeSessionExpiredException
 import app.dazzit.player.stream.StreamSettings
+import app.dazzit.player.stream.SongCache
+import app.dazzit.player.stream.Resolver
 import app.dazzit.player.stream.YouTubeAccessDenied
 import app.dazzit.player.stream.playbackFailureMessage
 import app.dazzit.player.stream.StreamFailureAction
@@ -33,6 +35,22 @@ import org.robolectric.shadows.ShadowLooper
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class StreamFailureHotfixTest {
+
+    @Test fun retiredResolverUsesAccountCapableDefaultWithoutChangingExplicitChoices() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val prefs = app.getSharedPreferences("stream", android.content.Context.MODE_PRIVATE)
+        for ((stored, expected) in listOf(
+            null to Resolver.InnerTube,
+            "NewPipeExtractor" to Resolver.InnerTube,
+            "InnerTube" to Resolver.InnerTube,
+            "InnerTubeAlt" to Resolver.InnerTubeAlt,
+        )) {
+            prefs.edit().putString("resolver", stored).putBoolean("fallback", false).commit()
+            val settings = SongCache(app).settings
+            assertEquals(expected, settings.preferred)
+            assertFalse(settings.fallback)
+        }
+    }
 
     @Test fun playbackLinksCannotBeReusedAcrossAccountSessions() {
         val session = InnerTubeSession("fixture", "fixture")

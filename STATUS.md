@@ -1,5 +1,10 @@
 # Status
 
+## 2.0.4-nightly.9 · candidate 198 — retired resolver preference (review only)
+
+Includes 197. A stored NewPipeExtractor selection previously migrated to guest-only InnerTubeAlt, even after a fresh YouTube Music login. Use the normal session-capable default for retired choices and show the account behavior of each resolver. Preserve explicit current preferences and fallback settings. The migration cannot distinguish an already rewritten InnerTubeAlt setting from an explicit selection. Test with an authorized account on device. Native streaming remains unverified.
+
+
 ## 2.0.4-nightly.8 · candidate 197 — portrait Library and playback session fixes (review only)
 
 Reserve the measured dock once for the default portrait wheel and its rail. The stacked Library categories use the primary navigation pill geometry and an unmasked rim. Distinguish account verification, age checks, 401 and 403, keep access refusals from clearing a saved account, and isolate cached playback URLs per session. Explicit player refusals stop resolution. Native playback remains unverified. Test on device with the original portrait layout, all three category positions, and an authorized account. No release approved for 197.
