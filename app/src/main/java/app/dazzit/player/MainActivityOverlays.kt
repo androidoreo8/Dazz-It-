@@ -94,18 +94,19 @@ internal fun BoxScope.MainActivityOverlays(
 ) {
     // Global top floating pill notification:
     // - Preserves last text during exit so it never shrinks into a lone circle while sliding up.
-    // - Tapping expands in place to show full untruncated text (never dismisses on first tap).
+    // - Tapping expands in place and pins the full text with no timeout. Newer statuses wait
+    //   underneath; only Dismiss or a collapse tap closes the expanded pill.
     // - Shows a bottom-right action button when the notification reports a problem/issue.
     var lastPillText by remember { mutableStateOf("") }
-    var pillExpanded by remember { mutableStateOf(false) }
+    var pillPin by app.dazzit.player.ui.components.statusPillPinState
+    val pillExpanded = pillPin != null
     LaunchedEffect(uiState.transientStatus) {
         val incoming = uiState.transientStatus
         if (!incoming.isNullOrBlank()) {
-            pillExpanded = false
             lastPillText = incoming
         }
     }
-    val displayPillText = uiState.transientStatus ?: lastPillText
+    val displayPillText = app.dazzit.player.ui.components.statusPillText(uiState.transientStatus, pillPin, lastPillText)
     val pillLower = displayPillText.lowercase()
     val isIssuePill = pillLower.contains("fail") ||
         pillLower.contains("error") ||
@@ -129,7 +130,7 @@ internal fun BoxScope.MainActivityOverlays(
     }
     val animatePill = motion.enabled && !uiState.settings.deepPerformanceMode
     AnimatedVisibility(
-        visible = !uiState.transientStatus.isNullOrBlank(),
+        visible = app.dazzit.player.ui.components.statusPillVisible(uiState.transientStatus, pillPin),
         enter = if (!animatePill) {
             EnterTransition.None
         } else {
@@ -168,7 +169,10 @@ internal fun BoxScope.MainActivityOverlays(
                     liveRegion = LiveRegionMode.Polite
                     stateDescription = if (pillExpanded) "Expanded" else "Collapsed"
                 }
-                .higPressable(onClick = { pillExpanded = !pillExpanded })
+                .higPressable(onClick = {
+                    pillPin = if (pillPin != null) null
+                    else app.dazzit.player.ui.components.StatusPillPin.expand(uiState.transientStatus, uiState.currentYouTubeOffer)
+                })
                 .testTag("top_notification_pill"),
             shape = pillShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.94f),
@@ -217,18 +221,22 @@ internal fun BoxScope.MainActivityOverlays(
                             style = app.dazzit.player.ui.hig.HigButtonStyle.Plain,
                             size = app.dazzit.player.ui.hig.HigButtonSize.Small,
                             onClick = {
-                                vm.clearTransientStatus()
+                                val pin = pillPin
+                                pillPin = null
+                                if (pin == null || pin.dismissClearsStatus(uiState.transientStatus)) vm.clearTransientStatus()
                             },
                         )
                         // User-initiated official-player fallback for a refused stream.
-                        // Shown only after a failure offered it; never auto-launches.
-                        val offer = uiState.currentYouTubeOffer
+                        // Shown only after a failure offered it; never auto-launches. Once the
+                        // status moves on, the pinned button stays visible but disabled.
+                        val offer = pillPin?.offer
                         if (offer != null) {
                             Spacer(Modifier.width(6.dp))
                             app.dazzit.player.ui.hig.HigButton(
                                 text = "Open in YouTube",
                                 style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                                 size = app.dazzit.player.ui.hig.HigButtonSize.Small,
+                                enabled = pillPin?.offerEnabled(uiState.currentYouTubeOffer) == true,
                                 onClick = { vm.openStreamInYouTube(offer) },
                             )
                         }
@@ -238,10 +246,8 @@ internal fun BoxScope.MainActivityOverlays(
                                 text = issueActionLabel,
                                 style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                                 size = app.dazzit.player.ui.hig.HigButtonSize.Small,
-                                onClick = {
-                                    vm.clearTransientStatus()
-                                    navigateTopLevel(PrimaryNavTab.SETTINGS)
-                                },
+                                // Navigates only; the pinned message stays until the user dismisses it.
+                                onClick = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
                             )
                         }
                     }
