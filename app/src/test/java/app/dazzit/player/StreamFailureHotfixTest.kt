@@ -12,9 +12,10 @@ import app.dazzit.player.stream.streamFailureDropsTrack
 import app.dazzit.player.stream.streamFailureMessage
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.beginTrackSelection
-import app.dazzit.player.ui.offerOfficialYouTubeFallback
 import app.dazzit.player.ui.openStreamInYouTube
+import app.dazzit.player.ui.withStreamFailure
 import java.io.IOException
+import kotlinx.coroutines.flow.update
 import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
@@ -144,25 +145,28 @@ class StreamFailureHotfixTest {
         val shadow = Shadows.shadowOf(app)
 
         // Offering the fallback must launch nothing by itself.
-        vm.offerOfficialYouTubeFallback("aqz-KE-bpKQ")
-        assertEquals("aqz-KE-bpKQ", vm.uiState.value.streamOpenExternalVideoId)
+        vm._uiState.update { it.withStreamFailure(StreamFailureAction.NO_PLAYABLE_STREAM, "aqz-KE-bpKQ") }
+        assertEquals("aqz-KE-bpKQ", vm.uiState.value.currentYouTubeOffer?.videoId)
         assertNull(shadow.nextStartedActivity)
 
         val queueBefore = vm.uiState.value.queue
         val activeBefore = vm.uiState.value.activeTrack
         val playingBefore = vm.uiState.value.isPlaying
 
-        vm.openStreamInYouTube()
+        val offer = requireNotNull(vm.uiState.value.currentYouTubeOffer)
+        vm.openStreamInYouTube(offer)
+        vm.openStreamInYouTube(offer)
 
         val intent = shadow.nextStartedActivity
         assertNotNull(intent)
+        assertNull(shadow.nextStartedActivity)
         assertEquals(Intent.ACTION_VIEW, intent.action)
         assertEquals("https://music.youtube.com/watch?v=aqz-KE-bpKQ", intent.data.toString())
         // Queue/active/playing untouched; offer consumed; status is truthful.
         assertEquals(queueBefore, vm.uiState.value.queue)
         assertEquals(activeBefore, vm.uiState.value.activeTrack)
         assertEquals(playingBefore, vm.uiState.value.isPlaying)
-        assertNull(vm.uiState.value.streamOpenExternalVideoId)
+        assertNull(vm.uiState.value.currentYouTubeOffer?.videoId)
         assertTrue(vm.uiState.value.transientStatus!!.contains("YouTube Music"))
         assertTrue(vm.uiState.value.transientStatus!!.contains("not in Dazz It"))
     }
@@ -176,30 +180,53 @@ class StreamFailureHotfixTest {
         // Refusal for track A offers A. Selecting track B goes through the
         // production entry transition used first by choose(); the stale offer
         // must be gone and must not launch anything.
-        vm.offerOfficialYouTubeFallback("aqz-KE-bpKQ")
-        assertEquals("aqz-KE-bpKQ", vm.uiState.value.streamOpenExternalVideoId)
+        vm._uiState.update { it.withStreamFailure(StreamFailureAction.NO_PLAYABLE_STREAM, "aqz-KE-bpKQ") }
+        assertEquals("aqz-KE-bpKQ", vm.uiState.value.currentYouTubeOffer?.videoId)
+        val oldOffer = requireNotNull(vm.uiState.value.currentYouTubeOffer)
         vm.beginTrackSelection()
-        assertNull(vm.uiState.value.streamOpenExternalVideoId)
-        vm.openStreamInYouTube()
+        assertNull(vm.uiState.value.currentYouTubeOffer?.videoId)
+        vm.openStreamInYouTube(oldOffer)
         assertNull(shadow.nextStartedActivity)
 
         // Status replacement through the production setter also invalidates.
-        vm.offerOfficialYouTubeFallback("aqz-KE-bpKQ")
+        vm._uiState.update { it.withStreamFailure(StreamFailureAction.NO_PLAYABLE_STREAM, "aqz-KE-bpKQ") }
+        val nextOffer = requireNotNull(vm.uiState.value.currentYouTubeOffer)
         vm.setTransientStatus("Loading song…")
-        assertNull(vm.uiState.value.streamOpenExternalVideoId)
-        vm.openStreamInYouTube()
+        assertNull(vm.uiState.value.currentYouTubeOffer?.videoId)
+        vm.openStreamInYouTube(nextOffer)
         assertNull(shadow.nextStartedActivity)
     }
 
-    @Test fun officialFallbackInvalidIdIsNoOp() {
+    @Test fun oldTapCannotOpenAnotherTrackOrReplaceAnUnrelatedStatus() {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val vm = DazzitViewModel(app)
         awaitStartup(vm)
-        vm.offerOfficialYouTubeFallback("not-a-valid-id!")
-        vm.offerOfficialYouTubeFallback(null)
-        assertNull(vm.uiState.value.streamOpenExternalVideoId)
-        vm.openStreamInYouTube()
-        assertNull(Shadows.shadowOf(app).nextStartedActivity)
+        val shadow = Shadows.shadowOf(app)
+        val reason = StreamFailureAction.NO_PLAYABLE_STREAM
+        vm._uiState.update { it.withStreamFailure(reason, "aaaaaaaaaaa") }
+        val first = requireNotNull(vm.uiState.value.currentYouTubeOffer)
+        vm._uiState.update { it.withStreamFailure(reason, "bbbbbbbbbbb") }
+        val second = requireNotNull(vm.uiState.value.currentYouTubeOffer)
+        vm.openStreamInYouTube(first)
+        assertNull(shadow.nextStartedActivity)
+        assertSame(second, vm.uiState.value.currentYouTubeOffer)
+
+        // This real action replaces the pill via copy(), bypassing setTransientStatus.
+        vm.toggleStopAfterTrack("local")
+        val status = vm.uiState.value.transientStatus
+        assertNull(vm.uiState.value.currentYouTubeOffer)
+        vm.openStreamInYouTube(second)
+        assertNull(shadow.nextStartedActivity)
+        assertEquals(status, vm.uiState.value.transientStatus)
+    }
+
+    @Test fun officialFallbackInvalidIdClearsPreviousOffer() {
+        val reason = StreamFailureAction.NO_PLAYABLE_STREAM
+        val state = app.dazzit.player.ui.DazzitUiState().withStreamFailure(reason, "aqz-KE-bpKQ")
+        assertNotNull(state.currentYouTubeOffer)
+        for (id in listOf(null, "not-a-valid-id!")) {
+            assertNull(state.withStreamFailure(reason, id).currentYouTubeOffer)
+        }
     }
 
     private fun awaitStartup(vm: DazzitViewModel, timeoutMs: Long = 3_000L) {

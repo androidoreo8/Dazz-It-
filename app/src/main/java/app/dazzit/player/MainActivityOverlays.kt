@@ -222,13 +222,14 @@ internal fun BoxScope.MainActivityOverlays(
                         )
                         // User-initiated official-player fallback for a refused stream.
                         // Shown only after a failure offered it; never auto-launches.
-                        if (uiState.streamOpenExternalVideoId != null) {
+                        val offer = uiState.currentYouTubeOffer
+                        if (offer != null) {
                             Spacer(Modifier.width(6.dp))
                             app.dazzit.player.ui.hig.HigButton(
                                 text = "Open in YouTube",
                                 style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                                 size = app.dazzit.player.ui.hig.HigButtonSize.Small,
-                                onClick = { vm.openStreamInYouTube() },
+                                onClick = { vm.openStreamInYouTube(offer) },
                             )
                         }
                         if (issueActionLabel != null) {

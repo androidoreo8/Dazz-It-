@@ -14,6 +14,7 @@ import app.dazzit.player.stream.server.ServerBytes
 import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.stream.server.resolveServer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,7 +117,7 @@ internal fun DazzitViewModel.choose(
             track.uri == null && track.videoId == null)) {
         val spotifyTrackId = track.id.removePrefix("spotify:")
         _uiState.update {
-            it.copy(transientStatus = "Finding a match…", smartDjActive = false, streamOpenExternalVideoId = null)
+            it.copy(transientStatus = "Finding a match…", smartDjActive = false, youTubeOffer = null)
         }
         streamJob = viewModelScope.launch {
             var reader: ReadAhead? = null
@@ -168,7 +169,7 @@ internal fun DazzitViewModel.choose(
             _uiState.update {
                 it.copy(
                     transientStatus = if (matched.videoId == null) "Playing local match" else "Streaming match",
-                    streamOpenExternalVideoId = null,
+                    youTubeOffer = null,
                 )
             }
             app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
@@ -200,7 +201,7 @@ internal fun DazzitViewModel.choose(
     }
     if (track.videoId == null) return play(track)
     _uiState.update {
-        it.copy(transientStatus = "Loading song…", smartDjActive = false, streamOpenExternalVideoId = null)
+        it.copy(transientStatus = "Loading song…", smartDjActive = false, youTubeOffer = null)
     }
     streamJob = viewModelScope.launch {
         var reader: ReadAhead? = null
@@ -221,7 +222,7 @@ internal fun DazzitViewModel.choose(
             val localFallback = withContext(Dispatchers.IO) { runCatching { localMatch(track) }.getOrNull() }
             if (localFallback != null) {
                 app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
-                _uiState.update { it.copy(transientStatus = "Playing local", streamOpenExternalVideoId = null) }
+                _uiState.update { it.copy(transientStatus = "Playing local", youTubeOffer = null) }
                 play(localFallback, null)
                 return@launch
             }
@@ -240,24 +241,18 @@ internal fun DazzitViewModel.choose(
             if (drop) {
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
-            val msg = app.dazzit.player.stream.streamFailureMessage(action)
-            // Offer (never auto-launch) the official player for this exact track.
-            // The queue entry is retained above unless positively confirmed.
-            val externalId = app.dazzit.player.stream.officialYouTubeVideoId(track.videoId)
             _uiState.update { st ->
                 st.copy(
                     queue = if (drop) st.queue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.queue,
                     upNextQueue = if (drop) st.upNextQueue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.upNextQueue,
-                    transientStatus = msg,
-                    streamOpenExternalVideoId = externalId,
-                )
+                ).withStreamFailure(action, track.videoId)
             }
             return@launch
         }
         _uiState.update {
             it.copy(
                 transientStatus = if (prepared.videoId == null) "Playing local" else null,
-                streamOpenExternalVideoId = null,
+                youTubeOffer = null,
             )
         }
         if (prepared.videoId == null) reader?.close()
@@ -272,32 +267,27 @@ internal fun DazzitViewModel.choose(
  * status updates or early returns can show it against the new track.
  */
 internal fun DazzitViewModel.beginTrackSelection() {
-    _uiState.update { it.copy(streamOpenExternalVideoId = null) }
+    _uiState.update { it.copy(youTubeOffer = null) }
 }
 
-/**
- * Records that a refused stream may be opened in the official YouTube app.
- * Offer only: nothing launches until the user taps the status-pill action.
- */
-internal fun DazzitViewModel.offerOfficialYouTubeFallback(videoId: String?) {
-    val id = app.dazzit.player.stream.officialYouTubeVideoId(videoId) ?: return
-    _uiState.update { it.copy(streamOpenExternalVideoId = id) }
+internal fun DazzitUiState.withStreamFailure(action: StreamFailureAction, videoId: String?): DazzitUiState {
+    val message = streamFailureMessage(action)
+    return copy(
+        transientStatus = message,
+        youTubeOffer = officialYouTubeVideoId(videoId)?.let { YouTubeOffer(it, message) },
+    )
 }
 
-/**
- * User-initiated official-player fallback. Opens the official YouTube Music
- * watch page for the offered track; Dazz It! queue, active track and playing
- * state are untouched and no native playback is claimed — the status says so.
- */
-internal fun DazzitViewModel.openStreamInYouTube() {
-    val url = app.dazzit.player.stream.officialYouTubeWatchUrl(_uiState.value.streamOpenExternalVideoId)
-        ?: return
-    _uiState.update { st ->
-        st.copy(
-            streamOpenExternalVideoId = null,
+/** Consume only the action the user saw. A late or repeated tap must never open another track. */
+internal fun DazzitViewModel.openStreamInYouTube(offer: YouTubeOffer) {
+    val url = officialYouTubeWatchUrl(offer.videoId) ?: return
+    val before = _uiState.getAndUpdate { st ->
+        if (st.currentYouTubeOffer !== offer) st else st.copy(
+            youTubeOffer = null,
             transientStatus = "Opening in YouTube Music — this track plays there, not in Dazz It!",
         )
     }
+    if (before.currentYouTubeOffer !== offer) return
     runCatching {
         getApplication<android.app.Application>().startActivity(
             android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url)).apply {

@@ -87,6 +87,9 @@ data class BatchEnrichProgress(
     val summaryMessage: String? = null,
 )
 
+// Each refusal owns one action, even if two tracks produce the same message.
+class YouTubeOffer internal constructor(val videoId: String, val message: String)
+
 data class DazzitUiState(
     val streaming: StreamSettings = StreamSettings(),
     val opusReport: String = "Awaiting playback",
@@ -104,8 +107,7 @@ data class DazzitUiState(
     val showLyrics: Boolean = false,
     val xmbDockIndex: Int = 2,
     val transientStatus: String? = null,
-    /** Video id offered for user-initiated opening in the official YouTube app after a stream refusal. */
-    val streamOpenExternalVideoId: String? = null,
+    private val youTubeOffer: YouTubeOffer? = null,
     val eqEnabled: Boolean = false,
     val eqPreset: PeqPreset = PeqEngine.flatDefault(),
     /** Heard instead of the saved EQ and effects while a listening test runs. Never saved. */
@@ -210,6 +212,10 @@ data class DazzitUiState(
     val automixStatus: app.dazzit.player.core.AutomixStatus = app.dazzit.player.core.AutomixStatus(),
     val stopAfterTrackId: String? = null,
 ) {
+    // Other features can replace the pill text directly via copy().
+    val currentYouTubeOffer: YouTubeOffer?
+        get() = youTubeOffer?.takeIf { it.message == transientStatus }
+
     /**
      * Liked tracks imported from Spotify when the unofficial Spotify integration toggle is enabled.
      * Strictly empty whenever Spotify is disabled.

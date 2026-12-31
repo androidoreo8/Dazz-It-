@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.4-nightly.6 · candidate 194 — stale YouTube taps (Cloud review only)
+
+Based on 193 (`fc0599fb`). Stop-after and other actions can replace the status directly, leaving an unrelated YouTube button. A delayed tap could also open a newer track. Show the action only for its refusal message and consume the exact displayed offer once. Synthetic tests use the production refusal transition and cover status replacement, consecutive refusals, invalid IDs and repeated taps. No changes to native resolution or playback. Device check pending. Verify CI on the exact branch commit before integration. No release approved.
+
 ## 2.0.4-nightly.5 · candidate 193 — stale official-offer fix (not published)
 
 Review held 192: `choose(B)` set "Loading song…"/"Finding a match…" via copy, retaining track A's refused-stream offer, so the pill could open the wrong song. Fix: `choose()` now starts with the production `beginTrackSelection()` transition that clears the offer on every path (including early/local returns), the selection status updates in this file also clear it, and `setTransientStatus` already cleared it. Regression test drives the real entry transition and the production status setter, then asserts the tap launches nothing. Queue state unchanged. Also corrects build 191's record: CI 52954014660 ultimately passed Rust + both Android jobs (release job skipped, as expected off-tag) — it was not stuck permanently, only slow to report. Nightly.2 remains held/unpublished; nothing tagged or published pending separate review.
