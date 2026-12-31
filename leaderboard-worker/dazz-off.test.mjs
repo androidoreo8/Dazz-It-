@@ -129,3 +129,65 @@ test("keep all nine server tiers aligned with IzSession.kt", async () => {
     assert.deepEqual((await send("g", "result")).scores, [15 * points, 0]);
   }
 });
+
+test("room creation fails closed on a broken clock or failed verification", async () => {
+  for (const change of [
+    { now: () => -1 }, { now: () => 1.5 }, { now: () => Number.NaN },
+    { verifyIdToken: async () => { throw new Error("revoked"); } },
+    { verifyIdToken: async () => claims("") }, { invitee: "" }, { invitee: "g".repeat(129) },
+    { deck: [null, null, null, null, null] }, { deck: Array(5).fill({ tier: 9, correct: 0 }) },
+    { deck: Array(5).fill({ tier: 0, correct: 4 }) }, { deck: Array(6).fill({ tier: 0, correct: 0 }) },
+  ]) await assert.rejects(fixture(change));
+});
+
+test("mid-game cancel or disconnect after a half-answered turn discards the match", async () => {
+  for (const [who, how] of [["h", "cancel"], ["g", "cancel"], ["host", "drop"], ["guest", "drop"]]) {
+    const { send, start, disconnect } = await fixture();
+    await start();
+    await send("h", "answer", 0, 0);
+    await send("g", "answer", 0, 0);
+    await send("h", "answer", 1, 1);
+    if (how === "cancel") assert.deepEqual(await send(who, "cancel"), { state: "closed" });
+    else disconnect(who);
+    await assert.rejects(send("g", "answer", 1, 1));
+    await assert.rejects(send("h", "status"));
+    await assert.rejects(send("g", "result"));
+    await assert.rejects(send("g", "cancel"));
+  }
+});
+
+test("only participants can signal disconnect", async () => {
+  const { start, send, disconnect } = await fixture();
+  await start();
+  assert.throws(() => disconnect("other"));
+  assert.throws(() => disconnect(undefined));
+  assert.equal((await send("g", "status")).state, "active");
+});
+
+test("an answer verified after cancel, expiry or turn advance is rejected", async () => {
+  for (const race of ["cancel", "expiry", "advance"]) {
+    let complete;
+    const { send, start, setTime } = await fixture({
+      verifyIdToken: async token => token === "pending" ? new Promise(resolve => complete = resolve)
+        : claims(token === "h" ? "host" : "guest"),
+    });
+    await start();
+    if (race === "advance") await send("g", "answer", 0, 0);
+    const pending = send("pending", "answer", 0, 0);
+    if (race === "cancel") await send("g", "cancel");
+    if (race === "expiry") setTime(900010);
+    if (race === "advance") await send("h", "answer", 0, 0);
+    complete(claims("host"));
+    await assert.rejects(pending);
+    if (race === "advance") assert.equal((await send("g", "status")).turn, 1);
+  }
+});
+
+test("server modes and round count match the local Iz challenge presets", () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), "utf8");
+  const challenge = read("../app/src/main/java/app/dazzit/player/share/MatchChallenge.kt");
+  const session = read("../app/src/main/java/app/dazzit/player/ui/screens/IzSession.kt");
+  const wires = [...challenge.matchAll(/\(\s*(?:true|false)\s*,\s*"[^"]*"\s*,\s*"([a-z]+)"\s*\)/g)].map(m => m[1]);
+  assert.deepEqual(wires.sort(), ["hook", "intro"]);
+  assert.equal(Number(session.match(/IZ_ROUNDS_PER_GAME = (\d+)/)[1]), 5);
+});

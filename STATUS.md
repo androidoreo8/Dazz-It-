@@ -1,5 +1,10 @@
 # Status
 
+## Unversioned · branch cloud/datwo-dazzoff-contract — Dazz Off offline contract tests (review only)
+
+Based on 198 (`d1cb556f`). Tests only, no rule changes and no route. Add offline cases for invalid room setup, mid-game cancel or disconnect, disconnect authority, answers verified after cancel, expiry or the next turn, and alignment of modes and rounds with Iz. All 12 Node tests pass. A temporary rule break failed the new tests. Open question: after a game ends, a server clock rollback or the end of the 15-minute game window still deletes the result. Choose a result retention policy before live play. `scripts/check.sh` and CI do not run these Node tests. Integration assigns the version.
+
+
 ## 2.0.4-nightly.9 · candidate 198 — retired resolver preference (review only)
 
 Includes 197. A stored NewPipeExtractor selection previously migrated to guest-only InnerTubeAlt, even after a fresh YouTube Music login. Use the normal session-capable default for retired choices and show the account behavior of each resolver. Preserve explicit current preferences and fallback settings. The migration cannot distinguish an already rewritten InnerTubeAlt setting from an explicit selection. Test with an authorized account on device. Native streaming remains unverified.
