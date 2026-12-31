@@ -1856,34 +1856,63 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn fd_cue_ranges_stop_exactly_and_count_only_consumed_boundaries() {
-        check_fd_boundary(0, false);
+        check_fd_boundary(CallbackCase::Normal);
     }
 
     #[cfg(unix)]
     #[test]
     fn gapless_boundary_excludes_callback_starvation_silence() {
-        check_fd_boundary(480, false);
+        check_fd_boundary(CallbackCase::Starved);
     }
 
     #[cfg(unix)]
     #[test]
     fn gapless_boundary_survives_render_clock_reset() {
-        check_fd_boundary(480, true);
+        check_fd_boundary(CallbackCase::Reset);
     }
 
     #[cfg(unix)]
-    fn check_fd_boundary(startup_padding: usize, reset_clock: bool) {
+    #[test]
+    fn partial_callback_underrun_does_not_skip_the_rest_of_a_cue() {
+        check_fd_boundary(CallbackCase::Partial);
+    }
+
+    #[cfg(unix)]
+    enum CallbackCase {
+        Normal,
+        Starved,
+        Reset,
+        Partial,
+    }
+
+    #[cfg(unix)]
+    fn check_fd_boundary(case: CallbackCase) {
         use std::os::fd::IntoRawFd;
         let wav = TempWav::new("cue_fd", 48_000, 2, 48_000, 440.0);
-        if startup_padding > 0 {
-            let mut data = build_wav_s16(48_000, 2, 48_000, 0.0, 0.0);
-            // Opposite impulses immediately before and after the 120 ms cut.
-            for (frame, value) in [(5759, 16384i16), (5760, -16384i16)] {
-                let offset = 44 + frame * 4;
-                data[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
-            }
-            fs::write(&wav.path, data).unwrap();
+        // Each stereo frame has a unique marker across the two cue ranges.
+        let mut data = build_wav_s16(48_000, 2, 48_000, 0.0, 0.0);
+        for frame in 4800..7200 {
+            let offset = 44 + frame * 4;
+            let value = frame as i16;
+            data[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+            data[offset + 2..offset + 4].copy_from_slice(&(-value).to_le_bytes());
         }
+        fs::write(&wav.path, data).unwrap();
+        let markers = |first: usize, count: usize| -> Vec<f32> {
+            (first..first + count)
+                .flat_map(|frame| {
+                    let x = frame as f32 / 32768.0;
+                    [x, -x]
+                })
+                .collect()
+        };
+        let partial = matches!(case, CallbackCase::Partial);
+        let reset_clock = matches!(case, CallbackCase::Reset);
+        let startup_padding = if matches!(case, CallbackCase::Starved | CallbackCase::Reset) {
+            480
+        } else {
+            0
+        };
         let fd = || fs::File::open(&wav.path).unwrap().into_raw_fd();
         let engine = PlaybackEngine::new_with_config(false, None, true);
         engine.open_fd(fd(), Some("wav"), 100, 120).unwrap();
@@ -1925,35 +1954,39 @@ mod tests {
         for expected in [960, 1440] {
             let mut frames = 0;
             loop {
-                let n = ctx
-                    .track
-                    .session
-                    .read_f32_into(&mut ctx.decode_buf)
-                    .unwrap();
+                let first_block = partial && expected == 960 && frames == 0;
+                let buffer = if first_block {
+                    &mut ctx.decode_buf[..960]
+                } else {
+                    &mut ctx.decode_buf[..]
+                };
+                let n = ctx.track.session.read_f32_into(buffer).unwrap();
                 if n == 0 {
                     break;
                 }
                 frames += n;
                 ctx.track_pushed_frames += n as u64;
                 ctx.queue_push(n * 2);
+                if first_block {
+                    assert_eq!(n, 480);
+                    let mut first = markers(4800, 480);
+                    first.resize(960 * 2, 0.0);
+                    assert_eq!(render(&ctx.sink, 960), first);
+                    ctx.update_telemetry_position();
+                    assert_eq!(engine.position_ms(), 10);
+                    assert_eq!(engine.gapless_transition_count(), 0);
+                }
             }
             assert_eq!(frames, expected);
             ctx.handle_track_eof();
         }
         assert!(ctx.decoder_eof);
-        assert_eq!(ctx.ring.queued_frames(), 2400);
-        for (frames, count, duration) in [(480, 0, 20), (479, 0, 20), (1, 1, 30), (1440, 1, 30)] {
-            let samples = render(&ctx.sink, frames);
-            if startup_padding > 0 {
-                let mut expected = vec![0.0; frames * 2];
-                if frames == 1 {
-                    expected[0] = 0.5;
-                }
-                if frames == 1440 {
-                    expected[0] = -0.5;
-                }
-                assert_eq!(samples, expected);
-            }
+        let mut next_frame = if partial { 5280 } else { 4800 };
+        assert_eq!(ctx.ring.queued_frames(), 7200 - next_frame);
+        let steps = [(480, 0, 20), (479, 0, 20), (1, 1, 30), (1440, 1, 30)];
+        for (frames, count, duration) in steps.into_iter().skip(usize::from(partial)) {
+            assert_eq!(render(&ctx.sink, frames), markers(next_frame, frames));
+            next_frame += frames;
             ctx.update_telemetry_position();
             assert_eq!(
                 engine.gapless_transition_count(),
@@ -1980,7 +2013,10 @@ mod tests {
             assert_eq!(engine.duration_ms(), duration);
         }
         assert_eq!(engine.position_ms(), 30);
-        assert_eq!(engine.underrun_count(), u32::from(startup_padding > 0));
+        assert_eq!(
+            engine.underrun_count(),
+            u32::from(startup_padding > 0 || partial)
+        );
         engine.open_fd(fd(), Some("wav"), 200, 250).unwrap();
         assert_eq!(engine.gapless_transition_count(), 0);
     }

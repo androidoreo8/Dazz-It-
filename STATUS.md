@@ -1,5 +1,9 @@
 # Status
 
+## After 172 · partial underrun test
+
+The mock callback requests 960 frames with only 480 ready. Progress stays at 10 ms and every stereo marker survives across both cues. All 434 Rust tests passed. No playback logic changed.
+
 ## 2.0.2-nightly.3 · candidate 172 · compact lyrics
 
 A wrapped 160 px lyric in a 200 px viewport could end 44 px below the screen. Follow mode now accounts for leading padding and measured row height. Fits tested across 576 combinations. Physical focus and scrolling pending.
