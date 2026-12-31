@@ -3,6 +3,7 @@ package app.dazzit.player.share
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 
 /** Public, reusable matching hints. A code is not proof of ownership or of sender identity. */
 internal class PlaylistOffer private constructor(
@@ -31,7 +32,7 @@ internal class PlaylistOffer private constructor(
             if (fields.any { it.length > 512 || '\u0000' in it }) return null
             digest.update(salt)
             for (field in fields) {
-                digest.update(field.trim().lowercase().toByteArray())
+                digest.update(field.trim().lowercase(Locale.ROOT).toByteArray())
                 digest.update(0.toByte())
             }
             return encode(digest.digest(durationMs.toString().toByteArray()).copyOf(12))

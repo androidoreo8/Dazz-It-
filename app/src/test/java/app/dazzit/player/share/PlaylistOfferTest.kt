@@ -1,5 +1,6 @@
 package app.dazzit.player.share
 
+import java.util.Locale
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -20,6 +21,20 @@ class PlaylistOfferTest {
         assertEquals(listOf(a), offer.resolve(listOf(a, b, b)) { it })
         assertEquals(listOf(b, b), offer.resolve(listOf(b)) { it })
         assertTrue(offer.resolve(listOf(PlaylistOffer.Tags(a.title, a.artist, a.album, 1235))) { it }.isEmpty())
+    }
+
+    @Test fun keysDoNotDependOnTheDefaultLocale() {
+        // Turkish lowercases "I" to a dotless "ı"; sender and receiver locales must not matter.
+        val tagged = PlaylistOffer.Tags("TITLE I", "ARTIST I", "ALBUM", 1234)
+        val previous = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.ROOT)
+            val code = PlaylistOffer.create(listOf(tagged))!!.link
+            Locale.setDefault(Locale.forLanguageTag("tr-TR"))
+            assertEquals(listOf(tagged), PlaylistOffer.parse(code)!!.resolve(listOf(tagged)) { it })
+        } finally {
+            Locale.setDefault(previous)
+        }
     }
 
     @Test fun strictBoundaries() {
