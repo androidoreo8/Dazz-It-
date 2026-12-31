@@ -255,6 +255,27 @@ mod tests {
     }
 
     #[test]
+    fn signed_stereo_steps_follow_user_requests_and_hold_on_reconnect() {
+        let raw = fixture();
+        let mut d = Dac::new();
+        let mut prior = None;
+        let mut previous = 0.0;
+        for level in [0.40, 0.30, 0.35, 0.20, 0.30] {
+            let from = if level > previous { prior } else { None };
+            let actual = d.change(&raw, level, from).unwrap().unwrap();
+            assert!((level - 0.01..=level).contains(&actual.fraction));
+            assert_eq!(actual.current_raw % 128, 0);
+            assert_eq!(d.gains[1..], [actual.current_raw; 2]);
+            previous = level;
+            prior = Some(actual.current_raw);
+        }
+        assert_eq!(d.writes, [1, 2].repeat(5));
+        let held = d.change(&raw, 0.40, None).unwrap().unwrap();
+        assert_eq!(Some(held.current_raw), prior);
+        assert_eq!(d.writes.len(), 10);
+    }
+
+    #[test]
     fn below_floor_returns_the_real_floor_for_residual_attenuation() {
         let mut d = Dac::new();
         let actual = d.change(&fixture(), 0.02, None).unwrap().unwrap();

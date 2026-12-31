@@ -43,6 +43,8 @@ internal fun nextTrack(
     if (state.playbackMode == PlaybackMode.SMART_DJ) {
         return state.smartDjUpcoming.firstOrNull { state.allowsPlayback(it) }?.let { NextTrack(it, Origin.DJ) }
     }
+    // All consumers, including gapless preloads and manual skips, share this boundary.
+    if (!state.settings.queueAutoContinueEnabled && state.playbackMode != PlaybackMode.REPEAT_ALL) return null
     val library = state.playableLibrary()
     if (library.isEmpty() || (!manual && library.size == 1)) return null
     val track = when (state.playbackMode) {

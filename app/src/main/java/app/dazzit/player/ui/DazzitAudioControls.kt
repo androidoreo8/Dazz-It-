@@ -168,7 +168,9 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
         } catch (_: SecurityException) {
             _uiState.update { it.copy(transientStatus = "Use the device volume keys.") }
         }
-        audioManager.getStreamVolume(stream).coerceIn(0, max).toFloat() / max
+        val actual = audioManager.getStreamVolume(stream).coerceIn(0, max)
+        if (actual != step) setTransientStatus("Android kept a different media volume. Check device volume controls.")
+        actual.toFloat() / max
     }
     pcm?.requestVolume(clamped, clamped > prevVol)
     localEngine.setVolume(clamped)

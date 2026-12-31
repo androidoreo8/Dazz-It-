@@ -29,6 +29,32 @@ class PlaybackQueueTest {
     private val c = a.copy(id = "c")
     private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
 
+    @Test fun explicitQueueEndsBeforeLibraryFallback() {
+        val memory = SmartSessionMemory()
+        for (mode in listOf(PlaybackMode.SEQUENTIAL, PlaybackMode.SHUFFLE, PlaybackMode.SMART_SHUFFLE)) {
+            val flow = MutableStateFlow(initial.copy(
+                queue = listOf(a, b, c, a.copy(id = "d"), a.copy(id = "e")),
+                upNextQueue = listOf(b, b, c),
+                settings = initial.settings.copy(queueAutoContinueEnabled = false),
+                playbackMode = mode,
+            ))
+            val queue = PlaybackQueue(flow)
+            for (song in listOf(b, b, c)) {
+                assertEquals(song, queue.advance(false, memory)?.track)
+                flow.value = flow.value.copy(activeTrack = song)
+            }
+            assertNull(TransitionPreview().peek(flow.value, c.id, memory))
+            assertNull(queue.advance(false, memory))
+            assertNull(queue.advance(true, memory))
+            assertEquals(c, nextTrack(flow.value.copy(playbackMode = PlaybackMode.REPEAT_ONE))?.track)
+            assertEquals("d", nextTrack(flow.value.copy(playbackMode = PlaybackMode.REPEAT_ALL))?.track?.id)
+            assertEquals(b, nextTrack(flow.value.copy(playbackMode = PlaybackMode.SMART_DJ,
+                smartDjUpcoming = listOf(b)))?.track)
+            queue.enqueue(a, first = true)
+            assertEquals(a, queue.advance(true, memory)?.track)
+        }
+    }
+
     @Test fun queueEditsDuringStartupWinEvenWhenCleared() {
         val saved = listOf(b)
         assertEquals(saved, initial.restoreUpNext(saved, edited = false).upNextQueue)

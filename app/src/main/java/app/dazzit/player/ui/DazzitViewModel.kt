@@ -1553,15 +1553,18 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         systemVolumeReceiverRegistered = false
     }
 
+    private val usbSystemVolumeChanges = app.dazzit.player.hardware.UsbSystemVolumeChanges()
+
     internal fun syncSystemStreamVolume() {
         if (audioManager.isVolumeFixed) return
         val max = audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
         val cur = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).coerceIn(0, max)
         val vol01 = (cur.toFloat() / max.toFloat()).coerceIn(0f, 1f)
+        val lowered = usbSystemVolumeChanges.observe(vol01)
         val direct = directMain?.get()?.takeIf { it.isNativeTransportActive }
         if (direct != null) {
-            // System route changes are not permission to turn up the DAC.
-            if (vol01 < _uiState.value.volume) setVolumeImpl(vol01)
+            // A repeated Android setting notification must not undo a direct USB gesture.
+            if (lowered && vol01 < _uiState.value.volume) setVolumeImpl(vol01)
             return
         }
         if (kotlin.math.abs(_uiState.value.volume - vol01) > 0.001f) {

@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.2 · candidate 180
+
+Keep explicit USB volume gestures through duplicate callbacks and stop at queue end with Auto-Continue off. Hardware verification pending.
+
 ## 2.0.3-nightly.1 · P2.5 foundation 179
 
 Home opens Dazz Me! for official release QR preview and sharing. Private sessions and curated catalog picks have consent tests only. Live private exchange, remote control and matches remain unavailable. P2 stays frozen at 973b2d1.

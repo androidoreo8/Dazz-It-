@@ -612,6 +612,7 @@ internal fun DazzitViewModel.setPlayerDockActionIdsImpl(ids: List<String>) {
 
 internal fun DazzitViewModel.setQueueAutoContinueEnabledImpl(enabled: Boolean) {
     _uiState.update { it.copy(settings = it.settings.copy(queueAutoContinueEnabled = enabled)) }
+    if (!enabled) cancelStreamDeck()
     viewModelScope.launch { settingsStore.setQueueAutoContinueEnabled(enabled) }
 }
 

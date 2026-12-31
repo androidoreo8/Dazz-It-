@@ -20,6 +20,11 @@ internal fun DazzitViewModel.postUsbLevel(sink: UsbDirectPcmSink, requested: Flo
                 usbHardwareVolumeRange = range,
                 usbHardwareVolumeDb = read?.currentRaw?.toInt()?.div(256f) ?: 0f,
                 usbHardwareMuted = read?.muted == true,
+                transientStatus = when {
+                    read?.muted == true -> "DAC reports mute. Check its controls."
+                    heldLower -> "DAC kept a lower volume."
+                    else -> state.transientStatus
+                },
                 volume = if (heldLower && read != null) read.fraction else requested,
             )
         }

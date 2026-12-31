@@ -15,7 +15,7 @@ internal class UsbPlaybackVolume(
 ) {
     private data class Request(val fraction: Float, val raise: Boolean)
     private val pending = AtomicReference(Request(initial, false))
-    private var applied: Request? = null
+    @Volatile private var applied: Request? = null
     private var confirmed: UsbPcmLevel? = null
     private var unavailable = forceSoftware
     private val software = UsbSoftwareVolume(bits)
@@ -23,7 +23,12 @@ internal class UsbPlaybackVolume(
         private set
 
     fun request(fraction: Float, explicitRaise: Boolean) {
-        pending.set(Request(fraction, explicitRaise))
+        // A drag can emit the same endpoint twice before the PCM thread runs.
+        // Keep that one pending gesture, but never replay an already consumed raise.
+        pending.updateAndGet { old ->
+            if (!explicitRaise && old.raise && old.fraction == fraction && old !== applied) old
+            else Request(fraction, explicitRaise)
+        }
     }
 
     fun apply(samples: IntArray) {
@@ -59,5 +64,16 @@ internal class UsbPlaybackVolume(
         }
         scaled = unavailable || gain != 1f
         if (scaled) software.apply(samples, gain)
+    }
+}
+
+/** Settings.System also reports unrelated changes. Only a real decrease may lower direct PCM. */
+internal class UsbSystemVolumeChanges {
+    private var previous: Float? = null
+
+    fun observe(level: Float): Boolean {
+        val last = previous
+        previous = level
+        return last == null || level < last
     }
 }
