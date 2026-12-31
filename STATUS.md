@@ -1,6 +1,8 @@
 # Status
 
-## 2.0.4-nightly.1 · candidate 189 — urgent streaming hotfix
+## 2.0.4-nightly.1 · candidate 189 — [published](https://github.com/androidoreo8/Dazz-It-/releases/tag/v2.0.4-nightly.1) urgent streaming hotfix
+
+Published from exact `ae3f69b`: candidate CI 52942846351 and tag CI 52945800740 all four jobs green; final attached APKs verified (signer = beta.3, package/version/ABI) and both downloads HTTP 200. Nightly .4, .8 and beta.4 drafts remain private.
 
 Owner report (Redmi Note 14 Pro Plus, YouTube feature): "Stream unavailable (metadata found in addon)" — metadata/search worked, playback failed. That message came from probing whether *any* enabled addon was reachable; it never queried the track, so the claim was false, and the track was marked unavailable and dropped from the queue. Fixes: the primary resolver surfaces playabilityStatus/reason and cipher-only failures instead of dying on a missing `streamingData` key; a stale cached stream URL is invalidated after a failed prepare; failures are classified (sign-in needed / track unavailable / no playable stream) with a truthful message, and only a positively confirmed unavailable track is marked and dropped — sign-in refusals and transient/unknown failures keep the track queued for retry. No session is forwarded to alternative client endpoints and no access refusal is worked around; a provider sign-in refusal is reported as such. Synthetic-fixture tests only; no protected media fetched. Live proof still needed on the Redmi — if playback still fails, the new message states the real reason. Base is exact 186 (Startup Volume device-only safeguards included); P2.5 work in pair163 untouched; version code 189 leaves 188 for that WIP.
 
