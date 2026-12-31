@@ -50,6 +50,7 @@ class FlightRecorderTest {
         val stalled = estimate(500_000_000)
         check("FPS 4 " in stalled) { stalled }
         check("FPS 60 " in estimate(5_000_000))
+        check("FPS 60 " in estimate(499_999_999)) // Partial coverage cannot explain the whole idle gap.
         check("FPS 60 " in estimate(500_000_000, dropped = 1))
         check("FPS 60 " in estimate(500_000_000, detached = true))
     }

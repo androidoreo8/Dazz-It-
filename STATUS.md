@@ -1,6 +1,6 @@
 # Status
 
-## Local after 169 · measured frame stalls
+## 2.0.2-nightly.1 · candidate 170 · measured frame stalls
 
 A synthetic 500 ms frame was excluded as idle, leaving a misleading 60 FPS estimate. Counting intervals fully covered by measured frame time gives 4 FPS in that trace. Four recorder tests, two Settings title tests and 433 Rust tests passed. Device timing remains unverified.
 
