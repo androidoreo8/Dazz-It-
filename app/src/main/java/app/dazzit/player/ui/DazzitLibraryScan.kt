@@ -98,7 +98,8 @@ internal fun DazzitViewModel.addFolderToLibraryImpl(treeUri: Uri, depth: Library
     app.dazzit.player.ui.components.EmbeddedArtCache.clearMisses()
     takePersistablePermission(treeUri)
     val folderUriStr = treeUri.toString()
-    val label = folderLabelFromTreeUri(treeUri)
+    val label = LibraryScanner.selectedDocument(treeUri)?.substringAfter(':')?.trim('/')
+        ?.takeIf { it.isNotBlank() } ?: folderLabelFromTreeUri(treeUri)
     val existingFolders = indexState.folderEntries
     val updatedFolders = if (existingFolders.any { it.uriString == folderUriStr }) {
         existingFolders
@@ -109,8 +110,9 @@ internal fun DazzitViewModel.addFolderToLibraryImpl(treeUri: Uri, depth: Library
     _uiState.update { it.copy(libraryFolders = updatedFolders) }
     runLibraryScan(
         foldersOverride = updatedFolders,
-        includeStorageOverride = indexState.includeAllStorage,
+        includeStorageOverride = false,
         depth = depth,
+        selectedFolder = updatedFolders.first { it.uriString == folderUriStr },
         reasonLabel = label,
     )
 }
@@ -121,7 +123,7 @@ internal fun DazzitViewModel.removeFolderFromLibraryImpl(uriString: String) {
     _uiState.update { it.copy(libraryFolders = updatedFolders) }
     runLibraryScan(
         foldersOverride = updatedFolders,
-        includeStorageOverride = indexState.includeAllStorage,
+        includeStorageOverride = false,
         depth = LibraryScanDepth.QUICK,
         reasonLabel = "Removed folder",
     )
@@ -130,8 +132,7 @@ internal fun DazzitViewModel.removeFolderFromLibraryImpl(uriString: String) {
 internal fun DazzitViewModel.scanLibraryImpl(depth: LibraryScanDepth) {
     app.dazzit.player.ui.components.EmbeddedArtCache.clearMisses()
     val folders = indexState.folderEntries
-    val includeStorage = indexState.includeAllStorage
-    if (folders.isEmpty() && !includeStorage) {
+    if (folders.isEmpty()) {
         val existingTracks = buildPersistedFromCurrentQueue()
         if (existingTracks.none { !it.isReferenceTone }) {
             _uiState.update {
@@ -156,7 +157,7 @@ internal fun DazzitViewModel.scanLibraryImpl(depth: LibraryScanDepth) {
     }
     runLibraryScan(
         foldersOverride = folders,
-        includeStorageOverride = includeStorage,
+        includeStorageOverride = false,
         depth = depth,
         reasonLabel = depth.title,
     )
@@ -170,8 +171,6 @@ internal fun DazzitViewModel.scanAllStorageImpl(depth: LibraryScanDepth) {
         }
         return
     }
-    indexState = indexState.copy(includeAllStorage = true)
-    _uiState.update { it.copy(includeAllStorageInIndex = true) }
     runLibraryScan(
         foldersOverride = indexState.folderEntries,
         includeStorageOverride = true,
@@ -254,6 +253,7 @@ private fun DazzitViewModel.runLibraryScan(
     depth: LibraryScanDepth,
     reasonLabel: String,
     silent: Boolean = false,
+    selectedFolder: LibraryFolderEntry? = null,
 ) {
     scanJob?.cancel()
     scanJob = viewModelScope.launch {
@@ -270,7 +270,8 @@ private fun DazzitViewModel.runLibraryScan(
                 val outcome = LibraryScanner.scanSources(
                     context = getApplication(),
                     localEngine = localEngine,
-                    folders = foldersOverride,
+                    folders = selectedFolder?.let { listOf(it) } ?: foldersOverride,
+                    additive = selectedFolder != null,
                     includeAllStorage = includeStorageOverride,
                     existingTracks = currentPersisted,
                     depth = depth,
@@ -290,7 +291,7 @@ private fun DazzitViewModel.runLibraryScan(
                 val now = System.currentTimeMillis()
                 indexState = indexState.copy(
                     folderEntries = foldersOverride,
-                    includeAllStorage = includeStorageOverride,
+                    includeAllStorage = false,
                     lastScanEpochMs = now,
                     tracks = finalRecords,
                 )
@@ -315,7 +316,7 @@ private fun DazzitViewModel.runLibraryScan(
                         queue = uiTracks,
                         homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
                         libraryFolders = foldersOverride,
-                        includeAllStorageInIndex = includeStorageOverride,
+                        includeAllStorageInIndex = false,
                         isScanningLibrary = false,
                         scanProgressLabel = null,
                         lastScanEpochMs = now,
@@ -326,7 +327,7 @@ private fun DazzitViewModel.runLibraryScan(
                     val firstReal = uiTracks.first { !it.isReferenceTone }
                     _uiState.update { it.copy(activeTrack = firstReal, durationMs = firstReal.durationMs) }
                 }
-                triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
+                if (selectedFolder == null) triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
             } finally {
                 _uiState.update {
                     it.copy(isScanningLibrary = false, scanProgressLabel = null)
@@ -375,7 +376,7 @@ private fun DazzitViewModel.maybeRunScheduledRescan() {
     if (last <= 0L || (System.currentTimeMillis() - last) >= intervalMs) {
         runLibraryScan(
             foldersOverride = indexState.folderEntries,
-            includeStorageOverride = indexState.includeAllStorage,
+            includeStorageOverride = false,
             depth = LibraryScanDepth.QUICK,
             reasonLabel = "Auto-Rescan",
             silent = true,

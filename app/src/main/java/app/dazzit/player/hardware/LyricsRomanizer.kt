@@ -33,7 +33,7 @@ enum class CjkLanguageContext {
  * full-Kanji Japanese lines inside Japanese songs are accurately romanized with Kuromoji
  * rather than being mistaken for Chinese Pinyin.
  *
- * The Japanese dictionary is downloaded on first need ([JapaneseDictionary]). Until then kana-only
+ * The Japanese dictionary is downloaded only on request ([JapaneseDictionary]). Until then kana-only
  * lines are romanized by rule and lines with Kanji are left as they are.
  *
  * Heavy tokenizer initialization is lazily executed on [Dispatchers.Default] so startup and the
@@ -217,7 +217,6 @@ object LyricsRomanizer {
             val result = if (treatAsJapanese) {
                 romanizeJapaneseLine(text) ?: run {
                     // Not cached, so the line is redone once the dictionary is here.
-                    JapaneseDictionary.request()
                     return@withContext romanizeWithoutDictionary(text)
                 }
             } else {

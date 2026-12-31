@@ -109,13 +109,19 @@ object LibraryScanner {
         return extension in AUDIO_EXTENSIONS
     }
 
+    internal fun selectedDocument(uri: Uri): String? = runCatching {
+        val tree = DocumentsContract.getTreeDocumentId(uri)
+        val selected = if (uri.pathSegments.getOrNull(2) == "document") DocumentsContract.getDocumentId(uri) else null
+        FolderScanScope.document(tree, selected, uri.authority == EXTERNAL_STORAGE_AUTHORITY)
+    }.getOrNull()
+
     /**
      * Converts a standard SAF tree URI (`primary:Music/FLAC` or `<uuid>:HiRes`) to a real
      * filesystem path when possible. Returns null for USB OTG or virtual document providers.
      */
     internal fun resolveSafTreeToPath(treeUri: Uri): String? {
         if (treeUri.authority != EXTERNAL_STORAGE_AUTHORITY) return null
-        val docId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
+        val docId = selectedDocument(treeUri)
             ?.takeIf { it.isNotBlank() } ?: return null
         val colonIdx = docId.indexOf(':')
         if (colonIdx <= 0) return null
@@ -153,8 +159,10 @@ object LibraryScanner {
         includeAllStorage: Boolean,
         existingTracks: List<PersistedLibraryTrack>,
         depth: LibraryScanDepth,
+        additive: Boolean = false,
         onProgress: (LibraryScanProgress) -> Unit = {},
     ): LibraryScanOutcome = withContext(Dispatchers.IO) {
+        require(!additive || (!includeAllStorage && folders.size == 1))
         val existingById = existingTracks.associateBy { it.id }
         val discovered = LinkedHashMap<String, DiscoveredAudioCandidate>()
         val discoveredCues = mutableListOf<Pair<Uri, String>>() // (cueUri, parentDirKey)
@@ -242,6 +250,14 @@ object LibraryScanner {
                 queriedMediaStoreSourceTags += result.queriedSourceTags
                 queriedMediaStoreVolumes += result.queriedVolumes
                 mediaStoreUnavailable = result.mediaStoreUnavailable
+                // Some providers reject DATA or ESCAPE. Never retry with an unfiltered query.
+                if (additive && result.candidates.isEmpty() && dedupedPaths.isNotEmpty()) {
+                    val folder = folders.single()
+                    val tag = "folder:${folder.uriString}"
+                    val fallback = traverseSafFolder(context, Uri.parse(folder.uriString), tag, discoveredCues)
+                    if (fallback.failed) failedSourceTags.add(tag)
+                    fallback.candidates.forEach { discovered.putIfAbsent(it.uri.toString(), it) }
+                }
                 result.candidates.forEach { cand ->
                     discovered.putIfAbsent(cand.uri.toString(), cand)
                 }
@@ -266,6 +282,10 @@ object LibraryScanner {
 
         existingTracks.forEach { old ->
             if (old.isReferenceTone) return@forEach
+            if (additive || (!includeAllStorage && old.sourceTag.startsWith("mediastore:"))) {
+                if (old.id !in discovered) preservedTracks.add(old)
+                return@forEach
+            }
             val isManual = old.sourceTag == "manual"
             if (isManual) {
                 val stillAccessible = when {
@@ -556,11 +576,8 @@ object LibraryScanner {
         cueCollector: MutableList<Pair<Uri, String>>? = null,
     ): SafScanResult {
         val results = mutableListOf<DiscoveredAudioCandidate>()
-        val rootDocId = try {
-            DocumentsContract.getTreeDocumentId(treeUri)
-        } catch (_: Exception) {
-            return SafScanResult(sourceTag = sourceTag, candidates = emptyList(), failed = true)
-        }
+        val rootDocId = selectedDocument(treeUri)
+            ?: return SafScanResult(sourceTag = sourceTag, candidates = emptyList(), failed = true)
         var failed = false
         val stack = ArrayDeque<String>()
         val visited = HashSet<String>()
@@ -593,6 +610,8 @@ object LibraryScanner {
                         while (cursor.moveToNext()) {
                             val docId = if (idCol >= 0) cursor.getString(idCol) else null
                             if (docId.isNullOrBlank()) continue
+                            if (treeUri.authority == EXTERNAL_STORAGE_AUTHORITY &&
+                                FolderScanScope.document(rootDocId, docId, true) == null) continue
                             val name = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""
                             val mime = if (mimeCol >= 0) cursor.getString(mimeCol) else null
                             val lastMod = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) else 0L
@@ -686,8 +705,8 @@ object LibraryScanner {
         val selection: String?
         val selectionArgs: Array<String>?
         if (pathPrefixes.isNotEmpty()) {
-            selection = pathPrefixes.joinToString(" OR ") { "$dataColumnName LIKE ?" }
-            selectionArgs = pathPrefixes.map { "${it.trimEnd('/')}/%" }.toTypedArray()
+            selection = pathPrefixes.joinToString(" OR ") { "$dataColumnName LIKE ? ESCAPE '\\'" }
+            selectionArgs = pathPrefixes.map(FolderScanScope::like).toTypedArray()
         } else {
             selection = null
             selectionArgs = null
@@ -709,6 +728,11 @@ object LibraryScanner {
                     failedSourceTags.add(sourceTag)
                 } else {
                     cursor.use { cursor ->
+                        val dataCol = cursor.getColumnIndex(dataColumnName)
+                        if (pathPrefixes.isNotEmpty() && dataCol < 0) {
+                            failedSourceTags.add(sourceTag)
+                            return@use
+                        }
                         val idCol = cursor.getColumnIndex(MediaStore.Audio.Media._ID)
                         val titleCol = cursor.getColumnIndex(MediaStore.Audio.Media.TITLE)
                         val artistCol = cursor.getColumnIndex(MediaStore.Audio.Media.ARTIST)
@@ -724,6 +748,10 @@ object LibraryScanner {
                         val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
 
                         while (cursor.moveToNext()) {
+                            if (pathPrefixes.isNotEmpty()) {
+                                val path = cursor.getString(dataCol)
+                                if (pathPrefixes.none { FolderScanScope.contains(it, path) }) continue
+                            }
                             val id = if (idCol >= 0) cursor.getLong(idCol) else -1L
                             if (id < 0L) continue
                             val displayName = if (nameCol >= 0) cursor.getString(nameCol) ?: "" else ""

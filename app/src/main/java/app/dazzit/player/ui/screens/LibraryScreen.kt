@@ -6,6 +6,10 @@ import app.dazzit.player.core.PlaylistSortOption
 import app.dazzit.player.core.PlaylistSorter
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.ui.components.navMorphElement
+import app.dazzit.player.ui.components.NavActionRow
+import app.dazzit.player.ui.components.NavMorphKeys
+import app.dazzit.player.ui.components.navDockWidthDp
+import app.dazzit.player.ui.components.NavDockActions
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -1234,32 +1238,22 @@ fun LibraryScreen(
 
             val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
             val showFloatingPill = activeDrillDownItem == null && !isEmptyUnfilteredLibrary
-            var pillWidthPx by remember { mutableIntStateOf(0) }
-            var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val fallbackPillWidthDp = remember(selectedCategory, items.isNotEmpty(), isSingleTrackCategory) {
-                val hasMiddleButton = selectedCategory == LibraryCategory.PLAYLISTS ||
-                    (isSingleTrackCategory && items.isNotEmpty())
-                if (hasMiddleButton) 156.dp else 106.dp
-            }
-            val measuredPillWidthDp = if (pillWidthPx > 0) {
-                with(density) { pillWidthPx.toDp() }
-            } else {
-                fallbackPillWidthDp
-            }
+            val playlistDock = selectedCategory == LibraryCategory.PLAYLISTS
+            val dockActions = NavDockActions(playlistDock, items.isNotEmpty() && (!playlistDock || wheelNavActive))
             val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
-                targetValue = if (showFloatingPill && !searchExpanded) measuredPillWidthDp + 8.dp else 0.dp,
-                animationSpec = motion.smoothSpringSpec(),
-                label = "libraryPillReserveWidth",
+                targetValue = if (showFloatingPill && !searchExpanded) {
+                    navDockWidthDp(adaptive.isShortWindow, dockActions).dp + HigSpacing.x1
+                } else 0.dp,
+                animationSpec = if (app.dazzit.player.ui.components.LocalDeepPerformanceMode.current)
+                    androidx.compose.animation.core.snap() else motion.smoothSpringSpec(),
+                label = "actionReserve",
             )
 
             val librarySearchFocusRequester = remember { FocusRequester() }
-            LaunchedEffect(searchExpanded) {
-                if (searchExpanded) {
-                    runCatching { librarySearchFocusRequester.requestFocus() }
-                }
-            }
+            // Save the query and results, never the user's one-time intent to open the IME.
+            var focusSearchOnOpen by remember { mutableStateOf(false) }
 
             val categoryBar: @Composable (Modifier) -> Unit = { placement ->
                 LibraryCategoryTabs(
@@ -1318,42 +1312,18 @@ fun LibraryScreen(
                     shape = CircleShape,
                     hazeState = dockBackdrop,
                     modifier = placement
-                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                        .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                         .testTag("library_bottom_action_dock"),
                 ) {
                     val pillBtnSize = if (adaptive.isShortWindow) HigSpacing.minTouch else 48.dp
-                    Row(
-                        modifier = Modifier.padding(if (adaptive.isShortWindow) 0.dp else 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    NavActionRow(
+                        short = adaptive.isShortWindow,
+                        actions = dockActions,
+                        onSearch = {
+                            focusSearchOnOpen = true
+                            searchExpanded = true
+                        },
                     ) {
-                        IconButton(
-                            onClick = {
-                                if (searchExpanded) {
-                                    searchExpanded = false
-                                    searchQuery = ""
-                                } else {
-                                    searchExpanded = true
-                                }
-                            },
-                            modifier = Modifier
-                                .size(pillBtnSize)
-                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                                .applePressScale(0.92f)
-                                .clip(CircleShape)
-                                .testTag("library_search_toggle"),
-                        ) {
-                            Icon(
-                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                modifier = Modifier.glassIconShadow(),
-                                contentDescription = if (searchExpanded) "Close search" else "Search library",
-                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
                         if (selectedCategory == LibraryCategory.PLAYLISTS) {
                             var showTripDialog by remember { mutableStateOf(false) }
                             IconButton(
@@ -1575,6 +1545,12 @@ fun LibraryScreen(
                         enter = motion.expandVerticalEnter(220),
                         exit = motion.shrinkVerticalExit(180),
                     ) {
+                        LaunchedEffect(focusSearchOnOpen, searchExpanded) {
+                            if (focusSearchOnOpen && searchExpanded) {
+                                focusSearchOnOpen = false
+                                librarySearchFocusRequester.requestFocus()
+                            }
+                        }
                         val liquidSearch = liquidSurfaceActive()
                         val searchShape = CircleShape
                         val reveal = searchReveal()
@@ -1674,7 +1650,7 @@ fun LibraryScreen(
                                             if (pillReserveWidthDp > 0.dp) {
                                                 Spacer(modifier = Modifier.width(pillReserveWidthDp))
                                             }
-                                            Box(modifier = Modifier.weight(1f)) {
+                                            Box(modifier = Modifier.weight(1f).navMorphElement(NavMorphKeys.PLAYER)) {
                                                 miniplayer()
                                             }
                                         }
@@ -1692,7 +1668,7 @@ fun LibraryScreen(
                             .padding(bottom = adaptive.footerBottomPadding),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        categoryBar(Modifier.fillMaxWidth())
+                        categoryBar(Modifier.fillMaxWidth().navMorphElement(NavMorphKeys.CATEGORY))
 
                         if (!adaptive.useNavigationRail) {
                             Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -1742,31 +1718,20 @@ fun LibraryScreen(
                             .padding(horizontal = hPad),
                         contentAlignment = Alignment.BottomStart,
                     ) {
-                        if (lowerChromeHeightPx > 0) {
-                            val anchor = with(density) {
+                        // Measure and place alongside the other slots on the very first frame.
+                        actionDock(
+                            Modifier.offset {
                                 stitchActionPillOffset(
                                     lowerHeight = lowerChromeHeightPx,
                                     slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
-                                    pillHeight = pillHeightPx,
+                                    pillHeight = navDockWidthDp(adaptive.isShortWindow, null).dp.roundToPx(),
                                     footerSpacing = adaptive.footerSpacing,
                                     compact = isCompactVertical,
                                     short = adaptive.isShortWindow,
                                     fraction = collapseFraction.value,
                                 )
-                            }
-                            val placement = androidx.compose.animation.core.animateIntOffsetAsState(
-                                targetValue = anchor,
-                                animationSpec = app.dazzit.player.ui.hig.higSnappySpring(),
-                                label = "searchDockAnchor",
-                            )
-                            actionDock(
-                                Modifier.offset { placement.value }
-                                .onSizeChanged {
-                                    pillWidthPx = it.width
-                                    pillHeightPx = it.height
-                                },
-                            )
-                        }
+                            },
+                        )
                     }
                 }
             }

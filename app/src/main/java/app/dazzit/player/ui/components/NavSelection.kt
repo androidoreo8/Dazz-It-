@@ -76,6 +76,7 @@ internal data class NavTrack(val stride: Float, val width: Float, val height: Fl
 @Stable
 internal class NavPillState(initial: Int) {
     val position = Animatable(initial.toFloat())
+    val lastLibraryActions = androidx.compose.runtime.mutableStateOf<NavDockActions?>(null)
 }
 
 /** Set around the main screens. A bar on its own falls back to its own pill. */

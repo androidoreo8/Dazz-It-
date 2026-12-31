@@ -28,6 +28,7 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VerticalAlignTop
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -245,24 +246,59 @@ internal fun rememberJapaneseDictionaryReady(): Boolean {
     return state == JapaneseDictionary.State.Ready
 }
 
+/** Built-in readings work offline. Consent covers only the extra Japanese dictionary. */
+@Composable
+internal fun RomanizationSwitchRow(
+    title: String,
+    checked: Boolean,
+    tag: String,
+    localOnly: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    var pending by rememberSaveable { mutableStateOf(false) }
+    SettingsSwitchRow(Icons.Outlined.Translate, title, checked, tag) { enabled ->
+        pending = enabled
+        onToggle(enabled)
+    }
+    if (!pending) return
+    val state by JapaneseDictionary.state.collectAsState()
+    if (state == JapaneseDictionary.State.Checking) return
+    if (!JapaneseDictionary.needsDownload(state)) {
+        LaunchedEffect(Unit) { pending = false }
+        return
+    }
+    HigSimpleAlertDialog(
+        title = if (localOnly) "Japanese readings" else "Download Japanese readings?",
+        message = if (localOnly) "Leave Local mode to download the 13 MB kanji dictionary."
+            else "Kanji needs a 13 MB dictionary. Korean, Chinese and kana already work offline.",
+        confirmLabel = if (localOnly) "OK" else "Download",
+        onConfirm = {
+            pending = false
+            if (!localOnly) JapaneseDictionary.request(userAsked = true)
+        },
+        onDismissRequest = { pending = false },
+        dismissLabel = if (localOnly) null else "Cancel",
+    )
+}
+
 @Composable
 private fun JapaneseDictionaryNote(localOnly: Boolean) {
     val state by JapaneseDictionary.state.collectAsState()
     val gutter = Modifier.padding(horizontal = HigSpacing.x2)
     val message = when (val current = state) {
-        JapaneseDictionary.State.Ready -> return
+        JapaneseDictionary.State.Ready, JapaneseDictionary.State.Checking -> return
         is JapaneseDictionary.State.Downloading -> "Downloading Japanese dictionary: ${current.percent}%"
         is JapaneseDictionary.State.Failed -> current.message
         JapaneseDictionary.State.Missing ->
-            "Japanese romanization needs a 13 MB download. It starts by itself on unmetered Wi-Fi."
+            "Download the 13 MB dictionary to read Japanese kanji."
     }
     Text(
-        if (localOnly) "Japanese romanization needs a download. Leave Local mode to get it." else message,
+        if (localOnly) "Leave Local mode to download the 13 MB kanji dictionary." else message,
         gutter,
         style = HigType.footnote,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    if (!localOnly && state !is JapaneseDictionary.State.Downloading) {
+    if (!localOnly && JapaneseDictionary.needsDownload(state)) {
         HigButton("Download", { JapaneseDictionary.request(userAsked = true) }, gutter, style = HigButtonStyle.Gray)
     }
 }
@@ -293,7 +329,10 @@ internal fun LyricDisplayButton(
             Text("Lyrics", gutter, style = HigType.title2)
             // The rows bring their own side space, which lines them up with the headings.
             LyricLanguageSettings(before = {
-                SettingsSwitchRow(Icons.Outlined.Translate, "Romanized lyrics", romanized, "lyrics_romanized") { onRomanize() }
+                RomanizationSwitchRow(
+                    "Romanized lyrics", romanized, "lyrics_romanized",
+                    localOnly = settings.homeFeedMode == HomeFeedMode.LOCAL,
+                ) { onRomanize() }
             })
             Text("Style", gutter, style = HigType.headline)
             Column(gutter, verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {

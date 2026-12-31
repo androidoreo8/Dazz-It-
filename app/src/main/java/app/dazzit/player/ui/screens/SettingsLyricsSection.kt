@@ -35,7 +35,8 @@ import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.SignalCellularAlt
 import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Timer
-import androidx.compose.material.icons.outlined.Translate
+import app.dazzit.player.ui.components.RomanizationSwitchRow
+import app.dazzit.player.data.HomeFeedMode
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Wifi
@@ -236,17 +237,17 @@ internal fun LyricsCustomizationSection(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         app.dazzit.player.ui.components.LyricLanguageSettings(
             before = {
-                SettingsSwitchRow(
-                    icon = Icons.Outlined.Translate,
+                RomanizationSwitchRow(
+                    localOnly = settings.homeFeedMode == HomeFeedMode.LOCAL,
                     title = "Romanized lyrics",
                     checked = settings.autoRomanizeLyrics,
                     tag = "${tagPrefix}lyrics_auto_romanize",
                     onToggle = onSetAutoRomanizeLyrics,
                 )
-                SettingsSwitchRow(
-                    icon = Icons.Outlined.Translate,
+                RomanizationSwitchRow(
+                    localOnly = settings.homeFeedMode == HomeFeedMode.LOCAL,
                     title = "Romanization first",
-                    checked = settings.swapRomanizationAsMain,
+                    checked = settings.autoRomanizeLyrics && settings.swapRomanizationAsMain,
                     tag = "${tagPrefix}lyrics_swap_romanization",
                     onToggle = { first ->
                         if (first && !settings.autoRomanizeLyrics) onSetAutoRomanizeLyrics(true)

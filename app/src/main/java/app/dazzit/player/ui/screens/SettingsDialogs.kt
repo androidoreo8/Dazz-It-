@@ -616,6 +616,7 @@ fun LibraryImportSheet(
             ImportActionRow(
                 icon = Icons.Outlined.CreateNewFolder,
                 title = "Add Folder",
+                trailing = "Selected folder only",
                 tag = "import_action_add_folder",
                 onClick = {
                     onDismiss()
@@ -644,6 +645,7 @@ fun LibraryImportSheet(
             ImportActionRow(
                 icon = Icons.Outlined.SdStorage,
                 title = "Scan All Storage",
+                trailing = "Once",
                 tag = "import_action_scan_all_storage",
                 onClick = {
                     onDismiss()

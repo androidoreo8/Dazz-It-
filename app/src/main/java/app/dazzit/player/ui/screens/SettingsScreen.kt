@@ -2,6 +2,9 @@ package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.components.navMorphElement
+import app.dazzit.player.ui.components.NavActionRow
+import app.dazzit.player.ui.components.NavMorphKeys
+import app.dazzit.player.ui.components.navDockWidthDp
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -1353,19 +1356,15 @@ fun SettingsScreen(
             }
 
             val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
-            var pillWidthPx by remember { mutableIntStateOf(0) }
-            var pillHeightPx by remember { mutableIntStateOf(0) }
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
-            val measuredPillWidthDp = if (pillWidthPx > 0) {
-                with(density) { pillWidthPx.toDp() }
-            } else {
-                56.dp
-            }
-            val pillReserveWidthDp by animateDpAsState(
-                targetValue = if (!searchExpanded) measuredPillWidthDp + 8.dp else 0.dp,
-                animationSpec = motion.smoothSpringSpec(),
-                label = "settingsPillReserveWidth",
+            val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
+                targetValue = if (!searchExpanded) {
+                    navDockWidthDp(adaptive.isShortWindow, null).dp + HigSpacing.x1
+                } else 0.dp,
+                animationSpec = if (app.dazzit.player.ui.components.LocalDeepPerformanceMode.current)
+                    androidx.compose.animation.core.snap() else motion.smoothSpringSpec(),
+                label = "actionReserve",
             )
 
             val settingsSearchFocusRequester = remember { FocusRequester() }
@@ -1409,41 +1408,14 @@ fun SettingsScreen(
                     shape = CircleShape,
                     hazeState = dockBackdrop,
                     modifier = placement
-                        .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.BOTTOM_ACTION_PILL)
+                        .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                         .testTag("settings_bottom_search_dock"),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        IconButton(
-                            onClick = {
-                                if (searchExpanded) {
-                                    searchExpanded = false
-                                    searchQuery = ""
-                                } else {
-                                    searchExpanded = true
-                                }
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .navMorphElement(app.dazzit.player.ui.components.NavMorphKeys.SEARCH_ACTION)
-                                .applePressScale(0.92f)
-                                .clip(CircleShape)
-                                .testTag("settings_search_toggle"),
-                        ) {
-                            Icon(
-                                imageVector = if (searchExpanded) Icons.Outlined.Close else Icons.Outlined.Search,
-                                modifier = Modifier.glassIconShadow(),
-                                contentDescription = if (searchExpanded) "Close settings search" else "Search settings",
-                                tint = if (searchExpanded || searchQuery.isNotBlank()) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
+                    NavActionRow(
+                        short = isShort,
+                        actions = null,
+                        onSearch = { searchExpanded = true },
+                    )
                 }
             }
 
@@ -1600,7 +1572,7 @@ fun SettingsScreen(
                                                     verticalAlignment = Alignment.CenterVertically,
                                                 ) {
                                                     Spacer(modifier = Modifier.width(pillReserveWidthDp))
-                                                    Box(modifier = Modifier.weight(1f)) {
+                                                    Box(modifier = Modifier.weight(1f).navMorphElement(NavMorphKeys.PLAYER)) {
                                                         miniplayer()
                                                     }
                                                 }
@@ -1618,7 +1590,7 @@ fun SettingsScreen(
                                     .padding(bottom = adaptive.footerBottomPadding),
                                 verticalArrangement = Arrangement.spacedBy(0.dp),
                             ) {
-                                categoryBar(Modifier.fillMaxWidth())
+                                categoryBar(Modifier.fillMaxWidth().navMorphElement(NavMorphKeys.CATEGORY))
 
                                 if (!adaptive.useNavigationRail) {
                                     Spacer(modifier = Modifier.height(adaptive.footerSpacing))
@@ -1669,26 +1641,20 @@ fun SettingsScreen(
                             .padding(horizontal = adaptive.horizontalPadding),
                         contentAlignment = Alignment.BottomStart,
                     ) {
-                        if (lowerChromeHeightPx > 0) {
-                            // Follow the existing spring in placement without retargeting a second spring.
-                            actionDock(
-                                Modifier.offset {
-                                    stitchActionPillOffset(
-                                        lowerHeight = lowerChromeHeightPx,
-                                        slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
-                                        pillHeight = pillHeightPx,
-                                        footerSpacing = adaptive.footerSpacing,
-                                        compact = isCompactVertical,
-                                        short = isShort,
-                                        fraction = collapseFraction.value,
-                                    )
-                                }
-                                .onSizeChanged {
-                                    pillWidthPx = it.width
-                                    pillHeightPx = it.height
-                                },
-                            )
-                        }
+                        // Measure and place alongside the other slots on the very first frame.
+                        actionDock(
+                            Modifier.offset {
+                                stitchActionPillOffset(
+                                    lowerHeight = lowerChromeHeightPx,
+                                    slotHeight = if (uiState.isMiniplayerVisible) miniplayerSlotHeightPx else 0,
+                                    pillHeight = navDockWidthDp(adaptive.isShortWindow, null).dp.roundToPx(),
+                                    footerSpacing = adaptive.footerSpacing,
+                                    compact = isCompactVertical,
+                                    short = adaptive.isShortWindow,
+                                    fraction = collapseFraction.value,
+                                )
+                            },
+                        )
                     }
                 }
             }

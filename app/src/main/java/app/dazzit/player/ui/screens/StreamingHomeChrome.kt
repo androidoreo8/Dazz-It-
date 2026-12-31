@@ -326,7 +326,6 @@ internal fun MusicHomeBottomThumbDock(
                     onClick = { expanded = true },
                     modifier = Modifier
                         .size(diameter)
-                        .navMorphElement(NavMorphKeys.SEARCH_ACTION)
                         .testTag("home_search_toggle"),
                 ) {
                     Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.glassIconShadow())

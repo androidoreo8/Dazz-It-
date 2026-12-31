@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.4 · candidate 182
+
+Limit Add Folder to the selected tree, make all-storage scanning one-time, keep Search visible during dock transitions and ask before downloading Japanese readings.
+
 ## 2.0.3-nightly.3 · candidate 181
 
 Preserve signed PCM16 samples, trace managed output formats and add optional Android media Startup Volume. Surfans distortion remains unconfirmed.

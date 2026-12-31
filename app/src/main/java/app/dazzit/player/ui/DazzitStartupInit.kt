@@ -256,7 +256,8 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
     }
     viewModelScope.launch(startupExceptionHandler) {
         val loaded = runCatching { libraryIndexRepo.load() }.getOrDefault(LibraryIndexState())
-        indexState = loaded
+        // All Storage is a one-time scan, including upgrades from a sticky index.
+        indexState = loaded.copy(includeAllStorage = false)
         val (restoredTracks, homePlaylists) = kotlinx.coroutines.withContext(Dispatchers.Default) {
             val tracks = loaded.tracks.map { it.toLibraryTrack() }
             tracks to SmartAudioEngine.generateHomePlaylists(tracks)
@@ -267,7 +268,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
                 queue = restoredTracks,
                 homePlaylists = homePlaylists,
                 libraryFolders = loaded.folderEntries,
-                includeAllStorageInIndex = loaded.includeAllStorage,
+                includeAllStorageInIndex = false,
                 lastScanEpochMs = loaded.lastScanEpochMs,
                 isStartupReady = settingsReady && libraryIndexReady && playlistsReady,
             )

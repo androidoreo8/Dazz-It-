@@ -159,6 +159,27 @@ class StorageSafetyTest {
     }
 
     @Test
+    fun scopedFailureDoesNotPruneOtherSourcesOrReinspectManualFiles() = runBlocking {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val authority = "com.android.externalstorage.documents"
+        ShadowContentResolver.registerProviderInternal(authority, queryFailingProvider(authority))
+        val tree = "content://$authority/tree/ABCD-1234%3AMusic"
+        val child = "$tree/document/ABCD-1234%3AMusic%2FJazz"
+        assertEquals("ABCD-1234:Music/Jazz", LibraryScanner.selectedDocument(android.net.Uri.parse(child)))
+        val records = listOf("manual", "folder:$tree", "folder:sibling", "mediastore:media").mapIndexed { i, tag ->
+            sampleTrack("keep$i").copy(id = "keep$i", uriString = "file:///missing/$i", sourceTag = tag)
+        }
+        val outcome = LibraryScanner.scanSources(
+            context = app,
+            localEngine = LocalAudioEngine(app, app.getSystemService(Context.AUDIO_SERVICE) as AudioManager),
+            folders = listOf(LibraryFolderEntry(child, "Jazz")),
+            includeAllStorage = false, additive = true, existingTracks = records, depth = LibraryScanDepth.FULL,
+        )
+        assertEquals(records, outcome.tracks)
+        assertEquals(0, outcome.removedCount)
+    }
+
+    @Test
     fun manualTracksSurviveOfflineProviderButPruneMissingFile() = runBlocking {
         val app = ApplicationProvider.getApplicationContext<Application>()
         val offline = sampleTrack("manual-offline").copy(

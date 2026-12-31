@@ -397,7 +397,6 @@ fun HomeScreen(
                                             onClick = { homeSearchExpanded = true },
                                             modifier = Modifier
                                                 .size(diameter)
-                                                .navMorphElement(NavMorphKeys.SEARCH_ACTION)
                                                 .testTag("home_search_toggle"),
                                         ) {
                                             Icon(
