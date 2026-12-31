@@ -811,7 +811,8 @@ class DazzitCoreTests {
         assertEquals("Library: 3D Wall", snap.worstLocation?.location)
         assertTrue(snap.operations.any { it.feature == "Library Scan" })
         val report = telemetry.formatReport(snap)
-        assertTrue(report.contains("Primary Bottleneck: Library: 3D Wall"))
+        assertTrue(report.contains("Top frame overrun score: Library: 3D Wall"))
+        assertFalse(report.contains("Primary Bottleneck"))
         assertTrue(report.contains("Tablet (1200×750dp)"))
         telemetry.reset()
     }
