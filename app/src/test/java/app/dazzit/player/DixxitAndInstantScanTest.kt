@@ -152,6 +152,14 @@ class DixxitAndInstantScanTest {
     }
 
     @Test
+    fun missingAudioCannotCreateOrCacheAReport() = kotlinx.coroutines.runBlocking {
+        val missing = track("no-audio", "Fixture", "Test")
+        val context = org.robolectric.RuntimeEnvironment.getApplication()
+        assertNull(DetailedAudioAnalyzer.analyzeTrack(context, missing))
+        assertNull(DetailedAudioAnalyzer.getCached(missing.id))
+    }
+
+    @Test
     fun detailedAudioAnalyzerBuildsAllLeftRightSpectrogramsAndMagmaColors() {
         val sr = 44_100
         val count = 8_192
@@ -177,6 +185,8 @@ class DixxitAndInstantScanTest {
             freqBins = 32,
         )
 
+        assertEquals("Unknown", analysis.copy(spectralCutoffHz = null).spectralCutoffLabel)
+        assertEquals("~22.0 kHz", analysis.copy(spectralCutoffHz = 22_000f).spectralCutoffLabel)
         assertEquals(22_050f, analysis.nyquistHz, 1f)
         assertEquals(24 * 32, analysis.matrixFor(SpectrogramChannelMode.ALL).size)
         assertEquals(24 * 32, analysis.matrixFor(SpectrogramChannelMode.LEFT).size)

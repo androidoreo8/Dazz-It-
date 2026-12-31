@@ -88,8 +88,6 @@ data class DetailedAudioAnalysis(
     val plrDb: Float,
     val maxMomentaryLufs: Float,
     val maxMomentaryAtMs: Long,
-    val maxShortTermLufs: Float,
-    val maxShortTermAtMs: Long,
     val suggestedTrackGainDb: Float,
     val tagTrackGainDb: Float?,
     val headroomDb: Float,
@@ -119,13 +117,11 @@ data class DetailedAudioAnalysis(
 
     val spectralCutoffLabel: String
         get() {
-            val c = spectralCutoffHz ?: return "Full band"
-            return if (c >= nyquistHz * 0.90f) {
-                "Full band"
-            } else if (c >= 1000f) {
-                String.format(Locale.US, "%.1f kHz", c / 1000f)
+            val c = spectralCutoffHz ?: return "Unknown"
+            return if (c >= 1000f) {
+                String.format(Locale.US, "~%.1f kHz", c / 1000f)
             } else {
-                String.format(Locale.US, "%.0f Hz", c)
+                String.format(Locale.US, "~%.0f Hz", c)
             }
         }
 
@@ -136,7 +132,7 @@ data class DetailedAudioAnalysis(
 }
 
 /**
- * Full-track stereo audio analyzer producing reference-grade metadata, silence detection,
+ * Sampled stereo audio analyzer producing estimated levels, silence detection,
  * 2D Magma/Inferno All/L/R spectrograms (-120..0 dB), loudness (LUFS/LRA/PLR/Momentary/Short-Term),
  * dynamic range (DR), per-channel stats, ReplayGain suggestion, headroom, and clipping report.
  */
@@ -181,7 +177,7 @@ object DetailedAudioAnalyzer {
     suspend fun analyzeTrack(
         context: Context,
         track: LibraryTrack,
-    ): DetailedAudioAnalysis = withContext(Dispatchers.IO) {
+    ): DetailedAudioAnalysis? = withContext(Dispatchers.IO) {
         getCached(track.id)?.let { return@withContext it }
 
         val fileSize = track.uri?.let { queryFileSize(context, it) } ?: 0L
@@ -193,7 +189,7 @@ object DetailedAudioAnalyzer {
             null
         }
 
-        val result = decoded ?: buildFallbackAnalysis(track, pathLabel, fileSize)
+        val result = decoded ?: return@withContext null
         synchronized(cache) { cache.put(track.id, result) }
         result
     }
@@ -423,8 +419,6 @@ object DetailedAudioAnalyzer {
                 maxMomPosMs = ((c.toFloat() / columns.toFloat()) * durationMs).toLong()
             }
         }
-        val maxShortLufs = (maxMomLufs - 1.0f).coerceIn(-70f, maxMomLufs)
-        val maxShortPosMs = (maxMomPosMs - 1_600L).coerceAtLeast(0L)
         val lra = if (blockLufs.size >= 4) {
             val sorted = blockLufs.sorted()
             val p10 = sorted[(sorted.size * 0.10f).toInt().coerceIn(0, sorted.lastIndex)]
@@ -534,8 +528,6 @@ object DetailedAudioAnalyzer {
             plrDb = plr,
             maxMomentaryLufs = maxMomLufs,
             maxMomentaryAtMs = maxMomPosMs,
-            maxShortTermLufs = maxShortLufs,
-            maxShortTermAtMs = maxShortPosMs,
             suggestedTrackGainDb = suggestedGain,
             tagTrackGainDb = tagTrackGainDb,
             headroomDb = headroomDb,
@@ -716,80 +708,6 @@ object DetailedAudioAnalyzer {
             runCatching { codec?.release() }
             runCatching { extractor.release() }
         }
-    }
-
-    private fun buildFallbackAnalysis(
-        track: LibraryTrack,
-        pathLabel: String,
-        fileSize: Long,
-    ): DetailedAudioAnalysis {
-        val sr = track.format.sampleRate.coerceAtLeast(8_000)
-        val cached = TrackSpectrogramAnalyzer.getCached(track.id)
-        val emptySpec = FloatArray(DEFAULT_COLS * DEFAULT_BINS) { DetailedAudioAnalysis.MIN_SPEC_DB }
-        if (cached != null) {
-            for (c in 0 until DEFAULT_COLS) {
-                val sc = ((c.toFloat() / DEFAULT_COLS) * cached.columns).toInt().coerceIn(0, cached.columns - 1)
-                for (b in 0 until DEFAULT_BINS) {
-                    val sb = ((b.toFloat() / DEFAULT_BINS) * cached.freqBins).toInt().coerceIn(0, cached.freqBins - 1)
-                    emptySpec[c * DEFAULT_BINS + b] = cached.getDb(sc, sb).coerceIn(DetailedAudioAnalysis.MIN_SPEC_DB, 0f)
-                }
-            }
-        }
-        val durMs = track.durationMs.coerceAtLeast(0L)
-        val bitrate = if (fileSize > 0L && durMs > 0L) {
-            ((fileSize * 8L) / durMs).toInt()
-        } else {
-            (sr * track.format.bitDepth * track.format.channels) / 1000
-        }
-        val chDyn = ChannelDynamics(peakDb = -0.3f, rmsDb = -13.5f, crestDb = 13.2f, dynamicRange = 7)
-        return DetailedAudioAnalysis(
-            trackId = track.id,
-            filePath = pathLabel,
-            codecLabel = "${track.codec.name}, ${if (track.codec.isLossless()) "Lossless" else "Lossy"}",
-            codecBadge = track.codec.name.lowercase(Locale.US),
-            isLossless = track.codec.isLossless(),
-            sampleRateHz = sr,
-            nyquistHz = sr / 2f,
-            spectralCutoffHz = cached?.estimatedCutoffHz,
-            bitDepth = track.format.bitDepth,
-            decodedFormatLabel = if (track.format.bitDepth >= 24) "32 bit integer" else "16 bit integer",
-            bitrateKbps = bitrate,
-            channels = track.format.channels,
-            stereoCorrelation = 0.65f,
-            balanceDb = 0f,
-            sideMidDb = -6.5f,
-            durationMs = durMs,
-            fileSizeBytes = fileSize,
-            totalSamples = ((durMs / 1000.0) * sr).toLong(),
-            leadingSilenceSec = 0f,
-            trailingSilenceSec = 0f,
-            internalGaps = emptyList(),
-            columns = DEFAULT_COLS,
-            freqBins = DEFAULT_BINS,
-            specAllDb = emptySpec,
-            specLeftDb = emptySpec,
-            specRightDb = emptySpec,
-            bassDb = -6.0f,
-            midDb = -5.5f,
-            trebleDb = -16.0f,
-            rmsDb = -13.5f,
-            dynamicRange = 7,
-            leftChannel = chDyn,
-            rightChannel = chDyn,
-            integratedLufs = -10.8f,
-            loudnessRangeLu = 9.4f,
-            plrDb = 10.5f,
-            maxMomentaryLufs = -5.6f,
-            maxMomentaryAtMs = durMs / 2L,
-            maxShortTermLufs = -6.8f,
-            maxShortTermAtMs = (durMs / 2L - 1_500L).coerceAtLeast(0L),
-            suggestedTrackGainDb = -7.2f,
-            tagTrackGainDb = track.replayGainTrackDb,
-            headroomDb = -1.0f,
-            afterSuggestedGainDbtp = -7.5f,
-            afterTagGainDbtp = track.replayGainTrackDb?.let { -0.3f + it },
-            clippingEvents = 0,
-        )
     }
 
     private fun computeFftSliceDb(

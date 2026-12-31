@@ -515,8 +515,8 @@ private fun FrequencySpectrumAnalyzerCard(
     val cutoffText = remember(snapshot.isActive, snapshot.estimatedCutoffHz, snapshot.maxFreqHz) {
         val hz = snapshot.estimatedCutoffHz
         when {
-            !snapshot.isActive || hz == null -> "Idle"
-            hz >= 24_000f -> String.format(Locale.US, "Hi-Res ~%.1f kHz", hz / 1000f)
+            !snapshot.isActive -> "Idle"
+            hz == null -> "HF unknown"
             hz >= 1000f -> String.format(Locale.US, "HF ~%.1f kHz", hz / 1000f)
             else -> String.format(Locale.US, "HF ~%.0f Hz", hz)
         }
@@ -837,8 +837,8 @@ private fun StaticSpectrogramCard(
         spectrogram?.isLiveRolling == true -> "Live History"
         spectrogram?.estimatedCutoffHz != null -> {
             val hz = spectrogram.estimatedCutoffHz
-            if (hz >= 1000f) String.format(Locale.US, "Full · %.1f kHz", hz / 1000f)
-            else String.format(Locale.US, "Full · %.0f Hz", hz)
+            if (hz >= 1000f) String.format(Locale.US, "Full · ~%.1f kHz", hz / 1000f)
+            else String.format(Locale.US, "Full · ~%.0f Hz", hz)
         }
         spectrogram != null -> "Full Track"
         else -> "Awaiting Audio"

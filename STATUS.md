@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.2-nightly.2 · candidate 171 · audio analysis
+
+Missing audio returned a cached −10.8 LUFS report. The sheet now reports unavailable, labels sampled estimates, and omits the invented three-second peak. A spectral cutoff alone no longer implies Hi-Res. Missing input and silent PCM verified in isolation. Device testing pending.
+
 ## 2.0.2-nightly.1 · candidate 170 · measured frame stalls
 
 A synthetic 500 ms frame was excluded as idle, leaving a misleading 60 FPS estimate. Counting intervals fully covered by measured frame time gives 4 FPS in that trace. Four recorder tests, two Settings title tests and 433 Rust tests passed. Device timing remains unverified.
