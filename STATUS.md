@@ -1,5 +1,10 @@
 # Status
 
+## Docs only · design references and wait-time audit (review only, branch `cloud/datwo-design-audit`)
+
+Based on 198 (`d1cb556f`). Adds DESIGN.md §14 (waiting and progress principles, reference provenance) and `docs/WAIT-TIME-AUDIT.md` with three proposals: debounced off-main Library search, real scan progress with a safe Stop, and clearer playlist delete or a full Undo. No code changed. Nothing implemented until the owner approves. Owner PNG and video attachments were not reviewed.
+
+
 ## 2.0.4-nightly.9 · candidate 198 — retired resolver preference (review only)
 
 Includes 197. A stored NewPipeExtractor selection previously migrated to guest-only InnerTubeAlt, even after a fresh YouTube Music login. Use the normal session-capable default for retired choices and show the account behavior of each resolver. Preserve explicit current preferences and fallback settings. The migration cannot distinguish an already rewritten InnerTubeAlt setting from an explicit selection. Test with an authorized account on device. Native streaming remains unverified.
