@@ -70,32 +70,32 @@ internal fun PlaylistSharePanel(vm: DazzitViewModel, incoming: PlaylistOffer?, c
         val tracks = preview
         if (tracks == null) {
             Text("Checking local tracks…")
-            return@key
-        }
-        Text("${tracks.size} of ${incoming?.count ?: source!!.trackIds.size} entries · Local only")
-        tracks.forEachIndexed { index, track -> Text("${index + 1}. ${track.title} · ${track.artist}") }
-        if (incoming != null) {
-            if (tracks.isEmpty()) Text("No unique matches.")
-            else {
-                var consumed by remember { mutableStateOf(false) }
-                HigButton("Save matches as a new playlist", {
-                    if (!consumed && !changed()) {
-                        consumed = true
-                        vm.createPlaylist("Shared playlist", tracks)
-                        close()
-                    }
-                }, enabled = !consumed)
-            }
         } else {
-            var show by remember { mutableStateOf(false) }
-            if (tracks.isNotEmpty()) {
-                Text("Anyone with matching track details can identify these songs. No files are shared.")
-                if (show) {
-                    val offer = remember(tracks) { PlaylistOffer.create(tracks.map { it.matchTags() }) }
-                    if (offer == null) Text("These track details aren’t supported.") else OfferQr(offer.link)
-                } else HigButton("Show playlist QR", { if (!changed()) show = true })
+            Text("${tracks.size} of ${incoming?.count ?: source!!.trackIds.size} entries · Local only")
+            tracks.forEachIndexed { index, track -> Text("${index + 1}. ${track.title} · ${track.artist}") }
+            if (incoming != null) {
+                if (tracks.isEmpty()) Text("No unique matches.")
+                else {
+                    var consumed by remember { mutableStateOf(false) }
+                    HigButton("Save matches as a new playlist", {
+                        if (!consumed && !changed()) {
+                            consumed = true
+                            vm.createPlaylist("Shared playlist", tracks)
+                            close()
+                        }
+                    }, enabled = !consumed)
+                }
+            } else {
+                var show by remember { mutableStateOf(false) }
+                if (tracks.isNotEmpty()) {
+                    Text("Anyone with matching track details can identify these songs. No files are shared.")
+                    if (show) {
+                        val offer = remember(tracks) { PlaylistOffer.create(tracks.map { it.matchTags() }) }
+                        if (offer == null) Text("These track details aren’t supported.") else OfferQr(offer.link)
+                    } else HigButton("Show playlist QR", { if (!changed()) show = true })
+                }
+                HigButton("Choose another playlist", { selected = null }, style = HigButtonStyle.Tinted)
             }
-            HigButton("Choose another playlist", { selected = null }, style = HigButtonStyle.Tinted)
         }
     }
 }
