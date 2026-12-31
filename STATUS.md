@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.2-nightly.5 · candidate 174 · spectrum restart
+
+A silent 64-frame restart could inherit a 24 or 48 kHz cutoff from old samples. The analyzer now zero-pads the new window and refreshes every cached width on restart or rate change. No change to playback or clipping latches.
+
 ## 2.0.2-nightly.4 · candidate 173 · USB clock display
 
 The pipeline displayed 44.1 kHz as 44k. It now preserves fractional rates, requires the displayed lock to agree with direct USB format, and favors current output facts over stale readings. Hardware verification pending.

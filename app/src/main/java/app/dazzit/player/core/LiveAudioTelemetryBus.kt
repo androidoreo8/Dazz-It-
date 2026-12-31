@@ -81,6 +81,11 @@ object LiveAudioTelemetryBus {
     private var spectrumAtMs = 0L
     private var cutoff: Float? = null
     private val writeIndex = AtomicInteger(0)
+    // A new stream may start with less than a full FFT window. Zero-pad on the
+    // reader side and invalidate all cached widths, even during throttling.
+    @Volatile private var windowFrames = 0
+    @Volatile private var streamGeneration = 0L
+    private var sampledGeneration = 0L
 
     private val sampleRateHzRef = AtomicInteger(48_000)
     private val lastPushEpochMs = AtomicLong(0L)
@@ -376,6 +381,15 @@ object LiveAudioTelemetryBus {
         val visible = AppPowerPolicy.isUiActivelyVisible()
         if (visible) lastReadNanos = System.nanoTime()
         val sr = sampleRateHzRef.get().coerceAtLeast(8_000)
+        val generation = streamGeneration
+        if (sampledGeneration != generation) {
+            for (i in spectra.indices) {
+                spectra[i].frame = null
+                spectra[i].retained = null
+            }
+            spectrumRate = 0
+            sampledGeneration = generation
+        }
         val cache = cachedSpectrum(binCount, sr) ?: Spectrum(binCount, sr).also {
             if (spectra.size == 8) spectra.removeAt(0)
             spectra.add(it)
@@ -419,7 +433,10 @@ object LiveAudioTelemetryBus {
     }
 
     private fun transform(end: Int, rate: Int) {
-        for (i in 0 until FFT_SIZE) {
+        val padding = FFT_SIZE - windowFrames
+        fftReal.fill(0f, 0, padding)
+        fftImag.fill(0f, 0, padding)
+        for (i in padding until FFT_SIZE) {
             val pos = (end - FFT_SIZE + i) and RING_MASK
             fftReal[i] = 0.5f * (leftRing[pos] + rightRing[pos]) * hannWindow[i]
             fftImag[i] = 0f
@@ -449,15 +466,21 @@ object LiveAudioTelemetryBus {
         rmsL: Float,
         rmsR: Float,
     ) {
-        writeIndex.lazySet(newWriteIndex)
+        val now = System.currentTimeMillis()
+        val restart = !activeFlag.get() || now - lastPushEpochMs.get() > STALE_TIMEOUT_MS ||
+            (sampleRateHz > 0 && sampleRateHz != sampleRateHzRef.get())
+        val added = (newWriteIndex - writeIndex.get()).coerceIn(0, FFT_SIZE)
+        windowFrames = if (restart) added else minOf(FFT_SIZE, windowFrames + added)
         if (sampleRateHz > 0) sampleRateHzRef.lazySet(sampleRateHz)
+        writeIndex.lazySet(newWriteIndex)
         leftPeakBits.lazySet(peakL.toRawBits())
         rightPeakBits.lazySet(peakR.toRawBits())
         leftRmsBits.lazySet(rmsL.toRawBits())
         rightRmsBits.lazySet(rmsR.toRawBits())
         if (peakL >= CLIP_THRESHOLD) leftClippedLatch.set(true)
         if (peakR >= CLIP_THRESHOLD) rightClippedLatch.set(true)
-        lastPushEpochMs.lazySet(System.currentTimeMillis())
+        lastPushEpochMs.lazySet(now)
+        if (restart) streamGeneration++
         activeFlag.lazySet(true)
     }
 
