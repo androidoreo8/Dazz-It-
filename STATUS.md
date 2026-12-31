@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.4-nightly.6 · candidate 195 — Search Squig catalogs locally, select IEM targets and save graphs offline (Cloud review only)
+
+Choose a source under Models. Under Targets, select an IEM or a reviewer target. A first visit indexes available reviewer metadata. Refresh updates the index, and the download icon saves individual normalized curves for offline use. Search separates reviewer names from model generations. Eleven focused JVM tests passed locally for search and persistence. Verify Android CI, compact screens, offline selection after restart, and real-device EQ separately. No release approved.
+
 ## 2.0.4-nightly.6 · candidate 194 — stale YouTube taps (Cloud review only)
 
 Based on 193 (`fc0599fb`). Stop-after and other actions can replace the status directly, leaving an unrelated YouTube button. A delayed tap could also open a newer track. Show the action only for its refusal message and consume the exact displayed offer once. Synthetic tests use the production refusal transition and cover status replacement, consecutive refusals, invalid IDs and repeated taps. No changes to native resolution or playback. Device check pending. Verify CI on the exact branch commit before integration. No release approved.
