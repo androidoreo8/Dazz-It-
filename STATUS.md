@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.2-nightly.3 · candidate 172 · compact lyrics
+
+A wrapped 160 px lyric in a 200 px viewport could end 44 px below the screen. Follow mode now accounts for leading padding and measured row height. Fits tested across 576 combinations. Physical focus and scrolling pending.
+
 ## 2.0.2-nightly.2 · candidate 171 · audio analysis
 
 Missing audio returned a cached −10.8 LUFS report. The sheet now reports unavailable, labels sampled estimates, and omits the invented three-second peak. A spectral cutoff alone no longer implies Hi-Res. Missing input and silent PCM verified in isolation. Device testing pending.

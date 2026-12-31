@@ -278,9 +278,11 @@ internal fun MultiLineLyricsListViewport(
     val translations = LocalLyricTranslation.current
     val focusedTranslation = lyrics.lines.getOrNull(scrollLine)?.let { translations.lines[it.text] }
 
+    val focusedReading = if (autoRomanize) lyrics.lines.getOrNull(scrollLine)?.let { romanizedLinesMap[it.text] } else null
+
     // Only a mounted list can follow lyrics. A scroll changes layoutInfo every frame, but only
     // viewport changes require a new anchor. Wait for resizing controls to settle before retargeting.
-    LaunchedEffect(listState, lyrics, scrollLine, windowStyle, hidePast, focusedTranslation, fontScale, animateScroll) {
+    LaunchedEffect(listState, lyrics, scrollLine, windowStyle, hidePast, focusedTranslation, focusedReading, swapRomanizationAsMain, fontScale, animateScroll) {
         if (scrollLine !in lyrics.lines.indices) return@LaunchedEffect
         var initial = true
         snapshotFlow { listState.layoutInfo.viewportSize }.collectLatest { viewport ->
@@ -290,24 +292,19 @@ internal fun MultiLineLyricsListViewport(
             }
             initial = false
             if (listState.layoutInfo.viewportSize != viewport) return@collectLatest
-            val anchor = when {
-                hidePast -> 0
-                centeredScroll -> {
-                    val info = listState.layoutInfo
-                    val measured = info.visibleItemsInfo.firstOrNull { it.index == scrollLine }?.size
-                    val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
-                    if (measured == null) 0 else center - minOf(viewport.height, measured) / 2
-                }
-                else -> (viewport.height * 0.28f).toInt()
-            }
+            val before = listState.layoutInfo
+            val measured = before.visibleItemsInfo.firstOrNull { it.index == scrollLine }?.size
+            val anchor = if (measured == null && centeredScroll) 0 else lyricAnchor(
+                before.viewportStartOffset, before.viewportEndOffset, measured ?: 0, centeredScroll, hidePast,
+            )
             if (animateScroll) listState.animateScrollToItem(scrollLine, -anchor)
             else listState.scrollToItem(scrollLine, -anchor)
-            if (centeredScroll && !hidePast) {
-                val info = listState.layoutInfo
-                val row = info.visibleItemsInfo.firstOrNull { it.index == scrollLine } ?: return@collectLatest
-                val center = (info.viewportStartOffset + info.viewportEndOffset) / 2f
-                listState.scrollBy(row.offset + minOf(viewport.height, row.size) / 2f - center)
-            }
+
+            // An offscreen line only has a measured height after the first scroll.
+            val info = listState.layoutInfo
+            val row = info.visibleItemsInfo.firstOrNull { it.index == scrollLine } ?: return@collectLatest
+            val target = lyricAnchor(info.viewportStartOffset, info.viewportEndOffset, row.size, centeredScroll, hidePast)
+            if (row.offset != target) listState.scrollBy((row.offset - target).toFloat())
         }
     }
 
