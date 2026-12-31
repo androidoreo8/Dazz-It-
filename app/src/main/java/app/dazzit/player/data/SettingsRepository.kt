@@ -224,6 +224,8 @@ class SettingsRepository(private val context: Context) {
         val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
         val PLAYER_DOCK_ACTIONS_JSON = stringPreferencesKey("player_dock_actions_json")
         val PLAYER_DOCK_BUTTON_SCALE = floatPreferencesKey("player_dock_button_scale")
+        val STARTUP_VOLUME_ENABLED = booleanPreferencesKey("startup_volume_enabled")
+        val STARTUP_VOLUME_PERCENT = intPreferencesKey("startup_volume_percent")
         val QUEUE_AUTO_CONTINUE_ENABLED = booleanPreferencesKey("queue_auto_continue_enabled")
         val RECENT_SEARCHES_JSON = stringPreferencesKey("recent_searches_json")
         val YOUTUBE_MUSIC_AUTO_SYNC_PLAYLISTS = booleanPreferencesKey("youtube_music_auto_sync_playlists")
@@ -571,6 +573,8 @@ class SettingsRepository(private val context: Context) {
                 cache.decode(prefs, Keys.PLAYER_DOCK_ACTIONS_JSON) { PlayerDockAction.DEFAULT_IDS },
             ),
             playerDockButtonScale = (prefs[Keys.PLAYER_DOCK_BUTTON_SCALE] ?: 1.0f).coerceIn(0.75f, 1.40f),
+            startupVolumeEnabled = prefs[Keys.STARTUP_VOLUME_ENABLED] ?: false,
+            startupVolumePercent = prefs[Keys.STARTUP_VOLUME_PERCENT]?.takeIf { it in 0..100 } ?: 10,
             queueAutoContinueEnabled = prefs[Keys.QUEUE_AUTO_CONTINUE_ENABLED] ?: true,
             recentSearches = cache.decode(prefs, Keys.RECENT_SEARCHES_JSON) { emptyList<String>() }.take(12),
             gaplessPlaybackEnabled = prefs[Keys.GAPLESS_PLAYBACK_ENABLED] ?: true,
@@ -1310,6 +1314,11 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPlayerDockButtonScale(scale: Float) {
         dockScale.save(scale.coerceIn(0.75f, 1.40f))
+    }
+
+    suspend fun setStartupVolume(enabled: Boolean?, percent: Int?) {
+        enabled?.let { save(Keys.STARTUP_VOLUME_ENABLED, it) }
+        percent?.takeIf { it in 0..100 }?.let { save(Keys.STARTUP_VOLUME_PERCENT, it) }
     }
 
     suspend fun setQueueAutoContinueEnabled(enabled: Boolean) {

@@ -1660,6 +1660,76 @@ mod tests {
         buf
     }
 
+    #[test]
+    fn stereo_bass_and_transients_survive_native_decode_and_output() {
+        for (rate, weak_device) in [(44_100, true), (48_000, false)] {
+            let frames = 6_123;
+            let wav = TempWav::new("bass", rate, 2, frames, 0.0);
+            let mut data = fs::read(&wav.path).unwrap();
+            let mut expected = Vec::new();
+            for n in 0..frames {
+                let phase = n as f32 * TAU / rate as f32;
+                let bass = ((phase * 31.0).sin() * 1024.0) as i16;
+                let pair = match n {
+                    0..=1499 => [bass, 0],
+                    1500..=2999 => [0, bass],
+                    3000..=4499 => [bass, bass],
+                    4500 => [-30_000, 30_000],
+                    _ => [bass, ((phase * 47.0).sin() * 512.0) as i16],
+                };
+                expected.extend(pair);
+            }
+            for (bytes, sample) in data[44..].as_chunks_mut::<2>().0.iter_mut().zip(&expected) {
+                bytes.copy_from_slice(&sample.to_le_bytes());
+            }
+            fs::write(&wav.path, data).unwrap();
+            let engine = PlaybackEngine::new_with_config(weak_device, None, true);
+            engine.open_path(&wav.path, 0, 0).unwrap();
+            let track = lock_unpoison(&engine.shared.mailbox)
+                .pending_primary
+                .take()
+                .unwrap();
+            let opts = SinkOptions {
+                weak_device,
+                device_id: None,
+                use_mock: true,
+            };
+            let mut sink = ActiveSink::open(track.format, opts).unwrap();
+            sink.start().unwrap();
+            let mut ctx = ProducerContext::new(
+                engine.shared.clone(),
+                opts,
+                track,
+                sink,
+                &DspConfig::default(),
+                0,
+            );
+            assert!(!ctx.dsp.is_active());
+            let mut cursor = 0;
+            loop {
+                let n = ctx
+                    .track
+                    .session
+                    .read_f32_into(&mut ctx.decode_buf)
+                    .unwrap();
+                if n == 0 {
+                    break;
+                }
+                ctx.process_dsp_block(n, 2);
+                ctx.queue_push(n * 2);
+                let mut out = vec![0; n * 2];
+                crate::output::aaudio::render_i16(&ctx.ring, &mut out);
+                for (index, &sample) in out.iter().enumerate() {
+                    let target = expected[cursor + index];
+                    assert_eq!(ctx.decode_buf[index], f32::from(target) / 32768.0);
+                    assert_eq!(sample, target);
+                }
+                cursor += n * 2;
+            }
+            assert_eq!(cursor, expected.len());
+        }
+    }
+
     fn wait_until(timeout_ms: u64, mut cond: impl FnMut() -> bool) -> bool {
         let start = Instant::now();
         let limit = Duration::from_millis(timeout_ms);

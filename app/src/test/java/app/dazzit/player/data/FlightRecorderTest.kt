@@ -1,9 +1,26 @@
 package app.dazzit.player.data
 
+import app.dazzit.player.data.FlightRecorder.Pcm
+import app.dazzit.player.data.FlightRecorder.PcmPath
 import org.junit.Test
 import kotlin.concurrent.thread
 
 class FlightRecorderTest {
+    @Test fun pcmOpenRecordsOnlyOptedInStreamFacts() {
+        val r = FlightRecorder()
+        r.pcmOpen(PcmPath.RUST_AAUDIO, 44100, 2, Pcm.F32, Pcm.I16)
+        check("PCM_OPEN" !in r.report())
+        r.enable(true)
+        r.pcmOpen(PcmPath.RUST_AAUDIO, 44100, 2, Pcm.F32, Pcm.I16)
+        r.pcmOpen(PcmPath.MEDIACODEC_AUDIOTRACK, 48000, 1, Pcm.I24, Pcm.F32)
+        r.enable(false)
+        r.pcmOpen(PcmPath.RUST_AUDIOTRACK, 96000, 2, Pcm.F32, Pcm.F32)
+        val report = r.report()
+        check("PCM_OPEN RUST_AAUDIO streamHz=44100 channels=2 decoded=F32 output=I16" in report)
+        check("MEDIACODEC_AUDIOTRACK streamHz=48000 channels=1 decoded=I24 output=F32" in report)
+        check("RUST_AUDIOTRACK" !in report)
+    }
+
     @Test fun optInFreezeClearAndRedaction() {
         val r = FlightRecorder()
         val secret = "invented /private/path 192.0.2.1 token=abc"

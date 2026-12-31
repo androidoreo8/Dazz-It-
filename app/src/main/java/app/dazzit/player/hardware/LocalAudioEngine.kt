@@ -25,6 +25,9 @@ import app.dazzit.player.data.UsbRelease
 import android.os.SystemClock
 import app.dazzit.player.core.dsp.DitherMode
 import app.dazzit.player.core.dsp.DitherSettings
+import app.dazzit.player.data.FlightRecorder.Pcm
+import app.dazzit.player.data.FlightRecorder.PcmPath
+import app.dazzit.player.data.flight
 import app.dazzit.player.core.dsp.PcmDither
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PcmEffects
@@ -700,6 +703,10 @@ class LocalAudioEngine(
                 if (usbOut != null) created.preferredDevice = usbOut
                 DapDirectOutput.configureAudioTrack(context, audioManager, created, usbOut != null)
                 if (canWriteAndroid()) created.play()
+                if (flight.enabled.value) {
+                    flight.pcmOpen(PcmPath.MEDIACODEC_AUDIOTRACK, created.sampleRate, created.channelCount,
+                        streamPcm(pcmEncoding), streamPcm(created.audioFormat))
+                }
                 track = created
                 trackFrames = 0L
                 lastAppliedVarispeedRate = sr
@@ -1890,6 +1897,10 @@ class LocalAudioEngine(
 
             // Tier C managed fallback respects HeadphoneJackOverride and Android's system output switcher.
             DapDirectOutput.configureAudioTrack(context, audioManager, outTrack, hasUsbPreferred = false)
+            if (flight.enabled.value) {
+                flight.pcmOpen(PcmPath.RUST_AUDIOTRACK, outTrack.sampleRate, outTrack.channelCount,
+                    Pcm.F32, streamPcm(outTrack.audioFormat))
+            }
             // Tier C managed mixer: NEVER report bit-perfect.
             onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
             if (startPositionMs > 0L) {

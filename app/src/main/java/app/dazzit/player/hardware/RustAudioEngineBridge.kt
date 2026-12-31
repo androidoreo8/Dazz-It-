@@ -17,11 +17,28 @@ import app.dazzit.player.core.dsp.ImpulseResponse
 import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.R2rDacSettings
 import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.data.FlightRecorder.Pcm
+import app.dazzit.player.data.FlightRecorder.PcmPath
+import app.dazzit.player.data.flight
 import uniffi.dazzit_core.PeqPreset as RustPeqPreset
 import uniffi.dazzit_core.RustPlaybackEngine
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
+
+internal fun streamPcm(encoding: Int): Pcm = when (encoding) {
+    AndroidFormat.ENCODING_PCM_FLOAT -> Pcm.F32
+    AndroidFormat.ENCODING_PCM_16BIT -> Pcm.I16
+    AndroidFormat.ENCODING_PCM_24BIT_PACKED -> Pcm.I24
+    AndroidFormat.ENCODING_PCM_32BIT -> Pcm.I32
+    else -> Pcm.UNKNOWN
+}
+
+internal fun nativePcmEncoding(isFloat: Boolean, bits: Int): Int = when {
+    isFloat && bits == 32 -> AndroidFormat.ENCODING_PCM_FLOAT
+    !isFloat && bits == 16 -> AndroidFormat.ENCODING_PCM_16BIT
+    else -> AndroidFormat.ENCODING_INVALID
+}
 
 internal data class RustDspSnapshot(
     val peqPreset: PeqPreset? = null,
@@ -341,7 +358,15 @@ internal object RustAudioEngineBridge {
             // device callbacks, and treat a concurrent close as an unknown route.
             onRoute { runCatching { engine.grantedOutputFacts()?.deviceId }.getOrNull() }
             // Tier C managed output: NEVER report bit-perfect.
-            onTierChanged(false, AndroidFormat.ENCODING_PCM_FLOAT, sampleRate, channels)
+            val granted = nativeOrNull { engine.grantedOutputFacts() }
+            val encoding = granted?.let { nativePcmEncoding(it.isFloat, it.bitDepth.toInt()) }
+                ?: AndroidFormat.ENCODING_INVALID
+            val rate = granted?.sampleRate?.toInt() ?: sampleRate
+            val count = granted?.channels?.toInt() ?: channels
+            onTierChanged(false, encoding, rate, count)
+            if (granted != null && flight.enabled.value) {
+                flight.pcmOpen(PcmPath.RUST_AAUDIO, rate, count, Pcm.F32, streamPcm(encoding))
+            }
             runPollLoop(
                 engine = engine,
                 sampleRate = sampleRate,

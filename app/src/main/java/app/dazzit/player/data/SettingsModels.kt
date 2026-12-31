@@ -794,6 +794,8 @@ data class UserSettings(
     val downloadIncludeLyrics: Boolean = true,
     val playerDockActionIds: List<String> = PlayerDockAction.DEFAULT_IDS,
     val playerDockButtonScale: Float = 1.0f,
+    val startupVolumeEnabled: Boolean = false,
+    val startupVolumePercent: Int = 10,
     val queueAutoContinueEnabled: Boolean = true,
     val recentSearches: List<String> = emptyList(),
     val gaplessPlaybackEnabled: Boolean = true,

@@ -5,8 +5,12 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Only fixed categories and numbers cross this boundary. Never accept log detail. */
 internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
-    private enum class Kind { FRAME, VSYNC, ART, SCAN, OP, CACHE, MEMORY, FREEZE, USB_UNDERRUN, DISCONNECT, FOCUS, USB_REQUEST, USB_ALLOWED, USB_UNAVAILABLE, USB_OPEN, USB_RETIRE, USB_RELEASE_ATTEMPT, USB_INTERFACE }
+    enum class PcmPath { RUST_AAUDIO, RUST_AUDIOTRACK, MEDIACODEC_AUDIOTRACK }
+    enum class Pcm { I16, I24, I32, F32, UNKNOWN }
+    private data class Open(val path: PcmPath, val channels: Int, val decoded: Pcm, val output: Pcm)
+    private enum class Kind { PCM_OPEN, FRAME, VSYNC, ART, SCAN, OP, CACHE, MEMORY, FREEZE, USB_UNDERRUN, DISCONNECT, FOCUS, USB_REQUEST, USB_ALLOWED, USB_UNAVAILABLE, USB_OPEN, USB_RETIRE, USB_RELEASE_ATTEMPT, USB_INTERFACE }
     private data class Slot(
+        var open: Open? = null,
         var id: Long = 0, var ms: Long = 0, var kind: Kind = Kind.FRAME,
         var value: Long = 0, var budget: Long = 0, var layout: Long = -1,
         var draw: Long = -1, var sync: Long = -1, var interval: Long = 0, var dropped: Int = 0, var refresh: Float = 0f,
@@ -46,6 +50,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         count = minOf(count + 1, slots.size)
         slot.id = ++serial
         slot.ms = (now() - start) / 1_000_000
+        slot.open = null
         slot.kind = kind
         slot.value = value
         return slot
@@ -91,6 +96,11 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         if (!active.value) return
         append(Kind.CACHE, hits).layout = misses
         append(Kind.MEMORY, heapMb).apply { layout = gcCount; draw = thermal.toLong() }
+    }
+
+    @Synchronized fun pcmOpen(path: PcmPath, rate: Int, channels: Int, decoded: Pcm, output: Pcm) {
+        if (!active.value) return
+        append(Kind.PCM_OPEN, rate.toLong()).open = Open(path, channels, decoded, output)
     }
 
     @Synchronized fun usbRelease(released: Boolean, connected: Boolean) {
@@ -157,6 +167,9 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
                                 append(" suspected=$suspect")
                             }
                         }
+                    }
+                    Kind.PCM_OPEN -> s.open?.let {
+                        append(" ${it.path} streamHz=${s.value} channels=${it.channels} decoded=${it.decoded} output=${it.output}")
                     }
                     Kind.USB_INTERFACE -> append(" releaseInterface=${s.value == 1L} usbfsConnect=${s.layout == 1L}")
                     Kind.MEMORY -> append(" heapMB=${s.value} processGC=${s.layout} thermalStatus=${s.draw}")

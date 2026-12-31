@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.3 · candidate 181
+
+Preserve signed PCM16 samples, trace managed output formats and add optional Android media Startup Volume. Surfans distortion remains unconfirmed.
+
 ## 2.0.3-nightly.2 · candidate 180
 
 Keep explicit USB volume gestures through duplicate callbacks and stop at queue end with Auto-Continue off. Hardware verification pending.

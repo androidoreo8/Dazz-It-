@@ -72,6 +72,7 @@ object SettingsSearchEngine {
         // AUDIO & DAC
         IndexedSetting("cast_speakers", "Cast to speaker", "Play on a Google Cast, UPnP or DLNA speaker", SettingsCategory.AUDIO_DAC, listOf("cast", "google cast", "chromecast", "nest", "google home", "upnp", "dlna", "speaker", "receiver", "renderer", "wireless")),
         IndexedSetting("usb_auto_open", "Open on Connect", "Open Dazz It! when a USB DAC connects", SettingsCategory.AUDIO_DAC, listOf("open connect", "attach", "auto open", "permission", "usb", "dac")),
+        IndexedSetting("startup_volume", "Startup Volume", "Android media level on cold launch", SettingsCategory.AUDIO_DAC, listOf("launch", "start", "media volume")),
         IndexedSetting("dac_app_volume", "Use App Volume", "Volume for a USB DAC without its own knob", SettingsCategory.AUDIO_DAC, listOf("dac", "usb", "volume", "direct", "software volume", "hardware volume")),
         IndexedSetting("usb_dac_probe", "USB DAC Probe", "Inspect connected USB DAC sample rates & formats", SettingsCategory.AUDIO_DAC, listOf("usb", "dac", "probe", "bit-perfect", "exclusive", "direct", "sample rate"), SettingsSearchAction.OPEN_USB_PROBE),
         IndexedSetting("gapless", "Gapless Playback", "Stream consecutive same-format tracks with zero gap", SettingsCategory.AUDIO_DAC, listOf("gapless", "seamless", "continuous", "zero gap")),

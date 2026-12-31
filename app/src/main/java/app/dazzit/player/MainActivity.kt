@@ -2,6 +2,7 @@ package app.dazzit.player
 
 import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.ui.localOnly
+import app.dazzit.player.ui.applyStartupMediaVolume
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -433,6 +434,7 @@ class MainActivity : ComponentActivity() {
             screenOffRegistered = true
         }
         super.onCreate(savedInstanceState)
+        applyStartupMediaVolume(savedInstanceState != null) { player }
         if (savedInstanceState == null && app.dazzit.player.share.DazzMeHub.acceptView(intent)) {
             setIntent(Intent(this, MainActivity::class.java))
         }

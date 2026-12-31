@@ -1,6 +1,7 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.dacLabel
+import app.dazzit.player.ui.saveStartupVolume
 
 import app.dazzit.player.ui.hig.HigSlider
 import androidx.compose.foundation.layout.Arrangement
@@ -111,6 +112,29 @@ internal fun LazyListScope.settingsAudioDacSection(
     }
     item(key = "g_output") {
         SettingsGroup("Output") {
+            val owner = playerModel()
+            SettingsSwitchRow(
+                icon = Icons.Outlined.LinearScale,
+                title = "Startup Volume",
+                checked = settings.startupVolumeEnabled,
+                tag = "settings_startup_volume",
+                onToggle = { owner.saveStartupVolume(enabled = it) },
+            )
+            if (settings.startupVolumeEnabled) {
+                var level by remember(settings.startupVolumePercent) {
+                    androidx.compose.runtime.mutableFloatStateOf(settings.startupVolumePercent.toFloat())
+                }
+                Text("Android media · ${level.roundToInt()}% on cold launch only",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
+                HigSlider(
+                    value = level,
+                    onValueChange = { level = it },
+                    valueRange = 0f..100f,
+                    steps = 99,
+                    onValueChangeFinished = { owner.saveStartupVolume(percent = level.roundToInt()) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
+            }
             run {
                 val policy = settings.usbPolicy
                 SettingsSubmenuGroupCard(

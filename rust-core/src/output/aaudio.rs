@@ -14,6 +14,19 @@ fn single_device_id(result: i32, count: i32, id: i32) -> i32 {
     }
 }
 
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn render_i16(ring: &super::AudioRing, out: &mut [i16]) {
+    let mut scratch = [0.0f32; 512];
+    for block in out.chunks_mut(scratch.len()) {
+        ring.pop(&mut scratch[..block.len()]);
+        for (dst, &sample) in block.iter_mut().zip(&scratch) {
+            // The decoder normalizes signed PCM by 2^15. Saturating casts
+            // retain -32768 while mapping positive full scale to 32767.
+            *dst = (sample * 32_768.0).round() as i16;
+        }
+    }
+}
+
 #[cfg(target_os = "android")]
 mod imp {
     use std::ffi::c_void;
@@ -284,20 +297,7 @@ mod imp {
         if state.format == AAUDIO_FORMAT_PCM_I16 {
             let out =
                 unsafe { std::slice::from_raw_parts_mut(audio_data.cast::<i16>(), total_samples) };
-            let mut scratch = [0.0f32; 512];
-            let mut offset = 0usize;
-            while offset < total_samples {
-                let chunk = (total_samples - offset).min(scratch.len());
-                state.ring.pop(&mut scratch[..chunk]);
-                for (dst, &sample) in out[offset..offset + chunk]
-                    .iter_mut()
-                    .zip(&scratch[..chunk])
-                {
-                    let clamped = sample.clamp(-1.0, 1.0);
-                    *dst = (clamped * 32_767.0).round() as i16;
-                }
-                offset += chunk;
-            }
+            super::render_i16(&state.ring, out);
         } else {
             let out =
                 unsafe { std::slice::from_raw_parts_mut(audio_data.cast::<f32>(), total_samples) };
@@ -731,6 +731,23 @@ pub use imp::AaudioSink;
 #[cfg(test)]
 mod tests {
     use super::single_device_id;
+
+    #[test]
+    fn integer_callback_round_trips_every_word_and_saturates_overloads() {
+        let ring = crate::output::AudioRing::new(512, 2);
+        let samples: Vec<_> = (i16::MIN..=i16::MAX).collect();
+        for block in samples.chunks(1024) {
+            let pcm: Vec<_> = block.iter().map(|&v| f32::from(v) / 32768.0).collect();
+            assert_eq!(ring.push(&pcm), pcm.len());
+            let mut out = [0; 1024];
+            super::render_i16(&ring, &mut out);
+            assert_eq!(out, block);
+        }
+        assert_eq!(ring.push(&[-1.25, 1.25, -1.0, 1.0]), 4);
+        let mut out = [1; 6];
+        super::render_i16(&ring, &mut out);
+        assert_eq!(out, [i16::MIN, i16::MAX, i16::MIN, i16::MAX, 0, 0]);
+    }
 
     #[test]
     fn only_one_confirmed_live_port_is_reportable() {
