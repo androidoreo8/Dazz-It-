@@ -5,7 +5,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Only fixed categories and numbers cross this boundary. Never accept log detail. */
 internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
-    private enum class Kind { FRAME, VSYNC, ART, SCAN, OP, CACHE, MEMORY, FREEZE, USB_UNDERRUN, DISCONNECT, FOCUS, USB_REQUEST, USB_ALLOWED, USB_UNAVAILABLE, USB_OPEN, USB_RETIRE, USB_RELEASE_ATTEMPT }
+    private enum class Kind { FRAME, VSYNC, ART, SCAN, OP, CACHE, MEMORY, FREEZE, USB_UNDERRUN, DISCONNECT, FOCUS, USB_REQUEST, USB_ALLOWED, USB_UNAVAILABLE, USB_OPEN, USB_RETIRE, USB_RELEASE_ATTEMPT, USB_INTERFACE }
     private data class Slot(
         var id: Long = 0, var ms: Long = 0, var kind: Kind = Kind.FRAME,
         var value: Long = 0, var budget: Long = 0, var layout: Long = -1,
@@ -93,6 +93,11 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         append(Kind.MEMORY, heapMb).apply { layout = gcCount; draw = thermal.toLong() }
     }
 
+    @Synchronized fun usbRelease(released: Boolean, connected: Boolean) {
+        if (!active.value) return
+        append(Kind.USB_INTERFACE, if (released) 1L else 0L).layout = if (connected) 1L else 0L
+    }
+
     @Synchronized fun playback(event: String) {
         if (!active.value) return
         append(when (event) {
@@ -153,6 +158,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
                             }
                         }
                     }
+                    Kind.USB_INTERFACE -> append(" releaseInterface=${s.value == 1L} usbfsConnect=${s.layout == 1L}")
                     Kind.MEMORY -> append(" heapMB=${s.value} processGC=${s.layout} thermalStatus=${s.draw}")
                     Kind.CACHE -> append(" hits=${s.value} misses=${s.layout}")
                     Kind.ART, Kind.SCAN, Kind.OP -> append(" us=${s.value}")

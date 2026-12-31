@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-beta.4 · P2 candidate 178 · device acceptance pending
+
+Includes scroll and refresh changes from 175–177. The optional recorder separates the Android USB interface release result from the driver reconnect request result. Neither establishes the active route. The intermittent slowdown, physical DAC handoff and compact controls still require device testing. Remote playback and simultaneous listening stay gated.
+
 ## 2.0.2-nightly.8 · candidate 177 · scrolling glass
 
 Home and Settings use one-third resolution for the dock blur input while the list moves, returning to half resolution at rest. Rim, text, icons and lens stay native. Existing blur opt-outs remain. GPU timing and visual acceptance pending.

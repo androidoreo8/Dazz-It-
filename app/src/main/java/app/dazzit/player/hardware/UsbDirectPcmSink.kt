@@ -26,8 +26,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * kernel audio driver (`snd-usb-audio`) so Android and other apps regain audio.
  */
 internal fun UsbDeviceConnection.releaseAndReattach(iface: UsbInterface) {
-    runCatching { releaseInterface(iface) }
-    runCatching { reattachUsbDriver(fileDescriptor, iface.id.toUByte()) }
+    releaseUsbInterface(
+        release = { releaseInterface(iface) },
+        reconnect = { reattachUsbDriver(fileDescriptor, iface.id.toUByte()) },
+        report = { released, connected ->
+            if (app.dazzit.player.data.flight.enabled.value) {
+                app.dazzit.player.data.flight.usbRelease(released, connected)
+            }
+        },
+    )
 }
 
 /**
