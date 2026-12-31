@@ -15,6 +15,18 @@ class LayoutOfferTest {
                 else assertEquals(offer, LayoutOffer.parse(offer.encode()))
             }
     }
+    @Test fun onlyExplicitVisualChoicesSurvive() {
+        val values = listOf(null, true, false)
+        for (w in values) for (c in values) for (f in values) {
+            val offer = LayoutOffer(null, null, null, w, c, f)
+            if (!offer.empty) assertEquals(offer, LayoutOffer.parse(offer.encode()))
+        }
+        val base = "dazzit-music://share/v1/display/-/-/-/"
+        for (bad in listOf("---", "0x1", "1111", "1", "111/volume", "111?secret", "1%2D0")) {
+            assertNull(LayoutOffer.parse(base + bad))
+        }
+    }
+
     @Test fun malformedOrPrivateFieldsFailClosed() {
         val prefix = LayoutOffer.PREFIX
         for (bad in listOf("-/-/-", "DEFAULT/-", "DEFAULT/UNKNOWN/-", "DEFAULT/-/-/1",

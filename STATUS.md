@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.9 · candidate 187
+
+Preview selected visual settings before showing a QR. Reject premature Dazz Off actions while authentication is pending. Online matches remain disabled.
+
 ## 2.0.3-nightly.8 · candidate 186
 
 Require device-local Startup Volume consent and cancel delayed requests on pause. Preserve sparse recorder samples. Test Dazz Off room rules offline without enabling live play.
