@@ -3413,3 +3413,69 @@ impl DualDazzProbe {
         result
     }
 }
+
+/// A one-use preview of a local Library song. Handles belong to the caller's
+/// private snapshot. Never send track IDs, paths or names through this API.
+#[derive(uniffi::Object)]
+pub struct PersonalSongPreview {
+    pending: Mutex<Option<crate::dazz_draw::Preview>>,
+}
+
+#[uniffi::export]
+pub fn reveal_personal_song(
+    eligible: Vec<u32>,
+    position: u32,
+) -> Option<std::sync::Arc<PersonalSongPreview>> {
+    let preview = crate::dazz_draw::reveal_local_song(eligible, position)?;
+    Some(std::sync::Arc::new(PersonalSongPreview {
+        pending: Mutex::new(Some(preview)),
+    }))
+}
+
+#[uniffi::export]
+impl PersonalSongPreview {
+    pub fn handle(&self) -> Option<u32> {
+        let pending = self.pending.lock().ok()?;
+        u32::try_from(pending.as_ref()?.reference().id.get()).ok()
+    }
+
+    /// The caller must first resolve the preview against its live allowlist.
+    /// A stale, mismatched or revoked handle consumes the preview as well.
+    pub fn accept(&self, live_handle: u32) -> Option<u32> {
+        let preview = self.pending.lock().ok()?.take()?;
+        crate::dazz_draw::accept_local_song(preview, live_handle)
+    }
+
+    pub fn cancel(&self) {
+        if let Some(preview) = self.pending.lock().ok().and_then(|mut p| p.take()) {
+            preview.cancel();
+        }
+    }
+}
+
+#[cfg(test)]
+mod personal_draw_tests {
+    use super::reveal_personal_song;
+
+    #[test]
+    fn one_use_local_draw_rejects_ambiguous_or_stale_handles() {
+        assert!(reveal_personal_song(vec![], 0).is_none());
+        assert!(reveal_personal_song(vec![0, 1], 1).is_none());
+        assert!(reveal_personal_song(vec![4, 4], 0).is_none());
+        assert!(reveal_personal_song(vec![4, 9], 2).is_none());
+        let reveal = || reveal_personal_song(vec![4, 9], 1).unwrap();
+        let cancelled = reveal();
+        cancelled.cancel();
+        assert_eq!(cancelled.handle(), None);
+        assert_eq!(cancelled.accept(9), None);
+        for wrong in [0, 4] {
+            let changed = reveal();
+            assert_eq!(changed.accept(wrong), None);
+            assert_eq!(changed.accept(9), None);
+        }
+        let preview = reveal();
+        assert_eq!(preview.handle(), Some(9));
+        assert_eq!(preview.accept(9), Some(9));
+        assert_eq!(preview.accept(9), None);
+    }
+}

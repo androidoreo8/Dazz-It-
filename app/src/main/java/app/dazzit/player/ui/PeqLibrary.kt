@@ -103,6 +103,16 @@ class PeqLibrary internal constructor(
         return true
     }
 
+    /** Reserve a new local name even if a device binding points to a missing profile. */
+    internal fun saveSharedCopy(preset: PeqPreset): String? {
+        val reserved = saved.keys + bindings().values + prefs.all.keys
+            .filter { it.startsWith(PROFILE) }.map { it.removePrefix(PROFILE) }
+        var name = "Shared EQ"
+        var suffix = 2
+        while (name in reserved) name = "Shared EQ ${suffix++}"
+        return name.takeIf { save(preset.copy(name = name)) }
+    }
+
     fun duplicate(name: String): Boolean {
         val preset = saved[name] ?: return false
         var next = "$name copy"

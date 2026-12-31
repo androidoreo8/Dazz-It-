@@ -2,6 +2,10 @@ package app.dazzit.player.share
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import app.dazzit.player.stream.dacit.pair.validPin
+import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.screens.DevicePairPanel
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -17,44 +21,61 @@ import app.dazzit.player.ui.hig.HigSheet
 
 internal object DazzMeHub {
     // A known published release, independent of the local development build.
-    private const val PUBLIC_VERSION = "2.0.2-nightly.5"
-    private var showing by mutableStateOf(false)
-    private var preview by mutableStateOf<String?>(null)
+    private const val PUBLIC_VERSION = "2.0.2-nightly.7"
+    private sealed interface Page {
+        data object Menu : Page
+        data class Release(val version: String) : Page
+        data class Layout(val value: LayoutOffer?) : Page
+        data class Eq(val code: String?) : Page
+        data class Fingerprint(val pin: String) : Page
+        data class Pairing(val pin: String) : Page
+        data class Match(val challenge: MatchChallenge?) : Page
+    }
+
+    private var page by mutableStateOf<Page?>(null)
     private var error by mutableStateOf<String?>(null)
 
     fun open() {
-        preview = null
+        page = Page.Menu
         error = null
-        showing = true
     }
 
     private fun dismiss() {
-        showing = false
-        preview = null
+        page = null
         error = null
     }
 
     private fun receive(raw: String) {
-        preview = ReleaseLink.parse(raw)
-        error = when {
-            preview != null -> null
-            raw.startsWith(OfferPreview.PREFIX) -> "Private invites need a verified connection."
-            else -> "This code isn’t a supported Dazz It! link."
+        open()
+        if (raw.length <= 1024) {
+            ReleaseLink.parse(raw)?.let { page = Page.Release(it); return }
+            LayoutOffer.parse(raw)?.let { page = Page.Layout(it); return }
+            MatchChallenge.parse(raw)?.let { page = Page.Match(it); return }
+            if (raw.startsWith(EqShare.PREFIX)) {
+                page = Page.Eq(raw)
+                return
+            }
+            if (raw.startsWith("DZI1:") && validPin(raw.drop(5))) {
+                if (Build.VERSION.SDK_INT >= 33) page = Page.Fingerprint(raw.drop(5))
+                else error = "Device pairing needs Android 13 or later."
+                return
+            }
         }
+        error = if (raw.startsWith(OfferPreview.PREFIX)) "Private invites need a verified connection."
+            else "This code isn’t a supported Dazz It! link."
     }
 
     fun acceptView(intent: Intent): Boolean {
         if (intent.action != Intent.ACTION_VIEW || intent.data?.scheme != "dazzit-music" ||
             intent.data?.host != "share") return false
-        open()
         receive(intent.dataString.orEmpty())
         return true
     }
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    fun Host() {
-        if (!showing) return
+    fun Host(vm: DazzitViewModel) {
+        val current = page ?: return
         val context = LocalContext.current
         fun launch(intent: Intent) {
             runCatching { context.startActivity(intent) }
@@ -62,33 +83,57 @@ internal object DazzMeHub {
                 .onFailure { error = "No app available to open this link." }
         }
         HigSheet(onDismissRequest = ::dismiss) {
-            val version = preview
-            key(version) {
+            key(current) {
                 val scroll = rememberScrollState()
                 Column(Modifier.fillMaxWidth().dapScroll(scroll).verticalScroll(scroll).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Dazz Me!", style = MaterialTheme.typography.headlineSmall)
                     error?.let { Text(it) }
-                    if (version != null) {
-                        Text("Dazz It! v$version")
-                        Text("View this release on GitHub before choosing a download.")
-                        HigButton("Open GitHub", {
-                            launch(Intent(Intent.ACTION_VIEW, Uri.parse(ReleaseLink.publicUrl(version))))
-                        })
-                    } else {
-                        ScanOffer(::receive)
-                        HorizontalDivider()
-                        val url = ReleaseLink.publicUrl(PUBLIC_VERSION)
-                        Text("Share Dazz It! v$PUBLIC_VERSION", style = MaterialTheme.typography.titleMedium)
-                        OfferQr(url)
-                        HigButton("Share release link", {
-                            launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, url)
-                            }, null))
-                        })
+                    when (current) {
+                        is Page.Fingerprint -> {
+                            // DevicePairing.load replaces the active session. Wait for a deliberate tap.
+                            Text("Check this fingerprint on the other device.")
+                            Text(current.pin.chunked(8).joinToString(" "))
+                            Text("Opening pairing ends any current verification.")
+                            HigButton("Review pairing", { page = Page.Pairing(current.pin) })
+                        }
+                        is Page.Release -> {
+                            Text("Dazz It! v${current.version}")
+                            Text("View this release on GitHub before choosing a download.")
+                            HigButton("Open GitHub", {
+                                launch(Intent(Intent.ACTION_VIEW, Uri.parse(ReleaseLink.publicUrl(current.version))))
+                            })
+                        }
+                        is Page.Layout -> LayoutSharePanel(vm, current.value, ::dismiss)
+                        is Page.Eq -> EqShareSection(vm, current.code, ::dismiss)
+                        is Page.Match -> MatchLobby(current.challenge, ::dismiss)
+                        is Page.Pairing -> if (Build.VERSION.SDK_INT >= 33) {
+                            DevicePairPanel(current.pin, ::dismiss)
+                        } else Text("Device pairing needs Android 13 or later.")
+                        Page.Menu -> {
+
+                            ScanOffer(::receive)
+                            HorizontalDivider()
+                            HigButton("Share appearance", { page = Page.Layout(null) })
+                            HigButton("Share EQ", { page = Page.Eq(null) })
+                            HigButton("Dazz Off!", { page = Page.Match(null) })
+                            if (Build.VERSION.SDK_INT >= 33) {
+                                HigButton("Pair a DACIt device", { page = Page.Pairing("") })
+                            }
+                            val url = ReleaseLink.publicUrl(PUBLIC_VERSION)
+                            Text("Share Dazz It! v$PUBLIC_VERSION", style = MaterialTheme.typography.titleMedium)
+                            OfferQr(url)
+                            HigButton("Share release link", {
+                                launch(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, url)
+                                }, null))
+                            })
+                        }
                     }
-                    HigButton(if (version == null) "Close" else "Cancel", ::dismiss, style = HigButtonStyle.Tinted)
+                    if (current !is Page.Match && current !is Page.Pairing) {
+                        HigButton(if (current == Page.Menu) "Close" else "Cancel", ::dismiss, style = HigButtonStyle.Tinted)
+                    }
                 }
             }
         }

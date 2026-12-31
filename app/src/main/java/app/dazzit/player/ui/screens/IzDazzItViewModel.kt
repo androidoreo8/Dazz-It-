@@ -367,7 +367,10 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
     var lastWinningTier by mutableStateOf(IzCelebrationTier.MID)
     var sessionComplete by mutableStateOf(false)
     var isNewDailyBest by mutableStateOf(false)
-    var previewClipMode by mutableStateOf(prefs.getBoolean(KEY_PREVIEW_CLIP_MODE, true))
+    private var savedClipMode by mutableStateOf(prefs.getBoolean(KEY_PREVIEW_CLIP_MODE, true))
+    internal var challengeHook by mutableStateOf<Boolean?>(null)
+        private set
+    val previewClipMode: Boolean get() = challengeHook ?: savedClipMode
 
     // Audio & loading state
     var isLoadingPool by mutableStateOf(false)
@@ -589,6 +592,7 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
             dailyIsScoredRun = false
         }
 
+        challengeHook = null
         isDailyMode = true
         selectedMode = IzDazzItMode.LOCAL
         resetRoundAndSessionState()
@@ -611,8 +615,10 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         localOnly: Boolean,
         innerTubeSession: app.dazzit.player.stream.InnerTubeSession?,
         onStopLibrary: () -> Unit,
+        localChallengeHook: Boolean? = null,
     ) {
         if (mode !in availableQuizModes(localOnly)) return
+        challengeHook = localChallengeHook.takeIf { mode == IzDazzItMode.LOCAL }
         stopLibraryCallback = onStopLibrary
         stopSnippet(onStopLibrary)
         loadToken += 1L
@@ -702,6 +708,7 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         isLoadingPool = false
         refreshDailyState(LocalDate.now().toString())
         selectedMode = null
+        challengeHook = null
         isDailyMode = false
         dailyIsScoredRun = false
         sessionComplete = false
@@ -733,8 +740,12 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun togglePreviewClipMode(onStopLibrary: () -> Unit) {
-        previewClipMode = !previewClipMode
-        prefs.edit().putBoolean(KEY_PREVIEW_CLIP_MODE, previewClipMode).apply()
+        if (challengeHook != null) {
+            challengeHook = !previewClipMode
+        } else {
+            savedClipMode = !savedClipMode
+            prefs.edit().putBoolean(KEY_PREVIEW_CLIP_MODE, savedClipMode).apply()
+        }
         stopSnippet(onStopLibrary)
         preparedInfo = null
         isRoundAudioReady = false

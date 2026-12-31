@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.6 · candidate 184
+
+Review appearance, inactive EQ, DACIt pairing and local quiz QR codes in Dazz Me. Preview local Dazz Draw songs before queueing. No online matching or private transfers.
+
 ## 2.0.3-nightly.5 · candidate 183
 
 Remember explicit Flight recorder consent on this device, retain short timing summaries and exclude Startup Volume from backups. Y700 slowdown still under investigation.

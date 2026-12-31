@@ -164,6 +164,44 @@ impl Accepted {
     }
 }
 
+fn local_song(handle: u32) -> Option<Entry> {
+    Some(Entry {
+        reference: Reference {
+            id: NonZeroU64::new(handle.into())?,
+            origin: Origin::Local,
+            kind: Kind::Song,
+        },
+        authorized: true,
+        curated: true,
+        shared_with: None,
+    })
+}
+
+/// Only the trusted Library adapter supplies opaque handles. This interface
+/// cannot opt into a peer session or introduce a remote source.
+pub(crate) fn reveal_local_song(eligible: Vec<u32>, position: u32) -> Option<Preview> {
+    let catalog = eligible
+        .into_iter()
+        .map(local_song)
+        .collect::<Option<Vec<_>>>()?;
+    draw(
+        &catalog,
+        Scope::Only(Origin::Local),
+        Audience::Personal,
+        position as usize,
+    )
+    .ok()?
+    .reveal(&catalog, Audience::Personal)
+    .ok()
+}
+
+pub(crate) fn accept_local_song(preview: Preview, live_handle: u32) -> Option<u32> {
+    let accepted = preview
+        .accept(&[local_song(live_handle)?], Audience::Personal)
+        .ok()?;
+    u32::try_from(accepted.into_reference().id.get()).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

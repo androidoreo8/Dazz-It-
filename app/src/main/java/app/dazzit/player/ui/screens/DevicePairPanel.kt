@@ -37,12 +37,12 @@ private fun scannedPin(image: Bitmap): String {
 
 @RequiresApi(33)
 @Composable
-internal fun DevicePairPanel(exit: () -> Unit) {
+internal fun DevicePairPanel(scanned: String = "", exit: () -> Unit) {
     val context = LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var profile by remember { mutableStateOf<PairProfile?>(null) }
-    var input by remember { mutableStateOf("") }
+    var input by remember(scanned) { mutableStateOf(scanned.takeIf(::validPin).orEmpty()) }
     var message by remember { mutableStateOf("Checking device identity…") }
     var proof by remember { mutableStateOf<WifiProof?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
@@ -85,6 +85,10 @@ internal fun DevicePairPanel(exit: () -> Unit) {
     if (message.isNotBlank()) Text(message, color = MaterialTheme.colorScheme.primary)
     val local = profile ?: return
     val saved = local.peer
+    if (saved != null && scanned.isNotEmpty() && scanned != saved) {
+        Text("This code doesn’t match your saved device. Manage the saved device from DACIt.")
+        return
+    }
     val pin = saved ?: input
 
     fun start(host: Boolean) {

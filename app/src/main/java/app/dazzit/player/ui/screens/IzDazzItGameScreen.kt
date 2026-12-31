@@ -1,6 +1,8 @@
 package app.dazzit.player.ui.screens
 
 import android.content.Intent
+import app.dazzit.player.share.MatchRematch
+import app.dazzit.player.share.MatchStart
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -658,6 +660,18 @@ internal fun IzDazzItGameScreen(
                                 )
                             }
                         }
+                        MatchStart { hook ->
+                            vm.startMode(
+                                mode = IzDazzItMode.LOCAL,
+                                localTracks = localTracks,
+                                customPlaylists = emptyList(),
+                                onlineFallbackTracks = emptyList(),
+                                localOnly = true,
+                                innerTubeSession = null,
+                                onStopLibrary = currentOnStopLibraryPlayback,
+                                localChallengeHook = hook,
+                            )
+                        }
                         IzModeListSection(
                             modes = availableQuizModes(localOnly),
                             isTiny = isTiny,
@@ -773,6 +787,7 @@ internal fun IzDazzItGameScreen(
                                 onlineFallbackTracks = onlineFallbackTracks,
                                 localOnly = localOnly,
                                 innerTubeSession = innerTubeSession,
+                                localChallengeHook = vm.challengeHook,
                                 onStopLibrary = currentOnStopLibraryPlayback,
                             )
                         }
@@ -783,6 +798,9 @@ internal fun IzDazzItGameScreen(
                         vm.exitToLobby(currentOnStopLibraryPlayback)
                     },
                 )
+                if (!vm.isDailyMode && selectedMode == IzDazzItMode.LOCAL) {
+                    MatchRematch(vm.previewClipMode)
+                }
                 if (!vm.feedback.isNullOrBlank()) {
                     Text(
                         text = vm.feedback.orEmpty(),

@@ -752,6 +752,13 @@ fun LibraryScreen(
                                 .weight(1f)
                                 .testTag("library_header_count"),
                         )
+                        LibraryDrawButton(
+                            items = items,
+                            filteredQueue = filteredQueue,
+                            mode = uiState.settings.homeFeedMode,
+                            source = uiState.settings.librarySourceFilter,
+                            onEnqueue = onEnqueueTrack,
+                        )
                         IconButton(
                             onClick = { showFilterSheet = true },
                             modifier = Modifier
