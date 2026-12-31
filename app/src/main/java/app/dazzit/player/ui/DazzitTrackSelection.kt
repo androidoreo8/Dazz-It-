@@ -222,17 +222,18 @@ internal fun DazzitViewModel.choose(
                 setTransientStatus("Couldn't reach the song. Check your connection and try again.")
                 return@launch
             }
-            // Report the resolver's actual failure. A sign-in refusal is not a
-            // missing track: keep it queued and unmarked so signing in and
-            // retrying can still play it. (The old addon probe never queried
+            // Report the resolver's actual failure. Only a positively confirmed
+            // unavailable track is marked/dropped; sign-in refusals and unknown
+            // or no-stream failures may be transient, so keep the track queued
+            // and unmarked for a later retry. (The old addon probe never queried
             // this track, so its "metadata found in addon" claim was false.)
             val action = app.dazzit.player.stream.streamFailureAction(failure)
-            if (action != app.dazzit.player.stream.StreamFailureAction.SIGN_IN_REQUIRED) {
+            val drop = app.dazzit.player.stream.streamFailureDropsTrack(action)
+            if (drop) {
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
             val msg = app.dazzit.player.stream.streamFailureMessage(action)
             _uiState.update { st ->
-                val drop = action != app.dazzit.player.stream.StreamFailureAction.SIGN_IN_REQUIRED
                 st.copy(
                     queue = if (drop) st.queue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.queue,
                     upNextQueue = if (drop) st.upNextQueue.filterNot { it.id == track.id || (track.videoId != null && it.videoId == track.videoId) } else st.upNextQueue,

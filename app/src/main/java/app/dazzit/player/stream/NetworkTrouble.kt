@@ -44,13 +44,14 @@ internal fun streamFailureAction(error: Throwable): StreamFailureAction {
         val lower = msg.lowercase()
         if (lower.contains("login_required") || lower.contains("please sign in") ||
             lower.contains("sign in to confirm") || lower.contains("sign-in required") ||
-            lower.contains("session expired")
+            lower.contains("session expired") || lower.contains("age_restricted") ||
+            lower.contains("age-restricted") || lower.contains("age verification")
         ) {
+            // Age/login refusals can clear with a valid sign-in; never drop the track.
             return StreamFailureAction.SIGN_IN_REQUIRED
         }
         if (lower.contains("unplayable") || lower.contains("video unavailable") ||
-            lower.contains("this video is private") || lower.contains("age_restricted") ||
-            lower.contains("age-restricted")
+            lower.contains("this video is private")
         ) {
             return StreamFailureAction.TRACK_UNAVAILABLE
         }
@@ -66,6 +67,15 @@ internal fun streamFailureAction(error: Throwable): StreamFailureAction {
         else -> StreamFailureAction.UNKNOWN
     }
 }
+
+/**
+ * Only a positively confirmed unavailable track is marked unavailable and
+ * dropped from the queue. Sign-in refusals, unknown errors and missing-stream
+ * (possibly transient or format-related) failures keep the track queued so a
+ * later retry can still play it.
+ */
+internal fun streamFailureDropsTrack(action: StreamFailureAction): Boolean =
+    action == StreamFailureAction.TRACK_UNAVAILABLE
 
 /** Short, truthful status shown when a streaming track cannot be prepared. */
 internal fun streamFailureMessage(action: StreamFailureAction): String = when (action) {

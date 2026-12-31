@@ -431,7 +431,7 @@ data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rat
 private object InnerTubeMedia {
     private val CLIENTS = listOf("ANDROID_MUSIC", "IOS_MUSIC", "WEB_REMIX")
 
-    private fun postRustSpec(id: String, client: String, session: InnerTubeSession? = null): String {
+    private fun postRustSpec(id: String, client: String): String {
         val spec = JSONObject(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client))
         val url = spec.getString("url")
         val body = spec.getString("body_json")
@@ -447,10 +447,6 @@ private object InnerTubeMedia {
                     }
                 }
             }
-            // The mobile clients increasingly refuse anonymous player requests
-            // (LOGIN_REQUIRED) where the signed-in user would be allowed through.
-            // Carry the same opt-in session the primary resolver uses.
-            if (session != null && session.hasValidAuth) InnerTubeAuthInterceptor.apply(c, session)
             c.doOutput = true
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
@@ -482,11 +478,11 @@ private object InnerTubeMedia {
         return null
     }
 
-    fun formats(id: String, preferOpus: Boolean, session: InnerTubeSession? = null): List<Stream> {
+    fun formats(id: String, preferOpus: Boolean): List<Stream> {
         var lastErr: Exception? = null
         for (client in CLIENTS) {
             try {
-                val raw = postRustSpec(id, client, session)
+                val raw = postRustSpec(id, client)
                 val parsed = JSONObject(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, 0u))
                 val arr = parsed.optJSONArray("streams") ?: continue
                 val out = mutableListOf<Stream>()
@@ -585,7 +581,7 @@ internal fun resolveStream(id: String, resolver: Resolver, session: InnerTubeSes
     }
     var sawCipherOnly = false
     val formats = if (resolver == Resolver.InnerTubeAlt) {
-        InnerTubeMedia.formats(id, deviceSupportsOpus, session)
+        InnerTubeMedia.formats(id, deviceSupportsOpus)
     } else {
         val response = request("player", JSONObject().put("videoId", id), session)
         // A 200 can still refuse playback (LOGIN_REQUIRED bot check, UNPLAYABLE...).

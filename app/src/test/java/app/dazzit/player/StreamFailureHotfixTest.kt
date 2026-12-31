@@ -3,6 +3,7 @@ package app.dazzit.player
 import app.dazzit.player.stream.StreamFailureAction
 import app.dazzit.player.stream.playerPlayabilityError
 import app.dazzit.player.stream.streamFailureAction
+import app.dazzit.player.stream.streamFailureDropsTrack
 import app.dazzit.player.stream.streamFailureMessage
 import java.io.IOException
 import org.json.JSONObject
@@ -43,6 +44,28 @@ class StreamFailureHotfixTest {
             streamFailureAction(IOException("No playable stream")),
         )
         assertEquals(StreamFailureAction.UNKNOWN, streamFailureAction(IOException("boom")))
+    }
+
+    @Test fun ageRefusalsAreRecoverableSignInCase() {
+        assertEquals(
+            StreamFailureAction.SIGN_IN_REQUIRED,
+            streamFailureAction(IOException("Content is age-restricted")),
+        )
+        assertEquals(
+            StreamFailureAction.SIGN_IN_REQUIRED,
+            streamFailureAction(IOException("YouTube player: LOGIN_REQUIRED: Sign in to confirm your age")),
+        )
+    }
+
+    @Test fun onlyConfirmedUnavailableDropsTheTrack() {
+        assertTrue(streamFailureDropsTrack(StreamFailureAction.TRACK_UNAVAILABLE))
+        assertFalse(streamFailureDropsTrack(StreamFailureAction.SIGN_IN_REQUIRED))
+        assertFalse(streamFailureDropsTrack(StreamFailureAction.NO_PLAYABLE_STREAM))
+        assertFalse(streamFailureDropsTrack(StreamFailureAction.UNKNOWN))
+        // And the classifier agrees for representative failures.
+        assertTrue(streamFailureDropsTrack(streamFailureAction(IOException("UNPLAYABLE: Video unavailable"))))
+        assertFalse(streamFailureDropsTrack(streamFailureAction(IOException("No playable stream"))))
+        assertFalse(streamFailureDropsTrack(streamFailureAction(IOException("boom"))))
     }
 
     @Test fun signInMessageIsActionableAndNeverBlamesAddons() {
