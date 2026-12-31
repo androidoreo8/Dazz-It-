@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Logout
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.SwitchAccount
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -56,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.share.DazzMeHub
 import app.dazzit.player.stream.HomeCardSlide
 import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
 import app.dazzit.player.ui.AppUpdateState
@@ -373,6 +375,7 @@ internal fun HomeRecommendationCardPage(
  * Top-right Sign-In / Signed-In Account Display Picture button.
  * Morphs smoothly into a rounded Pill with a Download icon next to it when an update is available.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun HomeAccountAndUpdateControl(
     isSignedIn: Boolean,
@@ -447,7 +450,13 @@ internal fun HomeAccountAndUpdateControl(
                             .applePressScale(0.92f)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
-                            .clickable { showAccountMenu = true }
+                            .combinedClickable(
+                                role = androidx.compose.ui.semantics.Role.Button,
+                                onClickLabel = "Account menu",
+                                onClick = { showAccountMenu = true },
+                                onLongClickLabel = "Open Dazz Me!",
+                                onLongClick = { DazzMeHub.open() },
+                            )
                             .testTag("home_account_avatar_btn"),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -498,6 +507,7 @@ internal fun HomeAccountAndUpdateControl(
             alignEnd = true,
             onDismissRequest = { showAccountMenu = false },
         ) {
+            DazzMeMenuItem { showAccountMenu = false }
             DropdownMenuItem(
                 text = { Text("Friend Leaderboards") },
                 leadingIcon = { Icon(Icons.Outlined.Explore, contentDescription = null) },
@@ -537,4 +547,17 @@ internal fun HomeAccountAndUpdateControl(
             )
         }
     }
+}
+
+@Composable
+internal fun DazzMeMenuItem(dismiss: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text("Dazz Me!") },
+        leadingIcon = { Icon(Icons.Outlined.Share, contentDescription = null) },
+        onClick = {
+            dismiss()
+            DazzMeHub.open()
+        },
+        modifier = Modifier.testTag("home_dazz_me"),
+    )
 }

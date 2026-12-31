@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.3-nightly.1 · P2.5 foundation 179
+
+Home opens Dazz Me! for official release QR preview and sharing. Private sessions and curated catalog picks have consent tests only. Live private exchange, remote control and matches remain unavailable. P2 stays frozen at 973b2d1.
+
 ## 2.0.3-beta.4 · P2 candidate 178 · device acceptance pending
 
 Includes scroll and refresh changes from 175–177. The optional recorder separates the Android USB interface release result from the driver reconnect request result. Neither establishes the active route. The intermittent slowdown, physical DAC handoff and compact controls still require device testing. Remote playback and simultaneous listening stay gated.

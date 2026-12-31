@@ -491,6 +491,8 @@ internal fun MusicHomeFeedList(
                             expanded = modeMenuExpanded,
                             onDismissRequest = { modeMenuExpanded = false },
                         ) {
+                            // Local and signed-out listeners have no account avatar.
+                            if (!isSignedIn) DazzMeMenuItem { modeMenuExpanded = false }
                             HomeFeedMode.entries.forEach { option ->
                                 DropdownMenuItem(
                                     text = {

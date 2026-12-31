@@ -385,6 +385,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (app.dazzit.player.share.DazzMeHub.acceptView(intent)) return
         handleHome(intent)
         if (intent.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED && intent.component?.className == "app.dazzit.player.UsbLaunch") player.onUsbLaunch()
         setIntent(intent)
@@ -432,6 +433,9 @@ class MainActivity : ComponentActivity() {
             screenOffRegistered = true
         }
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null && app.dazzit.player.share.DazzMeHub.acceptView(intent)) {
+            setIntent(Intent(this, MainActivity::class.java))
+        }
         if (savedInstanceState == null) {
             widgetDestination.value = intent?.getStringExtra(app.dazzit.player.widget.EXTRA_WIDGET_OPEN)
         }
@@ -977,6 +981,7 @@ class MainActivity : ComponentActivity() {
                 ProvideDazzitAdaptive {
                 AppUiShellHost(activeShell = uiState.settings.appUiShell) {
                 app.dazzit.player.ui.components.ShortcutPlaylistSheetHost(uiState, vm)
+                app.dazzit.player.share.DazzMeHub.Host()
                 SharedTransitionLayout {
                 // Stop at the end instead of jumping to the top on a fast spin.
                 // Turning back from the first control still reaches the tab bar.

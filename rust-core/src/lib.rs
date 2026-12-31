@@ -8,6 +8,7 @@ pub mod automix;
 pub mod beatmap;
 mod bt;
 mod byos;
+pub mod dazz_draw;
 pub mod decode;
 pub mod dsd;
 pub mod dsd_modulator;
