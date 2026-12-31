@@ -8,7 +8,7 @@ import org.junit.Test
 
 class LayoutOfferTest {
     @Test fun everySelectionRoundTrips() {
-        for (p in PlayerUiStyle.entries + null) for (l in LibraryTheme.entries + null)
+        for (p in PlayerUiStyle.selectable + null) for (l in LibraryTheme.entries + null)
             for (s in SeekbarStyle.entries + null) {
                 val offer = LayoutOffer(p, l, s)
                 if (offer.empty) assertTrue(runCatching { offer.encode() }.isFailure)
@@ -22,5 +22,12 @@ class LayoutOfferTest {
             assertNull(LayoutOffer.parse(prefix + bad))
         }
         assertNull(LayoutOffer.parse(prefix.replace("v1", "v2") + "DEFAULT/-/-"))
+    }
+    @Test fun retiredDazhuPlayerIsDroppedFromIncomingOffers() {
+        val prefix = LayoutOffer.PREFIX
+        assertNull(LayoutOffer.parse(prefix + "DAZHU_GD/-/-"))
+        val lib = LibraryTheme.entries.first()
+        assertEquals(LayoutOffer(null, lib, null), LayoutOffer.parse(prefix + "DAZHU_GD/${lib.name}/-"))
+        assertEquals(PlayerUiStyle.DAZU_OSU, LayoutOffer.parse(prefix + "DAZU_OSU/-/-")?.player)
     }
 }

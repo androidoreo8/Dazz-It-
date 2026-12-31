@@ -1,5 +1,10 @@
 # Status
 
+## Unversioned · branch cloud/datwo-dazhu-retirement — retire the dazhu Player UI (review only)
+
+Based on 198 (`d1cb556f`). Remove dazhu from the Player UI choices. A saved dazhu preference, restored backup or incoming layout link falls back to Default; other shared layout fields still apply. The `DAZHU_GD` ID remains parseable for compatibility but cannot be selected or saved. dazu!, other Player UIs, rhythm content, mini player, lyrics and video are unchanged. The unused dazhu screen and its settings remain for a separate cleanup. JVM tests cover migration and selection. Device check pending. Integration assigns the version.
+
+
 ## 2.0.4-nightly.9 · candidate 198 — retired resolver preference (review only)
 
 Includes 197. A stored NewPipeExtractor selection previously migrated to guest-only InnerTubeAlt, even after a fresh YouTube Music login. Use the normal session-capable default for retired choices and show the account behavior of each resolver. Preserve explicit current preferences and fallback settings. The migration cannot distinguish an already rewritten InnerTubeAlt setting from an explicit selection. Test with an authorized account on device. Native streaming remains unverified.
