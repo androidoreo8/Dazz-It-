@@ -135,6 +135,7 @@ internal fun XmbSettingsCategoryBar(
         selectedIndex = selectedIndex,
         label = { SettingsCategory.entries[it].label },
         tag = { idx -> "settings_cat_$idx" },
+        alignWithPrimary = true,
         modifier = modifier,
         dockBackdrop = dockBackdrop,
         onSelect = onSelect,

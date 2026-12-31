@@ -132,7 +132,8 @@ internal fun SubpageSwipePillBar(
     var dragVelocity by remember(pill) { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
     val scroll = rememberScrollState()
-    val stacked = alignWithPrimary && !vertical && !adaptive.useNavigationRail && LocalAppUiShell.current == AppUiShell.XROSS_MEDIA_BAR
+    val shell = LocalAppUiShell.current
+    val stacked = subpageAlignsWithPrimary(alignWithPrimary, vertical, shell)
     val cross = when {
         stacked -> adaptive.navBarMinHeight
         vertical || !adaptive.isCompactVertical -> HigSpacing.x6
@@ -241,7 +242,8 @@ internal fun SubpageSwipePillBar(
             }
         }
         NavigationGlass(
-            shape = if (stacked) primaryNavShape() else CircleShape,
+            // Same outer shape as the shell's primary bar: Daxx follows the liquid finish, Obby stays a capsule.
+            shape = if (stacked && shell != AppUiShell.OBBY) primaryNavShape() else CircleShape,
             hazeState = dockBackdrop,
             contentAlignment = Alignment.Center,
             lightVelocity = { if (vertical) Offset(0f, speed()) else Offset(speed(), 0f) },

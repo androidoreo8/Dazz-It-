@@ -69,12 +69,34 @@ private fun DrawScope.drawDroplet(bounds: Rect, radius: Float, visibility: Float
 /** Where the tabs sit along their bar, in pixels. [inset] is the gap before the first pill. */
 internal data class NavTrack(val stride: Float, val width: Float, val height: Float, val inset: Float = 0f)
 
+/** Shared pill geometry for every primary/subpage capsule: 8 dp slot inset, 5 dp vertical inset. */
+internal val navPillSlotInset = 8.dp
+
+/** Shared selected-pill height inside a bar of [barHeight]: bar minus 5 dp top/bottom insets, clamped. */
+internal fun primaryNavPillHeight(barHeight: Dp): Dp = (barHeight - 10.dp).coerceIn(32.dp, 42.dp)
+
 /** Match the category strip to the primary bar, preserving full-size touch slots on both. */
 internal fun Density.primaryNavTrack(stride: Float, barHeight: Dp): NavTrack {
-    val width = (stride - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
-    val height = (barHeight - 10.dp).coerceIn(32.dp, 42.dp).toPx()
+    val width = (stride - navPillSlotInset.toPx() * 2f).coerceAtLeast(24.dp.toPx())
+    val height = primaryNavPillHeight(barHeight).toPx()
     return NavTrack(stride, width, height, (stride - width) / 2f)
 }
+
+/**
+ * Pill centred on its own item rather than its stride: same slot inset and pill height as
+ * [primaryNavTrack], for bars whose items are narrower than the stride (Obby spacing/search slot).
+ */
+internal fun Density.centeredNavPillTrack(stride: Dp, itemWidth: Dp, barHeight: Dp): NavTrack {
+    val width = (itemWidth - navPillSlotInset * 2).coerceAtLeast(0.dp)
+    return NavTrack(stride.toPx(), width.toPx(), primaryNavPillHeight(barHeight).toPx(), navPillSlotInset.toPx())
+}
+
+/**
+ * Horizontal subpage strips (Settings/Library) share the primary pill geometry and rim in the
+ * Daxx and Obby shells. The vertical rail and the Pixel shell keep their own treatment.
+ */
+internal fun subpageAlignsWithPrimary(alignWithPrimary: Boolean, vertical: Boolean, shell: AppUiShell): Boolean =
+    alignWithPrimary && !vertical && shell != AppUiShell.PIXEL
 
 /**
  * The sliding pill. One is shared by the bars of every screen, so it travels on when the screen changes.
