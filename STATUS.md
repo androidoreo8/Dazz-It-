@@ -1,5 +1,9 @@
 # Status
 
+## candidate — expanded status pill stays until dismissed (review only)
+
+Based on 198 (`d1cb556f`). Tapping the status pill to expand it used to leave the normal HUD fade timer running, so the full message (and its action buttons) could vanish seconds later. Expanding now pins the exact message with no timeout: only Dismiss or a collapse tap closes it, action buttons navigate/consume without dismissing it, an out-of-date YouTube button disables itself instead of opening another track, and newer statuses wait underneath until the pinned one is dismissed. Compact auto-hide is unchanged. Focused pin-logic tests added but not run here (no Android SDK on this machine); device check still needed. No version number assigned.
+
 ## 2.0.4-nightly.9 · candidate 198 — retired resolver preference (review only)
 
 Includes 197. A stored NewPipeExtractor selection previously migrated to guest-only InnerTubeAlt, even after a fresh YouTube Music login. Use the normal session-capable default for retired choices and show the account behavior of each resolver. Preserve explicit current preferences and fallback settings. The migration cannot distinguish an already rewritten InnerTubeAlt setting from an explicit selection. Test with an authorized account on device. Native streaming remains unverified.

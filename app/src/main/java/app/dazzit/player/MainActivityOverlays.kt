@@ -291,8 +291,8 @@ internal fun BoxScope.MainActivityOverlays(
             }
         }
     }
-    // The status message uses the same spot, so the banner steps aside for it.
-    if (uiState.transientStatus.isNullOrBlank()) app.dazzit.player.ui.components.CastBanner(
+    // The status message uses the same spot, so the banner steps aside for it (pinned included).
+    if (!app.dazzit.player.ui.components.statusPillVisible(uiState.transientStatus, pillPin)) app.dazzit.player.ui.components.CastBanner(
         vm = vm,
         modifier = Modifier
             .align(Alignment.TopCenter)
