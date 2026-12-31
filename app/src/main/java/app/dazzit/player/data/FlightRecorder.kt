@@ -9,7 +9,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
     private data class Slot(
         var id: Long = 0, var ms: Long = 0, var kind: Kind = Kind.FRAME,
         var value: Long = 0, var budget: Long = 0, var layout: Long = -1,
-        var draw: Long = -1, var sync: Long = -1, var interval: Long = 0, var dropped: Int = 0,
+        var draw: Long = -1, var sync: Long = -1, var interval: Long = 0, var dropped: Int = 0, var refresh: Float = 0f,
     )
     private val slots = Array(256) { Slot() }
     private var count = 0
@@ -64,11 +64,8 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
         lastStamp = stamp
         if (fallback && delta <= 0 || !fallback && total <= 0) return
         val s = append(if (fallback) Kind.VSYNC else Kind.FRAME, if (fallback) delta else total)
-        s.budget = when {
-            deadline > 0 -> deadline
-            hz in 1f..1000f -> (1e9 / hz + 0.5).toLong()
-            else -> 0
-        }
+        s.budget = frameBudgetNs(deadline, hz)
+        s.refresh = if (hz in 1f..1000f) hz else 0f
         s.interval = if (covered || delta in 1..250_000_000L) delta else 0
         s.layout = layout
         s.draw = draw
@@ -141,6 +138,7 @@ internal class FlightRecorder(private val now: () -> Long = System::nanoTime) {
                     Kind.FRAME, Kind.VSYNC -> {
                         fun us(n: Long) = if (n < 0) -1L else n / 1000
                         append(" us=${us(s.value)} budget=${if (s.budget == 0L) "unknown" else us(s.budget)}")
+                        append(" displayHz=${if (s.refresh > 0f) s.refresh else "unknown"} intervalUs=${us(s.interval)} lost=${s.dropped}")
                         if (s.kind == Kind.FRAME) {
                             append(" layout=${us(s.layout)} draw=${us(s.draw)} sync=${us(s.sync)}")
                             if (s.budget > 0 && s.value > s.budget) {

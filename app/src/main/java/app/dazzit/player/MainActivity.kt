@@ -297,8 +297,15 @@ class MainActivity : ComponentActivity() {
         openDapApps()
     }
 
+    private var refreshPreference: app.dazzit.player.data.DisplayRefreshRateTarget? = null
+
+    private fun refreshWindowMode() {
+        refreshPreference?.let { applyPreferredRefreshRate(this, it) }
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) refreshWindowMode()
         if (!hasFocus) {
             CustomVolumeHudBus.releaseKey()
             dapControls.clear()
@@ -355,6 +362,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        refreshWindowMode()
         AppPowerPolicy.refreshScreen(this)
     }
 
@@ -962,7 +970,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(uiState.settings.displayRefreshRateTarget) {
-                    applyPreferredRefreshRate(this@MainActivity, uiState.settings.displayRefreshRateTarget)
+                    refreshPreference = uiState.settings.displayRefreshRateTarget
+                    refreshWindowMode()
                 }
 
                 ProvideDazzitAdaptive {

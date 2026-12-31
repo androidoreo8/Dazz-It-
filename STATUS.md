@@ -1,5 +1,9 @@
 # Status
 
+## 2.0.2-nightly.7 · candidate 176 · display pacing
+
+Recheck the saved supported mode on resume and focus. Avoid requesting idle modes for interactive targets. Telemetry estimates cadence from consecutive intended timestamps, reports dropped samples and compares frame cost with the supplied deadline or display refresh. The cause of the owner’s intermittent slowdown is still unconfirmed.
+
 ## 2.0.2-nightly.6 · candidate 175 · Settings scrolling
 
 The search dock follows the existing collapse spring at placement. Padding is measured without rebuilding the dock, and the scroll indicator fades in its layer. Device frame times pending.

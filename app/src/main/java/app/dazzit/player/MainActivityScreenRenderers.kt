@@ -59,12 +59,11 @@ internal fun applyPreferredRefreshRate(
         it.physicalWidth == currentMode.physicalWidth &&
             it.physicalHeight == currentMode.physicalHeight
     }
-    val bestMode = candidates
-        .filter { it.refreshRate <= desiredHz + 1.5f }
-        .maxByOrNull { it.refreshRate }
-        ?: candidates.minByOrNull { kotlin.math.abs(it.refreshRate - desiredHz) }
-    if (bestMode != null && params.preferredDisplayModeId != bestMode.modeId) {
-        params.preferredDisplayModeId = bestMode.modeId
+    val preferred = app.dazzit.player.data.preferredModeId(
+        desiredHz, candidates.map { it.modeId to it.refreshRate },
+    )
+    if (params.preferredDisplayModeId != preferred) {
+        params.preferredDisplayModeId = preferred
         window.attributes = params
     }
 }

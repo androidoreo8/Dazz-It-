@@ -30,12 +30,18 @@ data class LocationPerfStats(
     val avgDrawMs: Float,
     val estFps: Float,
     val lagginessScore: Float,
+    val budgetCount: Int,
+    val displayHz: Float,
+    val droppedReports: Long,
 ) {
+    val fpsLabel get() = if (estFps > 0f) "${estFps.roundToInt()} fps est." else "FPS unknown"
+    val budgetLabel get() = if (budgetCount > 0) "${jankPercent.roundToInt()}% over budget" else "Budget unknown"
     val jankPercent: Float
-        get() = if (frameCount <= 0) 0f else slowFrames * 100f / frameCount
+        get() = if (budgetCount <= 0) 0f else slowFrames * 100f / budgetCount
 
     val statusLabel: String
         get() = when {
+            budgetCount == 0 -> "Unrated"
             frameCount < 10 -> "Warmup"
             lagginessScore >= 45f -> "Lag Hotspot"
             lagginessScore >= 20f -> "Moderate"
@@ -79,27 +85,32 @@ private class MutableLocationAccumulator(val location: String) {
     var lastFrameMs = 0f
     var totalLayoutMs = 0.0
     var totalDrawMs = 0.0
-    var emaFrameMs = 0f
+    val pacing = DisplayPacing()
+    var budgetCount = 0
 
-    fun record(totalMs: Float, layoutMs: Float, drawMs: Float) {
-        val safeTotal = totalMs.coerceIn(0.1f, 500f)
+    fun record(totalMs: Float, layoutMs: Float, drawMs: Float, stamp: Long, hz: Float, deadline: Long, dropped: Int) {
+        val safeTotal = totalMs.coerceAtLeast(0f)
+        val budgetNs = frameBudgetNs(deadline, hz)
+        pacing.record(stamp, (safeTotal * 1e6).toLong(), hz, dropped)
         frameCount++
-        if (safeTotal > 16.67f) slowFrames++
-        if (safeTotal > 33.33f) jankFrames++
+        if (budgetNs > 0) {
+            budgetCount++
+            if (safeTotal > budgetNs / 1_000_000f) slowFrames++
+            if (safeTotal > budgetNs / 500_000f) jankFrames++
+        }
         totalFrameMs += safeTotal
         totalLayoutMs += layoutMs.coerceIn(0f, safeTotal)
         totalDrawMs += drawMs.coerceIn(0f, safeTotal)
         if (safeTotal > maxFrameMs) maxFrameMs = safeTotal
         lastFrameMs = safeTotal
-        emaFrameMs = if (emaFrameMs <= 0f) safeTotal else emaFrameMs * 0.88f + safeTotal * 0.12f
     }
 
     fun toStats(): LocationPerfStats {
         val count = frameCount.coerceAtLeast(1)
         val avg = (totalFrameMs / count).toFloat()
-        val jankPct = slowFrames * 100f / count
-        val severePct = jankFrames * 100f / count
-        val score = ((avg - 11f).coerceAtLeast(0f) * 1.4f + jankPct * 1.25f + severePct * 2.5f).coerceIn(0f, 100f)
+        val jankPct = slowFrames * 100f / budgetCount.coerceAtLeast(1)
+        val severePct = jankFrames * 100f / budgetCount.coerceAtLeast(1)
+        val score = (jankPct * 1.25f + severePct * 2.5f).coerceIn(0f, 100f)
         return LocationPerfStats(
             location = location,
             frameCount = frameCount,
@@ -110,7 +121,10 @@ private class MutableLocationAccumulator(val location: String) {
             lastFrameMs = lastFrameMs,
             avgLayoutMs = (totalLayoutMs / count).toFloat(),
             avgDrawMs = (totalDrawMs / count).toFloat(),
-            estFps = if (avg > 0.1f) (1000f / avg).coerceIn(1f, 185f) else 60f,
+            estFps = pacing.fps,
+            displayHz = pacing.hz,
+            budgetCount = budgetCount,
+            droppedReports = pacing.lost,
             lagginessScore = score,
         )
     }
@@ -158,6 +172,7 @@ object PerformanceTelemetry {
 
     fun setActiveLocation(location: String) {
         if (location.isBlank() || activeLocation == location) return
+        breakCadence()
         activeLocation = location
         emitSnapshot(force = true)
     }
@@ -170,8 +185,13 @@ object PerformanceTelemetry {
 
     fun setEnabled(isEnabled: Boolean) {
         if (enabled == isEnabled) return
+        breakCadence()
         enabled = isEnabled
         emitSnapshot(force = true)
+    }
+
+    internal fun breakCadence() = synchronized(lock) {
+        locations.values.forEach { it.pacing.disconnect() }
     }
 
     fun recordFrame(
@@ -179,9 +199,13 @@ object PerformanceTelemetry {
         totalMs: Float,
         layoutMs: Float = 0f,
         drawMs: Float = 0f,
+        stamp: Long = 0L,
+        hz: Float = 0f,
+        deadline: Long = -1L,
+        dropped: Int = 0,
     ) {
         if (!enabled || !AppPowerPolicy.isUiActivelyVisible()) return
-        synchronized(lock) { locations.getOrPut(location) { MutableLocationAccumulator(location) }.record(totalMs, layoutMs, drawMs) }
+        synchronized(lock) { locations.getOrPut(location) { MutableLocationAccumulator(location) }.record(totalMs, layoutMs, drawMs, stamp, hz, deadline, dropped) }
         emitIfDue()
     }
 
@@ -222,7 +246,7 @@ object PerformanceTelemetry {
             ),
         )
         snapshot.worstLocation?.let { w ->
-            appendLine(String.format(Locale.US, "Primary Bottleneck: %s (%.1f ms avg, %.1f%% slow, %.0f fps)", w.location, w.avgFrameMs, w.jankPercent, w.estFps))
+            appendLine(String.format(Locale.US, "Primary Bottleneck: %s (%.1f ms avg, %s, %s)", w.location, w.avgFrameMs, w.budgetLabel, w.fpsLabel))
         }
         if (snapshot.locations.isNotEmpty()) {
             appendLine("\nLocations (Laggiest -> Smoothest):")
@@ -230,11 +254,12 @@ object PerformanceTelemetry {
                 appendLine(
                     String.format(
                         Locale.US,
-                        "- %s [%s]: avg %.2f ms (max %.1f ms), %.0f fps, jank %.1f%% (%d/%d), layout %.2f ms, draw %.2f ms",
-                        loc.location, loc.statusLabel, loc.avgFrameMs, loc.maxFrameMs, loc.estFps,
-                        loc.jankPercent, loc.slowFrames, loc.frameCount, loc.avgLayoutMs, loc.avgDrawMs,
+                        "- %s [%s]: avg %.2f ms (max %.1f ms), %s, %s (%d/%d), layout %.2f ms, draw %.2f ms",
+                        loc.location, loc.statusLabel, loc.avgFrameMs, loc.maxFrameMs, loc.fpsLabel,
+                        loc.budgetLabel, loc.slowFrames, loc.budgetCount, loc.avgLayoutMs, loc.avgDrawMs,
                     ),
                 )
+                appendLine("  Last display Hz ${loc.displayHz.takeIf { it > 0 } ?: "unknown"}, dropped reports ${loc.droppedReports}")
             }
         }
         if (snapshot.operations.isNotEmpty()) {
@@ -310,6 +335,7 @@ fun AttachFrameMetricsTelemetry(enabled: Boolean) {
         } else {
             var live = true
             flight.breakCadence()
+            PerformanceTelemetry.breakCadence()
             val handler = Handler(Looper.getMainLooper())
             val decor = window.decorView
             val listener = Window.OnFrameMetricsAvailableListener { _, m, dropped ->
@@ -317,17 +343,19 @@ fun AttachFrameMetricsTelemetry(enabled: Boolean) {
                 val totalNs = m.getMetric(FrameMetrics.TOTAL_DURATION)
                 val layout = m.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION)
                 val draw = m.getMetric(FrameMetrics.DRAW_DURATION)
+                val hz = decor.display?.refreshRate ?: 0f
+                val stamp = m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP)
+                val deadline = if (android.os.Build.VERSION.SDK_INT >= 31)
+                    m.getMetric(FrameMetrics.DEADLINE) else -1L
                 if (recording) {
-                    val deadline = if (android.os.Build.VERSION.SDK_INT >= 31)
-                        m.getMetric(FrameMetrics.DEADLINE) else -1L
                     flight.frame(
-                        m.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP), totalNs,
-                        decor.display?.refreshRate ?: 0f, deadline, layout, draw,
+                        stamp, totalNs, hz, deadline, layout, draw,
                         m.getMetric(FrameMetrics.SYNC_DURATION), dropped,
                     )
                 }
-                if (enabled && totalNs in 1 until 1_000_000_000L) {
+                if (enabled && totalNs > 0) {
                     PerformanceTelemetry.recordFrame(
+                        stamp = stamp, hz = hz, deadline = deadline, dropped = dropped,
                         totalMs = totalNs / 1_000_000f,
                         layoutMs = layout.coerceAtLeast(0L) / 1_000_000f,
                         drawMs = draw.coerceAtLeast(0L) / 1_000_000f,

@@ -152,9 +152,9 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
                 Text(
                     text = String.format(
                         Locale.US,
-                        "%.1f ms · %.0f%% jank",
+                        "%.1f ms\n%s",
                         worst.avgFrameMs,
-                        worst.jankPercent,
+                        worst.budgetLabel,
                     ),
                     style = MonoSmStyle,
                     color = highlightColor,
@@ -213,10 +213,7 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
                     .padding(horizontal = 8.dp, vertical = 3.dp),
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = String.format(
                     Locale.US,
@@ -230,9 +227,9 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
             Text(
                 text = String.format(
                     Locale.US,
-                    "%.0f fps · %.1f%% slow",
-                    stat.estFps,
-                    stat.jankPercent,
+                    "%s · %s",
+                    stat.fpsLabel,
+                    stat.budgetLabel,
                 ),
                 style = MonoSmStyle,
                 color = statusColor,
@@ -241,7 +238,7 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
         Text(
             text = String.format(
                 Locale.US,
-                "Layout %.2f ms · Draw %.2f ms · %d frames (%d slow / %d jank)",
+                "Layout %.2f ms · Draw %.2f ms · %d frames (%d over budget / %d over 2×)",
                 stat.avgLayoutMs,
                 stat.avgDrawMs,
                 stat.frameCount,
