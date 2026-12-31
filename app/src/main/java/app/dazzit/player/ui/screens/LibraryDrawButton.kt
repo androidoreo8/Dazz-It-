@@ -29,6 +29,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.core.UnavailableTracksStore
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibrarySourceFilter
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.hig.HigButton
@@ -46,6 +48,10 @@ import uniffi.dazzit_core.revealPersonalSong
 internal fun LibraryDrawButton(
     items: List<LibraryBrowserItem>,
     filteredQueue: List<LibraryTrack>,
+    library: List<LibraryTrack>,
+    activeId: String?,
+    queued: List<LibraryTrack>,
+    currentState: () -> DazzitUiState,
     mode: HomeFeedMode,
     source: LibrarySourceFilter,
     onEnqueue: (LibraryTrack) -> Unit,
@@ -60,11 +66,21 @@ internal fun LibraryDrawButton(
     if (!open) return
     val unavailable by UnavailableTracksStore.ids.collectAsStateWithLifecycle()
     // Replace the entire preview if the query, permission facts or selection change.
-    val session = remember(items, filteredQueue, mode, source, unavailable) { Any() }
+    val session = remember(items, filteredQueue, library, mode, source, unavailable) { Any() }
     key(session) {
         LibraryDrawSheet(
             allowed = allowsLocalDraw(mode, source),
-            catalog = { localDrawCatalog(filteredQueue, items.asSequence().flatMap { it.tracks }, unavailable) },
+            catalog = { seen ->
+                localDrawCatalog(library, items.asSequence().flatMap { it.tracks }, unavailable,
+                    activeId, queued, filteredQueue, seen)
+            },
+            stillAllowed = { track ->
+                val live = currentState()
+                val settings = live.settings
+                settings.homeFeedMode == mode &&
+                    visibleLibrarySource(mode, settings.librarySourceFilter) == source &&
+                    canAcceptDraw(track, live.queue, live.activeTrack?.id, live.upNextQueue, UnavailableTracksStore.ids.value)
+            },
             onEnqueue = onEnqueue,
             dismiss = { open = false },
         )
@@ -90,39 +106,53 @@ private fun revealLocalSong(tracks: List<LibraryTrack>): DrawResult? {
 @Composable
 private fun LibraryDrawSheet(
     allowed: Boolean,
-    catalog: () -> List<LibraryTrack>,
+    catalog: (Set<String>) -> List<LibraryTrack>,
+    stillAllowed: (LibraryTrack) -> Boolean,
     onEnqueue: (LibraryTrack) -> Unit,
     dismiss: () -> Unit,
 ) {
+    var seen by remember { mutableStateOf(emptySet<String>()) }
+    var hasMore by remember { mutableStateOf(false) }
     var revealing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<DrawResult?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     val pick = result
-    DisposableEffect(pick) {
-        onDispose {
-            pick?.preview?.let { it.cancel(); it.close() }
-        }
+    DisposableEffect(Unit) {
+        onDispose { result?.preview?.let { it.cancel(); it.close() } }
     }
     if (revealing) LaunchedEffect(Unit) {
-        val tracks = withContext(Dispatchers.Default) { catalog() }
+        val previous = seen
+        val tracks = withContext(Dispatchers.Default) { catalog(previous) }
+        hasMore = tracks.size > 1
         if (tracks.isEmpty()) {
-            error = "No local songs in this view."
+            error = "No more unqueued local songs in this view."
         } else {
-            result = withContext(Dispatchers.Default) {
-                try {
-                    revealLocalSong(tracks)
-                } catch (_: LinkageError) {
-                    null
+            // The sheet can close while the native preview is returning to the UI thread.
+            var pending: DrawResult? = null
+            try {
+                withContext(Dispatchers.Default) {
+                    pending = try {
+                        revealLocalSong(tracks)
+                    } catch (_: LinkageError) {
+                        null
+                    }
                 }
+                result = pending
+                pending = null
+            } finally {
+                pending?.preview?.let { it.cancel(); it.close() }
             }
-            if (result == null) error = "Dazz Draw is unavailable."
+            val revealed = result
+            if (revealed == null) error = "Dazz Draw is unavailable."
+            else seen = previous + revealed.track.id
         }
         revealing = false
     }
 
     HigSheet(onDismissRequest = dismiss) {
+        val scroll = rememberScrollState()
         Column(
-            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(HigSpacing.x2),
+            modifier = Modifier.fillMaxWidth().dapScroll(scroll).verticalScroll(scroll).padding(HigSpacing.x2),
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
         ) {
             Text("Dazz Draw", style = MaterialTheme.typography.titleLarge)
@@ -130,7 +160,7 @@ private fun LibraryDrawSheet(
                 !allowed -> Text("Switch to Local or Mixed to draw a song.")
                 error != null -> Text(error.orEmpty())
                 pick == null -> {
-                    Text("Preview a local song from this view before adding it to your queue.")
+                    Text("Draw from local songs in this view, skipping the current song and queue.")
                     HigButton(
                         text = if (revealing) "Drawing…" else "Reveal song",
                         onClick = { revealing = true },
@@ -145,16 +175,30 @@ private fun LibraryDrawSheet(
                         maxLines = 2, overflow = TextOverflow.Ellipsis)
                     HigButton(
                         text = "Add to queue",
-                        onClick = {
-                            val live = if (UnavailableTracksStore.isUnavailable(pick.track.id)) 0u else pick.handle
+                        onClick = accept@{
+                            if (result !== pick) return@accept
+                            val live = if (stillAllowed(pick.track)) pick.handle else 0u
                             if (pick.preview.accept(live) == pick.handle) {
                                 onEnqueue(pick.track)
                                 dismiss()
                             } else {
-                                error = "This song is no longer available."
+                                error = "The song or queue changed. Reopen Draw to try again."
                             }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("dazz_draw_accept"),
+                    )
+                    if (hasMore) HigButton(
+                        "Draw another",
+                        onClick = {
+                            if (result === pick) {
+                                pick.preview.cancel()
+                                pick.preview.close()
+                                result = null
+                                revealing = true
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("dazz_draw_another"),
+                        style = HigButtonStyle.Tinted,
                     )
                 }
             }
