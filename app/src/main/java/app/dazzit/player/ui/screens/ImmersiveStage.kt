@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -277,6 +278,8 @@ internal class ImmersiveStage {
     var active by mutableStateOf(false)
     val move = Animatable(0f)
     val centre = Animatable(0f)
+    // An edge-anchored deck needs both columns as soon as it starts growing beyond the split.
+    val spansBothColumns by derivedStateOf { move.value > 0f && centre.value > 0f }
     val morph = Animatable(0f)
     val glow = Animatable(0f)
     var target by mutableStateOf<ImmersiveTarget?>(null)

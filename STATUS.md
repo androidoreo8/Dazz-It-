@@ -6,7 +6,12 @@
 - Video audio is opt-in for timed lines. Compatible AAC is copied; other supported recordings use Rust for the selected ranges and Android AAC-LC at 256 kbps, 48 kHz stereo. DSF and uncompressed DFF use the DSD filter (64–512); DST is unsupported. For online songs, choose a matching recording through Android Files. No streaming audio is captured or fetched.
 - ARM64 Rust library built. Three clip tests passed (FLAC, WAV at multiple rates, DSF vs DFF at DSD64–512, and seeking across DSF blocks). The earlier image/video build passed all 9 poster tests. Full Android suite: 3 failures in playlist/backup storage, 3 skipped. Rust checks stopped on existing Clippy findings in api.rs, dsd_modulator.rs and output/mod.rs.
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
-- Still to do, asked by the owner: the same for the Edge Deck in landscape. It has no immersive view there yet and needs its own layout, because the shared one would centre the record instead of cutting it off at the edge.
+
+### Edge Deck in landscape (`feature/edge-landscape`)
+
+- After all controls fade, main lyrics take the right half. Without lyrics the left-cropped record grows across the split. Tap the arm, press D-pad centre or Enter, or use TalkBack to return.
+- Verified by arithmetic at 2340x1080, 2560x1600 and 640x480 that the settled arm and outline fit both layouts. Added geometry tests for CI. Nothing compiled or run on a device.
+- Assumed the measured layout and gestures match on hardware. Check late lyrics, arm taps and drags, record swipes and scratches, Hint Highlights off, reduced motion and deep performance mode.
 
 ## nightly.8 candidate: what is proven so far (`candidate/nightly-8`, 2027-01-01)
 

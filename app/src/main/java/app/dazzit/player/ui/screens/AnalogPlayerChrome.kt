@@ -214,6 +214,8 @@ internal fun AnalogNowPlayingShell(
     immersiveDeck: Boolean = false,
     /** The machine also takes the screen in landscape, beside the lyrics when there are any. */
     immersiveInLandscape: Boolean = false,
+    /** Give a self-positioning deck the full drawing and touch area while it grows past the split. */
+    expandSplitStage: Boolean = false,
     stageVisual: @Composable (
         track: LibraryTrack?,
         progress: Float,
@@ -389,7 +391,11 @@ internal fun AnalogNowPlayingShell(
     val latestDragCancel by rememberUpdatedState(onSheetDragCancel)
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
     val isSplitLandscape = adaptive.useSplitLandscapeLayout
-    val sideLyrics = isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showSideLyrics(controlsVisible)
+    // A lifted arm can pause the Edge Deck without changing the lyrics layout.
+    val keepSideLyrics = isSplitLandscape && expandSplitStage && immersive
+    val besideLyrics = (uiState.isPlaying || keepSideLyrics) && !uiState.activeLyrics?.lines.isNullOrEmpty()
+    val sideLyrics = if (keepSideLyrics) besideLyrics else
+        isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showSideLyrics(controlsVisible)
     val lowerLyrics = !immersiveDeck && !isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showLowerLyrics(controlsVisible)
     val isCompactVertical = adaptive.isShortWindow || adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
     val progress = remember(uiState.positionMs, uiState.durationMs) {
@@ -870,7 +876,7 @@ internal fun AnalogNowPlayingShell(
                 stageContent(
                     Modifier
                         .align(Alignment.CenterStart)
-                        .width(stageW)
+                        .width(if (expandSplitStage && immersiveStage.spansBothColumns) maxWidth else stageW)
                         .fillMaxHeight(),
                 )
                 if (sideLyrics) {
@@ -913,7 +919,6 @@ internal fun AnalogNowPlayingShell(
 
         if (immersiveDeck) {
             // In landscape the lyrics are the ones that take the controls' column.
-            val besideLyrics = uiState.isPlaying && !uiState.activeLyrics?.lines.isNullOrEmpty()
             ImmersiveMotion(immersiveStage, immersive, if (isSplitLandscape) besideLyrics else captionOn)
             if (immersive) ImmersiveExitKey(::wakeFromImmersive)
             if (settings.hintHighlights) ImmersiveHint(immersiveStage)
