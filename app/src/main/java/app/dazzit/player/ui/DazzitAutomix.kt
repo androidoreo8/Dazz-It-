@@ -189,12 +189,15 @@ internal fun DazzitViewModel.createAutomixBridge(): app.dazzit.player.hardware.A
     }
 }
 
+private fun DazzitViewModel.currentStreamDeck(): StreamDeck? =
+    streamDeck.get()?.takeIf { it.scope === streamPreloads.scope }
+
 internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object : GaplessQueueBridge {
     override fun claimStream(candidate: GaplessTrackCandidate): android.media.MediaDataSource? {
-        val deck = streamDeck.get() ?: return null
+        val deck = currentStreamDeck() ?: return null
         if (deck.track.id != candidate.trackId || deck.track.uri != candidate.uri) return null
         if (candidate.streamToken != deck.token) return null
-        return mixClaims.claim(deck) { !_uiState.value.localOnly && streamDeck.get() === deck }?.let {
+        return mixClaims.claim(deck) { !_uiState.value.localOnly && currentStreamDeck() === deck }?.let {
             RangeSource(it, false) { mixClaims.release(deck.token) }
         }
     }
@@ -208,7 +211,7 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
         if (!st.allowsPlayback(next) || next.isReferenceTone || next.id.startsWith("byos:")) return null
         val deck = if (next.videoId != null && !next.canPlayOffline()) {
             if (!st.automixStatus.enabled) return null
-            streamDeck.get()?.takeIf { it.from == currentTrackId && it.track.id == next.id &&
+            currentStreamDeck()?.takeIf { it.from == currentTrackId && it.track.id == next.id &&
                 it.track.videoId == next.videoId } ?: return null
         } else null
         val source = deck?.track ?: next
@@ -231,10 +234,12 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
     override fun onGaplessTransitioned(candidate: GaplessTrackCandidate, durationMs: Long, positionMs: Long) {
         val generation = Thread.currentThread()
         val previous = _uiState.value.activeTrack?.id
-        val prepared = streamDeck.get()?.takeIf { it.token == candidate.streamToken }?.track
+        val prepared = currentStreamDeck()?.takeIf { it.token == candidate.streamToken }
+        if (candidate.streamed && prepared == null) return
         mainHandler.post {
             if (generation === localEngine.playbackThread && _uiState.value.activeTrack?.id == previous) {
-                handleGaplessTrackStarted(candidate, prepared, durationMs, positionMs)
+                if (prepared != null && prepared.scope !== streamPreloads.scope) return@post
+                handleGaplessTrackStarted(candidate, prepared?.track, durationMs, positionMs)
             }
         }
     }

@@ -29,6 +29,14 @@ internal class MusicLogin(
     var session by mutableStateOf<InnerTubeSession?>(store.loadSession())
         private set
 
+    internal var onPlaybackSessionChanged: () -> Unit = {}
+
+    private fun replaceSession(next: InnerTubeSession?, newLogin: Boolean = false) {
+        val changed = newLogin || playbackSessionStale(session, next)
+        session = next
+        if (changed) onPlaybackSessionChanged()
+    }
+
     var error by mutableStateOf<String?>(null)
         private set
 
@@ -90,7 +98,7 @@ internal class MusicLogin(
                     authUser = 0,
                 )
                 generation++
-                session = baseSession
+                replaceSession(baseSession, newLogin = true)
                 val persisted = store.saveSession(baseSession)
                 error = if (!persisted && !store.isSecureStorageAvailable) {
                     "Signed in for this session only (secure credential storage unavailable)."
@@ -123,7 +131,7 @@ internal class MusicLogin(
                     pageId = profile.pageId ?: current.pageId,
                     updatedAtEpochMs = System.currentTimeMillis(),
                 )
-                session = updated
+                replaceSession(updated)
                 store.saveSession(updated)
             }.onFailure { err ->
                 if (err is InnerTubeSessionExpiredException) {
@@ -140,7 +148,7 @@ internal class MusicLogin(
     fun handleSessionExpired() {
         generation++
         isFetchingProfile = false
-        session = null
+        replaceSession(null)
         store.clearSession()
         error = "Session expired. Please sign in again."
     }
@@ -152,7 +160,7 @@ internal class MusicLogin(
     fun signOut(clearWebViewCookies: Boolean = true) {
         generation++
         isFetchingProfile = false
-        session = null
+        replaceSession(null)
         error = null
         store.clearSession()
         if (clearWebViewCookies) {

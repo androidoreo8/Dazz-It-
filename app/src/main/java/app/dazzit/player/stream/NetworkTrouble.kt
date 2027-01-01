@@ -15,7 +15,7 @@ internal class MatchFailures {
         private set
 
     fun record(error: Throwable) {
-        if (error is kotlin.coroutines.cancellation.CancellationException) throw error
+        error.throwIfCancelledOrRefused()
         if (isConnectionTrouble(error)) connectionFailed = true
     }
 }
@@ -101,7 +101,10 @@ internal enum class PlaybackAuthOutcome {
 /** True when the session captured at attempt start is no longer the live one (presence or credentials changed). */
 internal fun playbackSessionStale(atStart: InnerTubeSession?, now: InnerTubeSession?): Boolean {
     if (atStart == null || now == null) return (atStart == null) != (now == null)
-    return atStart.cookieHeader != now.cookieHeader || atStart.sapisid != now.sapisid
+    return atStart.cookieHeader != now.cookieHeader || atStart.sapisid != now.sapisid ||
+        atStart.authUser != now.authUser || atStart.pageId != now.pageId ||
+        (atStart.pageId == null && InnerTubeCookieParser.extractPageIdFromDatasync(atStart.datasyncId) !=
+            InnerTubeCookieParser.extractPageIdFromDatasync(now.datasyncId))
 }
 
 /** Derives the actual account outcome for a failure; never from the live saved account alone. */
@@ -144,8 +147,16 @@ internal fun Throwable.isTerminalProviderRefusal(): Boolean =
             (it is InnerTubeSessionExpiredException && it.statusCode == 401)
     }
 
+internal fun Throwable.throwIfCancelledOrRefused() {
+    if (this is kotlin.coroutines.cancellation.CancellationException || isTerminalProviderRefusal()) throw this
+}
+
+internal fun playbackRefusalMessage(error: Throwable, start: InnerTubeSession?, live: InnerTubeSession?): String =
+    playbackFailureMessage(error, playbackAuthOutcome(error, start?.hasValidAuth == true, playbackSessionStale(start, live)))
+
 /** Never expose raw player responses or infer an expired login from an access denial. */
 internal fun playbackFailureMessage(error: Throwable, outcome: PlaybackAuthOutcome): String {
+    if (outcome == PlaybackAuthOutcome.STALE_SESSION) return "YouTube account changed. Try again."
     val action = streamFailureAction(error)
     for (cause in generateSequence(error) { it.cause }.take(8)) {
         if (cause is YouTubeAccessDenied)

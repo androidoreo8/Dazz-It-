@@ -28,6 +28,7 @@ internal fun DazzitViewModel.choose(
     remotePosition: Long = 0L,
     queueAdvance: Boolean = false,
     consumed: QueueConsumption? = null,
+    automatic: Boolean = false,
 ) {
     // A new selection invalidates any official-player offer left by a previous
     // track's refusal, on every path (including early/local returns below).
@@ -68,7 +69,7 @@ internal fun DazzitViewModel.choose(
                 if (generation == permissionGeneration) {
                     awaitingPermission = false
                     askedOnOpen = true
-                    choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance, consumed)
+                    choose(track, history, switching, bypassMechanicalGate, remotePosition, queueAdvance, consumed, automatic)
                 }
             }
             return
@@ -114,6 +115,20 @@ internal fun DazzitViewModel.choose(
         return play(track.copy(uri = Uri.parse(track.id), coverUrl = "", videoId = null))
     }
     val replacement = replacements.getString(track.id, null)
+    val preloads = streamPreloads
+    val streamKey = replacement ?: track.videoId ?: track.id
+    if (!automatic) preloads.refusals.remove(streamKey)
+    val playbackSession = musicLogin.session
+    suspend fun refusedAutomatically(): Boolean {
+        if (!automatic) return false
+        // A short song can finish while its successor is still being probed.
+        if (introRequest?.second == streamKey) introJob?.join()
+        val message = if (streamPreloads !== preloads) "YouTube account changed. Try again."
+            else preloads.refusals[streamKey] ?: return false
+        playbackQueue.onStreamFailure(track, consumed)
+        _uiState.update { it.withStreamFailure(StreamFailureAction.UNKNOWN, replacement ?: track.videoId, message) }
+        return true
+    }
     if (replacement != null || (app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) &&
             track.uri == null && track.videoId == null)) {
         val spotifyTrackId = track.id.removePrefix("spotify:")
@@ -122,6 +137,7 @@ internal fun DazzitViewModel.choose(
         }
         streamJob = viewModelScope.launch {
             var reader: ReadAhead? = null
+            if (refusedAutomatically()) return@launch
             val failures = MatchFailures()
             val matched = try {
                 withContext(Dispatchers.IO) {
@@ -131,22 +147,18 @@ internal fun DazzitViewModel.choose(
                     } else {
                         val candidates = if (replacement != null) listOf(track.copy(
                             id = "yt:$replacement", videoId = replacement, uri = null, streamUnavailable = false,
-                        )) else app.dazzit.player.stream.rankedMatches(track, findMatches(track, failures))
-                        var refused = false
+                        )) else app.dazzit.player.stream.rankedMatches(track, findMatches(track, failures, playbackSession))
                         candidates.take(3).firstNotNullOfOrNull { ytTrack ->
-                            // Explicit provider refusals are terminal: stop
-                            // matching instead of retrying other candidates.
-                            if (refused) null else try {
+                            try {
                                 songs.prepare(
                                     ytTrack.copy(coverUrl = ytTrack.coverUrl.ifBlank { track.coverUrl }),
-                                    options, coroutineContext, musicLogin.session,
+                                    options, coroutineContext, playbackSession,
                                 ) { reader = it }
                             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                             catch (e: Exception) {
-                                failures.record(e)
-                                if (e.isTerminalProviderRefusal()) refused = true
                                 reader?.close()
                                 reader = null
+                                failures.record(e)
                                 null
                             }
                         }
@@ -156,8 +168,16 @@ internal fun DazzitViewModel.choose(
                 reader?.close()
                 throw e
             } catch (e: Exception) {
-                failures.record(e)
                 reader?.close()
+                if (e.isTerminalProviderRefusal()) {
+                    // A refused candidate says nothing about the original recording.
+                    val message = playbackRefusalMessage(e, playbackSession, musicLogin.session)
+                    preloads.refusals[streamKey] = message
+                    playbackQueue.onStreamFailure(track, consumed)
+                    setTransientStatus(message)
+                    return@launch
+                }
+                failures.record(e)
                 null
             }
             if (matched == null && (failures.connectionFailed || app.dazzit.player.stream.isOffline(getApplication()))) {
@@ -209,7 +229,7 @@ internal fun DazzitViewModel.choose(
     }
     streamJob = viewModelScope.launch {
         var reader: ReadAhead? = null
-        val playbackSession = musicLogin.session
+        if (refusedAutomatically()) return@launch
         val prepared = try {
             withContext(Dispatchers.IO) {
                 val local = if (options.preferLocal && !switching) localMatch(track) else null
@@ -230,15 +250,16 @@ internal fun DazzitViewModel.choose(
         } catch (failure: Exception) {
             reader?.close()
             // Fallback: verify local library & enabled addon sources before declaring missing.
-            val localFallback = withContext(Dispatchers.IO) { runCatching { localMatch(track) }.getOrNull() }
+            val localFallback = withContext(Dispatchers.IO) {
+                runCatching { localMatch(track) }.onFailure { it.throwIfCancelledOrRefused() }.getOrNull()
+            }
             if (localFallback != null) {
                 app.dazzit.player.core.UnavailableTracksStore.clearAvailable(getApplication(), track.id, track.videoId)
                 _uiState.update { it.copy(statusEvent = statusMessage("Playing local")) }
                 play(localFallback, null)
                 return@launch
             }
-            if (app.dazzit.player.stream.isOffline(getApplication()) ||
-                app.dazzit.player.stream.isConnectionTrouble(failure)) {
+            if (!failure.isTerminalProviderRefusal() && (isOffline(getApplication()) || isConnectionTrouble(failure))) {
                 playbackQueue.onStreamFailure(track, consumed)
                 setTransientStatus("Couldn't reach the song. Check your connection and try again.")
                 return@launch
@@ -253,15 +274,8 @@ internal fun DazzitViewModel.choose(
                 app.dazzit.player.core.UnavailableTracksStore.markUnavailable(getApplication(), track.id, track.videoId)
             }
             playbackQueue.onStreamFailure(track, consumed, action)
-            // Attribute the failure to the session actually used at attempt
-            // start, never to a merely saved account; a session that changed
-            // mid-attempt is stale and its result is not blamed on the new one.
-            val outcome = app.dazzit.player.stream.playbackAuthOutcome(
-                failure,
-                savedSessionPresentAtStart = playbackSession?.hasValidAuth == true,
-                staleSession = app.dazzit.player.stream.playbackSessionStale(playbackSession, musicLogin.session),
-            )
-            val message = playbackFailureMessage(failure, outcome)
+            val message = playbackRefusalMessage(failure, playbackSession, musicLogin.session)
+            if (failure.isTerminalProviderRefusal()) preloads.refusals[streamKey] = message
             _uiState.update { it.withStreamFailure(action, track.videoId, message) }
             return@launch
         }

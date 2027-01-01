@@ -15,13 +15,16 @@ import java.net.URL
 import kotlin.coroutines.CoroutineContext
 
 /** Store complete entries together. Never persist access tokens or expiring stream URLs. */
-class SongCache(
+class SongCache internal constructor(
     context: Context,
-    private val onCacheUpdated: () -> Unit = {},
+    internal val openConnection: StreamConnection,
+    private val onCacheUpdated: () -> Unit,
 ) {
+    constructor(context: Context, onCacheUpdated: () -> Unit = {}) : this(context, ::connect, onCacheUpdated)
+
     private val root = File(context.cacheDir, "songs")
     private val prefs = context.getSharedPreferences("stream", Context.MODE_PRIVATE)
-    private var intro: StreamIntro? = null
+    private var intro: Pair<Any?, StreamIntro>? = null
     @Volatile private var epoch = 0L
     @Volatile var settings = StreamSettings(
         // Retired resolvers use the session-capable default. Keep explicit current choices.
@@ -81,7 +84,24 @@ class SongCache(
     internal fun checkMatch(videoId: String, options: StreamSettings, session: InnerTubeSession?) {
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         if (runCatching { read(File(root, videoId)) }.isSuccess) return
-        options.resolve { resolver -> resolveStream(videoId, resolver, session) }
+        options.resolve { resolver -> resolveStream(videoId, resolver, session, openConnection) }
+    }
+
+    internal fun verifiedMatch(
+        track: LibraryTrack,
+        candidates: List<LibraryTrack>,
+        options: StreamSettings,
+        session: InnerTubeSession?,
+        checkActive: () -> Unit,
+    ): LibraryTrack? = rankedMatches(track, candidates).take(3).firstOrNull { candidate ->
+        checkActive()
+        try {
+            checkMatch(requireNotNull(candidate.videoId), options, session)
+            true
+        } catch (e: Exception) {
+            e.throwIfCancelledOrRefused()
+            false
+        }
     }
 
     private fun read(dir: File): LibraryTrack {
@@ -100,20 +120,25 @@ class SongCache(
     internal fun prefetchStream(videoId: String, options: StreamSettings, session: InnerTubeSession? = null, bufferIntro: Boolean = false) {
         if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return
         if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
-        runCatching {
+        try {
             val generation = epoch
-            val stream = options.resolve { resolver -> resolveStream(videoId, resolver, session) }
+            val stream = options.resolve { resolver -> resolveStream(videoId, resolver, session, openConnection) }
             if (bufferIntro && options.mode != CacheMode.FULL) {
-                val bytes = warmIntro(stream)
-                synchronized(this) { if (generation == epoch) intro = bytes }
+                val bytes = warmIntro(stream, openConnection)
+                synchronized(this) { if (generation == epoch) intro = bytes?.let { session?.playbackScope to it } }
             }
+        } catch (e: Exception) {
+            if (e.isTerminalProviderRefusal()) invalidateResolvedStreamCache(videoId)
+            e.throwIfCancelledOrRefused()
         }
     }
 
     private fun transfer(url: String, file: File, max: Long, job: CoroutineContext) {
-        val c = connect(url)
+        val c = openConnection(url)
         try {
-            if (c.responseCode != 200 || c.contentLengthLong > max ||
+            val code = c.responseCode
+            if (code == 401 || code == 403) throw YouTubeAccessDenied(code, usedSavedSession = false)
+            if (code != 200 || c.contentLengthLong > max ||
                 (file.name == "audio" && c.contentType.orEmpty().startsWith("text/"))) throw IOException()
             c.inputStream.use { src ->
                 file.outputStream().use { dst ->
@@ -150,15 +175,16 @@ class SongCache(
         try {
             return options.resolve { resolver ->
             job.ensureActive()
-            val stream = resolveStream(id, resolver, session)
+            val stream = resolveStream(id, resolver, session, openConnection)
             val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()
             var reader: ReadAhead? = null
             var handedOff = false
             try {
                 val warm = synchronized(this) {
-                    intro?.takeIf { it.url == stream.url }?.also { intro = null }
+                    intro?.takeIf { it.first === session?.playbackScope && it.second.url == stream.url }
+                        ?.second?.also { intro = null }
                 }
-                reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm)
+                reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm, openConnection)
                 if (preCue && reader == null) throw IOException("Progressive buffering unavailable")
                 if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job)
                 val extractor = MediaExtractor()
@@ -251,6 +277,8 @@ class SongCache(
             } finally {
                 c.disconnect()
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             runCatching { target.delete() }
             false

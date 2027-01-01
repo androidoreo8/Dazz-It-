@@ -116,13 +116,19 @@ private fun DazzitViewModel.runExploreRemoteSearch(query: String) {
     }
     exploreSearchJob = onlineScope.launch(Dispatchers.IO) {
         var fetched = runCatching {
-            app.dazzit.player.stream.searchCatalogueRanked(query, musicLogin.session)
+            searchCatalogueRanked(query, musicLogin.session, open = songs.openConnection)
+        }.onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            if (it.isTerminalProviderRefusal()) {
+                exploreSearchController.markSearchFailed(query)
+                return@launch
+            }
         }.getOrNull()
         if (fetched == null || (fetched.tracks.isEmpty() && fetched.primaryArtist == null)) {
             kotlinx.coroutines.delay(350L)
             fetched = runCatching {
-                app.dazzit.player.stream.searchCatalogueRanked(query, musicLogin.session)
-            }.getOrNull()
+                searchCatalogueRanked(query, musicLogin.session, open = songs.openConnection)
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
         }
         ensureActive()
         if (fetched != null) {

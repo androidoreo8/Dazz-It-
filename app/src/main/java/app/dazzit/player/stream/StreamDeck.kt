@@ -4,8 +4,19 @@ import app.dazzit.player.ui.LibraryTrack
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
+/** Only safe display messages survive an automatic attempt. Replaced on account change. */
+internal class StreamPreloads {
+    val scope = Any()
+    val refusals = java.util.concurrent.ConcurrentHashMap<String, String>()
+}
+
 /** Queue cancellation closes only an unclaimed reader. Playback owns a claimed reader. */
-internal class StreamDeck(val from: String, val track: LibraryTrack, reader: ReadAhead?) : AutoCloseable {
+internal class StreamDeck(
+    val from: String,
+    val track: LibraryTrack,
+    reader: ReadAhead?,
+    val scope: Any? = null,
+) : AutoCloseable {
     val token = nextToken.incrementAndGet()
     val progressive = reader != null
     val intro = reader?.introCueMs ?: 0L

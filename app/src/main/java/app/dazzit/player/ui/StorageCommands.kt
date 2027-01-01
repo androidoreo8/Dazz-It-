@@ -151,19 +151,12 @@ internal class StorageCommands(
         checkDownloadActive()
         if (!app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) || !track.videoId.isNullOrBlank()) return track
         val session = musicLogin.session
-        val candidates = catalogue("${track.title} ${track.artist}".trim(), session)
-        for (candidate in rankedMatches(track, candidates).take(3)) {
-            checkDownloadActive()
-            try {
-                songs.checkMatch(requireNotNull(candidate.videoId), songs.settings, session)
-                return recoveryDownloadTarget(track, candidate.videoId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                continue
-            }
-        }
-        return null
+        val candidates = searchCatalogueRanked(
+            "${track.title} ${track.artist}".trim(), session, open = songs.openConnection,
+        ).tracks
+        val match = songs.verifiedMatch(track, candidates, songs.settings, session) { checkDownloadActive() }
+            ?: return null
+        return recoveryDownloadTarget(track, match.videoId)
     }
 
     fun downloadStreamTrack(track: LibraryTrack) {

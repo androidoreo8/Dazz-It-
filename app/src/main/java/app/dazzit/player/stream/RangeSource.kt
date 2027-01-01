@@ -18,8 +18,8 @@ internal class RangeSource(
     }
 }
 
-private fun range(url: String, start: Long, count: Int): Pair<Long, ByteArray>? {
-    val c = connect(url)
+private fun range(url: String, start: Long, count: Int, open: StreamConnection): Pair<Long, ByteArray>? {
+    val c = open(url)
     try {
         c.setRequestProperty("Range", "bytes=$start-${start + count - 1}")
         c.setRequestProperty("Accept-Encoding", "identity")
@@ -46,8 +46,8 @@ internal fun streamCueDue(positionMs: Long, durationMs: Long): Boolean =
 
 internal class StreamIntro(val url: String, val length: Long, val bytes: ByteArray, val cueMs: Long)
 
-internal fun warmIntro(stream: Stream): StreamIntro? =
-    range(stream.url, 0, 8 * BLOCK)?.let { (length, bytes) ->
+internal fun warmIntro(stream: Stream, open: StreamConnection = ::connect): StreamIntro? =
+    range(stream.url, 0, 8 * BLOCK, open)?.let { (length, bytes) ->
         val cue = runCatching { uniffi.dazzit_core.analyzeStreamIntro(bytes)?.toLong() }.getOrNull()
         StreamIntro(stream.url, length, bytes, cue ?: 0L)
     }
@@ -58,15 +58,16 @@ internal fun openRanges(
     temp: File,
     targetBufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
     intro: StreamIntro? = null,
+    open: StreamConnection = ::connect,
 ): ReadAhead? {
     if (mode == CacheMode.FULL) return null
     val before = System.nanoTime()
     val warm = intro?.takeIf { it.url == stream.url }
-    val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream.url, 0, BLOCK) ?: return null
+    val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream.url, 0, BLOCK, open) ?: return null
     val window = BufferWindow(mode, stream.kbps, targetBufferSeconds)
     if (warm == null) window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
     return ReadAhead(File(temp, "audio"), length, window, first, { start, count ->
-        val response = range(stream.url, start, count)
+        val response = range(stream.url, start, count, open)
         if (response == null || response.first != length) throw IOException("Range unavailable")
         response.second
     }, { temp.deleteRecursively() }).also { it.introCueMs = warm?.cueMs ?: 0L }

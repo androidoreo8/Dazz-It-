@@ -3,6 +3,9 @@ package app.dazzit.player.ui
 import app.dazzit.player.stream.ReadAhead
 import app.dazzit.player.stream.StreamDeck
 import app.dazzit.player.stream.streamCueDue
+import app.dazzit.player.stream.isTerminalProviderRefusal
+import app.dazzit.player.stream.playbackSessionStale
+import app.dazzit.player.stream.playbackRefusalMessage
 import app.dazzit.player.stream.dacit.CMD_NEXT
 import app.dazzit.player.stream.dacit.CMD_PAUSE
 import app.dazzit.player.stream.dacit.CMD_PLAY
@@ -546,24 +549,20 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
     val st = _uiState.value
     if (st.localOnly) return
     val current = st.activeTrack?.id ?: return
-    if (position == 0L) {
-        cancelStreamDeck()
-    } else if (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
-        !streamCueDue(position, duration)) return
+    if (position != 0L && (!st.automixStatus.enabled || st.settings.playerUiStyle.isMechanicalGateStyle ||
+        !streamCueDue(position, duration))) return
     if (st.stopAfterTrackId == current) return cancelStreamDeck()
     val next = transitionPreview.peek(st, current, smartMemory) ?: return cancelStreamDeck()
     if (next.canPlayOffline()) return cancelStreamDeck()
     val id = next.videoId?.takeIf { it.isNotBlank() } ?: return cancelStreamDeck()
+    val preloads = streamPreloads
+    if (preloads.refusals.containsKey(id)) return cancelStreamDeck()
     val session = musicLogin.session
     val opts = st.streaming
-    if (position == 0L) {
-        onlineScope.launch(Dispatchers.IO) { songs.prefetchStream(id, opts, session) }
-        return
-    }
     val request = current to id
     if (introRequest == request && (introJob?.isActive == true || streamDeck.get()?.track?.id == next.id)) return
-    if (introRequest == request && position - lastIntroAttempt < 5_000L) return
-    lastIntroAttempt = position
+    if (position != 0L && introRequest == request && position - lastIntroAttempt < 5_000L) return
+    lastIntroAttempt = if (position == 0L) -5_000L else position
     introRequest = request
     introJob?.cancel()
     clearStreamDeck()
@@ -571,21 +570,29 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
         var reader: ReadAhead? = null
         try {
             if (opts.preferLocal && localMatch(next) != null) return@launch
+            if (position == 0L) {
+                songs.prefetchStream(id, opts, session)
+                return@launch
+            }
             songs.prefetchStream(id, opts, session, bufferIntro = true)
             if (st.settings.playerUiStyle.isMechanicalGateStyle || next.id == current ||
                 coroutineContext[Job]?.isActive != true) return@launch
             val ready = songs.prepare(next, opts, coroutineContext, session, preCue = true) { reader = it }
-            synchronized(this) {
+            synchronized(this@prefetchUpcomingStreamTrackImpl) {
                 val live = _uiState.value
-                if (!live.localOnly && coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
+                if (streamPreloads === preloads && !playbackSessionStale(session, musicLogin.session) &&
+                    !live.localOnly && coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
                     live.automixStatus.enabled && transitionPreview.peek(live, current, smartMemory)?.id == next.id) {
-                    streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader))
+                    streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader, preloads.scope))
                     reader = null
                 }
             }
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e.isTerminalProviderRefusal()) {
+                preloads.refusals[id] = playbackRefusalMessage(e, session, musicLogin.session)
+            }
             // Leave normal queue advance in charge on an unavailable range or unsupported format.
         } finally {
             reader?.close()

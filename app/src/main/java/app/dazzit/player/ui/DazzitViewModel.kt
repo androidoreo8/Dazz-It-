@@ -2,10 +2,15 @@ package app.dazzit.player.ui
 
 import app.dazzit.player.stream.Bpa1ReceiverServer
 import app.dazzit.player.stream.MatchFailures
+import app.dazzit.player.stream.InnerTubeSession
+import app.dazzit.player.stream.StreamConnection
+import app.dazzit.player.stream.connect
+import app.dazzit.player.stream.isTerminalProviderRefusal
 import app.dazzit.player.stream.ReadAhead
 import app.dazzit.player.stream.Recording
 import app.dazzit.player.stream.SongCache
 import app.dazzit.player.stream.StreamDeck
+import app.dazzit.player.stream.StreamPreloads
 import app.dazzit.player.stream.StreamSettings
 import app.dazzit.player.stream.catalogue
 import app.dazzit.player.stream.likedMusic
@@ -130,7 +135,11 @@ internal class OnlineSessionScope(private val parent: CoroutineScope) : Coroutin
     }
 }
 
-class DazzitViewModel(application: Application) : PlayerSettingsModel(application) {
+class DazzitViewModel internal constructor(
+    application: Application,
+    openStreamConnection: StreamConnection,
+) : PlayerSettingsModel(application) {
+    constructor(application: Application) : this(application, ::connect)
 
     init { AppPowerPolicy.initialize(application) }
 
@@ -627,9 +636,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     internal val onlineScope = OnlineSessionScope(viewModelScope)
-    internal val musicLogin = app.dazzit.player.stream.MusicLogin(application, onlineScope)
+    @Volatile internal var streamPreloads = StreamPreloads()
+        private set
+    internal val musicLogin = app.dazzit.player.stream.MusicLogin(application, onlineScope).apply {
+        onPlaybackSessionChanged = ::resetStreamSession
+    }
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, onlineScope)
-    val songs: SongCache = SongCache(application) { refreshSavedSongCount() }
+    val songs: SongCache = SongCache(application, openStreamConnection) { refreshSavedSongCount() }
     internal val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     internal var exploreSearchJob: Job? = null
@@ -662,9 +675,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     val spotifyTarget = MutableStateFlow<LibraryTrack?>(null)
     private var repairJob: Job? = null
 
-    internal suspend fun findMatches(track: LibraryTrack, failures: MatchFailures? = null): List<LibraryTrack> = withContext(Dispatchers.IO) {
+    internal suspend fun findMatches(
+        track: LibraryTrack,
+        failures: MatchFailures? = null,
+        session: InnerTubeSession? = musicLogin.session,
+    ): List<LibraryTrack> = withContext(Dispatchers.IO) {
         if (_uiState.value.localOnly) return@withContext emptyList()
-        val results = app.dazzit.player.stream.searchCatalogueRanked("${track.title} ${track.artist}".trim(), musicLogin.session, failures).tracks
+        val results = app.dazzit.player.stream.searchCatalogueRanked("${track.title} ${track.artist}".trim(), session, failures, songs.openConnection).tracks
             .filter { !it.videoId.isNullOrBlank() }
         (app.dazzit.player.stream.rankedMatches(track, results) + results).distinctBy { it.videoId }
     }
@@ -695,23 +712,22 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             for ((index, track) in missing.withIndex()) {
                 setTransientStatus("Checking ${index + 1} of ${missing.size}")
                 try {
-                    val candidates = findMatches(track).filter { it.videoId != track.videoId }
+                    val session = musicLogin.session
+                    val candidates = findMatches(track, session = session).filter { it.videoId != track.videoId }
                     val picked = withContext(Dispatchers.IO) {
-                        app.dazzit.player.stream.rankedMatches(track, candidates).take(3).firstOrNull { candidate ->
-                            try {
-                                ensureActive()
-                                songs.checkMatch(requireNotNull(candidate.videoId), state.streaming, musicLogin.session)
-                                true
-                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                            catch (_: Exception) { false }
-                        }
+                        songs.verifiedMatch(track, candidates, state.streaming, session) { ensureActive() }
                     } ?: continue
                     if (replacements.contains(track.id)) continue
                     replacements.edit().putString(track.id, picked.videoId).apply()
                     store.clearAvailable(getApplication(), track.id, track.videoId)
                     count++
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-                catch (_: Exception) { continue }
+                catch (e: Exception) {
+                    if (e.isTerminalProviderRefusal()) {
+                        setTransientStatus("YouTube declined the match request.")
+                        return@launch
+                    }
+                }
             }
             setTransientStatus("Found $count new matches for ${missing.size} unavailable tracks")
         }
@@ -987,6 +1003,13 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     @Volatile internal var readyOutro: Pair<String, app.dazzit.player.core.VocalStemPreRenderer.CachedOutroStem>? = null
 
     internal val automixBridge = createAutomixBridge()
+
+    @Synchronized
+    private fun resetStreamSession() {
+        streamPreloads = StreamPreloads()
+        cancelStreamDeck()
+        mixClaims.revoke()
+    }
 
     @Synchronized
     internal fun cancelStreamDeck() {
@@ -1703,7 +1726,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             reason = if (manual) TrackTransitionReason.MANUAL_SKIP else TrackTransitionReason.AUTO_ADVANCE,
         )
         choose(next.track, history = next.origin != Origin.REPEAT, switching = false,
-            bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT, consumed = consumed)
+            bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT,
+            consumed = consumed, automatic = !manual)
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
     }
 
