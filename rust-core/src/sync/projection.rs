@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 // of encoder padding. Keep the album and disc/track tags to avoid substituting
 // another edition. A local index is meaningful only to this call's caller.
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
-struct Recording(String, String, Option<u16>, Option<u16>);
+pub(super) struct Recording(String, String, Option<u16>, Option<u16>);
 
-fn key(tags: &Song) -> Option<Recording> {
+pub(super) fn key(tags: &Song) -> Option<Recording> {
     let artist = tags.artist.trim().trim_end_matches(" - Topic");
     let name = canonical_song_key(&tags.title, artist);
     let (who, title) = name.split_once("::")?;
@@ -26,9 +26,9 @@ fn key(tags: &Song) -> Option<Recording> {
     ))
 }
 
-type Index<T> = BTreeMap<Recording, BTreeMap<u64, T>>;
+pub(super) type Index<T> = BTreeMap<Recording, BTreeMap<u64, T>>;
 
-fn nearby<T>(durations: &BTreeMap<u64, T>, ms: u64) -> impl Iterator<Item = &T> {
+pub(super) fn nearby<T>(durations: &BTreeMap<u64, T>, ms: u64) -> impl Iterator<Item = &T> {
     durations
         .range(ms.saturating_sub(2000)..=ms + 2000)
         .map(|(_, value)| value)
@@ -49,12 +49,10 @@ impl Totals {
         self.lossless_ms = self.lossless_ms.max(other.lossless_ms);
     }
 
-    fn play(&mut self, ms: u64, lossless: bool) {
-        self.plays += 1;
-        self.listen_ms += ms;
-        if lossless {
-            self.lossless_ms += ms;
-        }
+    fn add(&mut self, other: &Self) {
+        self.plays += other.plays;
+        self.listen_ms += other.listen_ms;
+        self.lossless_ms += other.lossless_ms;
     }
 }
 
@@ -93,7 +91,7 @@ fn library_index(library: &[Value]) -> Option<Index<Option<usize>>> {
     for (i, value) in library.iter().enumerate() {
         let tags = Song::deserialize(value).ok()?;
         if !tags.valid() {
-            return None;
+            continue;
         }
         if let Some(k) = key(&tags) {
             index
@@ -255,7 +253,7 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
                     out.totals.include(&baseline);
                 }
             }
-            Change::Song { .. } | Change::Remove { .. } | Change::Play { .. } => {}
+            Change::Song { .. } | Change::Remove { .. } | Change::Tally { .. } => {}
         }
     }
     for (list, row) in items.into_values() {
@@ -270,26 +268,33 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
     }
     // The global legacy counter already covers track and day breakdowns.
     // Summing those would count the same restored history again under new tags.
-    for event in events.values() {
-        if let Change::Play {
-            song,
-            date,
-            hour,
+    let mut tallies = BTreeMap::new();
+    for (id, event) in &events {
+        if let Change::Tally {
+            scope,
+            target,
+            plays,
             listen_ms,
-            lossless,
+            lossless_ms,
         } = event
         {
-            let key = out.aliases[song.as_str()];
-            out.totals.play(*listen_ms, *lossless);
-            out.tracks
-                .entry(key)
-                .or_default()
-                .play(*listen_ms, *lossless);
-            out.daily
-                .entry(date)
-                .or_default()
-                .play(*listen_ms, *lossless);
-            out.hourly[usize::from(*hour)] += 1;
+            let count = Totals {
+                plays: u64::from(*plays),
+                listen_ms: *listen_ms,
+                lossless_ms: *lossless_ms,
+            };
+            tallies.insert((id.get(17..), scope.as_str(), target.as_str()), count);
+        }
+    }
+    for ((_, scope, target), count) in tallies {
+        match scope {
+            "song" => out.tracks.entry(out.aliases[target]).or_default().add(&count),
+            "day" => out.daily.entry(target).or_default().add(&count),
+            "hour" => {
+                let hour = out.hourly.get_mut(target.parse::<usize>().ok()?)?;
+                *hour = hour.saturating_add(u32::try_from(count.plays).ok()?);
+            }
+            _ => out.totals.add(&count),
         }
     }
     serde_json::to_value(out).ok()

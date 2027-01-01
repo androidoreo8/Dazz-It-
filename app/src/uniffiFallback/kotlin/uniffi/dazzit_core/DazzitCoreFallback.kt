@@ -1330,7 +1330,11 @@ class DualDazzProbe(wiredId: Int, bluetoothId: Int) : AutoCloseable {
 }
 
 fun syncMerge(local: String, incoming: String): String? = null
-fun syncAppend(profile: String, device: String, edits: String): String? = null
+data class SyncUpdate(var profile: String, var links: Map<String, String>)
+fun syncUpdate(
+    profile: String, device: String, base: String?, facts: String, links: Map<String, String>,
+): SyncUpdate? = null
+fun syncCollapse(profile: String, device: String, links: Map<String, String>): SyncUpdate? = null
 fun syncView(profile: String, library: String): String? = null
 
 fun syncIdentity(): ByteArray? = null
@@ -1354,5 +1358,4 @@ class ProfileLink private constructor() : AutoCloseable {
     override fun close() = Unit
 }
 
-fun syncSeed(device: String, facts: String): String? = null
 fun syncPortableSetting(key: String, value: String): Boolean = false

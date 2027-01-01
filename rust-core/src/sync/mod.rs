@@ -2,18 +2,19 @@
 //! candidate for review. It has no authority to edit a live library.
 mod model;
 mod projection;
-pub(super) mod seed;
 pub(super) mod transport;
+pub(super) mod update;
 
 pub(super) use model::portable;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
+use std::collections::BTreeSet;
 use std::fmt;
 
-const MAX_BYTES: usize = 4 * 1024 * 1024;
-const MAX_CHANGES: usize = 32_768;
-const MAX_NODES: usize = 240_000;
+const MAX_BYTES: usize = 8 * 1024 * 1024;
+const MAX_CHANGES: usize = 65_536;
+const MAX_NODES: usize = 600_000;
 
 fn safe_text(text: &str, key: bool) -> bool {
     if text.len() > 512 || text.chars().any(char::is_control) {
@@ -29,7 +30,7 @@ fn safe_text(text: &str, key: bool) -> bool {
     {
         return false;
     }
-    if !key && !lower.contains(['=', ':', '{']) {
+    if !key && !lower.contains(['=', '{']) {
         return true;
     }
     let compact = lower.replace(['_', '-', ' '], "");
@@ -88,6 +89,34 @@ fn parse(text: &str) -> Option<Value> {
         }
     }
     Some(serde_json::from_str::<Checked>(text).ok()?.0)
+}
+
+// Text from this phone's own library is trusted. An odd title is blanked here so that
+// it cannot end the whole sync when the finished journal is checked.
+fn local(text: &str) -> Option<Value> {
+    if text.len() > MAX_BYTES * 4 {
+        return None;
+    }
+    let mut value = serde_json::from_str(text).ok()?;
+    tidy(&mut value);
+    Some(value)
+}
+
+fn tidy(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            text.retain(|c| !c.is_control());
+            while text.len() > 512 {
+                text.pop();
+            }
+            if !safe_text(text, false) {
+                text.clear();
+            }
+        }
+        Value::Array(rows) => rows.iter_mut().for_each(tidy),
+        Value::Object(fields) => fields.values_mut().for_each(tidy),
+        _ => {}
+    }
 }
 
 // Value's normal deserializer silently overwrites duplicate keys. A repeated
@@ -184,6 +213,38 @@ fn union(local: &mut Map<String, Value>, other: Map<String, Value>) -> Option<()
     Some(())
 }
 
+// What a later change fully replaces. Everything else is kept.
+fn slot(id: &str, op: &Value) -> Option<String> {
+    let text = |name: &str| op[name].as_str().unwrap_or_default();
+    let of = match text("kind") {
+        "setting" => text("key"),
+        "rating" => text("song"),
+        "move" => text("item"),
+        "rename" => text("list"),
+        "tally" => {
+            let writer = id.get(17..)?;
+            return Some(format!("{writer}:{}:{}", text("scope"), text("target")));
+        }
+        _ => return None,
+    };
+    Some(format!("{}:{of}", text("kind")))
+}
+
+// Keeps a long history small. Every device drops the same changes in any order.
+fn prune(events: &mut Map<String, Value>) {
+    let mut ids: Vec<String> = events.keys().cloned().collect();
+    ids.sort_unstable();
+    let mut newest = BTreeSet::new();
+    for id in ids.into_iter().rev() {
+        let Some(slot) = slot(&id, &events[&id]) else {
+            continue;
+        };
+        if !newest.insert(slot) {
+            events.remove(&id);
+        }
+    }
+}
+
 pub(super) fn merge(local: &str, incoming: &str) -> Option<String> {
     let mut out = journal(local)?;
     let Value::Object(mut remote) = journal(incoming)? else {
@@ -192,7 +253,9 @@ pub(super) fn merge(local: &str, incoming: &str) -> Option<String> {
     let Value::Object(events) = remote.remove("changes")? else {
         return None;
     };
-    union(out["changes"].as_object_mut()?, events)?;
+    let changes = out["changes"].as_object_mut()?;
+    union(changes, events)?;
+    prune(changes);
     union(out.as_object_mut()?, remote)?;
     encode(&out)
 }
@@ -220,13 +283,14 @@ pub(super) fn append(profile: &str, device: &str, edits: &str) -> Option<String>
         }
         events.insert(format!("{tick:016x}-{device}"), value);
     }
+    prune(events);
     encode(&out)
 }
 
 pub(super) fn view(profile: &str, library: &str) -> Option<String> {
     let profile = parse(profile)?;
     let changes = model::changes(&profile)?;
-    let library = parse(library)?;
+    let library = local(library)?;
     let result = projection::project(changes, library.as_array()?)?;
     let text = serde_json::to_string(&result).ok()?;
     (text.len() <= MAX_BYTES * 2).then_some(text)

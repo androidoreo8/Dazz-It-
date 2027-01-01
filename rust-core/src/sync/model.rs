@@ -18,7 +18,7 @@ pub(super) fn tick(id: &str) -> Option<u64> {
     ((1..u64::MAX).contains(&time) && format!("{time:016x}") == clock).then_some(time)
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Song {
     pub title: String,
@@ -81,12 +81,13 @@ pub(super) enum Change {
         key: String,
         value: String,
     },
-    Play {
-        song: String,
-        date: String,
-        hour: u8,
+    /// One writer's running count since its first import.
+    Tally {
+        scope: String,
+        target: String,
+        plays: u32,
         listen_ms: u64,
-        lossless: bool,
+        lossless_ms: u64,
     },
     LegacyDay {
         date: String,
@@ -224,13 +225,25 @@ impl Change {
                 )
             ),
             Self::Setting { key, value } => portable(key, value),
-            Self::Play {
-                song,
-                date,
-                hour,
+            Self::Tally {
+                scope,
+                target,
+                plays,
                 listen_ms,
-                ..
-            } => recording(song) && *hour < 24 && valid_date(date) && *listen_ms <= 604_800_000,
+                lossless_ms,
+            } => {
+                let known = match scope.as_str() {
+                    "song" => recording(target),
+                    "day" => valid_date(target),
+                    "hour" => (0..24).any(|hour: u8| hour.to_string() == *target),
+                    "total" => target.is_empty(),
+                    _ => false,
+                };
+                known
+                    && *plays <= 100_000_000
+                    && *listen_ms <= 10_000_000_000_000
+                    && lossless_ms <= listen_ms
+            }
             Self::LegacyDay {
                 date,
                 plays,

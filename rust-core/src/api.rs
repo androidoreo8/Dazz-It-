@@ -4013,9 +4013,45 @@ pub fn sync_merge(local: String, incoming: String) -> Option<String> {
     crate::sync::merge(&local, &incoming)
 }
 
+/// The journal with this phone's latest edits, and its playlist links.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct SyncUpdate {
+    pub profile: String,
+    pub links: std::collections::HashMap<String, String>,
+}
+
+impl SyncUpdate {
+    fn pack((profile, links): (String, crate::sync::update::Links)) -> Self {
+        Self {
+            profile,
+            links: links.into_iter().collect(),
+        }
+    }
+}
+
+/// Add what changed here since `base`, the facts saved after the last sync.
 #[uniffi::export]
-pub fn sync_append(profile: String, device: String, edits: String) -> Option<String> {
-    crate::sync::append(&profile, &device, &edits)
+pub fn sync_update(
+    profile: String,
+    device: String,
+    base: Option<String>,
+    facts: String,
+    links: std::collections::HashMap<String, String>,
+) -> Option<SyncUpdate> {
+    let links = links.into_iter().collect();
+    crate::sync::update::update(&profile, &device, base.as_deref(), &facts, links)
+        .map(SyncUpdate::pack)
+}
+
+/// Join identical playlists that two phones restored from one backup.
+#[uniffi::export]
+pub fn sync_collapse(
+    profile: String,
+    device: String,
+    links: std::collections::HashMap<String, String>,
+) -> Option<SyncUpdate> {
+    let links = links.into_iter().collect();
+    crate::sync::update::collapse(&profile, &device, links).map(SyncUpdate::pack)
 }
 
 #[uniffi::export]
@@ -4083,12 +4119,6 @@ impl ProfileLink {
     pub fn cancel(&self) {
         self.endpoint.cancel();
     }
-}
-
-/// Convert a pre-sync snapshot of local facts once, without importing local IDs.
-#[uniffi::export]
-pub fn sync_seed(device: String, facts: String) -> Option<String> {
-    crate::sync::seed::import(&device, &facts)
 }
 
 #[uniffi::export]
