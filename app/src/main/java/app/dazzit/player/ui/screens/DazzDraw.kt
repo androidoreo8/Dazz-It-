@@ -1,375 +1,180 @@
 package app.dazzit.player.ui.screens
 
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.core.UnavailableTracksStore
-import app.dazzit.player.dap.BindDapWindow
 import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.sound.DrawSounds
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
-import app.dazzit.player.ui.hig.HigButton
-import app.dazzit.player.ui.hig.HigButtonStyle
-import app.dazzit.player.ui.hig.HigSpacing
-import app.dazzit.player.ui.hig.HigToggleRow
-import app.dazzit.player.ui.hig.HigType
-import app.dazzit.player.ui.hig.rememberHigColors
-import app.dazzit.player.ui.theme.applePressScale
+import app.dazzit.player.ui.components.systemMotionOff
+import app.dazzit.player.ui.hig.*
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import java.io.IOException
-import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import uniffi.dazzit_core.PersonalSongPreview
-import uniffi.dazzit_core.revealPersonalSong
 
-/** Opened by holding the Player tab, in every app look. */
-internal class DazzDraw {
-    var open by mutableStateOf(false)
-}
-
-internal val LocalDazzDraw = staticCompositionLocalOf<DazzDraw?> { null }
-
-/** Draws from every song on this device, whichever screen it was opened over. */
 @Composable
 internal fun DazzDrawHost(draw: DazzDraw, vm: DazzitViewModel, library: List<LibraryTrack>) {
     if (!draw.open) return
-    val unavailable by UnavailableTracksStore.ids.collectAsStateWithLifecycle()
-    // Replace the entire preview if the library or permission facts change.
-    val session = remember(library, unavailable) { Any() }
-    key(session) {
-        LibraryDrawSheet(
-            vm = vm,
-            catalog = { seen, queued ->
-                val live = vm.uiState.value
-                localDrawCatalog(library, library.asSequence(), unavailable, live.activeTrack?.id,
-                    if (queued) emptyList() else live.upNextQueue, seen = seen)
-            },
-            stillAllowed = { track, queued ->
-                val live = vm.uiState.value
-                canAcceptDraw(track, live.queue, live.activeTrack?.id,
-                    if (queued) emptyList() else live.upNextQueue, UnavailableTracksStore.ids.value)
-            },
-            onAccept = { track, queued ->
-                val waiting = vm.uiState.value.upNextQueue.indexOfFirst { it.id == track.id }
-                when {
-                    !queued -> vm.enqueueTrack(track)
-                    waiting >= 0 -> vm.moveUpNext(waiting, 0)
-                    else -> vm.playNext(track)
-                }
-            },
-            dismiss = { draw.open = false },
-        )
-    }
-}
-
-private data class DrawResult(
-    val track: LibraryTrack,
-    val handle: UInt,
-    val preview: PersonalSongPreview,
-    val tier: DrawTier,
-    /** The whole library can already be waiting, so a pick then moves to the front instead. */
-    val queued: Boolean,
-)
-
-private fun PersonalSongPreview.discard() {
-    try {
-        cancel()
-    } finally {
-        close()
-    }
-}
-
-private fun revealLocalSong(tracks: List<LibraryTrack>, plays: Map<String, Int>, liked: Set<String>, queued: Boolean): DrawResult? {
-    if (tracks.isEmpty()) return null
-    val handles = tracks.indices.map { (it + 1).toUInt() }
-    val preview = revealPersonalSong(handles, Random.nextInt(handles.size).toUInt()) ?: return null
-    var handedOff = false
-    try {
-        val handle = preview.handle() ?: return null
-        val track = tracks.getOrNull(handle.toInt() - 1) ?: return null
-        return DrawResult(track, handle, preview, drawTier(track, tracks, plays, liked), queued).also { handedOff = true }
-    } finally {
-        if (!handedOff) preview.discard()
-    }
-}
-
-@Composable
-private fun LibraryDrawSheet(
-    vm: DazzitViewModel,
-    catalog: (seen: Set<String>, queued: Boolean) -> List<LibraryTrack>,
-    stillAllowed: (LibraryTrack, queued: Boolean) -> Boolean,
-    onAccept: (LibraryTrack, queued: Boolean) -> Unit,
-    dismiss: () -> Unit,
-) {
     val context = LocalContext.current
     val bookmarks = remember { LibraryDrawSaved.get(context.applicationContext) }
-    val scope = rememberCoroutineScope()
-    var saveError by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
+    var readError by remember { mutableStateOf(false) }
     val selections = remember(bookmarks) {
         bookmarks.selections.catch {
             if (it !is IOException) throw it
-            saveError = true
-            // Leave saved actions disabled until Draw is reopened.
+            readError = true
         }
     }
     val saved: Set<String>? by selections.collectAsStateWithLifecycle(initialValue = null)
-    var savedOnly by remember { mutableStateOf(false) }
-    var likedOnly by remember { mutableStateOf(false) }
-    var seen by remember { mutableStateOf(emptySet<String>()) }
-    var hasMore by remember { mutableStateOf(false) }
-    var revealing by remember { mutableStateOf(false) }
-    var result by remember { mutableStateOf<DrawResult?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    val pick = result.takeUnless { revealing }
-    DisposableEffect(Unit) {
-        onDispose { result?.preview?.discard() }
+    val unavailable by UnavailableTracksStore.ids.collectAsStateWithLifecycle()
+    LaunchedEffect(library, unavailable) { draw.recheck(vm) }
+    val animate = LocalDazzitMotion.current.enabled && !systemMotionOff()
+    val colors = rememberHigColors()
+    val backdrop = remember(colors.accent, colors.groupedBackground) {
+        Brush.radialGradient(listOf(colors.accent.copy(alpha = .14f), Color.Transparent))
     }
-    if (revealing) LaunchedEffect(Unit) {
-        val previous = seen
-        val selected = if (savedOnly) saved.orEmpty() else null
-        val state = vm.uiState.value
-        val liked = state.settings.likedTrackIds
-        val filter = liked.takeIf { likedOnly }
-        var queued = false
-        val tracks = withContext(Dispatchers.Default) {
-            drawChoices(catalog(previous, false), selected, filter).ifEmpty {
-                queued = true
-                drawChoices(catalog(previous, true), selected, filter)
-            }
-        }
-        hasMore = tracks.size > 1
-        if (tracks.isEmpty()) {
-            error = "No more local songs to draw."
-        } else {
-            // The dialog can close while the native preview is returning to the UI thread.
-            var pending: DrawResult? = null
-            try {
-                withContext(Dispatchers.Default) {
-                    pending = try {
-                        revealLocalSong(tracks, state.playCountsById, liked, queued)
-                    } catch (_: LinkageError) {
-                        null
+    DrawSounds(vm, draw.closing) {
+        DrawEntry(draw, animate) {
+            Column(Modifier.fillMaxSize().background(colors.groupedBackground).background(backdrop)
+                .safeDrawingPadding().padding(horizontal = HigSpacing.x1),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                DrawHeader(draw)
+                when (draw.page) {
+                    DrawPage.Banner, DrawPage.Ready, DrawPage.Loading -> {
+                        val covers by produceState(emptyList<LibraryTrack>(), library, unavailable) {
+                            value = withContext(Dispatchers.Default) {
+                                localDrawCatalog(library, library.asSequence(), unavailable)
+                                    .asSequence().distinctBy { it.album.ifBlank { it.id } }.take(5).toList()
+                            }
+                        }
+                        Banner(draw, covers, animate, saved != null, readError) { draw.release(vm, saved) }
+                    }
+                    DrawPage.Opening, DrawPage.Cards, DrawPage.Spotlight -> DrawReveal(draw, animate)
+                    DrawPage.Detail, DrawPage.Summary -> {
+                        val fade = remember { Animatable(if (animate) 1f else 0f) }
+                        LaunchedEffect(fade) { fade.animateTo(1f, tween(110)) }
+                        Box(Modifier.fillMaxSize().graphicsLayer { alpha = fade.value }) {
+                            if (draw.page == DrawPage.Detail) DrawDetails(draw, vm, bookmarks, saved)
+                            else DrawSummary(draw, vm)
+                        }
+                    }
+                    DrawPage.Error -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)) {
+                        Text(draw.error, style = HigType.headline, color = colors.label)
+                        HigButton("Start over", draw::reset)
                     }
                 }
-                result = pending
-                pending = null
-            } finally {
-                pending?.preview?.discard()
-            }
-            val revealed = result
-            if (revealed == null) error = "Dazz Draw is unavailable."
-            else {
-                seen = previous + revealed.track.id
-                return@LaunchedEffect // The stage finishes the reveal, including a requested skip.
             }
         }
-        revealing = false
-    }
-
-    DrawDialog(
-        result = result, pulling = revealing, failed = error != null, dismiss = dismiss,
-        onPull = { if (result == null && error == null) revealing = true },
-        onShown = { revealing = false },
-    ) { tint ->
-        when {
-            error != null -> {
-                Text(error.orEmpty())
-                HigButton("Start over", {
-                    result?.preview?.discard()
-                    result = null
-                    seen = emptySet()
-                    error = null
-                })
-            }
-            pick == null -> {
-                Text(if (revealing) "Drawing…" else "Pull down", style = HigType.title3)
-                HigToggleRow("Saved picks only", savedOnly, { savedOnly = it },
-                    enabled = !revealing && saved != null)
-                HigToggleRow("Liked only", likedOnly, { likedOnly = it }, enabled = !revealing, showDivider = false)
-                Text("Draw a song from this device. Songs not in your queue come first.",
-                    style = HigType.footnote, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            else -> {
-                Text(pick.tier.line, style = HigType.footnote, color = tint)
-                Text(pick.track.title, style = HigType.title3, textAlign = TextAlign.Center,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(listOf(pick.track.artist, pick.track.album).filter { it.isNotBlank() }.joinToString(" · "),
-                    style = HigType.subheadline, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                fun valid() = result === pick && stillAllowed(pick.track, pick.queued) &&
-                    (!likedOnly || pick.track.id in vm.uiState.value.settings.likedTrackIds)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
-                    HigButton(
-                        text = if (pick.queued) "Play next" else "Add to queue",
-                        onClick = accept@{
-                            if (result !== pick) return@accept
-                            val live = if (valid()) pick.handle else 0u
-                            val accepted = pick.preview.accept(live) == pick.handle
-                            result = null
-                            pick.preview.close()
-                            if (accepted) {
-                                onAccept(pick.track, pick.queued)
-                                dismiss()
-                            } else {
-                                error = "The song or queue changed. Reopen Draw to try again."
-                            }
-                        },
-                        modifier = Modifier.weight(1.1f).testTag("dazz_draw_accept"),
-                    )
-                    if (hasMore) HigButton(
-                        "Pull again",
-                        onClick = {
-                            if (result === pick) {
-                                pick.preview.discard()
-                                result = null
-                                revealing = true
-                            }
-                        },
-                        modifier = Modifier.weight(1f).testTag("dazz_draw_another"),
-                        style = HigButtonStyle.Tinted,
-                    )
-                }
-                LibraryDrawPreview(vm, pick.track, ::valid)
-                val bookmark = remember(pick.track) { pick.track.drawKey() }
-                val stored = bookmark in saved.orEmpty()
-                HigButton(
-                    if (stored) "Remove from saved picks" else "Save pick on device",
-                    onClick = {
-                        if (!saving && valid()) {
-                            saving = true
-                            scope.launch {
-                                try {
-                                    bookmarks.setSaved(bookmark, !stored)
-                                    saveError = false
-                                } catch (_: IOException) {
-                                    saveError = true
-                                } finally {
-                                    saving = false
-                                }
-                            }
-                        } else if (!saving) error = "This song changed."
-                    },
-                    enabled = saved != null && !saving,
-                    modifier = Modifier.fillMaxWidth().testTag("dazz_draw_save"),
-                    style = HigButtonStyle.Tinted,
-                )
-            }
-        }
-        if (saveError) Text("Saved picks unavailable.")
     }
 }
 
 @Composable
-private fun DrawDialog(
-    result: DrawResult?,
-    pulling: Boolean,
-    failed: Boolean,
-    dismiss: () -> Unit,
-    onPull: () -> Unit,
-    onShown: () -> Unit,
-    panel: @Composable (Color) -> Unit,
+internal fun DrawIcon(
+    icon: ImageVector, name: String, click: () -> Unit, modifier: Modifier = Modifier,
+    tint: Color = MaterialTheme.colorScheme.onSurface, enabled: Boolean = true,
 ) {
-    Dialog(
-        onDismissRequest = dismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        BindDapWindow(dismiss)
-        var skip by remember(pulling) { mutableStateOf(false) }
-        val colors = rememberHigColors()
-        val tint = when (result?.tier?.tint) {
-            DrawTint.Gold -> if (colors.isDark) Color(0xFFFFD36A) else Color(0xFF865400)
-            DrawTint.Violet -> if (colors.isDark) Color(0xFFC5A3FF) else Color(0xFF7434B8)
-            DrawTint.Blue -> if (colors.isDark) Color(0xFF81C4FF) else Color(0xFF005CAF)
-            else -> colors.accent
+    Box(modifier.size(HigSpacing.x6).higPressable(click, enabled, Role.Button),
+        contentAlignment = Alignment.Center) {
+        Icon(icon, name, tint = if (enabled) tint else tint.copy(alpha = .4f))
+    }
+}
+
+@Composable
+private fun DrawHeader(draw: DazzDraw) {
+    val page = draw.page
+    val colors = rememberHigColors()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (page == DrawPage.Ready || (page == DrawPage.Detail && draw.picks.size > 1)) {
+            DrawIcon(Icons.AutoMirrored.Outlined.ArrowBack, "Back", draw::back)
         }
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-            val skipTap = if (pulling) Modifier.pointerInput(Unit) {
-                detectTapGestures { skip = true }
-            } else Modifier
-            BoxWithConstraints(Modifier.safeDrawingPadding().then(skipTap)) {
-                val wide = maxWidth > maxHeight
-                val height = (maxHeight - HigSpacing.minTouch).coerceAtLeast(0.dp)
-                val panelWidth = if (wide) (maxWidth * 0.5f).coerceAtLeast(288.dp).coerceAtMost(maxWidth * 0.75f)
-                    else maxWidth
-                val stageHeight = if (wide) height else (height - 224.dp).coerceIn(height * 0.35f, height * 0.62f)
-                if (!failed) {
-                    LibraryDrawPull(
-                        pulling = pulling, skip = skip, track = result?.track, tint = tint,
-                        onClick = { if (pulling) skip = true else onPull() },
-                        onShown = onShown,
-                        modifier = Modifier.padding(top = HigSpacing.minTouch)
-                            .width(if (wide) maxWidth - panelWidth else maxWidth).height(stageHeight),
-                    )
+        val title = if (page == DrawPage.Cards) "${draw.index + 1} of ${draw.picks.size}" else "Dazz Draw"
+        Text(title, Modifier.weight(1f).padding(start = 8.dp), style = HigType.headline,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, color = colors.label)
+        when (page) {
+            DrawPage.Banner -> {
+                val active = draw.savedOnly || draw.likedOnly
+                DrawIcon(Icons.Outlined.Tune, "Filters", { draw.filters = !draw.filters },
+                    Modifier.semantics { stateDescription = if (active) "Filtered" else "All songs" },
+                    tint = if (draw.filters || active) colors.accent else colors.label)
+            }
+            DrawPage.Loading, DrawPage.Opening, DrawPage.Cards, DrawPage.Spotlight ->
+                HigButton("Skip", draw::skip, style = HigButtonStyle.Plain)
+            else -> Unit
+        }
+        DrawIcon(Icons.Outlined.Close, "Close", draw::dismiss, Modifier.testTag("dazz_draw_cancel"))
+    }
+}
+
+@Composable
+private fun Banner(
+    draw: DazzDraw, covers: List<LibraryTrack>, animate: Boolean, canSave: Boolean,
+    readError: Boolean, release: () -> Unit,
+) {
+    val ready = draw.page == DrawPage.Ready
+    val busy = draw.page == DrawPage.Loading
+    val large = LocalDensity.current.fontScale > 1.45f
+    val colors = rememberHigColors()
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.weight(1f)) {
+            LibraryDrawPull(covers, ready, busy, animate, release)
+        }
+        val scroll = rememberScrollState()
+        Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
+            .padding(horizontal = 8.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (draw.filters) {
+                HigToggleRow("Saved picks", draw.savedOnly, { draw.savedOnly = it }, enabled = canSave || draw.savedOnly)
+                HigToggleRow("Liked", draw.likedOnly, { draw.likedOnly = it }, showDivider = false)
+                if (readError) Text("Saved picks unavailable", color = colors.label)
+            }
+            if (ready || busy) {
+                HigButton(if (busy) "Drawing…" else "Release ${draw.count}", release,
+                    Modifier.fillMaxWidth(), style = HigButtonStyle.Tinted, size = HigButtonSize.Large,
+                    enabled = !busy && (!draw.savedOnly || canSave), leadingIcon = Icons.Outlined.KeyboardArrowDown)
+            } else {
+                val enabled = !draw.savedOnly || canSave
+                @Composable fun pull(count: Int, modifier: Modifier) {
+                    HigButton("Pull $count", { draw.arm(count) }, modifier.testTag("dazz_draw_pull_$count"),
+                        style = if (count == 1) HigButtonStyle.Tinted else HigButtonStyle.Filled,
+                        size = HigButtonSize.Large, enabled = enabled)
                 }
-                val scroll = key(pulling, failed) { rememberScrollState() }
-                Box(
-                    modifier = Modifier.align(if (wide && !failed) Alignment.BottomEnd else Alignment.BottomCenter)
-                        .width(panelWidth).height(if (wide || failed) height else height - stageHeight),
-                    contentAlignment = if (wide || failed) Alignment.Center else Alignment.TopCenter,
-                ) {
-                    Column(
-                        modifier = Modifier.widthIn(max = 440.dp).fillMaxWidth()
-                            .dapScroll(scroll).verticalScroll(scroll).padding(horizontal = HigSpacing.x2),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(HigSpacing.half),
-                    ) { panel(tint) }
-                }
-                Row(
-                    Modifier.fillMaxWidth().padding(start = HigSpacing.x2),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Dazz Draw", Modifier.weight(1f), style = HigType.headline, maxLines = 1)
-                    IconButton(dismiss, Modifier.size(HigSpacing.minTouch).applePressScale().testTag("dazz_draw_cancel")) {
-                        Icon(Icons.Outlined.Close, "Close")
-                    }
+                if (large) {
+                    pull(1, Modifier.fillMaxWidth())
+                    pull(10, Modifier.fillMaxWidth())
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pull(1, Modifier.weight(1f))
+                    pull(10, Modifier.weight(1f))
                 }
             }
         }

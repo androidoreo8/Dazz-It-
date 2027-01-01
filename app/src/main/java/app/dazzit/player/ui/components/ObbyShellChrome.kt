@@ -231,6 +231,7 @@ fun ObbyFloatingIconNavBar(
                     Box(
                         modifier = Modifier
                             .size(width = itemWidthDp, height = HigSpacing.minTouch)
+                            .drawOrigin(draw.takeIf { isSelected })
                             .clip(CircleShape)
                             .semantics {
                                 contentDescription = label

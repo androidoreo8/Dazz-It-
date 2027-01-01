@@ -5,7 +5,6 @@ import app.dazzit.player.data.LibrarySourceFilter
 import app.dazzit.player.stream.isCatalogOnlyTrackId
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.canPlayOffline
-import kotlin.math.roundToInt
 
 internal enum class DrawTint { Gold, Violet, Blue, Accent }
 
@@ -37,12 +36,7 @@ internal fun drawTier(
         share <= 0.35 -> DrawTint.Blue
         else -> DrawTint.Accent
     }
-    val odds = (pool.size.toDouble() / matches).roundToInt()
-    val line = when {
-        matches == pool.size -> label
-        odds == 1 -> "$label · $matches in ${pool.size}" // Never imply certainty by rounding to 1 in 1.
-        else -> "$label · 1 in $odds"
-    }
+    val line = if (matches == pool.size) label else "$label  $matches in ${pool.size}"
     return DrawTier(line, tint)
 }
 

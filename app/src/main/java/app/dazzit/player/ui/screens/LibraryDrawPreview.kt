@@ -36,17 +36,22 @@ internal fun stopDrawPreview(owned: Long?, current: Long?, exit: (Boolean) -> Un
     if (owned != null && current == owned) exit(false)
 }
 
-@Composable
-internal fun LibraryDrawPreview(vm: DazzitViewModel, track: LibraryTrack, valid: () -> Boolean) {
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var token by remember(vm, track) { mutableStateOf<Long?>(null) }
-    var message by remember(track) { mutableStateOf<String?>(null) }
+internal class DrawSample(private val vm: DazzitViewModel) {
+    var token by mutableStateOf<Long?>(null)
 
     fun stop() {
         val owned = token ?: return
         token = null
         stopDrawPreview(owned, vm.recapPreviewSession?.token, vm::exitRecapStoryAudio)
     }
+}
+
+@Composable
+internal fun LibraryDrawPreview(vm: DazzitViewModel, track: LibraryTrack, sample: DrawSample, valid: () -> Boolean) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var message by remember(track) { mutableStateOf<String?>(null) }
+    val token = sample.token
+    fun stop() = sample.stop()
 
     DisposableEffect(vm, track, lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -68,7 +73,7 @@ internal fun LibraryDrawPreview(vm: DazzitViewModel, track: LibraryTrack, valid:
     }
 
     HigButton(
-        if (token == null) "Play 15-second preview" else "Stop preview",
+        if (token == null) "Preview 15s" else "Stop preview",
         onClick = {
             message = null
             when {
@@ -79,8 +84,8 @@ internal fun LibraryDrawPreview(vm: DazzitViewModel, track: LibraryTrack, valid:
                     message = "Pause playback before previewing."
                 else -> {
                     vm.syncRecapStoryAudio(track.id, muted = false, paused = false)
-                    token = vm.recapPreviewSession?.token
-                    if (token == null) message = "Preview unavailable."
+                    sample.token = vm.recapPreviewSession?.token
+                    if (sample.token == null) message = "Preview unavailable."
                 }
             }
         },
