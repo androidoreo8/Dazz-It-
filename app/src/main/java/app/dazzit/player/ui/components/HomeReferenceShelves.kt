@@ -3,6 +3,8 @@ package app.dazzit.player.ui.components
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higPressFeedback
 import app.dazzit.player.ui.hig.higPressable
 import app.dazzit.player.ui.hig.rememberHigColors
 
@@ -56,6 +59,7 @@ import app.dazzit.player.ui.hig.rememberHigColors
  * Compact 4-row horizontal paging shelf matching the reference dark OLED home design:
  * two columns peeking, crisp 48dp square thumbnails (local + coverUrl fallback), overflow menu.
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun HomeCompactFourRowShelf(
     title: String,
@@ -102,11 +106,20 @@ fun HomeCompactFourRowShelf(
                 ) {
                     for (index in start until minOf(start + rowsPerColumn, tracks.size)) {
                         val track = tracks[index]
+                        val presses = remember(track.id) { MutableInteractionSource() }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .higPressable(onClick = { onSelectTrack(track) }, pressedScale = 0.985f)
+                                .spotlightAnchorBounds(track.id)
+                                .higPressFeedback(presses, enabled = true, pressedScale = 0.985f)
+                                .combinedClickable(
+                                    interactionSource = presses,
+                                    indication = null,
+                                    onClick = { onSelectTrack(track) },
+                                    onLongClickLabel = "More actions",
+                                    onLongClick = { onMoreTrack(track) },
+                                )
                                 .padding(vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),

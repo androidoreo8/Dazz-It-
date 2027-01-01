@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.data.PlaylistDisplayRow
 import app.dazzit.player.data.PlaylistReference
 import app.dazzit.player.data.sortedRows
@@ -348,6 +349,7 @@ internal fun LibraryDrillDownOverlay(
                                     color = if (isPlayingTrack) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
                                     shape = RoundedCornerShape(12.dp),
                                 )
+                                .spotlightAnchorBounds(track.id)
                                 .dapTarget { action ->
                                     if (action == app.dazzit.player.dap.Action.RADIAL_MENU) {
                                         onMoreTrack(track, item.ref.key.takeIf { isCustomPlaylist })

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import androidx.compose.animation.core.animate
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -138,6 +139,7 @@ internal fun WheelLibraryStage(
                     WheelRow(
                         item.title, item.subtitle, slot - position, animateWheel,
                         Modifier.height(rowHeight).semantics { selected = slot == center }
+                            .spotlightAnchorBounds(item.primaryTrack.id)
                             .combinedClickable(
                                 onLongClickLabel = "Show options",
                                 onLongClick = { onLongPress(item) },

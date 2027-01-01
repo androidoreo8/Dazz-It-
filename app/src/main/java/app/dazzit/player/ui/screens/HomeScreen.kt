@@ -209,7 +209,6 @@ fun HomeScreen(
                     }
                 },
                 onPlayNext = extraActions.onPlayNext,
-                onPlayNow = onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = extraActions.onOpenArtist,
                 onOpenAlbum = extraActions.onOpenAlbum,
@@ -220,6 +219,8 @@ fun HomeScreen(
     }
 
     SpotlightContextMenuHost(
+        dockHeightPx = measuredDockHeight.intValue,
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),

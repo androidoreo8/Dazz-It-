@@ -131,7 +131,7 @@ fun ArtistDetailScreen(
     val status = detailStatus(isLoading, results.catalogue.failure, allArtistTracks.isNotEmpty())
     val tint = rememberDetailTint(heroTrack)
 
-    val openSpotlight: (LibraryTrack) -> Unit = { track ->
+    fun showActions(track: LibraryTrack, tapPlays: Boolean) {
         spotlightTarget = SpotlightMenuTarget(
             track = track,
             badge = track.codec.name,
@@ -147,7 +147,7 @@ fun ArtistDetailScreen(
                     }
                 },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
+                onPlayNow = if (tapPlays) null else onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
@@ -157,7 +157,9 @@ fun ArtistDetailScreen(
         )
     }
 
+    val openSpotlight: (LibraryTrack) -> Unit = { showActions(it, tapPlays = true) }
     SpotlightContextMenuHost(
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
@@ -298,7 +300,7 @@ fun ArtistDetailScreen(
                                         subtitle = songCount(songs.size),
                                         track = songs.first(),
                                         onClick = { onOpenAlbum(album, artistName) },
-                                        onLongClick = { openSpotlight(songs.first()) },
+                                        onLongClick = { showActions(songs.first(), tapPlays = false) },
                                     )
                                 }
                             }

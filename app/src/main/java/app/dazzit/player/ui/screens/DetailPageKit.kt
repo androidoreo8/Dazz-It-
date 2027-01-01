@@ -503,6 +503,7 @@ internal fun DetailShelfCard(
             .width(132.dp)
             .applePressScale(0.96f)
             .clip(RoundedCornerShape(10.dp))
+            .spotlightAnchorBounds(track.id)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(HigSpacing.half),
     ) {
