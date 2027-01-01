@@ -31,7 +31,7 @@ The engine picks the highest available tier per output device and reports the re
 
 ## 3b. DSP chain, DSD and clean-room policy (V3.4)
 
-**Clean-room policy.** Dazzit contains only original code and public specifications. Nothing is decompiled, copied or derived from proprietary apps (including USB Audio Player PRO and Poweramp), their code, assets or presets. Feature ideas may be inspired by what users can see in apps; implementations come from public sources (RBJ Audio EQ Cookbook, the USB Audio Class specs, the DoP specification, AutoEq and Equalizer APO text formats, Android documentation).
+**Clean-room policy.** Do not decompile proprietary apps (including USB Audio Player PRO and Poweramp), or copy their source code, assets or presets. Learn from visible behavior and implement from public specifications (RBJ Audio EQ Cookbook, the USB Audio Class specs, the DoP specification, AutoEq and Equalizer APO text formats, Android documentation). Dazz It's own implementation is distinct from the separately documented third-party components and explicitly attributed related-project code. See [Inspirations, credits and provenance](docs/INSPIRATIONS.md) for the evidence and scope of our attribution review, and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for component licenses.
 
 **DSP chain (P1.5, engine already started).** Implemented and tested in `rust-core/src/dsp/`:
 - Biquad filters (peaking, low/high shelf, low/high pass, notch, band pass), f64 math, f32 audio.
