@@ -584,7 +584,7 @@ class StreamRefusalPathTest {
     }
 
     @Test fun aLinkThatDiesMidSongIsRenewedOnceAndThenHasToWork() {
-        fun link(name: String) = Stream("https://media.example/$name", app.dazzit.player.core.LocalCodec.OPUS, 128, 48_000)
+        fun link(name: String) = Stream("https://media.example/$name", LocalCodec.OPUS, 128, 48_000)
         val denied = YouTubeAccessDenied(403, usedSavedSession = false)
         var asked = 0
         val renewing = RenewingLink(link("old")) { asked++; link("new$asked") }
