@@ -8,11 +8,14 @@ import app.dazzit.player.core.BackupPreference
 import app.dazzit.player.core.BackupSection
 import app.dazzit.player.core.BackupThemeSnapshot
 import app.dazzit.player.core.EasyEqState
+import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.SpeakerEqProfileState
+import app.dazzit.player.core.UpdateChannel
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.core.dsp.PeqProfiles
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DeclarativeThemePack
+import app.dazzit.player.data.DixxitMixStore
 import app.dazzit.player.data.LinkedTrack
 import app.dazzit.player.data.LinkedTrackStore
 import app.dazzit.player.data.ListeningSessionEntry
@@ -279,11 +282,22 @@ class BackupRepositoryRoundTripTest {
         val controls = app.getSharedPreferences("player_controls", 0)
         controls.edit().putString("slot0", "queue").putString("slot1", "").putInt("min_anchor", 2)
             .putInt("bottom", 37).putString("private", "never export").commit()
+        DixxitMixStore.setAutoEnabled(app, true)
+        DixxitMixStore.setAutoSkipSilence(app, false)
+        GitHubReleaseUpdater.saveChannel(app, UpdateChannel.BETA)
         val only = BackupBundleCodec.decode(actions.buildBackupJson(setOf(BackupSection.SETTINGS))).getOrThrow()
+        DixxitMixStore.setAutoEnabled(app, false)
+        DixxitMixStore.setAutoSkipSilence(app, true)
+        GitHubReleaseUpdater.saveChannel(app, UpdateChannel.NIGHTLY)
         assertFalse("player_controls.private" in only.preferences.orEmpty())
         controls.edit().putString("slot0", "lyrics").putString("slot1", "like")
             .putInt("min_anchor", 0).putInt("bottom", 0).commit()
         actions.applyBackupJson(BackupBundleCodec.encode(only), setOf(BackupSection.SETTINGS))
+        assertTrue(DixxitMixStore.isAutoEnabled(app))
+        assertFalse(DixxitMixStore.isAutoSkipSilence(app))
+        assertEquals(UpdateChannel.BETA, GitHubReleaseUpdater.loadChannel(app))
+        DixxitMixStore.setAutoEnabled(app, false)
+        DixxitMixStore.setAutoSkipSilence(app, true)
         assertEquals("queue", controls.getString("slot0", null))
         assertEquals("", controls.getString("slot1", null))
         assertEquals(2, controls.getInt("min_anchor", -1))

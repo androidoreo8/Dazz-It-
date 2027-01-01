@@ -74,6 +74,11 @@ object GitHubReleaseUpdater {
         )
     }
 
+    /** The channel the listener picked, or null while it still follows the installed build. */
+    fun chosenChannel(context: Context): UpdateChannel? =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_CHANNEL, null)
+            ?.let { id -> UpdateChannel.entries.firstOrNull { it.id == id } }
+
     fun saveChannel(context: Context, channel: UpdateChannel) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_CHANNEL, channel.id).apply()
     }

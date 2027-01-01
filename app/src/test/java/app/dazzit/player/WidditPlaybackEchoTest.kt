@@ -1,0 +1,60 @@
+package app.dazzit.player.integrations.widdit
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WidditPlaybackEchoTest {
+    private fun song(id: String, playing: Boolean, at: Long) = WidditLocalPlayback(id, "Song $id", "Singer", playing, at)
+
+    @Test fun ordinaryPlaybackSendsNothing() {
+        val echo = WidditPlaybackEcho()
+        for (t in 0L..30_000L step 500) assertFalse(echo.sample(song("a", true, t), t, host = true))
+    }
+
+    @Test fun hostPauseSeekAndSkipAreSentOnce() {
+        val echo = WidditPlaybackEcho()
+        assertFalse(echo.sample(song("a", true, 0), 0, true))
+        assertFalse(echo.sample(song("a", false, 500), 500, true))
+        assertTrue(echo.sample(song("a", false, 500), 1_000, true))
+        assertFalse(echo.sample(song("a", false, 500), 1_500, true))
+        assertTrue(echo.sample(song("a", false, 60_000), 2_000, true))
+        assertFalse(echo.sample(song("a", false, 60_000), 2_500, true))
+        assertFalse(echo.sample(song("b", true, 0), 3_000, true))
+        assertTrue(echo.sample(song("b", true, 500), 3_500, true))
+        assertFalse(echo.sample(song("b", true, 1_000), 4_000, true))
+    }
+
+    @Test fun aReceivedSkipIsNotSentBack() {
+        val echo = WidditPlaybackEcho()
+        echo.sample(song("a", true, 0), 0, false)
+        // The same file has another ID on this phone.
+        echo.received(song("remote", true, 0).copy(title = "Song b"), 100)
+        assertFalse(echo.sample(song("a", true, 500), 500, false))
+        assertFalse(echo.sample(song("b", false, 0), 1_000, false))
+        assertFalse(echo.sample(song("b", true, 1_400), 1_500, false))
+        for (t in 2_000L..20_000L step 500) assertFalse(echo.sample(song("b", true, t - 100), t, false))
+        assertFalse(echo.sample(song("b", false, 20_000), 20_500, false))
+        assertTrue(echo.sample(song("b", false, 20_000), 21_000, false))
+    }
+
+    @Test fun aMissingSongDoesNotPullTheRoomBack() {
+        val echo = WidditPlaybackEcho()
+        echo.sample(song("a", true, 0), 0, false)
+        echo.received(song("missing", true, 0), 100)
+        for (t in 500L..40_000L step 500) assertFalse(echo.sample(song("a", true, t), t, false))
+    }
+
+    @Test fun aBufferingGuestStaysQuietButTheHostResyncs() {
+        val guest = WidditPlaybackEcho()
+        val host = WidditPlaybackEcho()
+        guest.sample(song("a", true, 0), 0, false)
+        host.sample(song("a", true, 0), 0, true)
+        var sent = 0
+        for (t in 500L..5_000L step 500) {
+            assertFalse(guest.sample(song("a", true, 0), t, false))
+            if (host.sample(song("a", true, 0), t, true)) sent++
+        }
+        assertTrue(sent in 1..2)
+    }
+}

@@ -13,12 +13,16 @@ import app.dazzit.player.core.BackupSection
 import app.dazzit.player.core.BackupSettingsSnapshot
 import app.dazzit.player.core.BackupThemeSnapshot
 import app.dazzit.player.core.EasyEqPrefs
+import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.SpeakerAutoEqEngine
+import app.dazzit.player.core.UpdateChannel
 import app.dazzit.player.core.dsp.PeqProfiles
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.DeclarativeThemePack
 import app.dazzit.player.data.DisplayRefreshRateTarget
+import app.dazzit.player.data.DixxitMixStore
+import app.dazzit.player.data.DixxitPreset
 import app.dazzit.player.data.LinkedTrackStore
 import app.dazzit.player.data.LinkedTracks
 import app.dazzit.player.data.ListeningStatsData
@@ -66,6 +70,63 @@ private fun playerControlSettings(context: Context): Map<String, BackupPreferenc
         val id = saved[slot] as? String ?: continue
         if (id.isEmpty() || PlayerDockAction.byId(id) != null) put("player_controls.$slot", BackupPreference("string", id))
     }
+}
+
+private class SideSwitch(val read: (Context) -> Boolean, val write: (Context, Boolean) -> Unit)
+
+private fun fileSwitch(file: String, key: String, default: Boolean) = SideSwitch(
+    { it.getSharedPreferences(file, Context.MODE_PRIVATE).getBoolean(key, default) },
+    { context, on -> context.getSharedPreferences(file, Context.MODE_PRIVATE).edit().putBoolean(key, on).apply() },
+)
+
+// MixxIt!, Draw and the update channel keep their choices in their own files.
+private val sideSwitches = mapOf(
+    "mixxit.auto" to SideSwitch(DixxitMixStore.Companion::isAutoEnabled, DixxitMixStore.Companion::setAutoEnabled),
+    "mixxit.pick_style" to SideSwitch(DixxitMixStore.Companion::isAutoPickStyle, DixxitMixStore.Companion::setAutoPickStyle),
+    "mixxit.match_loudness" to SideSwitch(DixxitMixStore.Companion::isAutoMatchLoudness, DixxitMixStore.Companion::setAutoMatchLoudness),
+    "mixxit.smart_queue" to SideSwitch(DixxitMixStore.Companion::isAutoSmartQueue, DixxitMixStore.Companion::setAutoSmartQueue),
+    "mixxit.skip_silence" to SideSwitch(DixxitMixStore.Companion::isAutoSkipSilence, DixxitMixStore.Companion::setAutoSkipSilence),
+    "mixxit.strict_native" to SideSwitch(
+        { DixxitMixStore.ensureAutoPrefsLoaded(it); DixxitMixStore.strictNativeFlow.value },
+        DixxitMixStore.Companion::setStrictNative,
+    ),
+    "draw.sounds" to fileSwitch("dazz_draw", "sounds", true),
+    "awake.player" to fileSwitch("dazzit_keep_screen_on_rules", "keep_on_player", false),
+    "awake.player_full" to fileSwitch("dazzit_keep_screen_on_rules", "keep_on_player_fs", false),
+    "awake.lyrics_full" to fileSwitch("dazzit_keep_screen_on_rules", "keep_on_lyrics_fs", false),
+) + listOf(
+    "pause_vol_zero" to false, "resume_vol_up" to false,
+    "pause_bt_disconnect" to true, "resume_bt_connect" to false,
+    "pause_dac_disconnect" to true, "resume_dac_connect" to false,
+    "pause_wired_disconnect" to true, "resume_wired_connect" to false,
+    "pause_other_media" to true, "resume_other_media_stop" to true,
+).associate { (key, default) -> "auto_rules.$key" to fileSwitch("dazzit_playback_auto_rules", key, default) }
+private const val MIX_PRESET = "mixxit.preset"
+private const val UPDATE_CHANNEL = "updater.channel"
+
+private fun sideSettings(context: Context): Map<String, BackupPreference> = buildMap {
+    for ((key, switch) in sideSwitches) put(key, BackupPreference("boolean", switch.read(context).toString()))
+    put(MIX_PRESET, BackupPreference("string", DixxitMixStore.autoPreset(context).name))
+    GitHubReleaseUpdater.chosenChannel(context)?.let { put(UPDATE_CHANNEL, BackupPreference("string", it.id)) }
+}
+
+/** Checks every value before changing any of them. */
+private fun restoreSideSettings(context: Context, values: Map<String, BackupPreference>): Boolean {
+    val work = mutableListOf<() -> Unit>()
+    for ((key, switch) in sideSwitches) {
+        val saved = values[key] ?: continue
+        val on = saved.value.toBooleanStrictOrNull()
+        require(saved.type == "boolean" && on != null)
+        work += { switch.write(context, on) }
+    }
+    values[MIX_PRESET]?.let { saved ->
+        DixxitPreset.entries.firstOrNull { it.name == saved.value }?.let { work += { DixxitMixStore.setAutoPreset(context, it) } }
+    }
+    values[UPDATE_CHANNEL]?.let { saved ->
+        UpdateChannel.entries.firstOrNull { it.id == saved.value }?.let { work += { GitHubReleaseUpdater.saveChannel(context, it) } }
+    }
+    work.forEach { it() }
+    return work.isNotEmpty()
 }
 
 /** Owned by the ViewModel: changing shell or closing Settings must not interrupt a restore. */
@@ -158,7 +219,8 @@ class BackupActions internal constructor(
             history = if (BackupSection.LISTENING_HISTORY in selected) stats.backup() else null,
             appData = data,
             preferences = if (BackupSection.SETTINGS in selected) {
-                settings.backupPreferences(eq = false) + playerControlSettings(context)
+                settings.backupPreferences(eq = false) + playerControlSettings(context) +
+                    sideSettings(context)
             } else null,
             playlists = lists,
             linkedTracks = linked,
@@ -248,9 +310,10 @@ class BackupActions internal constructor(
             editor.putString(slot, saved.value)
             controls = true
         }
+        val side = restoreSideSettings(context, values)
         val restored = settings.restorePreferences(values, eq = false)
         if (controls) check(editor.commit())
-        return controls || restored
+        return controls || side || restored
     }
 
     private suspend fun restoreLegacySettings(snap: BackupSettingsSnapshot) {

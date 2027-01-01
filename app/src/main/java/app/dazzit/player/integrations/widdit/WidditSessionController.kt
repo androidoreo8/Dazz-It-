@@ -1,6 +1,7 @@
 package app.dazzit.player.integrations.widdit
 
 import android.content.Context
+import android.os.SystemClock
 import app.dazzit.player.ui.LibraryTrack
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -8,11 +9,14 @@ import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -56,6 +60,32 @@ class WidditSessionController(
     private var savedPersonalQueue: Pair<List<LibraryTrack>, Int>? = null
     private var lastSyncedSignature: String = ""
     private var relayVersion = 0L
+    private val echo = WidditPlaybackEcho()
+
+    init {
+        scope.launch {
+            _state.map { it.active }.distinctUntilChanged().collectLatest { active ->
+                echo.reset()
+                while (active) {
+                    sharePlayback()
+                    delay(500)
+                }
+            }
+        }
+    }
+
+    /** Sends the ordinary player's pause, seek and skip. Without control, this only keeps track. */
+    private fun sharePlayback() {
+        val track = getCurrentTrack() ?: return
+        val local = WidditLocalPlayback(track.id, track.title, track.artist, getIsPlaying(), getPositionMs())
+        if (echo.sample(local, SystemClock.elapsedRealtime(), host = _state.value.role == WidditRoomRole.HOST)) {
+            broadcastLocalPlaybackState(track, local.playing, local.positionMs)
+        }
+    }
+
+    /** Server and file covers can carry sign-ins or private paths. Only public song covers leave the phone. */
+    private fun sharedCover(track: LibraryTrack?): String =
+        track?.coverUrl?.takeIf { !track.videoId.isNullOrBlank() && it.startsWith("https://") }.orEmpty()
 
     fun selectTransport(transport: WidditSyncTransport) {
         val current = _state.value
@@ -98,7 +128,7 @@ class WidditSessionController(
                 trackTitle = track?.title.orEmpty(),
                 trackArtist = track?.artist.orEmpty(),
                 trackAlbum = track?.album.orEmpty(),
-                trackArtworkUrl = track?.coverUrl.orEmpty(),
+                trackArtworkUrl = sharedCover(track),
                 trackDurationMs = track?.durationMs ?: 0L,
                 trackSource = if (track == null) "none" else if (!track.videoId.isNullOrBlank()) "stream" else "local",
                 playing = playing,
@@ -136,7 +166,7 @@ class WidditSessionController(
                 initialTrackTitle = track?.title.orEmpty(),
                 initialTrackArtist = track?.artist.orEmpty(),
                 initialTrackAlbum = track?.album.orEmpty(),
-                initialTrackArtworkUrl = track?.coverUrl.orEmpty(),
+                initialTrackArtworkUrl = sharedCover(track),
                 initialTrackDurationMs = track?.durationMs ?: 0L,
                 initialTrackSource = if (track == null) "none" else if (!track.videoId.isNullOrBlank()) "stream" else "local",
                 playing = playing,
@@ -230,6 +260,12 @@ class WidditSessionController(
     }
 
     fun cancelPendingJoin() {
+        val code = _state.value.pendingRoomCode
+        if (code != null) scope.launch {
+            repo.cancelJoinRequest(code).onFailure {
+                _state.update { it.copy(statusMessage = null, errorMessage = "Couldn't reach the room. The host may still see your request.") }
+            }
+        }
         joinWatchJob?.cancel()
         joinWatchJob = null
         _state.update {
@@ -247,7 +283,7 @@ class WidditSessionController(
             repo.approveJoinRequest(room, request).onSuccess {
                 _state.update { it.copy(statusMessage = "${request.requesterName} joined the party") }
             }.onFailure { err ->
-                _state.update { it.copy(errorMessage = err.localizedMessage ?: "Failed to approve request.") }
+                _state.update { it.copy(errorMessage = if (err is IllegalStateException) err.localizedMessage else "Couldn't add ${request.requesterName}. They may have cancelled.") }
             }
         }
     }
@@ -290,7 +326,7 @@ class WidditSessionController(
             title = track.title,
             artist = track.artist,
             album = track.album,
-            artworkUrl = track.coverUrl,
+            artworkUrl = sharedCover(track),
             durationMs = track.durationMs,
             source = if (!track.videoId.isNullOrBlank()) "stream" else "local",
             addedByUid = uid,
@@ -370,7 +406,7 @@ class WidditSessionController(
                 trackTitle = track?.title.orEmpty(),
                 trackArtist = track?.artist.orEmpty(),
                 trackAlbum = track?.album.orEmpty(),
-                trackArtworkUrl = track?.coverUrl.orEmpty(),
+                trackArtworkUrl = sharedCover(track),
                 trackDurationMs = track?.durationMs ?: 0L,
                 trackSource = if (track == null) "none" else if (!track.videoId.isNullOrBlank()) "stream" else "local",
                 playing = playing,
@@ -389,7 +425,7 @@ class WidditSessionController(
                 trackTitle = track?.title.orEmpty(),
                 trackArtist = track?.artist.orEmpty(),
                 trackAlbum = track?.album.orEmpty(),
-                trackArtworkUrl = track?.coverUrl.orEmpty(),
+                trackArtworkUrl = sharedCover(track),
                 trackDurationMs = track?.durationMs ?: 0L,
                 trackSource = if (track == null) "none" else if (!track.videoId.isNullOrBlank()) "stream" else "local",
                 playing = playing,
@@ -585,6 +621,13 @@ class WidditSessionController(
         val sig = "${room.trackId}|${room.playing}|${room.positionMs / 1000L}"
         if (sig == lastSyncedSignature) return
         lastSyncedSignature = sig
+        val position = WidditProtocol.computeExpectedPositionMs(
+            room.positionMs, room.playbackEpochMs, room.playing, room.trackDurationMs,
+        )
+        echo.received(
+            WidditLocalPlayback(room.trackId, room.trackTitle, room.trackArtist, room.playing, position),
+            SystemClock.elapsedRealtime(),
+        )
         applyRemoteSync(room)
     }
 

@@ -141,11 +141,13 @@ class WidditFirestoreRepository(
             }
 
             activePath = "widdit_rooms/$code/join_requests/$uid"
-            db.collection("widdit_rooms")
+            val request = db.collection("widdit_rooms")
                 .document(code)
                 .collection("join_requests")
                 .document(uid)
-                .set(
+            // An answered request cannot be changed by its sender, only removed and sent again.
+            request.delete().await()
+            request.set(
                     mapOf(
                         "requesterUid" to uid,
                         "requesterName" to requesterName,
@@ -164,39 +166,76 @@ class WidditFirestoreRepository(
         }
     }
 
+    /** Takes back a request. If the host approved it at the same moment, this leaves the room too. */
+    suspend fun cancelJoinRequest(roomCode: String): Result<Unit> {
+        val activePath = "widdit_rooms/$roomCode/join_requests"
+        return try {
+            val uid = requireUserId()
+            val roomRef = db.collection("widdit_rooms").document(roomCode)
+            val requestRef = roomRef.collection("join_requests").document(uid)
+            db.runTransaction { tx ->
+                val request = tx.get(requestRef)
+                if (request.exists()) {
+                    if (request.getString("requestStatus") == "approved") {
+                        val room = tx.get(roomRef)
+                        val members = (room.get("memberUids") as? List<*>).orEmpty()
+                        if (uid in members && room.getString("roomStatus") == "active") {
+                            val names = (room.get("memberNames") as? Map<*, *>).orEmpty()
+                            tx.update(
+                                roomRef,
+                                mapOf(
+                                    "memberUids" to members.filter { it != uid },
+                                    "memberNames" to names.filterKeys { it != uid },
+                                    "updatedAt" to FieldValue.serverTimestamp(),
+                                ),
+                            )
+                        }
+                    }
+                    tx.delete(requestRef)
+                }
+                null
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, activePath)
+            Result.failure(e)
+        }
+    }
+
     suspend fun approveJoinRequest(room: WidditRoom, request: WidditJoinRequest): Result<Unit> {
         val code = room.roomCode
-        var activePath = "widdit_rooms/$code"
+        val activePath = "widdit_rooms/$code"
         return try {
             val uid = requireUserId()
             require(room.hostUid == uid) { "Only the host can approve join requests." }
-            if (room.memberUids.size >= WidditProtocol.MAX_MEMBERS && request.requesterUid !in room.memberUids) {
-                return Result.failure(IllegalStateException("Room is full (max ${WidditProtocol.MAX_MEMBERS} listeners)."))
-            }
-            val updatedMembers = (room.memberUids + request.requesterUid).distinct().take(WidditProtocol.MAX_MEMBERS)
-            val updatedNames = room.memberNames.toMutableMap().apply {
-                put(request.requesterUid, request.requesterName.take(80).ifBlank { "Listener" })
-            }
-
-            db.collection("widdit_rooms").document(code).update(
-                mapOf(
-                    "memberUids" to updatedMembers,
-                    "memberNames" to updatedNames,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            ).await()
-
-            activePath = "widdit_rooms/$code/join_requests/${request.requesterUid}"
-            db.collection("widdit_rooms")
-                .document(code)
-                .collection("join_requests")
-                .document(request.requesterUid)
-                .update(
+            val roomRef = db.collection("widdit_rooms").document(code)
+            val requestRef = roomRef.collection("join_requests").document(request.requesterUid)
+            // Membership and the answer land together. A request taken back meanwhile fails both.
+            val full = db.runTransaction { tx ->
+                val live = tx.get(roomRef)
+                val members = (live.get("memberUids") as? List<*>).orEmpty().filterIsInstance<String>()
+                if (members.size >= WidditProtocol.MAX_MEMBERS && request.requesterUid !in members) return@runTransaction true
+                val names = (live.get("memberNames") as? Map<*, *>).orEmpty().filterKeys { it in members } +
+                    (request.requesterUid to request.requesterName.take(80).ifBlank { "Listener" })
+                tx.update(
+                    roomRef,
                     mapOf(
-                        "requestStatus" to "approved",
+                        "memberUids" to (members + request.requesterUid).distinct(),
+                        "memberNames" to names,
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
-                ).await()
+                )
+                tx.update(
+                    requestRef,
+                    mapOf("requestStatus" to "approved", "updatedAt" to FieldValue.serverTimestamp()),
+                )
+                false
+            }.await()
+            if (full) {
+                return Result.failure(IllegalStateException("Room is full (max ${WidditProtocol.MAX_MEMBERS} listeners)."))
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
