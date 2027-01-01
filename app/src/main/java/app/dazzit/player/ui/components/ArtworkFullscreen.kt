@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -55,7 +56,21 @@ import app.dazzit.player.ui.theme.rememberArtworkPalette
 import kotlinx.coroutines.delay
 
 internal val LocalDeckUnderArtwork = compositionLocalOf { false }
-internal val LocalRhythmArtworkEntry = compositionLocalOf<(@Composable () -> Unit)?> { null }
+
+/** Opens the full screen artwork. Every player places [ArtworkEntryButton] among its lower controls. */
+internal class ArtworkEntry(val focus: FocusRequester, val open: () -> Unit)
+internal val LocalArtworkEntry = compositionLocalOf<ArtworkEntry?> { null }
+
+@Composable
+internal fun ArtworkEntryButton(
+    iconModifier: Modifier = Modifier.size(24.dp),
+    tint: Color = LocalContentColor.current,
+) {
+    val entry = LocalArtworkEntry.current ?: return
+    IconButton(onClick = entry.open, modifier = Modifier.focusRequester(entry.focus).size(48.dp).testTag("artwork_fullscreen")) {
+        Icon(Icons.Rounded.Fullscreen, "Fullscreen artwork and lyrics", iconModifier, tint = tint)
+    }
+}
 
 @Composable
 private fun ArtworkButton(icon: ImageVector, name: String, tag: String, modifier: Modifier = Modifier, click: () -> Unit) {
@@ -143,28 +158,17 @@ internal fun ArtworkFullscreenHost(
             if (artworkTapReveals(distance, viewConfiguration.touchSlop, pointers)) awake = true
         }
     }) {
-        val entry: @Composable () -> Unit = {
-            AnimatedVisibility(visible = eligible && !open && show, enter = enter, exit = exit) {
-                ArtworkButton(Icons.Rounded.Fullscreen, "Fullscreen artwork and lyrics", "artwork_fullscreen",
-                    Modifier.focusRequester(entryFocus).onFocusChanged { focused = it.isFocused }) {
-                    expanded = true
-                }
-            }
-        }
+        val entry = remember(entryFocus, style.name) { ArtworkEntry(entryFocus) { expanded = true } }
         // Keep the mechanical deck mounted. Unplaced content cannot receive
         // gestures and its video and lyrics layers are suspended below.
         CompositionLocalProvider(
             LocalDeckUnderArtwork provides open,
-            LocalRhythmArtworkEntry provides if (rhythm) entry else null,
+            LocalArtworkEntry provides entry.takeIf { eligible },
         ) {
             Box(Modifier.fillMaxSize().then(if (open) Modifier.clearAndSetSemantics { }.layout { measurable, constraints ->
                 val child = measurable.measure(constraints)
                 layout(child.width, child.height) {}
             } else Modifier)) { deck() }
-        }
-        if (!rhythm && !open) {
-            Box(Modifier.align(if (style == PlayerUiStyle.SPECTRUM) Alignment.TopCenter else Alignment.TopStart)
-                .safeDrawingPadding().padding(start = 12.dp, top = 8.dp)) { entry() }
         }
         if (open) {
             BackHandler { close() }
@@ -219,7 +223,9 @@ internal fun ArtworkFullscreenHost(
                             total += dy
                             latestDrag?.invoke(dy)
                         }
-                    })) {
+                    }))
+                // Within reach of a thumb, like the button that opened this.
+                Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().safeDrawingPadding().padding(bottom = 12.dp)) {
                     AnimatedVisibility(show, enter = enter, exit = exit) {
                         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp).onFocusChanged { focused = it.hasFocus }.focusGroup(),
                             horizontalArrangement = Arrangement.SpaceBetween) {

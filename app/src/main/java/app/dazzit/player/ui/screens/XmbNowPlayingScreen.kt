@@ -312,6 +312,7 @@ fun XmbNowPlayingScreen(
             app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
         val sideLyrics = isSplitLandscape && uiState.showSideLyrics(controlsVisible)
+        val lowerLyrics = !isSplitLandscape && uiState.showLowerLyrics(controlsVisible)
         val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape
         Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
             if (!perfActive) AmbientAlbumMeshBackdrop(
@@ -525,7 +526,7 @@ fun XmbNowPlayingScreen(
                                 lyrics = uiState.activeLyrics,
                                 positionMs = uiState.positionMs,
                                 isLoading = uiState.isLoadingLyrics,
-                                visible = !sideLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,
@@ -720,6 +721,7 @@ fun XmbNowPlayingScreen(
                 Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                     SeekbarWithVolumeHud(
                         mixStatus = uiState.automixStatus,
+                        isPlaying = uiState.isPlaying,
                         positionMs = uiState.positionMs,
                         durationMs = uiState.durationMs,
                         volume = uiState.volume,
@@ -821,7 +823,10 @@ fun XmbNowPlayingScreen(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    LyricsTransportSlot(uiState.showLyrics, isCompactVertical, stagePadsStatusBar = true, controls = controlsColumnBlock)
+                    LyricsTransportSlot(
+                        uiState.showLyrics, isCompactVertical, stagePadsStatusBar = true, lowerLyrics = lowerLyrics,
+                        lyrics = { SideLyrics(uiState, onSeekTo, it) }, controls = controlsColumnBlock,
+                    )
                 }
             }
         }

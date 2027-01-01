@@ -40,7 +40,7 @@ internal val SeekbarStyle.isSlim: Boolean
 @Composable
 internal fun SlimSeekbar(
     style: SeekbarStyle,
-    progress: Float,
+    progress: () -> Float,
     held: Boolean,
     ink: Color,
     accent: Color,
@@ -57,7 +57,7 @@ internal fun SlimSeekbar(
             .testTag("styled_seekbar_${style.name.lowercase()}"),
     ) {
         Canvas(Modifier.fillMaxSize()) {
-            val shown = progress.coerceIn(0f, 1f)
+            val shown = progress().coerceIn(0f, 1f)
             val buffered = bufferedFraction.coerceIn(shown, 1f)
             drawSlimSeekbar(style, shown, buffered, ink, accent, grip)
         }

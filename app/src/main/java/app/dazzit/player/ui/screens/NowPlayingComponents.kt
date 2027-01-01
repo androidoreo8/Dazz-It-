@@ -315,6 +315,7 @@ fun XmbSwipingDock(
 ) {
     val sizing = PlayerDockSizing(LocalPlayerDockScale.current)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        app.dazzit.player.ui.components.ArtworkEntryButton(Modifier.size(sizing.action))
         Box(Modifier.weight(1f)) {
             SlidingActions(items, selectedIndex, onIndexChange, onActivateItem, sizing)
         }
@@ -522,12 +523,15 @@ fun SeekbarWithVolumeHud(
     seekbarFollowPlayhead: Boolean = true,
     mixStatus: app.dazzit.player.core.AutomixStatus? = null,
     bufferedFraction: Float = 0f,
+    isPlaying: Boolean = false,
 ) {
     val motion = LocalDazzitMotion.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val liveProgress = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
     val scrub = rememberSeekScrub(liveProgress, durationMs)
-    val progress = scrub.shown(liveProgress)
+    val smooth = app.dazzit.player.ui.components.rememberSmoothProgress(positionMs, durationMs, isPlaying)
+    // Only the drawing reads this, so a moving bar never rebuilds the player around it.
+    val progress = { scrub.shown(smooth.value) }
     val shownMs = scrub.target?.let { (it * durationMs).toLong() } ?: positionMs
     val scrubStep: (Long, Float) -> Unit = { targetMs, dx ->
         onSeekScrubStep?.invoke(targetMs, dx) ?: emitPlayerSfx(PlayerUiSfx.UI_TICK)
@@ -675,7 +679,7 @@ fun SeekbarWithVolumeHud(
 
 @Composable
 private fun CenteredPlayheadSeekbar(
-    progress: Float,
+    progress: () -> Float,
     trackSeed: Int,
     isScrubbing: Boolean,
     gesture: Modifier,
@@ -715,9 +719,10 @@ private fun CenteredPlayheadSeekbar(
             val h = size.height
             val centerX = w * 0.5f
             val centerY = h * 0.5f
+            val played = progress()
             val trackSpan = if (followPlayhead) w * 1.1f else w
-            val startX = if (followPlayhead) centerX - progress * trackSpan else 0f
-            val headX = if (followPlayhead) centerX else (progress * w).coerceIn(2f, w - 2f)
+            val startX = if (followPlayhead) centerX - played * trackSpan else 0f
+            val headX = if (followPlayhead) centerX else (played * w).coerceIn(2f, w - 2f)
             val barSlot = trackSpan / barCount.toFloat()
             val barWidth = (barSlot * (if (isScrubbing) 0.62f else 0.54f)).coerceAtLeast(2.5f)
             val maxBarHeight = h * (if (isScrubbing) 0.84f else 0.72f)
@@ -765,7 +770,7 @@ private fun CenteredPlayheadSeekbar(
 
 @Composable
 private fun ClassicLinearSeekbar(
-    progress: Float,
+    progress: () -> Float,
     isScrubbing: Boolean,
     gesture: Modifier,
     bufferedFraction: Float = 0f,
@@ -791,36 +796,28 @@ private fun ClassicLinearSeekbar(
         contentAlignment = Alignment.CenterStart,
     ) {
         val trackWidthPx = constraints.maxWidth.toFloat()
+        val bufferColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
+        val playedColor = MaterialTheme.colorScheme.primary
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(trackHeightDp.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        ) {
-            val safeBuf = bufferedFraction.coerceIn(progress, 1f)
-            if (safeBuf > progress) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(safeBuf)
-                        .height(trackHeightDp.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)),
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(trackHeightDp.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.primary),
-            )
-        }
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .drawBehind {
+                    val played = progress().coerceIn(0f, 1f)
+                    val round = CornerRadius(size.height / 2f)
+                    if (bufferedFraction > played) {
+                        drawRoundRect(bufferColor, size = Size(size.width * bufferedFraction.coerceAtMost(1f), size.height), cornerRadius = round)
+                    }
+                    drawRoundRect(playedColor, size = Size(size.width * played, size.height), cornerRadius = round)
+                },
+        )
         val thumbRadius = thumbSizeDp * 0.5f
         Box(
             modifier = Modifier
                 .offset {
-                    val x = (trackWidthPx * progress).roundToInt() - thumbRadius.dp.roundToPx()
+                    val x = (trackWidthPx * progress()).roundToInt() - thumbRadius.dp.roundToPx()
                     IntOffset(x.coerceIn(0, (trackWidthPx - thumbSizeDp.dp.roundToPx()).toInt().coerceAtLeast(0)), 0)
                 }
                 .size(thumbSizeDp.dp)
@@ -2911,12 +2908,11 @@ fun AddToPlaylistSheet(
 @Composable
 private fun StyledAudiophileSeekbar(
     style: SeekbarStyle,
-    progress: Float,
+    progress: () -> Float,
     gesture: Modifier,
 ) {
     val accent = MaterialTheme.colorScheme.primary
     val trackMuted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
-    val clamped = progress.coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
@@ -2927,7 +2923,7 @@ private fun StyledAudiophileSeekbar(
         contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            drawStyledSeekbar(style, clamped, accent, trackMuted)
+            drawStyledSeekbar(style, progress().coerceIn(0f, 1f), accent, trackMuted)
         }
     }
 }

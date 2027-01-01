@@ -100,6 +100,11 @@ internal fun app.dazzit.player.ui.DazzitUiState.showSideLyrics(visible: Boolean)
     !visible && isPlaying && !showLyrics && !activeLyrics?.lines.isNullOrEmpty() &&
         (settings.fadeActionDock || settings.fadeSeekbar || settings.fadeBottomButtons)
 
+/** In portrait the lyrics take the controls' place once all of them have faded. A part you keep visible stays. */
+internal fun app.dazzit.player.ui.DazzitUiState.showLowerLyrics(visible: Boolean) =
+    settings.showBottomLyricsCaption && settings.fadeActionDock && settings.fadeSeekbar &&
+        settings.fadeBottomButtons && showSideLyrics(visible)
+
 @Composable
 internal fun SideLyrics(state: app.dazzit.player.ui.DazzitUiState, seek: (Long) -> Unit, modifier: Modifier) {
     val settings = state.settings

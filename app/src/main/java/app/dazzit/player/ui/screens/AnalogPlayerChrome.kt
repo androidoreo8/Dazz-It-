@@ -352,6 +352,7 @@ internal fun AnalogNowPlayingShell(
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
     val isSplitLandscape = adaptive.useSplitLandscapeLayout
     val sideLyrics = isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showSideLyrics(controlsVisible)
+    val lowerLyrics = !isSplitLandscape && !unclippedFullScreenStage && !fullScreenWhenControlsFade && uiState.showLowerLyrics(controlsVisible)
     val isCompactVertical = adaptive.isShortWindow || adaptive.isTinyScreen || (adaptive.isLandscape && adaptive.heightDp < 460.dp)
     val progress = remember(uiState.positionMs, uiState.durationMs) {
         if (uiState.durationMs > 0L) (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
@@ -504,7 +505,7 @@ internal fun AnalogNowPlayingShell(
                                 lyrics = uiState.activeLyrics,
                                 positionMs = uiState.positionMs,
                                 isLoading = uiState.isLoadingLyrics,
-                                visible = !sideLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
                                 autoRomanize = settings.autoRomanizeLyrics,
                                 swapRomanizationAsMain = settings.swapRomanizationAsMain,
                                 miniLyricsStyle = settings.miniLyricsStyle,
@@ -678,6 +679,7 @@ internal fun AnalogNowPlayingShell(
                     Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                         SeekbarWithVolumeHud(
                             mixStatus = uiState.automixStatus,
+                            isPlaying = uiState.isPlaying,
                             positionMs = uiState.positionMs,
                             durationMs = uiState.durationMs,
                             volume = uiState.volume,
@@ -861,14 +863,14 @@ internal fun AnalogNowPlayingShell(
                     enter = fadeIn(motion.tweenSpec(280)) + expandVertically(motion.tweenSpec(300)),
                     exit = fadeOut(motion.tweenSpec(240)) + shrinkVertically(motion.tweenSpec(280)),
                 ) {
-                    LyricsTransportSlot(uiState.showLyrics, isCompactVertical, stagePadsStatusBar = true, controls = controlsColumnBlock)
+                    LyricsTransportSlot(
+                        uiState.showLyrics, isCompactVertical, stagePadsStatusBar = true, lowerLyrics = lowerLyrics,
+                        lyrics = { SideLyrics(uiState, onSeekTo, it) }, controls = controlsColumnBlock,
+                    )
                 }
             }
         }
 
-        app.dazzit.player.ui.components.LocalRhythmArtworkEntry.current?.let { entry ->
-            Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 8.dp)) { entry() }
-        }
         if (!isImmersiveLyricsFullscreen) {
             PlayerMinimizeButton(
                 onMinimize = onMinimize,

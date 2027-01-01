@@ -194,6 +194,8 @@ fun AppleMusicNowPlayingScreen(
     val liveFrac = (uiState.positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
     val scrub = app.dazzit.player.ui.components.rememberSeekScrub(liveFrac, durationMs)
     val progress = scrub.shown(liveFrac)
+    val smooth = app.dazzit.player.ui.components.rememberSmoothProgress(uiState.positionMs, durationMs, uiState.isPlaying)
+    val drawnProgress = { scrub.shown(smooth.value) }
     val isLiked = track != null && track.id in uiState.settings.likedTrackIds
     val hasInlineQueueCallbacks = onPlayFromUpNext != null && onMoveUpNext != null &&
         onRemoveFromUpNext != null && onClearUpNext != null
@@ -657,14 +659,14 @@ fun AppleMusicNowPlayingScreen(
                     val barStyle = uiState.settings.seekbarStyle
                     SlimSeekbar(
                         style = if (barStyle.isSlim) barStyle else SeekbarStyle.DAZZLE,
-                        progress = progress,
+                        progress = drawnProgress,
                         held = scrub.held,
                         ink = Color.White,
                         accent = elementColors.primaryAccent,
                         gesture = Modifier
                             .testTag("apple_music_seekbar")
                             .mixCueGlow(
-                                uiState.automixStatus.outroCueMs, durationMs, progress, insetDp = 6,
+                                uiState.automixStatus.outroCueMs, durationMs, drawnProgress, insetDp = 6,
                                 glowHeight = 14.dp, color = elementColors.primaryAccent,
                             )
                             .seekGesture(scrub, progress, durationMs, onSeekTo, inset = 6.dp),
@@ -777,6 +779,7 @@ fun AppleMusicNowPlayingScreen(
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    app.dazzit.player.ui.components.ArtworkEntryButton(dockIcon, Color.White.copy(alpha = 0.72f))
                     IconButton(
                         onClick = {
                             openedFromButton = true

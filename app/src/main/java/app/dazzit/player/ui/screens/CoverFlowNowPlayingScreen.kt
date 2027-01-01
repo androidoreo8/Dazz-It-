@@ -539,6 +539,7 @@ fun CoverFlowNowPlayingScreen(
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 mixStatus = uiState.automixStatus,
+                                isPlaying = uiState.isPlaying,
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
                                 volume = uiState.volume,
@@ -683,7 +684,10 @@ fun CoverFlowNowPlayingScreen(
                         enter = fadeIn(motion.microSpringSpec()) + expandVertically(motion.smoothSpringSpec()),
                         exit = fadeOut(motion.microSpringSpec()) + shrinkVertically(motion.smoothSpringSpec()),
                     ) {
-                    LyricsTransportSlot(uiState.showLyrics, adaptive.isTinyScreen) { transport ->
+                    LyricsTransportSlot(
+                        uiState.showLyrics, adaptive.isTinyScreen, lowerLyrics = uiState.showLowerLyrics(controlsVisible),
+                        lyrics = { SideLyrics(uiState, onSeekTo, it) },
+                    ) { transport ->
                     Column(
                         modifier = transport
                             .padding(horizontal = adaptive.horizontalPadding)
@@ -734,6 +738,7 @@ fun CoverFlowNowPlayingScreen(
                         Box(modifier = Modifier.wakeOnly(!controlsVisible && settings.fadeSeekbar).graphicsLayer { alpha = seekbarAlpha }) {
                             SeekbarWithVolumeHud(
                                 mixStatus = uiState.automixStatus,
+                                isPlaying = uiState.isPlaying,
                                 positionMs = uiState.positionMs,
                                 durationMs = uiState.durationMs,
                                 volume = uiState.volume,

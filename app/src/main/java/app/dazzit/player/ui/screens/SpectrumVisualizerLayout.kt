@@ -438,10 +438,12 @@ fun SpectrumVisualizerLayout(
 
             // Basic transport controls (Previous / Play-Pause / Next).
             app.dazzit.player.ui.components.FreeformEditableModule(id = app.dazzit.player.core.FreeformModuleId.CONTROLS) {
+            Box(Modifier.fillMaxWidth().padding(bottom = adaptive.footerBottomPadding)) {
+            Box(Modifier.align(Alignment.CenterStart)) {
+                app.dazzit.player.ui.components.ArtworkEntryButton(tint = ObsidianLabel)
+            }
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = adaptive.footerBottomPadding),
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(
                     space = if (adaptive.isTinyScreen) HigSpacing.x2 else HigSpacing.x3,
                     alignment = Alignment.CenterHorizontally,
@@ -485,6 +487,7 @@ fun SpectrumVisualizerLayout(
                         onSkipNext()
                     },
                 )
+            }
             }
             }
         }
