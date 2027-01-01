@@ -6,10 +6,12 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibrarySourceFilter
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.screens.DrawTint
 import app.dazzit.player.ui.screens.allowsLocalDraw
 import app.dazzit.player.ui.screens.canAcceptDraw
 import app.dazzit.player.ui.screens.drawChoices
 import app.dazzit.player.ui.screens.drawKey
+import app.dazzit.player.ui.screens.drawTier
 import app.dazzit.player.ui.screens.localDrawCatalog
 import app.dazzit.player.ui.screens.stopDrawPreview
 import app.dazzit.player.ui.screens.visibleLibrarySource
@@ -23,6 +25,31 @@ import org.robolectric.annotation.Config
 class LibraryDrawTest {
     private val one = LibraryTrack("local1", "Example", "Test", "", LocalCodec.FLAC,
         AudioFormat(48000, 16, 2), 1000L, 500, Uri.parse("content://media/external/audio/media/1"))
+
+    @Test fun drawUsesDisjointPlayGroupsWithLikesFirst() {
+        val pool = List(9) { one.copy(id = "$it") }
+        val plays = listOf(0, 1, 2, 3, 9, 10, 33, 10).mapIndexed { i, n -> "$i" to n }.toMap()
+        fun line(index: Int) = drawTier(pool[index], pool, plays, setOf("7")).line
+        check(line(7) == "Liked · 1 in 9")
+        check(line(5) == "Heavy rotation · 1 in 5" && line(6) == line(5))
+        check(line(3) == "Regular · 1 in 5" && line(4) == line(3))
+        check(line(1) == "Deep cut · 1 in 5" && line(2) == line(1))
+        check(line(0) == "Not played yet · 1 in 5" && line(8) == line(0))
+    }
+
+    @Test fun drawTintUsesUnroundedShareOfEligibleSongs() {
+        val pool = List(100) { one.copy(id = "$it") }
+        fun tier(count: Int) = drawTier(pool.first(), pool, emptyMap(), pool.take(count).map { it.id }.toSet())
+        check(tier(2).tint == DrawTint.Gold)
+        check(tier(3).tint == DrawTint.Violet && tier(10).tint == DrawTint.Violet)
+        check(tier(11).tint == DrawTint.Blue && tier(35).tint == DrawTint.Blue)
+        check(tier(36).tint == DrawTint.Accent)
+        check(tier(99).line == "Liked · 99 in 100")
+        check(tier(100).line == "Liked")
+        val remaining = pool.take(12)
+        check(drawTier(remaining.first(), remaining, mapOf("0" to 2, "12" to 1), emptySet()).line ==
+            "Deep cut · 1 in 12")
+    }
 
     @Test fun playlistCatalogRejectsRemoteSourcesBeforeMatchingTags() {
         val library = listOf(one, one.copy(id = "byos:1"), one.copy(id = "yt:1"),

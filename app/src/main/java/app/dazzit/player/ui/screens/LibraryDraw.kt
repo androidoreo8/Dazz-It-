@@ -5,6 +5,46 @@ import app.dazzit.player.data.LibrarySourceFilter
 import app.dazzit.player.stream.isCatalogOnlyTrackId
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.canPlayOffline
+import kotlin.math.roundToInt
+
+internal enum class DrawTint { Gold, Violet, Blue, Accent }
+
+internal data class DrawTier(val line: String, val tint: DrawTint)
+
+/** Describe the actual pool after filtering and excluding previous draws. Likes take precedence. */
+internal fun drawTier(
+    pick: LibraryTrack,
+    pool: List<LibraryTrack>,
+    plays: Map<String, Int>,
+    liked: Set<String>,
+): DrawTier {
+    fun group(id: String): String {
+        val count = plays[id] ?: 0
+        return when {
+            id in liked -> "Liked"
+            count >= 10 -> "Heavy rotation"
+            count >= 3 -> "Regular"
+            count >= 1 -> "Deep cut"
+            else -> "Not played yet"
+        }
+    }
+    val label = group(pick.id)
+    val matches = pool.count { group(it.id) == label }
+    val share = matches.toDouble() / pool.size
+    val tint = when {
+        share <= 0.02 -> DrawTint.Gold
+        share <= 0.10 -> DrawTint.Violet
+        share <= 0.35 -> DrawTint.Blue
+        else -> DrawTint.Accent
+    }
+    val odds = (pool.size.toDouble() / matches).roundToInt()
+    val line = when {
+        matches == pool.size -> label
+        odds == 1 -> "$label · $matches in ${pool.size}" // Never imply certainty by rounding to 1 in 1.
+        else -> "$label · 1 in $odds"
+    }
+    return DrawTier(line, tint)
+}
 
 internal fun visibleLibrarySource(mode: HomeFeedMode, saved: LibrarySourceFilter): LibrarySourceFilter =
     if (mode == HomeFeedMode.LOCAL) LibrarySourceFilter.LOCAL else saved
