@@ -110,9 +110,6 @@ object StreamDownloadManager {
     fun hiddenDownloadsDir(context: Context): File =
         File(context.filesDir, HIDDEN_DOWNLOADS_DIR).apply { if (!exists()) mkdirs() }
 
-    fun hiddenCacheDir(context: Context): File =
-        File(context.cacheDir, "songs").apply { if (!exists()) mkdirs() }
-
     /**
      * Deterministic quality ranking favoring DSD > Hi-Res Lossless > CD Lossless > High-bitrate Lossy.
      */
