@@ -6,14 +6,14 @@ The owner approved all of it on 2027-01-02, before Android TV. Check the code an
 
 | Idea | In the app today | Still parked |
 |---|---|---|
-| Dazz Draw / mixtape | Local Draw with saved and liked filters (P2.5 device check open) | Mixtape library view is written (ten songs, moods, keep, swap, save, cassette reveal); device check open. Still to do: online, mixed and peer pulls. Never paid pulls or fake scarcity |
-| Dazz Me | Release QR, playlist references, appearance, EQ and DACIt codes, local quiz codes, stats totals (P2.5 device check open) | Song, album and playlist files; Listening Pressing and rare Draw cards; opt-in peer pulls; Dazz Off lobby; layout and settings presets; verified APK; Widdit joining with host approval; challenges; Lyric Posters; selective backup |
-| Dazz Off online | Offline rules and scoring tests | Servers, matchmaking and verified scoring |
-| Mixxit+ (Stem Mixer) | Plan only, after P2.5 and the beta | On-device vocals, drums, bass and other; licensed model of comparable quality; cache, solo, mute, A/B, levels per song; slow-device safeguards; no competitor code |
-| Rolling cover drum | Written, device check open | A variation of the Default player, for the phase that adds new player looks: covers sit on a drum, and each one tilts back and dims as it rolls away from the middle (owner, 2027-01-02) |
-| Star rating | 1 to 5 stars in the song menu | Long-press Play, quarter stars and the reveal; after the beta. Not the same as the intro line rarity, which is in |
-| Google Cast | Local files and server songs, in code | YouTube songs |
-| Dazzhhh, Dynamic NC, Dazzmosphere, device and profile sync | Plans only. Sync reuses secure pairing (`DEVICE-SYNC-PLAN.md`) | All of it |
+| Dazz Draw / mixtape | This phone, Online and Mixed pulls, Mixtape library view | Opt-in peer pulls. Never paid pulls or fake scarcity |
+| Dazz Me | QR codes, named presets, Draw and Listening Pressing cards, same-songs challenges, lyric posters, selective backup | Sending song files (device sync stage 2), opt-in peer pulls, online Dazz Off lobby |
+| Dazz Off online | Offline rules and scoring tests | Servers, matchmaking and verified scoring. Needs the owner to set up Cloudflare and Google sign-in |
+| Mixxit+ (Stem Mixer) | Mixing, cache, levels per song and slow-device rules, hidden | A separation model that is good, clearly licensed and phone-sized |
+| Rolling cover drum | In, verified on the A04 | Nothing |
+| Star rating | Quarter stars, hold on play, filter and backup | Shuffle of rated songs only, undecided |
+| Google Cast | Local, server and YouTube songs | Check on a real speaker |
+| Dazzhhh, Dazzmosphere, device and profile sync | All in, off by default. Sync covers the profile | Listening checks, two-phone check, sync stage 2 (files), USB |
 | Remaining audio, hardware and Rust moves | See `RUST-AUDIT.md` | The four approved Rust moves belong to the beta-ready build |
 | P3 platforms | None | Android TV first, then older Android, then iOS and desktop |
 | Telegram streaming, specialist DSD | None beyond today's DSD output | Separate optional evaluation |

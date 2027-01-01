@@ -2,14 +2,17 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- Build 209 is `v2.5.0-beta.2`. Run 53213304303 passed every test with device sync merged. Full run for the release: 53214894951.
+- Verified on the A04, 2027-01-02: Book and Card Deck stand clear of everything sideways, rolling covers follow the finger and settle both ways, a mixed ten pull brought an online song, and Dazzmosphere and Dazzhhh stay locked without headphones. Fixed from that check, not seen on a phone yet: the cut-off microphone note, settings search missing Library UI Studio by name, and a hard edge on Draw's light.
+- Not checked on a phone: My devices, sharing a Draw card, playing a tape, buttons or a wheel in the new views, reduced motion, and the Obby and Pixel shells.
 - My devices is built: Settings, Backup and restore, My devices. Two devices pair with a QR code and a compared number, then share likes, stars, playlists, pins, play counts and a few settings over Wi-Fi after a review, with undo. Sign-ins, files, layouts and output never leave. Secure transfer and journal foundation by GPT-6.3 Astra, comparing, applying and screens by Claude Opus 5.6. Needs two phones to check. See [device sync](docs/DEVICE-SYNC-PLAN.md).
 - Owner decisions 2027-01-02: beta.2 is approved and aims for stable-ready, with every parked idea before Android TV. "Release now" from the owner ships what is ready and moves the rest later.
 - Startup profile shipped. Verified on the A04: content shows after 1.4 to 1.5 s once Android has compiled the profile, 2.9 to 3.3 s right after a sideload.
 - Widdit: the host's pause, seek and skip reach the room, a cancelled request stays cancelled, and only the server can end a waiting request. Needs two phones to check.
 - Backup also keeps MixxIt! switches, Draw sounds, keep screen on, auto pause rules and the update channel, and checks a file before changing anything. Device check pending.
-- Rolling cover drum: Player UI Studio, Default, Artwork. Device check pending.
+- Rolling cover drum: Player UI Studio, Default, Artwork. Verified on the A04.
 - Review by GPT-6.3 Astra merged: Wheel and Tray carried over and shared correctly, Mixtape stays inside the open category and available files, screen reader page actions, Book and Door Flip alignment. About 3,500 lines of unused code removed.
-- Seen sideways on the A04: the mini player covered Card Deck, Door Flip, Book and Default. Fixed in code, build pending.
+- Seen sideways on the A04: the mini player covered Card Deck, Door Flip, Book and Default. Fixed and verified there.
 - Merged: Dazzmosphere, YouTube songs on Google Cast, online and mixed Draw, player features inside Widdit, and Dazz Me extras (named presets, Draw and Listening Pressing cards, same-songs challenges for Iz Dazz It?). Lyric posters and choosing backup parts already existed. Sending song files between devices waits for device sync stage 2, because DACIt carries sound, not files. Device checks pending.
 - Merged: Mixxit+ core (hidden until a good, clearly licensed, phone-sized separation model exists) and Dazzhhh, noise compensation from the phone microphone on headphones only. The microphone sound is never saved. Listening checks pending.
 - Moved after beta.2: word-timed lyrics, because no small licensed model has measured timing yet ([research](docs/LYRIC-MODELS.md)), and online Dazz Off, which needs the owner to set up the server and Google sign-in.
