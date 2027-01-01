@@ -18,6 +18,7 @@ import app.dazzit.player.stream.dacit.ReceiverPath
 import java.nio.ByteBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -109,6 +110,8 @@ internal class DazzhhhMonitor(private val vm: DazzitViewModel) {
             bands.value = null
             status.value = NoiseStatus.PAUSED
             live.close()
+            // The output fades the help away before its stage is removed.
+            withContext(NonCancellable) { delay(250) }
             publish(null)
         }
     }

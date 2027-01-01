@@ -308,10 +308,14 @@ impl Compensator {
     }
 
     pub fn process(&mut self, samples: &mut [f32], channels: usize) {
-        if self.link.stopped.load(Ordering::Acquire) || samples.is_empty() {
+        let stopped = self.link.stopped.load(Ordering::Acquire);
+        if samples.is_empty() || (stopped && self.gain.iter().all(|g| *g < 1e-3)) {
             return;
         }
-        if let Ok(mut bus) = self.link.exchange.try_lock() {
+        if stopped {
+            self.target = [0.0; N];
+        }
+        if let (false, Ok(mut bus)) = (stopped, self.link.exchange.try_lock()) {
             bus.audio_time = Some(Instant::now());
             bus.music = self.energy.map(db);
             bus.help = self.gain.map(|g| 20.0 * (1.0 + g * self.mix).log10());
@@ -356,7 +360,9 @@ impl Compensator {
             let follow = 1.0 - (-seconds / 0.08).exp();
             for (i, power) in sum.iter().enumerate() {
                 self.energy[i] += follow * (power / chunk.len() as f32 - self.energy[i]);
-                let tau = if self.target[i] > self.gain[i] {
+                let tau = if stopped {
+                    0.04 // Quick enough to finish before the stage is removed, without a click.
+                } else if self.target[i] > self.gain[i] {
                     0.5
                 } else {
                     1.2

@@ -91,6 +91,15 @@ fn linked_total_limit_peak_guard_and_exact_off() {
         assert!(energy(&out) <= 2.0 * energy(&dry));
     }
     assert!(energy(&out) > energy(&dry));
+    link.stop();
+    out.copy_from_slice(&dry);
+    chain.process(&mut out);
+    assert!(energy(&out) > energy(&dry), "help must fade instead of clicking off");
+    for _ in 0..20 {
+        out.copy_from_slice(&dry);
+        chain.process(&mut out);
+    }
+    assert!((energy(&out) / energy(&dry) - 1.0).abs() < 0.001);
     out.fill(1.2);
     chain.process(&mut out);
     assert!(out.iter().all(|x| x.abs() <= 1.0));
