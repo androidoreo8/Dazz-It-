@@ -1,5 +1,22 @@
 # Next Phase Backlog (Post-Testing Handoff)
 
+## Parked ideas (owner reminder, 2027-01-02)
+
+Nothing here blocks P2, P2.5 or the beta, and none of it starts without the owner saying so. Check the code and recover the full spec first. This list wins where the older table below differs.
+
+| Idea | In the app today | Still parked |
+|---|---|---|
+| Dazz Draw / mixtape | Local Draw with saved and liked filters (P2.5 device check open) | Online, mixed and peer pulls; the discovery library view; 10-song mixtape with artwork, title and tracklist; keep or reroll single songs; saved tapes; optional cassette vending reveal of our own design. Never paid pulls or fake scarcity |
+| Dazz Me | Release QR, playlist references, appearance, EQ and DACIt codes, local quiz codes, stats totals (P2.5 device check open) | Song, album and playlist files; Listening Pressing and rare Draw cards; opt-in peer pulls; Dazz Off lobby; layout and settings presets; verified APK; Widdit joining with host approval; challenges; Lyric Posters; selective backup |
+| Dazz Off online | Offline rules and scoring tests | Servers, matchmaking and verified scoring |
+| Mixxit+ (Stem Mixer) | Plan only, after P2.5 and the beta | On-device vocals, drums, bass and other; licensed model of comparable quality; cache, solo, mute, A/B, levels per song; slow-device safeguards; no competitor code |
+| Star rating | 1 to 5 stars in the song menu | Long-press Play, quarter stars and the reveal; after the beta. Not the same as the intro line rarity, which is in |
+| Google Cast | Local files and server songs, in code | YouTube songs |
+| Dazzhhh, Dynamic NC, Dazzmosphere, device and profile sync | Plans only. Sync reuses secure pairing (`DEVICE-SYNC-PLAN.md`) | All of it |
+| Remaining audio, hardware and Rust moves | See `RUST-AUDIT.md` | The four approved Rust moves belong to the beta-ready build |
+| P3 platforms | None | Android TV first, then older Android, then iOS and desktop |
+| Telegram streaming, specialist DSD | None beyond today's DSD output | Separate optional evaluation |
+
 **Where things stand (28 Dec 2026):** build 148 is the last nightly with new features. After it only fixes go in. `v2.0.0-beta.1` follows about a week of trouble-free daily use by the owner, and stable follows a couple of weeks of beta use by others. What was built, and its limits, is in [AUDIT.md](AUDIT.md).
 
 ## Check on hardware first
