@@ -290,6 +290,15 @@ internal class ImmersiveStage {
     var lyricsTop by mutableFloatStateOf(0f)
         private set
 
+    /** Top of the action dock on screen. The Edge Deck keeps its arm's base above it. */
+    var dockTop by mutableFloatStateOf(Float.MAX_VALUE)
+        private set
+
+    fun placeDock(dock: LayoutCoordinates) {
+        val root = shell?.takeIf { it.isAttached } ?: return
+        dockTop = root.localPositionOf(dock, Offset.Zero).y
+    }
+
     var split = false
     /** The finger that went down on one of the machine's own buttons. */
     var buttonPress: PointerId? = null

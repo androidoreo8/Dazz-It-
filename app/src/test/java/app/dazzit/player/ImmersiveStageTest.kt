@@ -63,6 +63,9 @@ class ImmersiveStageTest {
     @Test
     fun edgeDeckGrowsAndStaysCutOffOnTheLeft() {
         assertEquals(computeEdgeTonearmGeometry(400f, 850f), computeEdgeImmersiveGeometry(400f, 850f, 0f, 1f))
+        // A tablet's buttons sit beside the record, so the arm's base moves up. A dock moved to the top is ignored.
+        assertEquals(690f, computeEdgeTonearmGeometry(640f, 1024f, 690f).pivot.y, 0.01f)
+        assertEquals(computeEdgeTonearmGeometry(640f, 1024f), computeEdgeTonearmGeometry(640f, 1024f, 100f))
         val rest = computeEdgeTonearmGeometry(400f, 850f)
         val alone = computeEdgeImmersiveGeometry(400f, 850f, 1f, solo = 1f)
         assertTrue(alone.discRadiusPx > rest.discRadiusPx * 1.3f)

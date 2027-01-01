@@ -77,6 +77,8 @@ import androidx.compose.ui.Modifier
 import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -556,7 +558,14 @@ internal fun AnalogNowPlayingShell(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .padding(top = stageTopPad, bottom = stageBottomPad)
-                                    .then(if (unclippedFullScreenStage) Modifier else Modifier.clipToBounds().shrinkToFit(220.dp)),
+                                    .then(
+                                        when {
+                                            unclippedFullScreenStage -> Modifier
+                                            // A record larger than the column runs off the screen, not off a straight line.
+                                            expandSplitStage -> Modifier.clipSides().shrinkToFit(220.dp)
+                                            else -> Modifier.clipToBounds().shrinkToFit(220.dp)
+                                        },
+                                    ),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 FreeformEditableModule(id = FreeformModuleId.STAGE) {
@@ -699,6 +708,7 @@ internal fun AnalogNowPlayingShell(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .onPlaced(immersiveStage::placeDock)
                             .wakeOnly(!controlsVisible && settings.fadeActionDock).graphicsLayer { alpha = actionDockAlpha },
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -1072,4 +1082,10 @@ private fun Modifier.shrinkToFit(minHeight: Dp): Modifier = layout { measurable,
             }
         }
     }
+}
+
+/** Keeps a wide stage off the controls beside it and leaves it open above and below. */
+private fun Modifier.clipSides() = drawWithContent {
+    val open = size.height
+    clipRect(top = -open, bottom = size.height + open) { this@drawWithContent.drawContent() }
 }

@@ -206,10 +206,12 @@ internal fun edgeTitleSideRoomDp(widthDp: Float, heightDp: Float): Float {
  * - Landscape: cropped disc anchored on the left to leave room on the right for split controls.
  * - Tonearm: Edge Deck's bottom-right gimbal mount scaled mathematically relative to the disc
  *   center and radius so the stylus tracks outer -> inner grooves cleanly from 0% to 100%.
+ * [maxPivotY] keeps the base above the buttons in portrait, unless that would put it in the record's middle.
  */
 internal fun computeEdgeTonearmGeometry(
     widthPx: Float,
     heightPx: Float,
+    maxPivotY: Float = Float.MAX_VALUE,
 ): EdgeTonearmGeometry {
     val wPx = widthPx.coerceAtLeast(1f)
     val hPx = heightPx.coerceAtLeast(1f)
@@ -240,6 +242,7 @@ internal fun computeEdgeTonearmGeometry(
             hPx * 0.81f
         } else {
             (discCenter.y + discRadiusPx).coerceAtMost(hPx * 0.81f)
+                .let { if (maxPivotY >= discCenter.y + discRadiusPx * 0.6f) minOf(it, maxPivotY) else it }
         },
     )
     return edgeGeometryOf(discRadiusPx, discCenter, labelRadiusPx, pivot, discRadiusPx * 1.32f)
@@ -250,8 +253,10 @@ internal fun computeEdgeTonearmGeometry(
  * record ends at half the height and runs off the top; without them ([solo] = 1) it is as large as the screen
  * allows, in the middle of the height. Values in between are the way there.
  */
-internal fun computeEdgeImmersiveGeometry(widthPx: Float, heightPx: Float, t: Float, solo: Float): EdgeTonearmGeometry {
-    val rest = computeEdgeTonearmGeometry(widthPx, heightPx)
+internal fun computeEdgeImmersiveGeometry(
+    widthPx: Float, heightPx: Float, t: Float, solo: Float, maxPivotY: Float = Float.MAX_VALUE,
+): EdgeTonearmGeometry {
+    val rest = computeEdgeTonearmGeometry(widthPx, heightPx, maxPivotY)
     if (t <= 0f) return rest
     val w = widthPx.coerceAtLeast(1f)
     val h = heightPx.coerceAtLeast(1f)
@@ -791,9 +796,15 @@ fun VinylEdgeNowPlayingScreen(
                 val immersiveT = stage?.move?.value ?: 0f
                 val solo = stage?.centre?.value ?: 0f
                 val column = if (split && stage?.spansBothColumns == true) wPx / 2f else wPx
-                val geom = remember(split, column, hPx, immersiveT, solo) {
+                val dockTop = stage?.dockTop ?: Float.MAX_VALUE
+                var deckFloor by remember { mutableFloatStateOf(Float.MAX_VALUE) }
+                val geom = remember(split, column, hPx, immersiveT, solo, deckFloor) {
                     if (split) computeEdgeLandscapeGeometry(column * 2f, hPx, immersiveT, solo)
-                    else computeEdgeImmersiveGeometry(wPx, hPx, immersiveT, solo)
+                    else {
+                        val radius = computeEdgeTonearmGeometry(wPx, hPx).discRadiusPx
+                        val base = 61f * density.density * edgeArmScale(radius / density.density)
+                        computeEdgeImmersiveGeometry(wPx, hPx, immersiveT, solo, deckFloor - base)
+                    }
                 }
                 val discRadiusPx = geom.discRadiusPx
                 val discCenter = geom.discCenter
@@ -825,6 +836,10 @@ fun VinylEdgeNowPlayingScreen(
                     }
                     deckMoving = stage?.move?.isRunning == true || stage?.centre?.isRunning == true
                     val coords = deckCoords
+                    val shell = stage?.shell
+                    if (!split && dockTop != Float.MAX_VALUE && coords?.isAttached == true && shell?.isAttached == true) {
+                        deckFloor = coords.localPositionOf(shell, Offset(0f, dockTop)).y
+                    }
                     if (stage != null && coords != null) {
                         val lyricsTop = if (split) 0f else {
                             val settled = computeEdgeImmersiveGeometry(wPx, hPx, 1f, solo = 0f)
