@@ -1,9 +1,7 @@
 package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.cardVeil
-import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,7 +12,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,8 +32,6 @@ import androidx.compose.material.icons.outlined.CalendarMonth
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.outlined.Share
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,9 +45,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,7 +59,9 @@ import app.dazzit.player.data.computeRangeSummary
 import app.dazzit.player.data.formatWrappedDuration
 import app.dazzit.player.data.groupTimelineByDate
 import app.dazzit.player.ui.LibraryTrack
-import app.dazzit.player.ui.ShareStatCardExporter
+import app.dazzit.player.ui.DazzitUiState
+import app.dazzit.player.ui.hig.HigSpacing
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.theme.MonoSmStyle
 import java.time.LocalDate
@@ -80,7 +74,7 @@ internal fun JournalRangeSelector(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         JournalRange.entries.forEach { range ->
@@ -646,92 +640,22 @@ internal fun JournalTrendsView(
 
 @Composable
 internal fun JournalStatCardView(
-    totals: app.dazzit.player.share.PressingStats?,
-    stats: ListeningStatsData,
+    summary: app.dazzit.player.data.DazzWazzItSummary,
+    uiState: DazzitUiState,
     range: JournalRange,
     onSelectRange: (JournalRange) -> Unit,
-    onFallbackShareText: () -> Unit,
-    face: CardFace,
-    onFace: (CardFace) -> Unit,
-    pressing: ListeningPressing?,
-    onShareSide: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val previewBitmap: Bitmap = remember(stats, range, face, pressing) {
-        pressing?.render(face) ?: ShareStatCardExporter.renderCardBitmap(stats, range)
-    }
-
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp)
+            .padding(horizontal = LocalDazzitAdaptive.current.horizontalPadding, vertical = HigSpacing.x1)
             .testTag("journal_card_view"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        JournalRangeSelector(selected = range, onSelect = onSelectRange)
-
-        Text("Listening Pressing", style = MaterialTheme.typography.titleMedium)
-        app.dazzit.player.ui.hig.HigSegmentedControl(
-            options = listOf("Card", "Front", "Back"),
-            selectedIndex = face.ordinal,
-            onSelect = { onFace(CardFace.entries[it]) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        if (pressing != null) {
-            if (pressing.empty) Text("No listening history for this period.")
-            else Text(if (face == CardFace.FRONT) "Side A · Listening time and edition date"
-                else "Side B · Totals and top format. Track and artist names stay private.")
-        }
-        Image(
-            bitmap = previewBitmap.asImageBitmap(),
-            contentDescription = when {
-                pressing == null -> "Listening card for ${range.label}"
-                face == CardFace.FRONT -> "Side A, ${pressing.edition}, ${pressing.duration}"
-                else -> "Side B, ${playCountLabel(pressing.plays)}, ${pressing.trackCount} tracks, ${pressing.artistCount} artists, top format ${pressing.format}"
-            },
-            contentScale = ContentScale.Fit,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(if (pressing == null) 1080f / 1350f else 1f)
-                .clip(RoundedCornerShape(20.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(20.dp)),
-        )
-
-        if (pressing != null) {
-            app.dazzit.player.ui.hig.HigButton(
-                text = if (face == CardFace.FRONT) "Share front" else "Share back",
-                onClick = onShareSide,
-                enabled = !pressing.empty,
-                modifier = Modifier.fillMaxWidth().testTag("pressing_share"),
-            )
-            if (totals != null) {
-                app.dazzit.player.ui.hig.HigButton(
-                    text = "Preview totals QR",
-                    onClick = { app.dazzit.player.share.DazzMeHub.previewStats(totals) },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("pressing_totals"),
-                )
-            }
-        } else Button(
-            onClick = {
-                val ok = ShareStatCardExporter.exportAndShareCard(context, stats, range)
-                if (!ok) onFallbackShareText()
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .testTag("journal_share_png_button"),
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Share,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Text("Share PNG Card (${range.label})")
-        }
+        PressingCard(
+            range, summary, uiState.queue,
+            listOfNotNull(android.os.Build.MODEL, uiState.activeOutputDeviceName, uiState.usbDacName,
+                uiState.receiverSnapshot.connectedPeerName),
+        ) { JournalRangeSelector(selected = range, onSelect = onSelectRange) }
     }
 }
 
