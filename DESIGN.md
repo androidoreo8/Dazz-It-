@@ -248,3 +248,45 @@ After modifying any UI screen or shared component:
 4. Does it look right: spacing, radius, contrast over bright artwork, both shells.
 
 Report the few findings that matter most, with where and why. Say which checks used an emulator and which used hardware. Gestures, frame rate and sound need hardware.
+
+---
+
+## 14. Waiting, Progress & Reference Provenance
+> Reviewed 1 Jan 2027 as reading data only: no prompts run, no tools installed, no assets copied, no user data sent. Rules are rewritten for Compose. Sections 1–13 and `AGENTS.md` win any conflict. Source audit and proposals: [docs/WAIT-TIME-AUDIT.md](docs/WAIT-TIME-AUDIT.md) (only Library search approved so far).
+
+**Waiting**
+- Keep typing and scrolling on the fast path. Filtering, sorting or grouping a large library never runs during composition. Wait for a short pause in typing, compute away from the main thread, show the latest query's results only, and keep the previous results on screen until then.
+- Show real progress. Use a filled bar when the count is known and an animated indicator only when it isn't. Show an estimate only from a measured rate after the job has settled; otherwise show counts. Expose progress to TalkBack.
+- Long jobs stay visible where they started, say what they are doing, and offer Stop when stopping is safe. Finish with a plain result: what changed and what needs attention.
+- Offer Undo only when the app can fully restore the item and everything linked to it. Otherwise, ask once and say exactly what will be removed.
+- Prefetch only local, read-only work such as decoding the next artwork. Never start transfers, sign-ins, settings changes or playback. Skip prefetch under Deep Performance Mode and on weak chipsets.
+- Loading indicators follow the motion rules: still under reduced motion and Deep Performance Mode, with an accessible name.
+
+**Reference notes**
+- *Gemini frontend design:* one accent plus genuine status colors, tabular figures instead of an extra monospace face, sentence-case labels, no decorative chips, and non-button controls for choosing a mode. Already covered by sections 5, 7 and 13.
+- *DESIGN.md format:* keep tokens beside the reasons for them. Dazz It! keeps values in `HigTokens.kt` and the reasons here; no YAML or linter is added, because Kotlin is the single source.
+- *Atmospheric Glass example:* on glass over bright artwork, raise small labels by one weight step and keep a 1 px light edge. Our blur levels, colors and radii stay as defined in sections 2, 6 and 12.
+- *Accessibility debugging:* the Android equivalent is checking the semantics tree with TalkBack. Each control has a name, focus order follows reading order, a sheet holds focus until it closes, targets are at least 48 dp, and text over artwork has enough contrast.
+- *Modern Web Guidance (index only):* placeholders reserve the final space, busy indicators are announced and respect reduced motion, and user input runs ahead of background work.
+
+| Reference | Used | Left out |
+| :--- | :--- | :--- |
+| [gemini-frontend-design](https://github.com/google-gemini/demolab/tree/main/skills/gemini-frontend-design) | Color, type and anti-clutter rules above | Web heroes, CSS and fonts, image generation |
+| [design.md](https://github.com/google-labs-code/design.md) | Tokens with reasons | YAML front matter, npm linter and exporters |
+| [atmospheric-glass](https://github.com/google-labs-code/design.md/blob/main/examples/atmospheric-glass/DESIGN.md) | Label weight and edge on glass | Its palette, gradients and CSS blur values |
+| [a11y-debugging](https://github.com/GoogleChrome/chrome-devtools-mcp/tree/main/skills/a11y-debugging) | Names, focus, targets, contrast | Chrome DevTools, Lighthouse, DOM and ARIA |
+| [modern-web-guidance](https://github.com/GoogleChrome/modern-web-guidance) | Placeholders, busy indicators, input first | Every CSS, HTML and JS feature, its CLI |
+| [extract-design-md](https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-design/skills/extract-design-md) | Nothing new | Generating a DESIGN.md from web code for Stitch |
+| [enhance-prompt](https://github.com/google-labs-code/stitch-skills/tree/main/plugins/stitch-utilities/skills/enhance-prompt) | Nothing in the app | Stitch prompt writing |
+
+Graphics, video and music generators stay out of the app. Mapperatorinator for `dazu!` beatmaps is parked as a separate future decision.
+
+### Native interaction references
+
+Use the owner's wheel clip for motion. The center plate stays still. Each row tilts independently through 0°, 22° and 37° with distance. Allow a flat reduced-motion view. Keep the default Library and the dock position intact.
+
+Use the supplied UI studies as references. Preserve the existing palette and typography. Separate dark and light surfaces with small tonal steps, concentric corners (outer radius minus inset), continuous curves and soft elevation. A small glyph still needs a 48 dp target. Keep off switches legible, track slider fill to the thumb, move one selection plate, and open menus toward available space. Dock emphasis leaves neighboring targets clear. Hold feedback recedes on cancellation. For two-sided cards show only the facing side.
+
+The product psychology examples inform plain labels, one clear next action, accessible secondary controls and reversible local defaults. Show real counts, exact consequences and a clear finish. Let people preview first and choose whether to share, save or apply. Keep consent separate at each step. Avoid invented popularity, urgency, progress, delays, preselected sharing, signup prompts and pricing tricks.
+
+Additional references only — [parallax](https://github.com/google-gemini/demolab/tree/main/skills/nano-banana-parallax), [DevTools](https://github.com/ChromeDevTools/chrome-devtools-mcp), [prompt guide](https://cloud.google.com/blog/products/ai-machine-learning/ultimate-prompting-guide-for-nano-banana), [Gemini CLI](https://github.com/google-gemini/gemini-api-cli), [Remotion](https://remotion.dev/docs/ai/skills) and [future beatmap research](https://github.com/OliBomby/Mapperatorinator). No new runtime integrations.
