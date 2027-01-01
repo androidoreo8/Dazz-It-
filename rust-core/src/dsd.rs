@@ -158,7 +158,7 @@ pub fn parse_dsf_header(bytes: &[u8]) -> Result<DsdContainerInfo, PlayerError> {
         return Err(err_decode("missing DSF 'DSD ' chunk"));
     }
     let dsd_chunk_size = le_u64(bytes, 4) as usize;
-    if dsd_chunk_size < 28 || bytes.len() < dsd_chunk_size + 52 + 12 {
+    if dsd_chunk_size < 28 || dsd_chunk_size > bytes.len() - 64 {
         return Err(err_decode("invalid DSF chunk size"));
     }
 
@@ -167,7 +167,7 @@ pub fn parse_dsf_header(bytes: &[u8]) -> Result<DsdContainerInfo, PlayerError> {
         return Err(err_decode("missing DSF 'fmt ' chunk"));
     }
     let fmt_size = le_u64(bytes, fmt_off + 4) as usize;
-    if fmt_size < 52 || bytes.len() < fmt_off + fmt_size + 12 {
+    if fmt_size < 52 || fmt_size > bytes.len() - fmt_off - 12 {
         return Err(err_decode("invalid DSF 'fmt ' size"));
     }
     let format_id = le_u32(bytes, fmt_off + 16);
@@ -230,6 +230,9 @@ pub fn parse_dff_header(bytes: &[u8]) -> Result<DsdContainerInfo, PlayerError> {
             data_bytes = ck_size;
             break;
         }
+        if ck_size > (bytes.len() - body_start) as u64 {
+            break;
+        }
         let padded_size = (ck_size + (ck_size & 1)) as usize;
         if body_start + padded_size > bytes.len() {
             break;
@@ -239,9 +242,10 @@ pub fn parse_dff_header(bytes: &[u8]) -> Result<DsdContainerInfo, PlayerError> {
             let end = body_start + ck_size as usize;
             while p + 12 <= end {
                 let sid = &bytes[p..p + 4];
-                let ssize = be_u64(bytes, p + 4) as usize;
+                let ssize = usize::try_from(be_u64(bytes, p + 4))
+                    .map_err(|_| err_decode("Invalid chunk size"))?;
                 let sbody = p + 12;
-                if sbody + ssize > end {
+                if ssize > end - sbody {
                     break;
                 }
                 if sid == b"FS  " && ssize >= 4 {
@@ -376,6 +380,44 @@ mod tests {
         buf.extend_from_slice(b"DSD ");
         buf.extend_from_slice(&payload_bytes.to_be_bytes());
         buf
+    }
+
+    #[test]
+    fn lyric_clip_dsd_formats_match() {
+        use crate::api::lyric_audio::dsd_clip;
+        use std::io::Cursor;
+        for hz in [2_822_400, 5_644_800, 11_289_600, 22_579_200] {
+            let mut dsf = build_valid_dsf_header(hz, 2, 32768, 1);
+            let mut dff = build_valid_dff_header(hz, 2, 8192, false);
+            dsf.extend([0x1f; 4096]);
+            dsf.extend([0x03; 4096]);
+            dff.extend([0xf8, 0xc0].repeat(4096));
+            let pcm = dsd_clip(Cursor::new(dsf), 0, 1).unwrap();
+            assert_eq!(pcm.len(), 192);
+            assert!(pcm.iter().any(|&b| b != 0));
+            assert_eq!(pcm, dsd_clip(Cursor::new(dff), 0, 1).unwrap());
+        }
+        let dst = build_valid_dff_header(2_822_400, 2, 8192, true);
+        assert!(dsd_clip(Cursor::new(dst), 0, 1).is_err());
+    }
+
+    #[test]
+    fn lyric_clip_seeks_across_dsf_blocks() {
+        use crate::api::lyric_audio::dsd_clip;
+        use std::io::Cursor;
+        let mut dsf = build_valid_dsf_header(2_822_400, 2, 65536, 8);
+        dsf[84..92].copy_from_slice(&(12u64 + 16384).to_le_bytes());
+        let mut dff = build_valid_dff_header(2_822_400, 2, 16384, false);
+        for (left, right) in [(0xff, 0), (0, 0xff)] {
+            dsf.extend([left; 4096]);
+            dsf.extend([right; 4096]);
+            dff.extend([left, right].repeat(4096));
+        }
+        let pcm = dsd_clip(Cursor::new(dsf), 10, 5).unwrap();
+        assert_eq!(pcm, dsd_clip(Cursor::new(dff), 10, 5).unwrap());
+        assert_eq!(pcm.len(), 5 * 48 * 4);
+        assert!(i16::from_le_bytes([pcm[160], pcm[161]]) > 0);
+        assert!(i16::from_le_bytes([pcm[800], pcm[801]]) < 0);
     }
 
     #[test]

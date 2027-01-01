@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
@@ -45,17 +46,63 @@ internal object LyricPosterExport {
         }
 
     /** Writes the PNG off the main thread, then opens the Android share sheet. */
-    suspend fun share(context: Context, bitmap: Bitmap): Boolean = runCatching {
+    suspend fun share(context: Context, bitmap: Bitmap): Boolean = shareFile(context, "image/png", "png") {
+        FileOutputStream(it).use { stream -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) }
+    }
+
+    suspend fun video(context: Context, spec: PosterSpec, segments: List<ClipSegment>, audio: Uri?, save: Boolean): Boolean {
+        if (!save) return shareFile(context, "video/mp4", "mp4") {
+            LyricVideo.write(context, it, spec, segments, audio)
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val file = File.createTempFile(PREFIX, ".mp4", context.cacheDir)
+                try {
+                    LyricVideo.write(context, file, spec, segments, audio)
+                    val resolver = context.contentResolver
+                    val values = ContentValues().apply {
+                        put(MediaStore.Video.Media.DISPLAY_NAME, "DazzIt_lyrics_${System.currentTimeMillis()}.mp4")
+                        put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/DazzIt")
+                            put(MediaStore.Video.Media.IS_PENDING, 1)
+                        }
+                    }
+                    val uri = checkNotNull(resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values))
+                    try {
+                        checkNotNull(resolver.openOutputStream(uri)).use { out -> file.inputStream().use { it.copyTo(out) } }
+                        if (Build.VERSION.SDK_INT >= 29) {
+                            values.clear()
+                            values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                            check(resolver.update(uri, values, null, null) > 0)
+                        }
+                    } catch (error: Throwable) {
+                        resolver.delete(uri, null, null)
+                        throw error
+                    }
+                } finally {
+                    file.delete()
+                }
+            }.isSuccess
+        }
+    }
+
+    private suspend fun shareFile(context: Context, mime: String, extension: String, write: suspend (File) -> Unit): Boolean = runCatching {
         val uri = withContext(Dispatchers.IO) {
             val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
             val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
             dir.listFiles()?.filter { it.name.startsWith(PREFIX) && it.lastModified() < cutoff }?.forEach { it.delete() }
-            val file = File(dir, "$PREFIX${System.currentTimeMillis()}.png")
-            FileOutputStream(file).use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            val file = File.createTempFile(PREFIX, ".$extension", dir)
+            try {
+                write(file)
+            } catch (error: Throwable) {
+                file.delete()
+                throw error
+            }
             FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         }
         val send = Intent(Intent.ACTION_SEND).apply {
-            type = "image/png"
+            type = mime
             putExtra(Intent.EXTRA_STREAM, uri)
             clipData = ClipData.newRawUri("Lyric poster", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

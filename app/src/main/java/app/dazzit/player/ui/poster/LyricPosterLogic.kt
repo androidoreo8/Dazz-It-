@@ -3,6 +3,7 @@ package app.dazzit.player.ui.poster
 enum class PosterStyle(val label: String) { BLUR("Blur"), COLOUR("Colour"), PAPER("Paper"), BLACK("Black") }
 
 enum class PosterShape(val label: String, val width: Int, val height: Int) {
+    CARD("Card", 1080, 0), // Height follows the measured lyrics.
     SQUARE("Square", 1080, 1080),
     STORY("Story", 1080, 1920),
 }
@@ -15,6 +16,22 @@ enum class PosterParagraphAlign { NORMAL, OPPOSITE, CENTER }
 /** Pure line-selection and text-fitting rules for lyric posters. */
 object LyricPosterLogic {
     const val MAX_LINES = 6
+
+    // Keep short synced phrases intact. Skip unselected passages and long silences.
+    fun duration(start: Long?, end: Long?, next: Long?): Long {
+        if (start == null || start < 0) return 3000
+        val stop = listOfNotNull(end, next).filter { it > start }.minOrNull() ?: return 3000
+        return (stop - start).coerceIn(250L, 10000L)
+    }
+
+    fun activeLine(durations: List<Long>, elapsed: Long): Int {
+        var remaining = elapsed
+        for ((index, duration) in durations.withIndex()) {
+            if (remaining < duration) return index
+            remaining -= duration
+        }
+        return durations.lastIndex
+    }
 
     /** Blank lines and instrumental markers cannot be put on a poster. */
     fun isSelectable(line: String): Boolean {

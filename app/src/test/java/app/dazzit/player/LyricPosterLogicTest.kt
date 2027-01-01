@@ -10,6 +10,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LyricPosterLogicTest {
+    @Test fun clipUsesLineBoundariesAndLimitsGaps() {
+        assertEquals(3000L, LyricPosterLogic.duration(null, null, null))
+        assertEquals(1200L, LyricPosterLogic.duration(800, 2300, 2000))
+        assertEquals(10000L, LyricPosterLogic.duration(0, null, 40000))
+        val durations = listOf(1200L, 3500L)
+        assertEquals(0, LyricPosterLogic.activeLine(durations, 1199))
+        assertEquals(1, LyricPosterLogic.activeLine(durations, 1200))
+        assertEquals(1, LyricPosterLogic.activeLine(durations, 4700))
+    }
     private val lines = listOf("", "first", "\u266a", "\u4e16\u754c", "last", "  ")
 
     @Test fun blankAndInstrumentalLinesCannotBeChosen() {

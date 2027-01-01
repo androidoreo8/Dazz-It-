@@ -2,6 +2,9 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- Share lyrics: long-press a line, select up to six, then choose Image or Video. Card height follows the text. Portrait MP4s highlight lines using lyric timing, with 3 seconds per untimed line. Phone export and sharing still need a device check.
+- Video audio is opt-in for timed lines. Compatible AAC is copied; other supported recordings use Rust for the selected ranges and Android AAC-LC at 256 kbps, 48 kHz stereo. DSF and uncompressed DFF use the DSD filter (64–512); DST is unsupported. For online songs, choose a matching recording through Android Files. No streaming audio is captured or fetched.
+- ARM64 Rust library built. Three clip tests passed (FLAC, WAV at multiple rates, DSF vs DFF at DSD64–512, and seeking across DSF blocks). The earlier image/video build passed all 9 poster tests. Full Android suite: 3 failures in playlist/backup storage, 3 skipped. Rust checks stopped on existing Clippy findings in api.rs, dsd_modulator.rs and output/mod.rs.
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
 - Still to do, asked by the owner: the same for the Edge Deck in landscape. It has no immersive view there yet and needs its own layout, because the shared one would centre the record instead of cutting it off at the edge.
 

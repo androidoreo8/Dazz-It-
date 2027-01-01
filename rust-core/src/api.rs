@@ -1613,6 +1613,29 @@ impl LocalCheck {
 mod direct_dsd;
 
 mod dsd_filter;
+#[cfg(any(unix, test))]
+pub(crate) mod lyric_audio;
+
+/// Takes ownership of one newly opened local descriptor. Never touches playback.
+#[uniffi::export]
+pub fn lyric_clip_pcm(
+    input_fd: i32,
+    start_ms: u64,
+    duration_ms: u64,
+) -> Result<Vec<u8>, PlayerError> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::FromRawFd;
+        if input_fd >= 0 {
+            let file = unsafe { std::fs::File::from_raw_fd(input_fd) };
+            return lyric_audio::read_clip(file, start_ms, duration_ms);
+        }
+    }
+    let _ = (input_fd, start_ms, duration_ms);
+    Err(PlayerError::Io {
+        msg: "Invalid audio descriptor".into(),
+    })
+}
 
 // ---------------------------------------------------------------------
 // Web Module Sandbox & URL Guard (deterministic across Rust & Kotlin)

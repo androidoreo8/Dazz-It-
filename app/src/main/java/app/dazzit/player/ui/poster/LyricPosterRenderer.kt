@@ -35,6 +35,7 @@ data class PosterSpec(
     val style: PosterStyle,
     val shape: PosterShape,
     val align: PosterAlign,
+    val showMark: Boolean = false,
 )
 
 /** Draws a lyric poster with plain Android canvas calls, so it can run on a background thread. */
@@ -52,6 +53,7 @@ object LyricPosterRenderer {
     }
 
     fun render(spec: PosterSpec, scale: Float = 1f): Bitmap {
+        if (spec.shape == PosterShape.CARD) return card(spec, scale).background
         val width = spec.shape.width
         val height = spec.shape.height
         val bitmap = Bitmap.createBitmap(
@@ -63,7 +65,7 @@ object LyricPosterRenderer {
         canvas.scale(scale, scale)
         val ink = inkFor(spec)
         drawBackground(canvas, spec, ink, width.toFloat(), height.toFloat())
-        drawMark(canvas, ink)
+        if (spec.showMark) drawMark(canvas, ink)
 
         val contentWidth = width - MARGIN * 2
         val story = spec.shape == PosterShape.STORY
@@ -82,6 +84,97 @@ object LyricPosterRenderer {
         drawLyrics(canvas, spec, ink, RectF(MARGIN, top, MARGIN + contentWidth, footerTop - 56f))
         drawFooter(canvas, spec, ink, footerTop, contentWidth)
         return bitmap
+    }
+
+    internal class Card(val background: Bitmap, val drawAt: (Canvas, Long) -> Unit)
+
+    /** Lay out once. The preview and encoder draw the same timed text over a cached backdrop. */
+    internal fun card(spec: PosterSpec, scale: Float, durations: List<Long> = emptyList()): Card {
+        val video = durations.isNotEmpty()
+        val ink = inkFor(spec)
+        val width = 936
+        fun measure(size: Float) = blocks(spec, ink, size, width)
+        val size = LyricPosterLogic.largestFittingSize(24f, if (video) 82f else 96f, 1430f) {
+            totalHeight(measure(it), it)
+        }
+        val rows = measure(size)
+        val body = totalHeight(rows, size)
+        require(body <= 1440f) { "Selection too long" }
+        val footer = 96f + body + 108f
+        val height = footer + 256f
+        val output = Bitmap.createBitmap((1080 * scale).roundToInt(),
+            ((if (video) 1920f else height) * scale).roundToInt(), Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        canvas.drawColor(Color.BLACK)
+        fun place(c: Canvas) {
+            c.scale(scale, scale)
+            if (video) {
+                val zoom = 0.78f
+                c.translate((1080 - 1080 * zoom) / 2, (1920 - height * zoom) / 2)
+                c.scale(zoom, zoom)
+            }
+        }
+        canvas.save()
+        place(canvas)
+        if (video) {
+            canvas.clipPath(android.graphics.Path().apply {
+                addRoundRect(RectF(0f, 0f, 1080f, height), 40f, 40f, android.graphics.Path.Direction.CW)
+            })
+        }
+        drawBackground(canvas, spec, ink, 1080f, height)
+        if (video) canvas.drawColor(0x12FFFFFF)
+        drawArtwork(canvas, spec, ink, RectF(72f, footer, 232f, footer + 160), 18f)
+        fun caption(text: String, y: Float, font: Float, soft: Boolean) {
+            val paint = textPaint(ink, font, soft).apply { textSize = font }
+            canvas.save()
+            canvas.translate(264f, footer + y)
+            paragraph(text.replace('\n', ' '), paint, 744, PosterAlign.LEFT, 1).draw(canvas)
+            canvas.restore()
+        }
+        caption(spec.title, if (spec.showMark) 0f else 14f, 50f, false)
+        caption(spec.artist, if (spec.showMark) 63f else 84f, 40f, true)
+        if (spec.showMark) caption("Dazz It!", 116f, 28f, true)
+        canvas.restore()
+
+        fun draw(c: Canvas, elapsed: Long) {
+            val active = LyricPosterLogic.activeLine(durations, elapsed)
+            var line = -1
+            c.save()
+            place(c)
+            c.translate(72f, 96f)
+            rows.forEachIndexed { index, row ->
+                if (!row.secondary) line++
+                c.translate(0f, gapBefore(rows, index, size))
+                val paint = row.layout.paint
+                val alpha = paint.alpha
+                if (!video) row.layout.draw(c) else {
+                    paint.alpha = (alpha * if (line < active) 0.52f else 0.27f).roundToInt()
+                    row.layout.draw(c)
+                    paint.alpha = alpha
+                    if (line == active) {
+                        val progress = ((elapsed - durations.take(line).sum()).toFloat() /
+                            durations[line] * 1.15f).coerceIn(0f, 1f)
+                        val layout = row.layout
+                        val rtl = LyricPosterLogic.isRtl(row.text)
+                        for (i in 0 until layout.lineCount) {
+                            val fraction = (progress * layout.lineCount - i).coerceIn(0f, 1f)
+                            val left = layout.getLineLeft(i)
+                            val right = layout.getLineRight(i)
+                            val span = (right - left) * fraction
+                            c.save()
+                            c.clipRect(if (rtl) right - span else left, layout.getLineTop(i).toFloat(),
+                                if (rtl) right else left + span, layout.getLineBottom(i).toFloat())
+                            layout.draw(c)
+                            c.restore()
+                        }
+                    }
+                }
+                c.translate(0f, row.height)
+            }
+            c.restore()
+        }
+        if (!video) draw(canvas, 0)
+        return Card(output, ::draw)
     }
 
     private fun inkFor(spec: PosterSpec): Ink = when (spec.style) {
@@ -249,7 +342,12 @@ object LyricPosterRenderer {
                 line.secondary?.takeIf { it.isNotBlank() }?.let { it to true },
             ).map { (text, secondary) ->
                 val clean = text.replace('\n', ' ').trim()
-                Block(clean, secondary, paragraph(clean, textPaint(ink, size, secondary), width, spec.align))
+                val paint = textPaint(ink, size, secondary)
+                if (spec.shape == PosterShape.CARD && !secondary && !ink.serif) {
+                    paint.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+                    paint.letterSpacing = -0.035f
+                }
+                Block(clean, secondary, paragraph(clean, paint, width, spec.align))
             }
         }
 

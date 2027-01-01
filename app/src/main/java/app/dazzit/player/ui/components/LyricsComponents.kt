@@ -535,6 +535,7 @@ fun CanvasLyricsStage(
             posterRequest = app.dazzit.player.ui.poster.LyricPosterRequest(
                 track = track,
                 lines = lyrics.lines.map { it.text },
+                timings = lyrics.lines,
                 romanized = romanizedLinesMap,
                 showRomanized = autoRomanize,
                 swapRomanized = swapRomanizationAsMain,
