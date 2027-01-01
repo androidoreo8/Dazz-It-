@@ -1,5 +1,17 @@
 # Status
 
+## Faster opening on `feature/fast-open` (candidate only, no version bump/tag/release)
+
+Built on `0075e297` (v2.0.5-nightly.5).
+
+- The launch logo no longer holds the app back. It fades as soon as the saved library is ready.
+- Scrobbling, Discord and listening stats start after the first screen can be used.
+- Removed the "home playlists" list, which was built at every start and library change but never shown.
+- Verified: [CI 53105779832](https://github.com/androidoreo8/Dazz-It-/actions/runs/53105779832) passed. Samsung A04 with 451 songs, median time until the bottom bar shows: 2543 ms on nightly.5 and 1838 ms here once Android had fully compiled both apps. Right after an install there was no gain (2758 ms and 2823 ms).
+- Not verified: Surfans, Y700, and startup with scrobbling or Discord signed in. No second-model review yet.
+
+Built by: Claude Opus 5.6.
+
 ## 2.0.5-nightly.5 · build 203 — missing-cover shimmer crash (`candidate/shimmer-crash`)
 
 Based on `b3e9868e` (v2.0.5-nightly.4, 202) with only this fix. The owner approved publishing it on 2027-01-01. Not merged to main.

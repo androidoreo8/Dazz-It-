@@ -4,7 +4,6 @@ import app.dazzit.player.core.AppPowerPolicy
 import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.viewModelScope
-import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.withCopiesBack
 import app.dazzit.player.core.withoutCopies
 import app.dazzit.player.data.LyricsSaveDestination
@@ -249,7 +248,6 @@ internal fun DazzitViewModel.removeLibraryCopies(keepInstead: Map<String, String
         app.dazzit.player.core.LibraryLists(state.queue, state.upNextQueue, state.customPlaylists)
     fun show(state: DazzitUiState, lists: app.dazzit.player.core.LibraryLists) = state.copy(
         queue = lists.queue,
-        homePlaylists = SmartAudioEngine.generateHomePlaylists(lists.queue),
         upNextQueue = lists.upNext,
         smartDjUpcoming = lists.upNext,
         customPlaylists = lists.playlists,
@@ -387,7 +385,6 @@ internal fun DazzitViewModel.applyEditedTags(edits: Map<String, (LibraryTrack) -
             smartDjUpcoming = upNext,
             savedTracks = state.savedTracks.map(::edited),
             metadataConflicts = state.metadataConflicts.filterNot { it.trackId in edits },
-            homePlaylists = SmartAudioEngine.generateHomePlaylists(queue),
         )
     }
     persistCurrentQueueSnapshot()
@@ -411,7 +408,6 @@ private fun DazzitViewModel.applyTrackMetadataInMemory(
             activeTrack = updatedActive,
             upNextQueue = updatedUpNext,
             smartDjUpcoming = updatedUpNext,
-            homePlaylists = SmartAudioEngine.generateHomePlaylists(updatedQueue),
         )
     }
 }

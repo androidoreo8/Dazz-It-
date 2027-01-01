@@ -45,7 +45,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import app.dazzit.player.ui.theme.LocalDazzitMotion
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 private val QuestEase: Easing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
@@ -312,8 +314,9 @@ internal fun evaluateSplashWavePulse(t: Float): Float {
 /**
  * Launch splash overlay rendered directly on top of the live [XmbPspGoWallpaper] waves.
  * Drives [XmbWaveState.splashBoostActive] and [XmbWaveState.splashPulse] so the background waves
- * accelerate smoothly in sync with the logo animation, remain fast if startup loading is still
- * in progress, and decelerate gently to idle wave speed once ready.
+ * accelerate smoothly in sync with the logo animation, remain fast while startup loading is still
+ * in progress, and decelerate gently once ready. The logo never holds the app back: it fades as soon
+ * as [isAppReady] is true, even part-way through.
  */
 @Composable
 internal fun LaunchWave(
@@ -331,6 +334,7 @@ internal fun LaunchWave(
     val loadingHoldClock = remember { Animatable(0f) }
     val overlayAlpha = remember { Animatable(1f) }
     var inLoadingHold by remember { mutableStateOf(false) }
+    var revealing by remember { mutableStateOf(false) }
     val latestAppReady by rememberUpdatedState(isAppReady)
     val latestOnReveal by rememberUpdatedState(onRevealContent)
     val latestOnFinished by rememberUpdatedState(onFinished)
@@ -343,43 +347,40 @@ internal fun LaunchWave(
     }
 
     LaunchedEffect(animateSplash) {
-        waveState.splashBoostActive = true
-        if (animateSplash) {
-            val logoDurationMs = motion.duration(1180).coerceAtLeast(380)
-            logoClock.animateTo(1f, tween(logoDurationMs, easing = LinearEasing)) {
-                waveState.splashPulse = evaluateSplashWavePulse(value)
-            }
-        } else {
-            logoClock.snapTo(1f)
-            waveState.splashPulse = 0f
-        }
-        // Keep fast waves and splash active while initial settings/library load completes behind splash
-        if (!latestAppReady) {
-            inLoadingHold = true
-            withTimeoutOrNull(4500L) {
-                while (!latestAppReady) {
+        coroutineScope {
+            val introMs = if (animateSplash) motion.duration(1180).coerceAtLeast(380) else 0
+            val logo = launch {
+                // The logo plays over real loading only. Content takes over the moment it is ready.
+                if (!animateSplash) {
+                    logoClock.snapTo(1f)
+                    return@launch
+                }
+                waveState.splashBoostActive = true
+                logoClock.animateTo(1f, tween(introMs, easing = LinearEasing)) {
+                    if (!revealing) waveState.splashPulse = evaluateSplashWavePulse(value)
+                }
+                inLoadingHold = !revealing
+                while (!revealing) {
                     loadingHoldClock.snapTo(0f)
-                    if (animateSplash) {
-                        loadingHoldClock.animateTo(
-                            targetValue = 1f,
-                            animationSpec = tween(motion.duration(1400).coerceAtLeast(500), easing = LinearEasing),
-                        ) {
-                            val wavePulse = 0.72f + 0.28f * kotlin.math.sin(value * kotlin.math.PI.toFloat() * 2f)
-                            waveState.splashPulse = wavePulse
-                            if (latestAppReady) return@animateTo
+                    loadingHoldClock.animateTo(
+                        targetValue = 1f,
+                        animationSpec = tween(motion.duration(1400).coerceAtLeast(500), easing = LinearEasing),
+                    ) {
+                        if (!revealing) {
+                            waveState.splashPulse = 0.72f + 0.28f * kotlin.math.sin(value * kotlin.math.PI.toFloat() * 2f)
                         }
-                    } else {
-                        snapshotFlow { latestAppReady }.first { it }
                     }
                 }
             }
-            inLoadingHold = false
-        }
-        waveState.splashBoostActive = false
-        waveState.splashPulse = 0f
-        latestOnReveal()
-        if (animateSplash) {
-            overlayAlpha.animateTo(0f, tween(motion.duration(380).coerceAtLeast(160), easing = FastOutSlowInEasing))
+            withTimeoutOrNull(introMs + 4500L) { snapshotFlow { latestAppReady }.first { it } }
+            revealing = true
+            waveState.splashBoostActive = false
+            waveState.splashPulse = 0f
+            latestOnReveal()
+            if (animateSplash) {
+                overlayAlpha.animateTo(0f, tween(motion.duration(380).coerceAtLeast(160), easing = FastOutSlowInEasing))
+            }
+            logo.cancel()
         }
         finished = true
         latestOnFinished()
@@ -389,11 +390,14 @@ internal fun LaunchWave(
         Modifier
             .fillMaxSize()
             .graphicsLayer { alpha = overlayAlpha.value }
-            .pointerInput(Unit) {
-                awaitPointerEventScope {
-                    while (true) awaitPointerEvent().changes.forEach { it.consume() }
-                }
-            }
+            .then(
+                // Taps reach the app as soon as it starts to show.
+                if (revealing) Modifier else Modifier.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                },
+            )
             .testTag("launch_splash_overlay"),
         contentAlignment = Alignment.Center,
     ) {

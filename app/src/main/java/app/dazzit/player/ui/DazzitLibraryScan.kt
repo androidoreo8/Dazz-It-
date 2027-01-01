@@ -8,7 +8,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import app.dazzit.player.core.PlaybackState
-import app.dazzit.player.core.smart.SmartAudioEngine
 import android.content.Intent
 import app.dazzit.player.data.LibraryFolderEntry
 import app.dazzit.player.data.LibraryScanDepth
@@ -50,7 +49,6 @@ internal fun DazzitViewModel.addAndPlayUriImpl(uri: Uri) {
         val updated = (listOf(track) + state.queue.filterNot { it.id == track.id })
         state.copy(
             queue = updated,
-            homePlaylists = SmartAudioEngine.generateHomePlaylists(updated),
         )
     }
     persistCurrentQueueSnapshot()
@@ -83,7 +81,6 @@ internal fun DazzitViewModel.addUrisToLibraryImpl(uris: List<Uri>) {
         val updated = added + state.queue.filterNot { it.id in existingIds }
         state.copy(
             queue = updated,
-            homePlaylists = SmartAudioEngine.generateHomePlaylists(updated),
             statusEvent = statusMessage("Added ${added.size} file${if (added.size == 1) "" else "s"}"),
         )
     }
@@ -230,7 +227,6 @@ private fun DazzitViewModel.runManualTracksRefresh(existingTracks: List<Persiste
                 _uiState.update {
                     it.copy(
                         queue = uiTracks,
-                        homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
                         isScanningLibrary = false,
                         scanProgressLabel = null,
                         lastScanEpochMs = now,
@@ -314,7 +310,6 @@ private fun DazzitViewModel.runLibraryScan(
                         activeTrack = selected,
                         durationMs = if (refreshSelection) selected?.durationMs ?: 0L else state.durationMs,
                         queue = uiTracks,
-                        homePlaylists = SmartAudioEngine.generateHomePlaylists(uiTracks),
                         libraryFolders = foldersOverride,
                         includeAllStorageInIndex = false,
                         isScanningLibrary = false,
