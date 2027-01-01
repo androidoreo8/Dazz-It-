@@ -138,6 +138,9 @@ internal fun rememberMusicHomeFeedState(
     val revision = feedState.query to feedState.reload
     LaunchedEffect(feedState, revision) {
         if (!feedState.requests.needsLoad(revision)) return@LaunchedEffect
+        // An explicit refresh supersedes continuation requests from the old feed.
+        feedState.requests.completeMore(feedState.loadMoreNonce)
+        feedState.youtubeContinuation = null
         feedState.busy = true
         feedState.youtubeSettled = false
         feedState.message = ""
@@ -209,23 +212,27 @@ internal fun rememberMusicHomeFeedState(
 
     val nonce = feedState.loadMoreNonce
     LaunchedEffect(feedState, revision, nonce) {
-        if (!feedState.requests.takeMore(nonce)) return@LaunchedEffect
+        if (!feedState.requests.needsMore(nonce) || feedState.requests.needsLoad(revision)) return@LaunchedEffect
         val token = feedState.youtubeContinuation
         if (mode != HomeFeedMode.LOCAL && !token.isNullOrBlank()) {
-            runCatching {
+            val more = try {
                 withContext(Dispatchers.IO) {
                     fetchYouTubeHomeShelves(session, continuation = token)
                 }
-            }.onSuccess { more ->
-                if (vm.uiState.value.localOnly) return@onSuccess
-                val existingIds = feedState.youtubePages.map { it.id }.toSet()
-                val fresh = more.pages.filterNot { it.id in existingIds }
-                if (fresh.isNotEmpty()) {
-                    feedState.youtubePages = feedState.youtubePages + fresh
-                }
-                feedState.youtubeContinuation = more.nextContinuation
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@LaunchedEffect
             }
+            ensureActive()
+            if (vm.uiState.value.localOnly || vm.musicLogin.session !== session ||
+                feedState.youtubeContinuation != token) return@LaunchedEffect
+            val existingIds = feedState.youtubePages.map { it.id }.toSet()
+            val fresh = more.pages.filterNot { it.id in existingIds }
+            if (fresh.isNotEmpty()) feedState.youtubePages = feedState.youtubePages + fresh
+            feedState.youtubeContinuation = more.nextContinuation
         }
+        feedState.requests.completeMore(nonce)
     }
 
     return feedState

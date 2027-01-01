@@ -14,7 +14,8 @@ class HomeReturnTest {
         feed.complete(initial)
         assertTrue(feed.insertedSpeedDial(true))
         assertTrue(feed.pageChanged(4, 6))
-        assertTrue(feed.takeMore(1))
+        assertTrue(feed.needsMore(1))
+        feed.completeMore(1)
         repeat(2) {
             feed.leave(37, 83)
             val back = home()
@@ -24,12 +25,26 @@ class HomeReturnTest {
             // The old insertion effect reset even a restored index 1 at offset zero.
             assertFalse(back.insertedSpeedDial(true))
             assertFalse(back.pageChanged(4, 6))
-            assertFalse(back.takeMore(1))
+            assertFalse(back.needsMore(1))
         }
         assertTrue(feed.needsLoad("" to 1))
         assertTrue(feed.needsLoad("mood" to 0))
         assertTrue(feed.pageChanged(5, 6))
-        assertTrue(feed.takeMore(2))
+        assertTrue(feed.needsMore(2))
+    }
+
+    @Test fun interruptedPagingRetriesOnBackUntilRowsCommit() {
+        val feed = HomeRequests()
+        assertTrue(feed.pageChanged(4, 6))
+        assertTrue(feed.needsMore(1))
+        feed.leave(4, 88)
+        assertFalse(feed.pageChanged(4, 6))
+        assertTrue(feed.needsMore(1))
+        feed.completeMore(1)
+        assertFalse(feed.needsMore(1))
+        feed.completeMore(3)
+        feed.completeMore(2)
+        assertFalse(feed.needsMore(3))
     }
 
     @Test fun changesInvalidateOnlyTheCurrentEntry() {

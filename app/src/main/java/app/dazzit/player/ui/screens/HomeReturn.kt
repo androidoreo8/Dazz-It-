@@ -34,10 +34,11 @@ internal class HomeRequests {
         return size > 0 && page >= size - 2
     }
 
-    fun takeMore(nonce: Int): Boolean {
-        if (nonce <= consumed) return false
-        consumed = nonce
-        return true
+    // The composition owns the fetch. Leaving Home can cancel it before any rows arrive.
+    fun needsMore(nonce: Int) = nonce > consumed
+
+    fun completeMore(nonce: Int) {
+        consumed = maxOf(consumed, nonce)
     }
 
     fun insertedSpeedDial(visible: Boolean): Boolean {
