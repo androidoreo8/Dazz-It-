@@ -94,7 +94,10 @@ fn linked_total_limit_peak_guard_and_exact_off() {
     link.stop();
     out.copy_from_slice(&dry);
     chain.process(&mut out);
-    assert!(energy(&out) > energy(&dry), "help must fade instead of clicking off");
+    assert!(
+        energy(&out) > energy(&dry),
+        "help must fade instead of clicking off"
+    );
     for _ in 0..20 {
         out.copy_from_slice(&dry);
         chain.process(&mut out);
