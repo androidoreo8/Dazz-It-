@@ -953,6 +953,7 @@ impl ProducerContext {
             end_sink_frame,
             next_duration_ms,
         });
+        self.dsp.reset_dazzmosphere();
         self.decoder_eof = next_eof;
         self.tail_drained = false;
         self.ring.set_eof(false);

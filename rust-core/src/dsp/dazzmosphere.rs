@@ -80,7 +80,7 @@ struct Model {
     front: Tap,
     cutoff: f32,
     shadow: f32,
-    gain: [f32; 2],
+    gain: f32,
 }
 
 impl Model {
@@ -112,8 +112,8 @@ impl Model {
 
     // Integrate squared responses in log-frequency bins (pink spectrum).
     // Approximate loudness weighting with bass rolloff and a +4 dB high shelf.
-    // Match centre and difference independently so mono and wide mixes agree.
-    fn match_level(self, rate: f32) -> [f32; 2] {
+    // A common gain keeps the far ear silent until the wave reaches it.
+    fn match_level(self, rate: f32) -> f32 {
         let mut reference = 0.0;
         let mut energy = [0.0; 2];
         let ratio = (20_000.0_f32.min(rate * 0.46) / 20.0).powf(1.0 / 192.0);
@@ -134,7 +134,7 @@ impl Model {
             energy[1] += weight * (1.0_f32 + front - wall - far).norm_sqr();
             hz *= ratio;
         }
-        energy.map(|power| (reference / power).sqrt())
+        (2.0 * reference / (energy[0] + energy[1])).sqrt()
     }
 
     #[inline]
@@ -145,7 +145,7 @@ impl Model {
         // This leaves the opposite-ear delay, but no comb on a centred vocal.
         let centre = mid + history.read(self.front, 1) + history.read(self.wall, 1);
         let difference = side - far + history.read(self.front, 2) - history.read(self.wall, 2);
-        [centre * self.gain[0], difference * self.gain[1]]
+        [centre * self.gain, difference * self.gain]
     }
 }
 
@@ -244,7 +244,7 @@ impl Room {
         if !was_active {
             self.history = History::new(self.rate);
             self.current = Model {
-                gain: [1.0; 2],
+                gain: 1.0,
                 ..Model::default()
             };
         }
@@ -276,8 +276,10 @@ impl Room {
 
     pub fn process(&mut self, samples: &mut [f32], channels: usize) {
         for frame in samples.chunks_exact_mut(channels) {
-            let left = frame[0];
-            let right = frame[channels - 1];
+            // The chain already scrubs NaN and denormals. Bound corrupt but
+            // finite frames too, before they can overflow a feedback state.
+            let left = frame[0].clamp(-64.0, 64.0);
+            let right = frame[channels - 1].clamp(-64.0, 64.0);
             let mid = left * 0.5 + right * 0.5;
             let side = left * 0.5 - right * 0.5;
             self.history.push(mid, side);
@@ -329,7 +331,7 @@ mod tests {
                 let coupling = 0.55 - 0.22 * angle.sin() - 0.06 / 1.5;
                 let first = delay.floor() as usize;
                 let expected = (x[0] - x[1]) * 0.5 * coupling * alpha;
-                assert!(x[3..2 * first].iter().step_by(2).all(|&v| v == 0.0));
+                assert!(x[1..2 * first].iter().step_by(2).all(|&v| v == 0.0));
                 let onset = expected * (1.0 - delay.fract());
                 assert!((x[2 * first + 1] - onset).abs() < 1e-5);
                 let second = onset * (1.0 - alpha) + expected * delay.fract();

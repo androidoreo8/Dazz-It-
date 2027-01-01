@@ -1126,7 +1126,10 @@ fun FileInfoSheet(
     val extraActions = LocalPlayerExtraActions.current
     val track = uiState.activeTrack
     val facts: OutputFacts? = uiState.outputFacts
-    val dspExtras = remember(uiState.settings, uiState.activeOutputDeviceType) { uiState.dspExtras() }
+    val dspExtras = remember(
+        uiState.settings, uiState.activeOutputDeviceType, uiState.roomKey, uiState.roomPreview,
+        uiState.eqAudition, uiState.casting, track,
+    ) { uiState.dspExtras() }
     val flacReport = rememberHeaderReport(
         track?.uri != null && track.codec == LocalCodec.FLAC, context, track,
     ) {
