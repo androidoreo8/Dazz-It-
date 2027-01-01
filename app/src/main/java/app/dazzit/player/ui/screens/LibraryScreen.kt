@@ -619,7 +619,6 @@ fun LibraryScreen(
     }
 
     val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
-    val sideDockWidth = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
     SpotlightContextMenuHost(
         dockHeightPx = measuredDockHeight.intValue,
         target = spotlightTarget,
@@ -648,7 +647,10 @@ fun LibraryScreen(
         // On a phone held sideways the buttons fill the lower right corner, so the stage keeps to their left.
         val stageEnd = if (adaptive.isLandscape && adaptive.heightDp < 520.dp && !searchExpanded &&
             currentTheme != LibraryTheme.CLUSTER && currentTheme != LibraryTheme.WALL_3D
-        ) with(density) { sideDockWidth.intValue.toDp() } else 0.dp
+        ) {
+            val taken = if (uiState.isMiniplayerVisible) app.dazzit.player.ui.components.SideMiniplayerWidth else 150.dp
+            (taken + rememberPortraitPlaySwipeCornerMargins().end + HigSpacing.x1).coerceAtMost(adaptive.widthDp * .42f)
+        } else 0.dp
 
         Box(
             modifier = Modifier
@@ -1608,11 +1610,10 @@ fun LibraryScreen(
                 val placement = if (adaptive.isLandscape) {
                     val cornerMargins = rememberPortraitPlaySwipeCornerMargins()
                     Modifier.align(Alignment.BottomEnd)
-                        .padding(start = subpageRailInset)
-                        .onSizeChanged { sideDockWidth.intValue = it.width }
                         .navigationBarsPadding()
                         .imePadding()
                         .padding(
+                            start = subpageRailInset,
                             end = cornerMargins.end,
                             bottom = if (hideBottomChromeForKeyboard) 0.dp else cornerMargins.bottom,
                         )
