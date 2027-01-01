@@ -1,8 +1,37 @@
 # Device sync plan
 
-Status: idea approved in outline by the owner on 29 Dec 2026, not started. One profile across the listener's own devices, with no server or account. Stage 1 is the profile, stage 2 is files, USB comes last. Drafted by DeepSeek V4.1 Flash Free; not reviewed line by line.
+Status updated 2 Jan 2027. Stage 1 foundations are in source and hidden from the app. One profile across the listener's own devices, with no server or account. Stage 1 is the profile, stage 2 is files, USB comes last. Drafted by DeepSeek V4.1 Flash Free; not reviewed line by line.
 
-Design study only. Verified = read in code/docs; assumed = needs prototype/hardware check.
+The original design study follows the implementation handoff. The owner narrowed stage 1 to profile sync with metadata matching, no files, no USB and no layout or output changes.
+
+## Stage 1 implementation handoff
+
+The profile code has no production caller yet. It lives in `rust-core/src/sync/` with UniFFI exports in `api.rs` and Android adapters in `app/src/main/java/app/dazzit/player/sync/`. No builds, tests or device checks were run for this slice.
+
+### Data and recovery
+
+- Call `ProfileJournal.seed` once on IO with a pre-sync snapshot and a stable library list. Android supplies tag facts and array indices. Never put a URI, source ID, credential, QR payload, or key in a journal. The exact preference allow-list is in `model.rs`. Unsupported settings stay local.
+- V1 is a JSON object with `formatVersion` equal to 1 and `changes` keyed by a 16-digit hexadecimal logical tick, a hyphen and a 32-digit random writer ID. Each edit after merge advances past all observed ticks. Time of day is only a listening statistic. Unknown safe fields survive relay. Conflicting immutable IDs, conflicting opaque extensions, unsupported operations, invalid references, duplicate keys and over-limit data reject the whole candidate.
+- A journal is capped at 4 MiB, 32,768 changes, 12 nesting levels and 240,000 structural units. Keys are capped at 96 UTF-8 bytes and strings at 512. These limits can exclude large libraries. There is no automatic pruning. Add compaction with stable event identities before relying on this for long histories.
+- `syncAppend` accepts an array of typed changes. Song, playlist and occurrence references are the IDs of earlier changes. A removal names an observed addition. Remove every observed ID for a like or pin. Clear ratings with zero quarter-stars. Positions sort by position then occurrence ID. The review view exposes missing songs, aliases and removals. Preserve occurrence IDs across edits, including duplicates.
+- The existing backup restore works by local ID. The projection reuses the Rust canonical playlist key with the recording matcher?s two-second tolerance, requiring matching album and optional disc and track tags. Unknown performers, missing durations and ambiguous local matches remain unresolved. Do not invent a playable URI for them.
+- Legacy lifetime, track, daily and hourly counters merge by maximum. This can undercount independent old history. Each new completed play needs exactly one journal event. Never rebuild these events from the capped playback log or reseed from a combined counter. A future journal backup must preserve event IDs. Independent imports of the same old playlist can still produce two lists.
+- `ProfileWifi.sync` exchanges journals and asks for review of the two projected views before saving. A single AtomicFile holds the accepted journal, original undo snapshot and local sync time. Undo is local, rotates the writer ID and retains the previous journal for recovery. Another sync can bring back remote changes. This transaction does not cover the existing app repositories.
+
+### Pairing and transport
+
+- Only run `ProfileWifi` with a resumed lifecycle. Discovery follows the existing Wi-Fi proof and multicast-lock pattern with `_dazzit-sync._tcp.`. One host advertises at a time. The first matching service is a routing hint. Private IPv4 Wi-Fi is required.
+- QR carries the host public key and a fresh 256-bit secret. Keep it in the foreground only. The host consumes the offer on the first connection. The session limit is two minutes and the in-process pairing cooldown is five seconds. Both users compare the handshake code and approve. Each side must receive encrypted confirmation before remembering a pin.
+- The [Noise patterns](https://noiseprotocol.org/noise.html) are XKpsk0 for pairing and KK for a new pinned session. The selected [snow](https://docs.rs/crate/snow/0.10.3) features use the pure Rust resolver with X25519, ChaChaPoly, SHA-256 and [OS randomness](https://docs.rs/getrandom/0.4.4/getrandom/). No native crypto provider is enabled. The crate README states it has no formal audit. Android wraps the local key and peer pins using [Keystore AES-GCM](https://developer.android.com/reference/android/security/keystore/KeyGenParameterSpec) in no-backup storage. Forget removes local trust. There is no remote wipe, signed origin history or propagated revocation. Each directly paired device is trusted for the journal it supplies.
+- Each TCP frame has a big-endian 16-bit length. Handshake frames are limited to 256 bytes. A profile transfer starts with an encrypted 32-bit byte count followed by authenticated chunks of at most 16 KiB. An interruption requires a new pinned exchange. There is no background service.
+
+### Before showing My devices
+
+Wire ongoing local edits and completed plays to the journal. Add a recoverable transaction for applying reviewed changes to the existing preference, playlist, rating, pin and history stores. Preserve event identities across backup restore. Then add the QR display and scanner, confirmation, review, device cards, per-peer time, Forget and Undo in both shells. Keep playback independent.
+
+Verify formatting, lock resolution, Clippy, Rust and Android tests, generated and fallback bindings and both ARM APKs in CI. Ask for an independent security review. On two phones on the same Wi-Fi, check expired and reused offers, denied approvals, swapped keys, pause during transfer, repeated sync, clock skew, missing songs, backup replay, rollback and Forget. Check that local layouts, output, accounts and audio files never change.
+
+## Original design study
 
 **Platform-neutral base.** Put sync in new `rust-core/src/sync/` behind `api.rs`: versioned envelope (`formatVersion: 1`, canonical JSON/CBOR, unknown fields kept), migrations, IDs, merge rules, pairing, TLS/HTTP, resume journal. Platforms provide discovery, keystore signing, file pickers/storage and UI.
 

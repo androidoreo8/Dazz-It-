@@ -2,6 +2,8 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- Device sync by GPT-6.3 Astra, private foundation only. Rust owns bounded v1 profile import, merge, review projection, QR pairing and encrypted Wi-Fi transfer. Android provides foreground discovery, Keystore wrapping, pinned peers and an atomic journal with first-merge undo. No app entry point yet. Live data writes, ongoing edit capture, backup journal round-trip, QR UI and device cards remain open. Source and dependency review only. CI, independent security review and two-phone checks pending. See [handoff](docs/DEVICE-SYNC-PLAN.md#stage-1-implementation-handoff).
+
 - Beta 2 performance work by GPT-6.3 Astra: XMB builds its mesh in one pass per ribbon at the existing frame rate. Default arcs and the letter rail update less often during scrolling, cover preloads match card limits, and the mini player and navigation bars do less work. Source review and separate checks of mesh coordinates and card ordering passed. CI, visual checks and A04 frame times pending.
 - Text dividers such as slashes and dots removed app-wide. Iz Dazz It? no longer flashes the answer and its play button is silent.
 - Dazz Draw: stronger opening, bursts and card landings with a sound per tier. Verified on the Y700: a ten pull kept the music playing and took no audio focus. Not verified: the sounds by ear, gold, landscape. The fix for sparks freezing on a card is not device checked.

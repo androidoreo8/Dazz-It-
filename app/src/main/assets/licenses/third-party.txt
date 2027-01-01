@@ -104,6 +104,18 @@ YouTube.js (client values only) - MIT License - Copyright (c) 2021 LuanRT - http
 
 realfft 3.5.1 - MIT License - Copyright (c) 2020 Henrik Enquist - https://github.com/HEnquist/realfft
 
+snow 0.10.3 - MIT OR Apache License 2.0 - Copyright (c) 2021 Jake McGinty - https://github.com/mcginty/snow
+
+getrandom 0.4.4 - MIT OR Apache License 2.0 - The Rust Random Project Developers - https://github.com/rust-random/getrandom
+
+zeroize 1.9.2 - MIT OR Apache License 2.0 - RustCrypto contributors - https://github.com/RustCrypto/utils
+
+curve25519-dalek 5.1.0 - BSD 3-Clause License - Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved. Copyright (c) 2016-2021 Henry de Valence. All rights reserved. Copyright (c) 2025-2026 The Beneficial AI Foundation. All rights reserved. - https://github.com/dalek-cryptography/curve25519-dalek
+
+subtle 2.6.1 - BSD 3-Clause License - Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved. Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved. - https://github.com/dalek-cryptography/subtle
+
+ChaCha20Poly1305 0.11.0, chacha20 0.10.2, poly1305 0.9.1 and sha2 0.11.0 - MIT OR Apache License 2.0 - RustCrypto contributors - https://github.com/RustCrypto
+
 rand_chacha 0.3.1 - MIT OR Apache License 2.0 - Copyright 2018 Developers of the Rand project, Copyright (c) 2014 The Rust Project Developers - https://github.com/rust-random/rand
 
 whisper-rs 0.16.0 and whisper-rs-sys 0.15.0 (optional ai-whisper feature) - Unlicense - Copyright tazz4843 and whisper-rs contributors - https://codeberg.org/tazz4843/whisper-rs
