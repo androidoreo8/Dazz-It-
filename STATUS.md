@@ -17,6 +17,9 @@ Resume here. Not released. Based on nightly.6, and joins the streaming repair (`
 - Small fixes: floating search button over the first Settings tab, "1 play", FLAC heading wrap, Queue artist beside the source tag.
 - Seen on a Galaxy S24 in earlier builds of this branch: full screen button on Edge Vinyl and Open Reel, and the new reels. Everything else here is still unchecked on a device.
 - Before release: CI for the newest commit, then on a phone: every player's full screen button, each seek bar style, lower lyrics, held and moving reels, Edge framing, tonearm options, Playback Notes, 480x640 fit, streaming skips.
+- YouTube sign-in: a personal account's own ID was read as a Brand Account page ID and sent with every signed-in request. It is now left out, and a wrong one saved by an older build is dropped. Needs a check with a signed-in account; no claim yet that songs play.
+- YouTube, Galaxy S24, signed out (earlier build of this branch): search works, but a song from YouTube's own Audio Library was refused with "YouTube didn't return a playable stream". Native playback signed out is still broken.
+- Home: the banner picture fills its frame even with "Fit artwork" on, so there is no hard edge near the top. Search results start at the top of the screen instead of under the banner; Back returns to the old spot.
 - Library card fit (`fix/library-card-fit`), approved by the owner: the focused card in the default Library view no longer runs past the screen edges on narrow or short screens. The width part was seen on the A04 (720x1600 and 480x640). The height part and the F20 itself are not checked yet.
 
 Built by: Claude Opus 5.6, Claude Sonnet 5.6, GPT-6.3 Astra, Gemini Helium. Reviewed by: Claude Sonnet 5.6, DeepSeek V4.1 Flash Free (streaming join).

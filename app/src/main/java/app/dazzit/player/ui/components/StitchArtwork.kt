@@ -69,6 +69,7 @@ fun StitchTrackArtwork(
     blurRadiusDp: androidx.compose.ui.unit.Dp = 0.dp,
     isUnavailable: Boolean = false,
     coverUrl: String = "",
+    fillFrame: Boolean = false,
 ) {
     if (isUnavailable) {
         MissingTrackArtwork(modifier = modifier)
@@ -102,7 +103,7 @@ fun StitchTrackArtwork(
     val resolvedBitmap = artState.value
     remember(context) { app.dazzit.player.core.AudioUiEnhancementPrefs.ensureLoaded(context) }
     val enhancementState by app.dazzit.player.core.AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    val useFit = enhancementState.fitArtworkNoCrop && blurRadiusDp == 0.dp
+    val useFit = enhancementState.fitArtworkNoCrop && blurRadiusDp == 0.dp && !fillFrame
     val effectModifier = if (blurRadiusDp > 0.dp && android.os.Build.VERSION.SDK_INT >= 31) {
         modifier.then(Modifier.clipToBounds())
     } else {

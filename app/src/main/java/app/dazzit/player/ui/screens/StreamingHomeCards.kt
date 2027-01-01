@@ -210,6 +210,7 @@ internal fun HomeRecommendationCardPage(
                     uri = slide.localCoverUri,
                     contentDescription = slide.title,
                     maxDimPx = 512,
+                    fillFrame = true,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

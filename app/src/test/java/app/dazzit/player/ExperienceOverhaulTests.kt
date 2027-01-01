@@ -327,6 +327,10 @@ class ExperienceOverhaulTests {
         )
         assertNull(InnerTubeCookieParser.extractPageIdFromDatasync("||998877665544332211"))
         assertNull(InnerTubeCookieParser.extractPageIdFromDatasync("12345||12345"))
+        assertNull(InnerTubeCookieParser.extractPageIdFromDatasync("998877665544332211||"))
+        assertNull(InnerTubeCookieParser.cleanPageId("998877665544332211", "998877665544332211||"))
+        assertEquals("brand1", InnerTubeCookieParser.cleanPageId("brand1", "brand1||gaia2"))
+        assertEquals("brand1", InnerTubeCookieParser.cleanPageId("brand1", null))
 
         val menuJson = JSONObject(
             """

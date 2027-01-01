@@ -172,10 +172,6 @@ internal object InnerTubeCookieParser {
                     if (explicitPageId != null && pageId == null) {
                         pageId = explicitPageId
                     }
-                    val tokenVal = node.optString("accountToken").takeIf { it.isNotBlank() }
-                    if (tokenVal != null && pageId == null && tokenVal.length >= 16) {
-                        pageId = tokenVal
-                    }
 
                     for (k in node.keys()) {
                         inspect(node.opt(k))
@@ -204,7 +200,8 @@ internal object InnerTubeCookieParser {
 
     /**
      * Brand Accounts expose DATASYNC_ID formatted as `<delegated_page_id>||<gaia_user_id>`.
-     * Personal primary channels either omit the prefix (`||<gaia_user_id>`) or duplicate the ID.
+     * A personal account has one ID, as `<gaia_user_id>||`, `||<gaia_user_id>` or the same ID twice,
+     * and must be sent without a page ID.
      */
     fun extractPageIdFromDatasync(datasyncId: String?): String? {
         if (datasyncId.isNullOrBlank()) return null
@@ -212,7 +209,15 @@ internal object InnerTubeCookieParser {
         if (parts.size < 2) return null
         val delegated = parts[0].trim()
         val primary = parts[1].trim()
-        return if (delegated.isNotEmpty() && delegated != primary) delegated else null
+        return if (delegated.isNotEmpty() && primary.isNotEmpty() && delegated != primary) delegated else null
+    }
+
+    /** Drops a personal account's own ID that older builds saved as a Brand Account page ID. */
+    fun cleanPageId(pageId: String?, datasyncId: String?): String? {
+        val page = pageId?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val ids = datasyncId?.split("||")?.map { it.trim() }.orEmpty()
+        val ownId = ids.size >= 2 && ids[0] == page && (ids[1].isEmpty() || ids[1] == page)
+        return page.takeUnless { ownId }
     }
 }
 
@@ -247,7 +252,10 @@ internal class EncryptedInnerTubeSessionStore(context: Context) : InnerTubeSessi
             cookieHeader = rawCookie,
             sapisid = sapisid,
             datasyncId = prefs.getString(KEY_DATASYNC_ID, null)?.takeIf { it.isNotBlank() },
-            pageId = prefs.getString(KEY_PAGE_ID, null)?.takeIf { it.isNotBlank() },
+            pageId = InnerTubeCookieParser.cleanPageId(
+                prefs.getString(KEY_PAGE_ID, null),
+                prefs.getString(KEY_DATASYNC_ID, null),
+            ),
             authUser = prefs.getInt(KEY_AUTH_USER, 0),
             accountName = prefs.getString(KEY_ACCOUNT_NAME, null)?.takeIf { it.isNotBlank() },
             accountHandle = prefs.getString(KEY_ACCOUNT_HANDLE, null)?.takeIf { it.isNotBlank() },
