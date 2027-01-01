@@ -3940,3 +3940,14 @@ impl ProfileLink {
         self.endpoint.cancel();
     }
 }
+
+/// Convert a pre-sync snapshot of local facts once, without importing local IDs.
+#[uniffi::export]
+pub fn sync_seed(device: String, facts: String) -> Option<String> {
+    crate::sync::seed::import(&device, &facts)
+}
+
+#[uniffi::export]
+pub fn sync_portable_setting(key: String, value: String) -> bool {
+    crate::sync::portable(&key, &value)
+}

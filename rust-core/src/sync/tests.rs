@@ -130,3 +130,48 @@ fn duplicate_occurrences_keep_their_positions_even_when_missing() {
     assert_eq!(rows[1]["position"], 9);
     assert_eq!(v["songs"][&song]["missing"], true);
 }
+
+#[test]
+fn old_backup_counters_are_one_baseline_even_with_missing_metadata() {
+    let mut hours = [0; 24];
+    hours[6] = 2;
+    let facts = json!({
+        "tracks": [{
+            "tags":tags(0),"liked":true,"pinned":true,"quarters":13,
+            "plays":2,"listenMs":600,"losslessMs":400
+        }],
+        "playlists":[{"name":"Morning","pinned":true,"songs":[0,0]}],
+        "artists":[],"albums":[],"shelf":["Sea"],"settings":{"dark_theme":"true"},
+        "plays":2,"listenMs":600,"losslessMs":400,
+        "daily":{"2024-02-29":[2,600]},"hourly":hours
+    });
+    let first = super::seed::import(A, &facts.to_string()).unwrap();
+    let restored = super::seed::import(B, &facts.to_string()).unwrap();
+    let combined = merge(&first, &restored).unwrap();
+    let v = read(&combined, json!([]));
+    assert_eq!(v["totals"]["plays"], 2);
+    assert_eq!(v["totals"]["losslessMs"], 400);
+    assert_eq!(v["daily"]["2024-02-29"]["listenMs"], 600);
+    assert_eq!(v["hourly"][6], 2);
+    assert_eq!(v["settings"]["dark_theme"], "true");
+    let mut unsafe_facts = facts;
+    unsafe_facts["settings"]["device_eq_bindings_json"] = json!("true");
+    assert!(super::seed::import(A, &unsafe_facts.to_string()).is_none());
+}
+
+#[test]
+fn three_devices_converge_without_transitive_duration_matches() {
+    let a = edit(EMPTY, A, json!([{"kind":"song","tags":tags(180000)}]));
+    let b = edit(EMPTY, B, json!([{"kind":"song","tags":tags(182000)}]));
+    let c = edit(
+        EMPTY,
+        "cccccccccccccccccccccccccccccccc",
+        json!([{"kind":"song","tags":tags(184000)}]),
+    );
+    let ab = merge(&a, &b).unwrap();
+    let bc = merge(&b, &c).unwrap();
+    let combined = merge(&ab, &c).unwrap();
+    assert_eq!(combined, merge(&a, &bc).unwrap());
+    let v = read(&combined, json!([]));
+    assert_eq!(v["songs"].as_object().unwrap().len(), 2);
+}

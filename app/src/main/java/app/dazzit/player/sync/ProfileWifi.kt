@@ -9,6 +9,7 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import app.dazzit.player.ui.LibraryTrack
 import java.net.Inet4Address
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -143,13 +144,15 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
     suspend fun sync(
         host: Boolean,
         peer: ByteArray,
+        library: List<LibraryTrack>,
         review: suspend (before: String, candidate: String) -> Boolean,
     ) {
         val pin = peer.copyOf()
         session(host, pin, null, {}) { link, _ ->
             val snapshot = withContext(Dispatchers.IO) { ProfileJournal.snapshot(app) }
             val candidate = checkNotNull(link.io { link.exchange(snapshot.profile) })
-            if (!review(snapshot.profile, candidate)) return@session
+            val views = withContext(Dispatchers.Default) { snapshot.views(candidate, library) }
+            if (!review(views.first, views.second)) return@session
             withContext(Dispatchers.IO) {
                 currentCoroutineContext().ensureActive()
                 ProfileKeys.open(app, pin) { ProfileJournal.accept(app, snapshot, candidate) }

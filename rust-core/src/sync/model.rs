@@ -15,7 +15,7 @@ pub(super) fn tick(id: &str) -> Option<u64> {
         return None;
     }
     let time = u64::from_str_radix(clock, 16).ok()?;
-    (time > 0 && time < u64::MAX && format!("{time:016x}") == clock).then_some(time)
+    ((1..u64::MAX).contains(&time) && format!("{time:016x}") == clock).then_some(time)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -84,6 +84,15 @@ pub(super) enum Change {
         listen_ms: u64,
         lossless: bool,
     },
+    LegacyDay {
+        date: String,
+        plays: u32,
+        listen_ms: u64,
+    },
+    LegacyHour {
+        hour: u8,
+        plays: u32,
+    },
     Legacy {
         song: Option<String>,
         plays: u32,
@@ -112,7 +121,7 @@ fn valid_date(text: &str) -> bool {
 
 // Keep this narrower than BackupPreferenceSchema. Never admit arbitrary
 // strings, JSON blobs, output, layout, network, account or device choices.
-fn portable(key: &str, value: &str) -> bool {
+pub(crate) fn portable(key: &str, value: &str) -> bool {
     match key {
         "auto_play_on_library_select"
         | "first_tap_insta_play"
@@ -142,8 +151,37 @@ fn portable(key: &str, value: &str) -> bool {
         | "mixxit.skip_silence"
         | "draw.sounds" => matches!(value, "true" | "false"),
         "local_recently_added_limit" | "streaming_recently_added_limit" => {
-            value.parse::<u16>().is_ok_and(|n| (1..=1000).contains(&n))
+            value.parse::<u16>().is_ok_and(|n| (10..=500).contains(&n))
         }
+        "library_sort_by" => matches!(
+            value,
+            "TITLE"
+                | "ARTIST"
+                | "ALBUM"
+                | "DATE_ADDED"
+                | "DURATION"
+                | "SAMPLE_RATE"
+                | "BITRATE"
+                | "CODEC"
+                | "TRACK_COUNT"
+                | "PLAY_COUNT"
+        ),
+        "detail_sort_option" => matches!(
+            value,
+            "RELEVANCE" | "ALPHABET" | "DATE_ADDED" | "YEAR" | "PLAY_COUNT"
+        ),
+        "mixxit.preset" => matches!(
+            value,
+            "SMOOTH_BLEND"
+                | "CLUB_BASS_SWAP"
+                | "ECHO_DROP"
+                | "FILTER_RIDE"
+                | "CLEAN_HANDOFF"
+                | "TAIL_GLIDE"
+                | "HARMONIC_BLEND"
+                | "ENERGY_LIFT"
+                | "VOCAL_POCKET"
+        ),
         "custom_accent_argb" => value.parse::<u32>().is_ok(),
         "lyric_language" => {
             (2..=12).contains(&value.len())
@@ -155,9 +193,7 @@ fn portable(key: &str, value: &str) -> bool {
 
 impl Change {
     fn valid(&self, id: &str, past: &Changes<'_>) -> bool {
-        let prior = |key: &str| {
-            past.get(key).filter(|_| key.get(..16) < id.get(..16))
-        };
+        let prior = |key: &str| past.get(key).filter(|_| key.get(..16) < id.get(..16));
         let recording = |key: &str| matches!(prior(key), Some(Self::Song { .. }));
         let playlist = |key: &str| matches!(prior(key), Some(Self::Playlist { .. }));
         match self {
@@ -188,6 +224,12 @@ impl Change {
                 listen_ms,
                 ..
             } => recording(song) && *hour < 24 && valid_date(date) && *listen_ms <= 604_800_000,
+            Self::LegacyDay {
+                date,
+                plays,
+                listen_ms,
+            } => valid_date(date) && *plays <= 100_000_000 && *listen_ms <= 10_000_000_000_000,
+            Self::LegacyHour { hour, plays } => *hour < 24 && *plays <= 100_000_000,
             Self::Legacy {
                 song,
                 plays,

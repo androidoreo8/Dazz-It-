@@ -216,6 +216,21 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
             Change::Setting { key, value } => {
                 out.settings.insert(key, value);
             }
+            Change::LegacyDay {
+                date,
+                plays,
+                listen_ms,
+            } => {
+                out.daily.entry(date).or_default().include(&Totals {
+                    plays: u64::from(*plays),
+                    listen_ms: *listen_ms,
+                    lossless_ms: 0,
+                });
+            }
+            Change::LegacyHour { hour, plays } => {
+                let count = &mut out.hourly[usize::from(*hour)];
+                *count = (*count).max(*plays);
+            }
             Change::Legacy {
                 song,
                 plays,
@@ -245,13 +260,8 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
     for playlist in out.playlists.values_mut() {
         playlist.items.sort_unstable_by_key(|row| (row.position, row.id));
     }
-    let mut known = Totals::default();
-    for track in out.tracks.values() {
-        known.plays += track.plays;
-        known.listen_ms += track.listen_ms;
-        known.lossless_ms += track.lossless_ms;
-    }
-    out.totals.include(&known);
+    // The global legacy counter already covers track and day breakdowns.
+    // Summing those would count the same restored history again under new tags.
     for event in events.values() {
         if let Change::Play {
             song,

@@ -2,10 +2,12 @@
 //! candidate for review. It has no authority to edit a live library.
 mod model;
 mod projection;
+pub(super) mod seed;
 #[cfg(test)]
 mod tests;
 pub(super) mod transport;
 
+pub(super) use model::portable;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};

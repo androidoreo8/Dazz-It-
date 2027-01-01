@@ -2,6 +2,8 @@ package app.dazzit.player.sync
 
 import android.content.Context
 import android.util.AtomicFile
+import app.dazzit.player.core.BackupBundle
+import app.dazzit.player.ui.LibraryTrack
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -9,10 +11,11 @@ import java.io.FileNotFoundException
 import java.util.UUID
 import uniffi.dazzit_core.syncAppend
 import uniffi.dazzit_core.syncMerge
+import uniffi.dazzit_core.syncSeed
 import uniffi.dazzit_core.syncView
 
 /** One transaction covers the profile journal, its first undo point and the sync time.
- * This store is private to profile sync. Never pass an entire backup or DataStore here.
+ * Only the Rust-validated journal is written to disk.
  */
 internal object ProfileJournal {
     private const val EMPTY = """{"changes":{},"formatVersion":1}"""
@@ -24,7 +27,11 @@ internal object ProfileJournal {
         val undo: String?,
         val lastSyncMs: Long,
     ) {
-        fun view(localTags: String): String = checkNotNull(syncView(profile, localTags))
+        fun views(candidate: String, library: List<LibraryTrack>): Pair<String, String> {
+            check(profile != EMPTY)
+            val tags = localProfileTags(library)
+            return checkNotNull(syncView(profile, tags)) to checkNotNull(syncView(candidate, tags))
+        }
     }
 
     private fun writer() = UUID.randomUUID().toString().replace("-", "")
@@ -84,6 +91,14 @@ internal object ProfileJournal {
             if (disk.baseFile.exists()) throw failure
             Snapshot(EMPTY, writer(), null, 0).also { save(context, it) }
         }
+    }
+
+    /** Never reseed a live journal from a restored aggregate. */
+    @Synchronized fun seed(context: Context, snapshot: BackupBundle, library: List<LibraryTrack>) {
+        val old = this.snapshot(context)
+        check(old.profile == EMPTY && old.undo == null)
+        val seeded = checkNotNull(syncSeed(old.writer, profileFacts(snapshot, library)))
+        save(context, Snapshot(seeded, old.writer, null, 0))
     }
 
     @Synchronized fun append(context: Context, edits: String) {

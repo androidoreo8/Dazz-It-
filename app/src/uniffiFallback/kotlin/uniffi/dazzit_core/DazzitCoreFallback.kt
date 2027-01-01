@@ -1299,3 +1299,6 @@ class ProfileLink private constructor() : AutoCloseable {
     fun cancel() = Unit
     override fun close() = Unit
 }
+
+fun syncSeed(device: String, facts: String): String? = null
+fun syncPortableSetting(key: String, value: String): Boolean = false
