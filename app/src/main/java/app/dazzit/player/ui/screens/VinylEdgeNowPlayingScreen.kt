@@ -296,22 +296,30 @@ private fun edgeGeometryOf(
 }
 
 /** The Edge arm from counterweight to cartridge, as the immersive view outlines it. [unit] is one arm unit in px. */
-private fun edgeArmOutline(pivot: Offset, armPx: Float, angleDeg: Float, unit: Float): FloatArray {
-    val tip = edgeStylusTipOffset(pivot, armPx, angleDeg)
-    val rad = angleDeg * (PI / 180.0)
-    val ux = (-sin(rad)).toFloat()
-    val uy = cos(rad).toFloat()
-    fun along(d: Float) = Offset(pivot.x + ux * d, pivot.y + uy * d)
-    val tail = along(-38f * unit)
-    val elbow = along(armPx * 0.76f)
-    return capsuleOutline(
-        floatArrayOf(
-            tail.x, tail.y, 13f * unit,
-            pivot.x, pivot.y, 21f * unit,
-            elbow.x, elbow.y, 9f * unit,
-            tip.x, tip.y, 14f * unit,
-        ),
+private fun edgeArmOutline(pivot: Offset, armPx: Float, angleDeg: Float, unit: Float, curved: Boolean): FloatArray {
+    // The same local shape as the drawn arm: a straight tube, then a bend to the headshell.
+    val tipX = 14f * unit
+    val tipY = kotlin.math.sqrt((armPx * armPx - tipX * tipX).coerceAtLeast(1f))
+    val rad = edgeCanvasRotateDegForTip(angleDeg, tipX, tipY) * (PI / 180.0)
+    val ux = cos(rad).toFloat()
+    val uy = sin(rad).toFloat()
+    val joints = floatArrayOf(
+        0f, -38f * unit, 11f * unit,
+        0f, -20f * unit, 11f * unit,
+        0f, 0f, 21f * unit,
+        0f, 21f * unit, 7f * unit,
+        0f, tipY * 0.5f, 7f * unit,
+        if (curved) -9f * unit else 0f, tipY * 0.78f, 7f * unit,
+        tipX * 0.7f, tipY - 30f * unit, 12f * unit,
+        tipX, tipY, 13f * unit,
     )
+    for (i in joints.indices step 3) {
+        val x = joints[i]
+        val y = joints[i + 1]
+        joints[i] = pivot.x + x * ux - y * uy
+        joints[i + 1] = pivot.y + x * uy + y * ux
+    }
+    return capsuleOutline(joints)
 }
 
 /**
@@ -772,6 +780,7 @@ fun VinylEdgeNowPlayingScreen(
                                     edgeArmOutline(
                                         pivot, armLengthPx, animatedArmDeg,
                                         density.density * edgeArmScale(discRadiusPx / density.density),
+                                        curved = vinylCfg.tonearmStyle == app.dazzit.player.data.VinylTonearmStyle.STYLE_1_FULL_PLATTER,
                                     )
                                 },
                                 hits = ::hitsArm,

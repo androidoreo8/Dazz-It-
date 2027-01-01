@@ -1756,6 +1756,7 @@ private fun vinylArmOutline(pivot: Offset, platterRadiusPx: Float, angleDeg: Flo
     val joints = floatArrayOf(
         0f, -40f, 14f,
         0f, 0f, 19f,
+        0f, 20f, 8f,
         0f, 74f, 8f,
         -8f, 154f, 8f,
         10f, 190f, 9f,
