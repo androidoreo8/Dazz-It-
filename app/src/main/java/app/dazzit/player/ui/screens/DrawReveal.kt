@@ -71,7 +71,8 @@ internal fun DrawReveal(draw: DazzDraw, animate: Boolean) {
     val deep = LocalDeepPerformanceMode.current
     val full = opening && !deep
     val hit = if (full) beats.hit else if (cards) 180 + beats.ordinal * 65 else 120
-    val end = if (full) beats.end else hit + if (cards) 320 else 480
+    // A card stays up, so its clock runs until the last spark is gone. A tap can move on sooner.
+    val end = if (full) beats.end else hit + if (cards) 1700 else 480
     val light = drawColor(firstLight(tier, full && draw.upgrade))
     val tint = drawColor(tier)
     val haptic = LocalHapticFeedback.current
