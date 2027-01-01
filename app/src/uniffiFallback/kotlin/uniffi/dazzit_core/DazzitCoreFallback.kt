@@ -1074,6 +1074,9 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     fun stop(): Unit = missingNativeCore()
     fun seekMs(positionMs: ULong): ULong = missingNativeCore()
     fun setDspPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDspDazzmosphere(
+        enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
+    ): Unit = missingNativeCore()
     fun setDspCrossfeed(level: UByte): Unit = missingNativeCore()
     fun setDspLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
     fun setDspLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
@@ -1146,6 +1149,9 @@ class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     }
 
     fun setPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDazzmosphere(
+        enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
+    ): Unit = missingNativeCore()
     fun setCrossfeed(level: UByte): Unit = missingNativeCore()
     fun setLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
     fun setLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
@@ -1158,6 +1164,7 @@ class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     fun blockAddress(): ULong = missingNativeCore()
     fun blockSamples(): UInt = missingNativeCore()
     fun processBlock(count: UInt): Boolean = missingNativeCore()
+    fun resetDazzmosphere(): Unit = missingNativeCore()
     fun drainBlock(): UInt = missingNativeCore()
     fun reset(): Unit = missingNativeCore()
     override fun close() = Unit

@@ -31,6 +31,13 @@ internal class RustPcmEffects(private val rate: Int, private val channels: Int) 
     private var amp: TubeAmpSettings? = null
     private var ladder: R2rDacSettings? = null
     private var crossfeed = CrossfeedLevel.OFF
+    private var listeningRoom = Dazzmosphere.Off
+    val roomActive get() = listeningRoom.enabled
+
+    fun resetRoom() {
+        if (roomActive) handle.resetDazzmosphere()
+    }
+
     private var compressor = EasyEqCompressorMode.OFF
     private var softLimiter = false
     private var balance = 0f
@@ -42,7 +49,7 @@ internal class RustPcmEffects(private val rate: Int, private val channels: Int) 
     private var started = false
     private var tailBuffer: FloatArray? = null
 
-    fun update(peq: PeqPreset?, tube: TubeAmpSettings, dac: R2rDacSettings) {
+    fun update(peq: PeqPreset?, tube: TubeAmpSettings, dac: R2rDacSettings, space: Dazzmosphere) {
         if (preset !== peq) {
             handle.setPeq(peq.playbackEq())
             preset = peq
@@ -58,6 +65,10 @@ internal class RustPcmEffects(private val rate: Int, private val channels: Int) 
                 handle.setR2rDac(enabled, topology.ordinal.toUByte(), ladderTexture, nosRolloff, analogWarmth, wetMix)
             }
             ladder = dac
+        }
+        if (listeningRoom != space) {
+            with(space) { handle.setDazzmosphere(enabled, angle, distance, room, ears.widthCm, ears.shadow) }
+            listeningRoom = space
         }
         val level = PcmEffects.globalCrossfeed
         if (crossfeed != level) {

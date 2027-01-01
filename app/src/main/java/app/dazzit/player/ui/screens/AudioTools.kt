@@ -39,8 +39,9 @@ internal fun AudioToolRow(title: String, detail: String, icon: ImageVector? = nu
         HigNavigationRow(title = title, subtitle = detail, onClick = { open = true })
     }
     if (open) HigSheet(onDismissRequest = { open = false }) {
+        val scroll = rememberScrollState()
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(HigSpacing.x2),
+            Modifier.fillMaxWidth().dapScroll(scroll).verticalScroll(scroll).padding(HigSpacing.x2),
             verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
         ) {
             if (title != "Speed & Pitch") Text(title, style = HigType.title2)
@@ -64,6 +65,7 @@ internal fun PlayerAudioTools(activeDockIds: List<String>, openEditor: () -> Uni
         SpeedPitchPanel(state.settings.tuning432, vm::setTuning432)
     }
     CrossfeedRow()
+    DazzmosphereRow()
 }
 
 @Composable

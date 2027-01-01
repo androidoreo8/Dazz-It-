@@ -1874,6 +1874,27 @@ class DazzitViewModel internal constructor(
     fun setTubeAmp(tubeAmp: TubeAmpSettings) = equalizer.setTubeAmp(tubeAmp)
     fun setR2rDac(r2rDac: app.dazzit.player.core.dsp.R2rDacSettings) = equalizer.setR2rDac(r2rDac)
     fun setPureMode(enabled: Boolean) = equalizer.setPureMode(enabled)
+    internal fun previewRoom(room: app.dazzit.player.core.dsp.Dazzmosphere?) {
+        if (_uiState.value.roomPreview == room) return
+        _uiState.update { it.copy(roomPreview = room) }
+        // A drag or ear comparison only changes an already enabled room.
+        // Leave EQ, ReplayGain and hardware negotiation alone on pointer moves.
+        val heard = _uiState.value.dspExtras().dazzmosphere
+        if (heard.enabled && app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled) {
+            app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere = heard
+        } else syncDspChain()
+    }
+
+    internal fun saveRoom(key: String, room: app.dazzit.player.core.dsp.Dazzmosphere) {
+        val state = _uiState.value
+        if (state.roomKey != key) return
+        val rooms = state.settings.headphoneRooms.withRoom(key, room)
+        _uiState.update { it.copy(settings = it.settings.copy(headphoneRooms = rooms), roomPreview = null) }
+        syncDspChain()
+        syncMediaSession(force = true)
+        viewModelScope.launch { settingsRepo.setHeadphoneRooms(rooms) }
+    }
+
     fun setCrossfeed(level: app.dazzit.player.core.dsp.CrossfeedLevel) = equalizer.setCrossfeed(level)
     fun setImpulse(enabled: Boolean, name: String = _uiState.value.settings.impulseName) = setImpulseImpl(enabled, name)
 

@@ -19,6 +19,16 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.LocalTime
 
+// Android can reroute an already open track without a device being unplugged.
+private fun DazzitViewModel.followRoomRoute(facts: OutputFacts) {
+    val state = _uiState.value
+    if (facts.deviceId > 0 && facts.deviceId != state.outputFacts?.deviceId &&
+        (state.settings.headphoneRooms.outputs.isNotEmpty() || state.roomPreview != null)
+    ) {
+        mainHandler.post { refreshActiveOutputDevice(autoApplyEq = false) }
+    }
+}
+
 internal fun DazzitViewModel.hardwareTargetFormatFor(track: LibraryTrack, settings: UserSettings): AudioFormat {
     if (!track.codec.isDsd() || track.format.bitDepth != 1) return track.format
     if (settings.dsdOutputMode == DsdOutputMode.NATIVE_RAW) {
@@ -315,6 +325,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                 lastMixerCheck = -400L
                 val freshFacts = audioProbe.observeActiveOutputFacts(reportedFmt, routedPorts = androidMainPorts())
                 corePlayer.reportOutputFacts(freshFacts)
+                followRoomRoute(freshFacts)
                 _uiState.update { st ->
                     st.copy(
                         outputFacts = freshFacts,
@@ -354,6 +365,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                             localEngine.mainRoutes != null && directUsbId() == null
                         ) {
                             corePlayer.reportOutputFacts(facts)
+                            followRoomRoute(facts)
                             _uiState.update { it.copy(outputFacts = facts, outputStatus = corePlayer.currentStatus()) }
                             syncMediaSession(force = true)
                         }

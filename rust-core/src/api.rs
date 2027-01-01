@@ -2693,6 +2693,20 @@ impl RustPlaybackEngine {
         self.inner.set_playback_eq(playback_eq(preset));
     }
 
+    pub fn set_dsp_dazzmosphere(
+        &self,
+        enabled: bool,
+        angle: f32,
+        distance: f32,
+        room: f32,
+        head: f32,
+        shadow: f32,
+    ) {
+        use crate::dsp::dazzmosphere::Settings;
+        let settings = Settings::new(enabled, angle, distance, room, head, shadow);
+        self.inner.set_dsp_dazzmosphere(settings);
+    }
+
     pub fn set_dsp_crossfeed(&self, level: u8) {
         self.inner.set_dsp_crossfeed(map_crossfeed_level(level));
     }
@@ -3034,6 +3048,20 @@ impl RustDspChainHandle {
         self.inner.lock().unwrap().set_peq(&playback_eq(preset));
     }
 
+    pub fn set_dazzmosphere(
+        &self,
+        enabled: bool,
+        angle: f32,
+        distance: f32,
+        room: f32,
+        head: f32,
+        shadow: f32,
+    ) {
+        use crate::dsp::dazzmosphere::Settings;
+        let settings = Settings::new(enabled, angle, distance, room, head, shadow);
+        self.inner.lock().unwrap().set_dazzmosphere(settings);
+    }
+
     pub fn set_crossfeed(&self, level: u8) {
         self.inner
             .lock()
@@ -3136,6 +3164,10 @@ impl RustDspChainHandle {
         }
         self.inner.lock().unwrap().process(&mut block[..count]);
         true
+    }
+
+    pub fn reset_dazzmosphere(&self) {
+        self.inner.lock().unwrap().reset_dazzmosphere();
     }
 
     pub fn drain_block(&self) -> u32 {

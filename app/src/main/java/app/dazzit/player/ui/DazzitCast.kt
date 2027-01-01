@@ -106,7 +106,8 @@ internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast
         corePlayer.clearSource()
         resumeSource = null
         restoredCheckpointPendingStartMs = null
-        _uiState.update { it.copy(nativePrompt = false) }
+        _uiState.update { it.copy(nativePrompt = false, casting = true, roomPreview = null) }
+        syncDspChain()
         return app.dazzit.player.stream.cast.CastController.Start(
             track = before.activeTrack?.takeUnless { it.id.startsWith("peer:") },
             positionMs = before.positionMs,
@@ -143,6 +144,8 @@ internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast
     override fun castTrackEnded() = onTrackFinished()
 
     override fun castEnd(track: LibraryTrack?, positionMs: Long, message: String?) {
+        _uiState.update { it.copy(casting = false) }
+        syncDspChain()
         message?.let { setTransientStatus(it) }
         if (track == null) return syncMediaSession(force = true)
         // Not loaded locally yet: the next Play starts from here.
