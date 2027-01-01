@@ -27,6 +27,7 @@ import app.dazzit.player.data.VinylPlayerConfig
 import app.dazzit.player.integrations.widdit.WidditProtocol
 import app.dazzit.player.integrations.widdit.WidditQueueItem
 import app.dazzit.player.integrations.widdit.WidditRoom
+import app.dazzit.player.integrations.widdit.widditRelayRequest
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.AppUiShell
 import app.dazzit.player.ui.components.LibraryCategory
@@ -64,6 +65,14 @@ class VinylEdgeWidditR2rSquigTest {
     @Test
     fun outputDockActionIsIncludedInDefaults() {
         assertTrue(PlayerDockAction.DEFAULT_IDS.contains(PlayerDockAction.OUTPUT.id))
+    }
+
+    @Test
+    fun malformedRelayAddressesDoNotReachTheWebSocket() {
+        assertTrue(widditRelayRequest("ws://") == null)
+        assertTrue(widditRelayRequest("wss://bad host/room") == null)
+        assertTrue(widditRelayRequest("https://example.org") == null)
+        assertTrue(widditRelayRequest(" wss://example.org/room ") != null)
     }
 
     @Test

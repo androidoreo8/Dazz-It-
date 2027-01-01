@@ -78,8 +78,8 @@ class WidditSessionController(
         capturePersonalQueueIfNeeded()
 
         if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
-            val url = st.customServerUrl.trim()
-            if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
+            val request = widditRelayRequest(st.customServerUrl)
+            if (request == null) {
                 _state.update { it.copy(errorMessage = "Enter a valid ws:// or wss:// server URL.") }
                 return
             }
@@ -115,7 +115,7 @@ class WidditSessionController(
                 )
             }
             wsRelay.connect(
-                serverUrl = url,
+                request = request,
                 roomCode = code,
                 userId = uid,
                 displayName = name,
@@ -178,8 +178,8 @@ class WidditSessionController(
         capturePersonalQueueIfNeeded()
 
         if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
-            val url = st.customServerUrl.trim()
-            if (!url.startsWith("ws://") && !url.startsWith("wss://")) {
+            val request = widditRelayRequest(st.customServerUrl)
+            if (request == null) {
                 _state.update { it.copy(errorMessage = "Enter a valid ws:// or wss:// server URL.") }
                 return
             }
@@ -194,7 +194,7 @@ class WidditSessionController(
                 )
             }
             wsRelay.connect(
-                serverUrl = url,
+                request = request,
                 roomCode = code,
                 userId = uid,
                 displayName = name,
