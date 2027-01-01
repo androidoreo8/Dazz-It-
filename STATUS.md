@@ -1,5 +1,16 @@
 # Status
 
+## candidate — missing-cover shimmer crash (`candidate/shimmer-crash`, review only)
+
+Based on `b3e9868e` (v2.0.5-nightly.4, 202). No version number assigned and nothing published.
+
+- Cause: on a 60 Hz screen the 900 ms shimmer lands 36 ns before its end, and Compose cannot solve `CubicBezierEasing(0.35, 0, 0.65, 1)` there, so the app closed. The missing-cover sweep new in 202 hits it every time. The older 1300 ms loading shimmer used the same curve.
+- Fix: both sweeps use a plain ease in and out that looks the same and cannot fail. Loading, missing and ready artwork, reduced motion, Deep Performance Mode and weak players behave as before.
+- The other easing curves the app uses were checked with the same arithmetic and have no such gap.
+- A new test runs both sweeps at 60, 90 and 120 Hz, including every nanosecond at the end.
+
+Built by: Claude Opus 5.6.
+
 ## 2.0.5-nightly.4 · candidate 202 — P2.5 finish on `cloud/datwo-p25-final` (candidate only, no tag/release)
 
 Based on exact `5645ff0` (shimmer on `892d1924`, candidate 201). Build 201 (`cfe87f1c`) passed [CI 53070657516](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516) (Rust, both Android jobs, Kotlin tests); build 200 passed [CI 53068487560](https://github.com/androidoreo8/Dazz-It-/actions/runs/53068487560). Home return, expanded pill, navigation geometry, Library search (#1 only), local Draw and Dazhu retirement are integrated in 200/201 code. This candidate adds: the confirmed-miss artwork shimmer (`5645ff0`, reviewed: one bounded ~900 ms-base sweep in the draw phase, then static; ongoing loading keeps its continuous sweep; ready art untouched; static under reduced motion, Deep Performance Mode and weak chipsets via the cached `LowEndChipsetProfile`; no retries or network), the owner-approved docs-only main commit `cb64c72` (README/BRIEF/DESIGN/`docs/INSPIRATIONS.md`, existing DESIGN §14 audit preserved), and the P2.5 checklist commits `29c17af8`+`037f2d41` with updated facts. Version 202 / `v2.0.5-nightly.4` verified clear against remote heads/tags at integration time. Exact-branch CI (Rust + both APKs/Kotlin) is dispatched for this head — the run link is reported in the handoff, not hardcoded here. No tag, release, merge to main or install. Physical QA remains open: streaming playback, QR/Draw, compact navigation, expanded pill, Home return, shimmer visuals, USB/TP65, Surfans/Y700 performance and MixxIt. License unchanged; no new streamers, MV feature, unapproved #2/#3/P3/DNC or live-game work.

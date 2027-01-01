@@ -1,7 +1,7 @@
 package app.dazzit.player.ui.components
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -67,6 +67,13 @@ internal fun shouldAnimateArtworkShimmer(
 ): Boolean =
     artworkPlaceholderEffect(loading, artMissing, motionEnabled, deepPerf) == ArtworkPlaceholderEffect.LOADING_SWEEP
 
+/**
+ * A plain ease in and out. CubicBezierEasing(0.35f, 0f, 0.65f, 1f) is almost this same curve, but so close to
+ * a straight line in time that Compose cannot solve it just before the end and throws. 60 Hz screens land
+ * exactly there (54 frames of 16,666,666 ns in 900 ms), which closed the app.
+ */
+internal val ArtworkSweepEase = Easing { it * it * (3f - 2f * it) }
+
 /** The sweep band is offscreen once a one-shot sweep settles at 1f, so nothing animates after it. */
 internal fun artworkSweepBandVisible(progress: Float): Boolean = progress < 1f
 
@@ -92,7 +99,7 @@ internal fun Modifier.artworkLoadingShimmer(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(motion.duration(1300), easing = CubicBezierEasing(0.35f, 0f, 0.65f, 1f)),
+                animation = tween(motion.duration(1300), easing = ArtworkSweepEase),
             ),
             label = "artworkSweep",
         )
@@ -103,7 +110,7 @@ internal fun Modifier.artworkLoadingShimmer(
     val missingSweep = if (effect == ArtworkPlaceholderEffect.MISSING_SWEEP_ONCE) {
         val anim = remember { Animatable(0f) }
         LaunchedEffect(anim) {
-            anim.animateTo(1f, tween(motion.duration(900), easing = CubicBezierEasing(0.35f, 0f, 0.65f, 1f)))
+            anim.animateTo(1f, tween(motion.duration(900), easing = ArtworkSweepEase))
         }
         anim
     } else null

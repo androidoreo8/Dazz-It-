@@ -1,13 +1,16 @@
 package app.dazzit.player
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.animation.core.FloatTweenSpec
 import app.dazzit.player.ui.components.ArtworkPlaceholderEffect
+import app.dazzit.player.ui.components.ArtworkSweepEase
 import app.dazzit.player.ui.components.CornerDockMargins
 import app.dazzit.player.ui.components.artworkPlaceholderEffect
 import app.dazzit.player.ui.components.artworkSweepBandVisible
 import app.dazzit.player.ui.components.computePortraitPlaySwipeCornerMargins
 import app.dazzit.player.ui.components.shouldAnimateArtworkShimmer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChromeLayoutAndShimmerTest {
@@ -83,5 +86,23 @@ class ChromeLayoutAndShimmerTest {
         assertEquals(true, artworkSweepBandVisible(0.5f))
         assertEquals(false, artworkSweepBandVisible(1f))
         assertEquals(false, artworkSweepBandVisible(1.2f))
+    }
+
+    @Test
+    fun artworkSweepFinishesOnEveryScreenRefreshRate() {
+        // 60 Hz lands 36 ns before the end of 900 ms. The old curve threw there and closed the app.
+        for (duration in listOf(900, 1300, 450, 600, 650, 1800)) {
+            val spec = FloatTweenSpec(duration, 0, ArtworkSweepEase)
+            val end = duration * 1_000_000L
+            for (frame in listOf(16_666_666L, 16_666_667L, 11_111_111L, 8_333_333L)) {
+                var last = 0f
+                for (time in ((0L until end step frame) + (end - 200L..end)).sorted()) {
+                    val value = spec.getValueFromNanos(time, 0f, 1f, 0f)
+                    assertTrue("$duration ms at $time ns: $value", value >= last && value <= 1f)
+                    last = value
+                }
+                assertEquals(1f, last, 0f)
+            }
+        }
     }
 }
