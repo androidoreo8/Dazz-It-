@@ -170,7 +170,7 @@ internal fun libraryStageUnderlapsDock(
     theme: LibraryTheme,
     landscape: Boolean,
     translucent: Boolean,
-): Boolean = landscape || (translucent && theme != LibraryTheme.DEFAULT)
+): Boolean = landscape || (translucent && theme != LibraryTheme.DEFAULT && theme != LibraryTheme.WHEEL)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -393,7 +393,7 @@ fun LibraryScreen(
 
     val currentTheme = uiState.settings.libraryTheme
     val scrollMode = uiState.settings.libraryScrollMode
-    val autoPlayOnSelect = uiState.settings.autoPlayOnLibrarySelect
+    val autoPlayOnSelect = currentTheme != LibraryTheme.WHEEL && uiState.settings.autoPlayOnLibrarySelect
     val motion = LocalDazzitMotion.current
 
     val isSingleTrackCategory = selectedCategory == LibraryCategory.SONGS ||
@@ -1117,6 +1117,7 @@ fun LibraryScreen(
                                             ),
                                     ) {
                                         val prewarmDim = when (currentTheme) {
+                                            LibraryTheme.WHEEL -> null
                                             LibraryTheme.DEFAULT -> uiState.settings.arcConfig.artResolution.maxDimPx
                                             LibraryTheme.CARD_DECK -> uiState.settings.cardDeckConfig.artResolution.maxDimPx
                                             LibraryTheme.CLUSTER -> uiState.settings.clusterConfig.artResolution.maxDimPx
@@ -1126,7 +1127,7 @@ fun LibraryScreen(
                                         }
 
                                         LaunchedEffect(currentTheme, categoryState, safeIdx, catItems.size, prewarmDim) {
-                                            if (catItems.isNotEmpty()) {
+                                            if (prewarmDim != null && catItems.isNotEmpty()) {
                                                 val windowUris = (-3..5).map { offset ->
                                                     val idx = ((safeIdx + offset) % catItems.size + catItems.size) % catItems.size
                                                     catItems[idx].primaryTrack.uri
@@ -1140,6 +1141,18 @@ fun LibraryScreen(
                                             LocalDazzitMotion provides if (wheel) motion.copy(enabled = false) else motion,
                                         ) {
                                         when (currentTheme) {
+                                            LibraryTheme.WHEEL -> {
+                                                LaunchedEffect(Unit) { headerReadout = null }
+                                                WheelLibraryStage(
+                                                    items = catItems,
+                                                    activeIndex = safeIdx,
+                                                    scrollMode = scrollMode,
+                                                    onSelect = handleSelectionChanged,
+                                                    onActivate = handleItemActivated,
+                                                    onLongPress = openSpotlightForItem,
+                                                    onPosition = { liveScrollPos = it },
+                                                )
+                                            }
                                             LibraryTheme.DEFAULT -> DefaultLibraryView(
                                                 style = uiState.settings.defaultLibraryStyle,
                                                 config = uiState.settings.arcConfig,
