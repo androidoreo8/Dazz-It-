@@ -1173,11 +1173,46 @@ fun rustChooseMixStyleJson(
     historyJson: String,
 ): String = missingNativeCore()
 
-fun rustAnalyzePcmJson(
-    pcmF32Bytes: ByteArray,
-    sampleRate: UInt,
-    channels: UByte,
-): String = missingNativeCore()
+// Offline analysis
+data class MixEstimate(
+    val bpm: Float, val firstBeatOffsetMs: Long, val bpmConfidence: Float,
+    val camelotKey: String?, val keyConfidence: Float, val rmsDb: Float,
+)
+
+data class TrackSpectrum(val matrix: ByteArray, val cutoffHz: Float?)
+
+data class SampledChannel(val peakDb: Float, val rmsDb: Float, val crestDb: Float, val dynamicRange: Int)
+
+data class SampledGap(val startMs: Long, val endMs: Long)
+
+data class SampledReport(
+    val spectrum: TrackSpectrum, val leftMatrix: ByteArray, val rightMatrix: ByteArray,
+    val left: SampledChannel, val right: SampledChannel, val gaps: List<SampledGap>,
+    val leadingSec: Float, val trailingSec: Float, val stereoCorrelation: Float,
+    val balanceDb: Float, val sideMidDb: Float, val subsonicDb: Float, val bassDb: Float,
+    val midDb: Float, val trebleDb: Float, val peakDb: Float, val peakAtMs: Long,
+    val truePeakDbtp: Float, val truePeakAtMs: Long, val dcOffsetPct: Float,
+    val rmsDb: Float, val dynamicRange: Int, val integratedLufs: Float,
+    val loudnessRangeLu: Float, val plrDb: Float, val maxMomentaryLufs: Float,
+    val maxMomentaryAtMs: Long, val suggestedTrackGainDb: Float, val headroomDb: Float,
+    val afterSuggestedGainDbtp: Float, val afterTagGainDbtp: Float?, val clippingEvents: Int,
+)
+
+class MixPcmScan(startMs: Long) : AutoCloseable {
+    init { missingNativeCore() }
+    fun push(pcm: ByteArray, frames: Int, rate: Int, channels: Int): Boolean = missingNativeCore()
+    fun finish(cleanEnd: Boolean): MixEstimate? = missingNativeCore()
+    override fun close() = Unit
+}
+
+class SpectrumScan(columns: Int, bins: Int, detailed: Boolean) : AutoCloseable {
+    init { missingNativeCore() }
+    fun push(pcm: ByteArray, frames: Int, rate: Int, channels: Int): Boolean = missingNativeCore()
+    fun finishSpectrum(): TrackSpectrum? = missingNativeCore()
+    fun step(durationMs: Long): Boolean = missingNativeCore()
+    fun finishReport(durationMs: Long, tagGainDb: Float?): SampledReport? = missingNativeCore()
+    override fun close() = Unit
+}
 
 fun rustSolveGeqToPeq(gainsDb: List<Float>): PeqPreset = missingNativeCore()
 

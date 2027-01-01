@@ -86,14 +86,31 @@ No Media3/ExoPlayer and no Android `AudioEffect` use was found.
 | Job | Decodes | Maths | Evidence |
 |---|---|---|---|
 | Visualizer | taps whatever is playing | Kotlin FFT | `core/LiveAudioTelemetryBus.kt:528` |
-| Mix BPM / key / energy | Kotlin `MediaCodec` | Kotlin | `core/AnalysisDecoder.kt:64-98`; `core/AutomixEngine.kt:570-640` |
+| Mix BPM / key / energy | Kotlin `MediaCodec` | Rust | `core/AnalysisDecoder.kt`, `core/AutomixEngine.kt`, `rust-core/src/analysis/mix.rs` |
 | Mix silence and intro cues | Rust | Rust | `core/MixCueCache.kt:106`; `stream/RangeSource.kt:55` |
-| Detailed analysis sheet | Kotlin `MediaCodec` | Kotlin | `core/DetailedAudioAnalyzer.kt:547-573`, `:713` |
-| Spectrogram | Kotlin `MediaCodec` | Kotlin | `core/TrackSpectrogramAnalyzer.kt:207-233` |
+| Detailed analysis sheet | Kotlin `MediaCodec` | Rust | `core/SpectrumWindows.kt`, `core/DetailedAudioAnalyzer.kt`, `rust-core/src/analysis/report.rs` |
+| Static spectrogram | Kotlin `MediaCodec` | Rust | `core/SpectrumWindows.kt`, `core/TrackSpectrogramAnalyzer.kt`, `rust-core/src/analysis/spectrum.rs` |
 | Vocal stems | Kotlin `MediaCodec` | Kotlin + ONNX model | `core/VocalStemPreRenderer.kt:136`, `:204` |
 | Auto lyrics (model) | Kotlin `MediaCodec` | Kotlin + ONNX model | `core/AutoLyricsPipeline.kt:212-267` |
 | Lyric timing | Kotlin `MediaCodec` | Rust | `core/SongLyricTiming.kt:109` |
 | Live visual score | taps playback | Rust | `ui/screens/VisualScore.kt:156` |
+
+### Offline analysis update against `candidate/nightly-9` at `dd0bfab6`
+
+Android still selects and decodes the audio. The unused `rustAnalyzePcmJson` took a whole window and returned different measurements. The app now sends interleaved little-endian floats to two UniFFI scans. Results are records, with packed float matrices to avoid boxing each bin. Live telemetry and rhythm charts keep their existing paths.
+
+| Area | Earlier Rust implementation | Android reference retained in Rust |
+|---|---|---|
+| Tempo | Two seconds minimum, rounded period, phase relative to excerpt | Require 300 complete 10 ms hops, stop at 1,800. Use the original float products, tempo prior and truncated period. Include the quarter-track seek in the beat offset. |
+| Key and energy | 36 semitones, partial final Goertzel window, all-channel downmix, wider RMS range | Use the first pair or mono, 24 semitones and complete 30-hop windows. Match the centered Camelot templates and clamp mix RMS to -36 to 0 dB. |
+| Spectra | Compact 8-bit output, -96 dB floor, up to 2,048 samples and 256 columns | Share a Hann-windowed real FFT. The card averages all channels at 1,024 samples and -72 dB. The sheet uses 4,096 samples and -120 dB for All/L/R. Keep each view's interpolation threshold, peak bands and average-dB cutoff. FFT rounding can differ near the floor. |
+| Detail sheet | K-weighted loudness and mono dynamics | Preserve the sampled stereo RMS approximation, block percentiles, peak and clip counts, bands, silence, gap and gain estimates. These measurements cannot establish source provenance, absence of clipping between seeks or output fidelity. |
+
+Two corrections apply. Without a positive onset match the old search could return its first lag as 90.9 BPM, even for silence. New scans decline that profile. Cache v3 stays in place and only that zero-confidence placeholder is ignored. Measured 90.9 BPM entries remain valid. Cubic peak interpolation now stops at each seek boundary because samples on opposite sides can be seconds apart. Both spectrogram caches are memory-only.
+
+The mix scan keeps a bounded envelope and filter state. The card processes one seek at a time. The sheet retains up to 768 windows of 4,096 stereo frames (24 MiB) to preserve column spacing when seeks are short. Kotlin checks cancellation between decoder calls and every eight detail columns. Incomplete scans are discarded. Unsupported PCM formats and missing native code produce no report. The Android codec calls themselves can block.
+
+Source review only. CI still needs to generate bindings, compile both variants and run the signal and mapping tests. Compare fresh and cached mix cues, mono/stereo matrices, clip and gap estimates, cancellation and peak memory on long high-rate files on device.
 
 ### Dead audio code (no caller found by text search)
 
@@ -119,7 +136,7 @@ Rule 4: no decoding or output in Kotlin. Rule 5: only `fidelity.rs` produces `Ou
 | 5 | Receiver output | `hardware/PcmReceiverOutput.kt:491-532` | Medium |
 | 6 | Song-guess playback and decode | `ui/screens/IzDazzItViewModel.kt:235`, `:1184`, `:1236`, `:1568` | Low |
 | 7 | Sounds and tones | `hardware/UiSoundEngine.kt:174`; `ui/screens/DazuSoundSynth.kt:70`; `DazuOsuVisualizerScreen.kt:713`; `IzDazzItSplashOverlay.kt:115`; `hardware/UsbProbe.kt:444`; `core/SpeakerAutoEqEngine.kt:282` | Low |
-| 8 | Decoding for analysis and models | `core/AnalysisDecoder.kt:73`; `DetailedAudioAnalyzer.kt:547`; `TrackSpectrogramAnalyzer.kt:207`; `VocalStemPreRenderer.kt:121`; `AutoLyricsPipeline.kt:254` | Low (not playback) |
+| 8 | Decoding for analysis and models | `core/AnalysisDecoder.kt:73`; `core/SpectrumWindows.kt`; `VocalStemPreRenderer.kt:121`; `AutoLyricsPipeline.kt:254` | Low (not playback) |
 | 9 | Unused converter | `core/Mp3ToM4aConverter.kt:20` | Delete |
 
 Suggestion: reword rule 4 to say whether it covers short sounds and analysis. As written it does.
@@ -154,7 +171,7 @@ Line counts are whole Kotlin files, so the movable part is often smaller.
 |---|---|---|---|---|---|
 | Rust decode straight into Rust USB, for local FLAC/WAV/ALAC | `UsbDirectPcmSink.kt` 301, part of `LocalAudioEngine.kt` | Mostly: decoder and USB writer both exist and are exported | Same decoder on every phone, true 24-bit, less memory churn, honest rule 4 | Medium-large. Needs DAC testing; gapless and volume must not regress | **Move** |
 | One EQ/effects engine | `core/dsp` processors, about 2,000 | Yes: `RustDspChainHandle`, never called | Same sound everywhere, less battery, each fix made once | Medium. Sound must be compared first | **Move** |
-| Analysis maths (BPM, key, spectrogram, detail sheet) | `AutomixEngine` 744, `DetailedAudioAnalyzer` 851, `TrackSpectrogramAnalyzer` 422 | Partly: `analysis.rs`, `rustAnalyzePcmJson` | Faster, less battery, one FFT instead of several | Medium. Cached results may change. Decoder can stay for now | **Move** |
+| Analysis maths (BPM, key, spectrogram, detail sheet) | Android decoder, cache and UI mapping | `MixPcmScan` and `SpectrumScan` | One offline FFT | Compare on device before claiming speed or battery savings | **Moved, checks pending** |
 | Tag and header reading/writing | `AudioTagWriter` 720, `AudioHeaderReader` 626, tag patchers about 670 | Yes: `lofty` engine, `inspectMusic`, `tagCopy` | Fewer tag bugs, more formats, ready for Windows/iOS | Medium. **A writing bug damages the user's files**; keep copy-then-replace | **Move**, reading first |
 | Lyric parsing and matching | parsers inside `LyricsResolver.kt` 2,327 (roughly 700 movable) | Partly: `parseLrc` (plain LRC only) | Fewer bugs, shared with ports | Medium. Rust lacks TTML, YRC, SRT, word tags | Maybe |
 | DSD file reading and DoP packing | `DsdContainerParser` 356, `DopPacker` 196 | Partly: `dsd.rs` | Fewer copies, steadier high rates | Small-medium. Needs DSD hardware test | Move, with the USB work |
@@ -176,7 +193,7 @@ Line counts are whole Kotlin files, so the movable part is often smaller.
 
 1. Rust decode to Rust USB for local lossless files.
 2. One EQ/effects engine, in Rust, for every path.
-3. Analysis maths in Rust.
+3. Analysis maths in Rust (implemented, awaiting CI and device comparison).
 4. Tag and header reading in Rust, then writing.
 5. DSD reading and DoP packing in Rust, alongside item 1.
 
@@ -202,5 +219,5 @@ Together these 14 files are about 17,800 lines with tests. Either connect them o
 | USB | `parseUsbDescriptors`, the `uac2*` requests and parsers, `usbPlayTestTone`, `usbSetHardwareVolume`, `usbSetHardwareMute` |
 | Tags, lyrics, playlists | `inspectMusic`, `tagCopy`, `parseLrc`, `rustParsePlaylistText` |
 | Smart lyric | `smartLyricModelCatalog`, `smartLyricRequiredModels`, `smartLyricRouteLine`, `smartLyricSegmentVocals`, `smartLyricFormatTimestamp`, `smartLyricBackendsStatus`, `smartLyricAlignPlainLyrics` |
-| Mixing and analysis | `AutomixWsola`, `AutomixDualDeck`, `rustChooseMixStyleJson`, `rustAnalyzePcmJson`, `verifyQualityUpgradeAlignment` |
+| Mixing and analysis | `AutomixWsola`, `AutomixDualDeck`, `rustChooseMixStyleJson`, `verifyQualityUpgradeAlignment` |
 | Games and extras | `BeatmapEngine`, `analyzeBeatmapAudio`, `generateCompiledBeatmap`, `rustParseOsuBeatmapJson`, `rustExportRecapCode`, `rustDecodeRecapCode`, `RustDsdModulator`, `RustTelemetryBus` |

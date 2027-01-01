@@ -31,6 +31,11 @@ class MixFeedbackTest {
             introBrightness = 0.1f, outroBrightness = 0.2f, outroFadeSlope = 0.8f, introRmsDb = -15f, outroRmsDb = -19f,
             introSustained = true, keyConfidence = 0.88f, bpmConfidence = 0.75f,
         )
+        MixCueCache.save(context, uri, 120000, TrackMixProfile(90.9f, rmsDb = -36f))
+        assertNull(MixCueCache.load(context, uri, 120000))
+        val measured = profile.copy(bpm = 90.9f)
+        MixCueCache.save(context, uri, 120000, measured)
+        assertEquals(measured, MixCueCache.load(context, uri, 120000))
         MixCueCache.save(context, uri, 120000, profile)
         assertEquals(profile, MixCueCache.load(context, uri, 120000))
         assertNull(MixCueCache.load(context, uri, 60000))

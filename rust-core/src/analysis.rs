@@ -7,6 +7,19 @@
 //! - Hann-windowed STFT spectral profile and compact quantized spectrogram (`realfft`)
 //! - Normalized FFT cross-correlation delay matcher (`rustfft`)
 
+mod mix;
+mod report;
+#[cfg(test)]
+mod scan_tests;
+mod spectrum;
+
+pub use mix::MixEstimate;
+pub(crate) use mix::MixScan;
+pub use report::{SampledChannel, SampledGap, SampledReport};
+pub(crate) use spectrum::SpectrumScan;
+pub use spectrum::TrackSpectrum;
+
+#[cfg(test)]
 use std::f32::consts::PI as PI_F32;
 use std::f64::consts::PI as PI_F64;
 
@@ -209,13 +222,26 @@ pub fn analyze_pcm_window(samples: &[f32], sample_rate: u32, channels: usize) ->
     let mono = downmix_to_mono(samples, channels);
     let (rms_db, peak_dbfs, crest_factor_db, dynamic_range_estimate) = compute_dynamics(&mono);
     let integrated_lufs = compute_approx_lufs(samples, sample_rate, channels);
-    let (bpm, first_beat_offset_ms, bpm_confidence) = estimate_bpm(&mono, sample_rate);
-    let (camelot_key, key_confidence) = detect_camelot_key(&mono, sample_rate);
+    let mut scan = MixScan::new(0);
+    scan.set_rate(sample_rate as usize);
+    for &value in &mono {
+        if !scan.sample(value) {
+            break;
+        }
+    }
+    let MixEstimate {
+        bpm,
+        first_beat_offset_ms,
+        bpm_confidence,
+        camelot_key,
+        key_confidence,
+        ..
+    } = scan.estimate();
     let spectral = compute_spectral_profile(&mono, sample_rate);
 
     PcmAnalysis {
         bpm,
-        first_beat_offset_ms,
+        first_beat_offset_ms: first_beat_offset_ms as f32,
         bpm_confidence,
         camelot_key,
         key_confidence,
@@ -287,12 +313,7 @@ pub fn compute_spectrogram(
         };
     }
 
-    let window = hann_window(clamped_fft);
-    let mut planner = RealFftPlanner::<f32>::new();
-    let r2c = planner.plan_fft_forward(clamped_fft);
-    let mut input = r2c.make_input_vec();
-    let mut spectrum = r2c.make_output_vec();
-    let mut scratch = r2c.make_scratch_vec();
+    let mut fft = WindowFft::new(clamped_fft);
     let mut mag_db = vec![SPECTROGRAM_FLOOR_DB; half_bins];
     let mut data = vec![0u8; columns * bins];
 
@@ -308,18 +329,9 @@ pub fn compute_spectrogram(
         }
         .min(max_start);
 
-        for (i, dst) in input.iter_mut().enumerate() {
-            let s = mono.get(start + i).copied().unwrap_or(0.0);
-            *dst = s * window[i];
-        }
-
-        if r2c
-            .process_with_scratch(&mut input, &mut spectrum, &mut scratch)
-            .is_err()
-        {
+        let Some(spectrum) = fft.transform(|i| mono.get(start + i).copied().unwrap_or(0.0)) else {
             continue;
-        }
-
+        };
         for (k, c) in spectrum.iter().enumerate() {
             let mag = c.norm() / norm;
             mag_db[k] = if !mag.is_finite() || mag <= 1e-7 {
@@ -507,6 +519,36 @@ pub fn align_excerpts(
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/// Only the valid prefix of a reused interleaved buffer belongs to this call.
+fn pcm_frames(
+    bytes: &[u8],
+    frames: i32,
+    channels: i32,
+    limit: usize,
+) -> Option<std::slice::ChunksExact<'_, u8>> {
+    if !(1..=32).contains(&channels) || !(0..=limit as i32).contains(&frames) {
+        return None;
+    }
+    let stride = channels as usize * 4;
+    Some(bytes.get(..frames as usize * stride)?.chunks_exact(stride))
+}
+
+fn read_sample(bytes: &[u8]) -> f32 {
+    f32::from_le_bytes(bytes[..4].try_into().unwrap())
+}
+
+fn stereo(frame: &[u8]) -> [f32; 2] {
+    let l = read_sample(frame);
+    [
+        l,
+        if frame.len() == 4 {
+            l
+        } else {
+            read_sample(&frame[4..])
+        },
+    ]
+}
 
 fn finite_f64(s: f32) -> f64 {
     if s.is_finite() {
@@ -733,156 +775,8 @@ fn energy_to_lufs(mean_sq: f64) -> f32 {
     }
 }
 
-fn estimate_bpm(mono: &[f32], sample_rate: u32) -> (f32, f32, f32) {
-    let hop_frames = (sample_rate / 100).max(1) as usize; // 10 ms hop -> 100 Hz envelope
-    let max_hops = 1_800usize; // up to 18 s
-    let available_hops = (mono.len() / hop_frames).min(max_hops);
-    if available_hops < 200 {
-        return (0.0, 0.0, 0.0);
-    }
-
-    let mut env = Vec::with_capacity(available_hops);
-    for h in 0..available_hops {
-        let start = h * hop_frames;
-        let slice = &mono[start..start + hop_frames];
-        let sq: f64 = slice.iter().map(|&s| finite_f64(s).powi(2)).sum();
-        env.push((sq / hop_frames as f64).sqrt() as f32);
-    }
-
-    let mut flux = vec![0.0f32; available_hops];
-    for i in 1..available_hops {
-        let d = env[i] - env[i - 1];
-        if d > 0.0 {
-            flux[i] = d;
-        }
-    }
-
-    let power: f64 =
-        flux.iter().map(|&v| (v as f64) * (v as f64)).sum::<f64>() / available_hops as f64;
-    if power <= 1e-12 {
-        return (0.0, 0.0, 0.0);
-    }
-
-    let min_lag = 33usize; // ~182 BPM
-    let max_lag = 86usize.min(available_hops.saturating_sub(1)); // ~70 BPM
-    if min_lag >= max_lag {
-        return (0.0, 0.0, 0.0);
-    }
-
-    let mut best_lag = 50usize;
-    let mut best_score = -1.0f64;
-
-    for lag in min_lag..=max_lag {
-        let count = available_hops - lag;
-        let mut sum = 0.0f64;
-        for i in 0..count {
-            sum += flux[i] as f64 * flux[i + lag] as f64;
-        }
-        let norm = sum / count.max(1) as f64;
-        let bpm_cand = 6_000.0 / lag as f64;
-        let diff = bpm_cand - 122.0;
-        let prior = 1.0 + 0.12 * (-(diff * diff) / (2.0 * 36.0 * 36.0)).exp();
-        let score = norm * prior;
-        if score > best_score {
-            best_score = score;
-            best_lag = lag;
-        }
-    }
-
-    let mut bpm = 6_000.0 / best_lag as f32;
-    while bpm < 80.0 {
-        bpm *= 2.0;
-    }
-    while bpm > 168.0 {
-        bpm *= 0.5;
-    }
-    let rounded_bpm = (bpm * 10.0).round() / 10.0;
-
-    let beat_period_hops = (6_000.0 / rounded_bpm).round().clamp(25.0, 100.0) as usize;
-    let mut best_phase = 0usize;
-    let mut best_phase_energy = -1.0f64;
-    for phase in 0..beat_period_hops {
-        let mut e = 0.0f64;
-        let mut k = phase;
-        while k < available_hops {
-            e += flux[k] as f64;
-            k += beat_period_hops;
-        }
-        if e > best_phase_energy {
-            best_phase_energy = e;
-            best_phase = phase;
-        }
-    }
-    let first_beat_offset_ms = ((best_phase * 10) % (beat_period_hops * 10)) as f32;
-    let confidence = (best_score / power.max(1e-10)).clamp(0.0, 1.0) as f32;
-
-    (rounded_bpm, first_beat_offset_ms, confidence)
-}
-
-fn detect_camelot_key(mono: &[f32], sample_rate: u32) -> (Option<String>, f32) {
-    if mono.len() < (sample_rate / 10).max(64) as usize || sample_rate == 0 {
-        return (None, 0.0);
-    }
-
-    // Signed Goertzel recurrence over 36 semitones (C3..B5) with phase carried across blocks.
-    // Downsample so effective rate stays ~4 kHz (Nyquist ~2 kHz, above B5 = 987.77 Hz).
-    const NUM_BINS: usize = 36;
-    let stride = (sample_rate / 4_000).max(1) as usize;
-    let sr_f = sample_rate as f64;
-    let mut coeff = [0.0f64; NUM_BINS];
-    for (bin, c) in coeff.iter_mut().enumerate() {
-        let hz = 130.8128 * 2.0f64.powf(bin as f64 / 12.0);
-        *c = 2.0 * (2.0 * PI_F64 * hz * stride as f64 / sr_f).cos();
-    }
-
-    let mut chroma = [0.0f64; 12];
-    let mut prev = [0.0f64; NUM_BINS];
-    let mut older = [0.0f64; NUM_BINS];
-    let mut downsample = 0.0f64;
-    let mut decimated_count = 0usize;
-    let window_decimated = ((sample_rate as usize / stride) * 3) / 10; // ~300 ms
-    let flush_every = window_decimated.max(64);
-    let max_samples = mono.len().min(sample_rate as usize * 18);
-
-    for (idx, &s) in mono.iter().take(max_samples).enumerate() {
-        downsample += finite_f64(s);
-        if (idx + 1) % stride == 0 {
-            let x_in = downsample / stride as f64;
-            downsample = 0.0;
-            for bin in 0..NUM_BINS {
-                let next = x_in + coeff[bin] * prev[bin] - older[bin];
-                older[bin] = prev[bin];
-                prev[bin] = next;
-            }
-            decimated_count += 1;
-            if decimated_count.is_multiple_of(flush_every) {
-                for bin in 0..NUM_BINS {
-                    let x = prev[bin];
-                    let y = older[bin];
-                    let p = (x * x + y * y - coeff[bin] * x * y).max(0.0);
-                    chroma[bin % 12] += p;
-                }
-                prev = [0.0; NUM_BINS];
-                older = [0.0; NUM_BINS];
-            }
-        }
-    }
-
-    // Flush any remaining partial window so short clips still accumulate chroma energy.
-    if !decimated_count.is_multiple_of(flush_every) {
-        for bin in 0..NUM_BINS {
-            let x = prev[bin];
-            let y = older[bin];
-            let p = (x * x + y * y - coeff[bin] * x * y).max(0.0);
-            chroma[bin % 12] += p;
-        }
-    }
-
-    ks_correlate_camelot(&chroma)
-}
-
 fn center_and_normalize_12(values: [f32; 12]) -> [f32; 12] {
-    let mean = values.iter().sum::<f32>() / 12.0;
+    let mean = (values.iter().map(|&v| f64::from(v)).sum::<f64>() / 12.0) as f32;
     let norm = values
         .iter()
         .map(|&v| {
@@ -966,14 +860,7 @@ fn compute_spectral_profile(mono: &[f32], sample_rate: u32) -> SpectralProfile {
         mono.len().next_power_of_two().max(64)
     };
     let half = fft_size / 2 + 1;
-    let window = hann_window(fft_size);
-
-    let mut planner = RealFftPlanner::<f32>::new();
-    let r2c = planner.plan_fft_forward(fft_size);
-    let mut input = r2c.make_input_vec();
-    let mut spectrum = r2c.make_output_vec();
-    let mut scratch = r2c.make_scratch_vec();
-
+    let mut fft = WindowFft::new(fft_size);
     let mut avg_power = vec![0.0f64; half];
     let mut avg_mag = vec![0.0f64; half];
     let max_start = mono.len().saturating_sub(fft_size);
@@ -987,18 +874,9 @@ fn compute_spectral_profile(mono: &[f32], sample_rate: u32) -> SpectralProfile {
         }
         .min(max_start);
 
-        for (i, dst) in input.iter_mut().enumerate() {
-            let s = mono.get(start + i).copied().unwrap_or(0.0);
-            *dst = s * window[i];
-        }
-
-        if r2c
-            .process_with_scratch(&mut input, &mut spectrum, &mut scratch)
-            .is_err()
-        {
+        let Some(spectrum) = fft.transform(|i| mono.get(start + i).copied().unwrap_or(0.0)) else {
             continue;
-        }
-
+        };
         for (k, c) in spectrum.iter().enumerate() {
             let m = c.norm() as f64;
             avg_mag[k] += m;
@@ -1089,14 +967,39 @@ fn clamp_fft_size(requested: usize) -> usize {
     }
 }
 
-fn hann_window(size: usize) -> Vec<f32> {
-    if size <= 1 {
-        return vec![1.0; size];
+/// One real FFT implementation and one set of reusable buffers per scan.
+struct WindowFft {
+    plan: std::sync::Arc<dyn realfft::RealToComplex<f32>>,
+    window: Vec<f32>,
+    input: Vec<f32>,
+    output: Vec<Complex<f32>>,
+    scratch: Vec<Complex<f32>>,
+}
+
+impl WindowFft {
+    fn new(size: usize) -> Self {
+        let plan = RealFftPlanner::<f32>::new().plan_fft_forward(size);
+        let window = (0..size)
+            .map(|i| (0.5 * (1.0 - (2.0 * PI_F64 * i as f64 / (size - 1) as f64).cos())) as f32)
+            .collect();
+        Self {
+            input: plan.make_input_vec(),
+            output: plan.make_output_vec(),
+            scratch: plan.make_scratch_vec(),
+            plan,
+            window,
+        }
     }
-    let denom = (size - 1) as f32;
-    (0..size)
-        .map(|i| 0.5 * (1.0 - (2.0 * PI_F32 * i as f32 / denom).cos()))
-        .collect()
+
+    fn transform(&mut self, sample: impl Fn(usize) -> f32) -> Option<&[Complex<f32>]> {
+        for (i, dst) in self.input.iter_mut().enumerate() {
+            *dst = sample(i) * self.window[i];
+        }
+        self.plan
+            .process_with_scratch(&mut self.input, &mut self.output, &mut self.scratch)
+            .ok()?;
+        Some(&self.output)
+    }
 }
 
 fn quantize_db(db: f32, floor_db: f32) -> u8 {
