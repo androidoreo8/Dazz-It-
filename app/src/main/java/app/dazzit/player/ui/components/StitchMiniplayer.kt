@@ -19,7 +19,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import app.dazzit.player.ui.hig.HigSpacing
@@ -92,26 +91,6 @@ import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import kotlin.math.abs
-
-/** The mini player's progress. Kept apart so a tick updates these two bars and nothing else. */
-@Composable
-private fun BoxScope.MiniplayerSeekFill(played: State<Float>, scrub: State<Float?>, fillModifier: Modifier = Modifier) {
-    val progress = scrub.value ?: played.value
-    if (progress <= 0.002f) return
-    Box(
-        modifier = fillModifier
-            .fillMaxHeight()
-            .fillMaxWidth(progress)
-            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
-    )
-    Box(
-        modifier = Modifier
-            .align(Alignment.BottomStart)
-            .height(2.dp)
-            .fillMaxWidth(progress)
-            .background(MaterialTheme.colorScheme.primary),
-    )
-}
 
 /**
  * Concentric corner radius for artwork nested inside a pill or rounded container:
@@ -375,7 +354,10 @@ fun StitchMiniplayerCard(
                         .testTag("miniplayer_body"),
                 ) {
                     // Subtle full-body seekbar progress fill behind track metadata
-                    MiniplayerSeekFill(played, scrubProgressState, Modifier.testTag("miniplayer_seek_fill"))
+                    MiniplayerSeekFill(
+                        played, scrubProgressState, Modifier.testTag("miniplayer_seek_fill"),
+                        corner = if (isPixelShell) 2.dp else Dp.Unspecified,
+                    )
 
                     AnimatedContent(
                         targetState = track,
