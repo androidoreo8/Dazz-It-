@@ -55,6 +55,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.dazzit.player.data.HomeFeedMode
@@ -75,8 +76,13 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 // The Home NavBackStackEntry owns this holder, independently of the activity player.
-internal class HomeEntryModel : ViewModel() {
-    val feeds = HomeReturn { MusicHomeFeedState() }
+internal class HomeEntryModel(private val saved: SavedStateHandle) : ViewModel() {
+    // Only the search text outlives the process. Feed rows are loaded again.
+    val feeds = HomeReturn { MusicHomeFeedState(saved.get<String>(KEY_QUERY).orEmpty()) }
+
+    fun rememberQuery(query: String) { saved[KEY_QUERY] = query }
+
+    private companion object { const val KEY_QUERY = "home_query" }
 }
 
 @Stable
@@ -86,7 +92,7 @@ internal class MusicHomeFeedState(
     val requests = HomeRequests()
     var dialTiles = emptyList<SpeedDialTile>()
     var input by mutableStateOf(initialInput)
-    var query by mutableStateOf("")
+    var query by mutableStateOf(initialInput.trim())
     var results by mutableStateOf(emptyList<LibraryTrack>())
     var youtubeRewind by mutableStateOf<HomeRecommendationPage?>(null)
     var youtubePages by mutableStateOf<List<HomeRecommendationPage>>(emptyList())
@@ -158,12 +164,13 @@ internal fun rememberMusicHomeFeedState(
 ): MusicHomeFeedState {
     val entry = viewModel<HomeEntryModel>()
     val session = if (uiState.localOnly) null else vm.musicLogin.session
+    // Changes on sign-in, sign-out and account switch. A profile refresh only copies the session.
+    val account = if (uiState.localOnly) null else vm.musicLogin.playbackGeneration
     val authError = if (uiState.localOnly) null else vm.musicLogin.error
     val mode = uiState.settings.homeFeedMode
 
-    val feedState = remember(entry, mode, session, uiState.queue, uiState.savedTracks, uiState.lastScanEpochMs) {
-        entry.feeds.current(mode, session?.playbackScope, uiState.queue, uiState.savedTracks, uiState.lastScanEpochMs)
-    }
+    val feedState = remember(entry, mode, account) { entry.feeds.current(mode, account) }
+    LaunchedEffect(entry, feedState.query) { entry.rememberQuery(feedState.query) }
     LaunchedEffect(feedState, authError) {
         if (!authError.isNullOrBlank()) {
             feedState.message = authError
@@ -229,7 +236,7 @@ internal fun rememberMusicHomeFeedState(
         } catch (_: InnerTubeSessionExpiredException) {
             ensureActive()
             if (vm.uiState.value.localOnly) return@LaunchedEffect
-            if (session == null || vm.musicLogin.session !== session) return@LaunchedEffect
+            if (session == null || vm.musicLogin.playbackGeneration !== account) return@LaunchedEffect
             vm.musicLogin.handleSessionExpired()
             vm.clearYoutubeLikedTracks()
             feedState.message = "Session expired — sign in again"
@@ -260,7 +267,7 @@ internal fun rememberMusicHomeFeedState(
                 return@LaunchedEffect
             }
             ensureActive()
-            if (vm.uiState.value.localOnly || vm.musicLogin.session !== session ||
+            if (vm.uiState.value.localOnly || vm.musicLogin.playbackGeneration !== account ||
                 feedState.youtubeContinuation != token) return@LaunchedEffect
             val existingIds = feedState.youtubePages.map { it.id }.toSet()
             val fresh = more.pages.filterNot { it.id in existingIds }

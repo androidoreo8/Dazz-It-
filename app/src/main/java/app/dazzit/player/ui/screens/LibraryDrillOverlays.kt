@@ -6,19 +6,28 @@ import app.dazzit.player.data.sortedRows
 
 import app.dazzit.player.ui.canPlayOffline
 import app.dazzit.player.core.PlaylistSortOption
-import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.dazzit.player.ui.hig.HigButton
+import app.dazzit.player.ui.hig.HigButtonSize
+import app.dazzit.player.ui.hig.HigButtonStyle
+import app.dazzit.player.ui.hig.HigMenuItem
+import app.dazzit.player.ui.hig.HigPopoverMenu
+import app.dazzit.player.ui.theme.LocalDazzitAdaptive
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,7 +73,6 @@ import app.dazzit.player.ui.components.formatDurationMs
 import app.dazzit.player.dap.dapTarget
 import app.dazzit.player.ui.hig.higReorderRow
 import app.dazzit.player.ui.theme.MonoSmStyle
-import app.dazzit.player.ui.theme.applePressScale
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
@@ -95,6 +103,8 @@ internal fun LibraryDrillDownOverlay(
     val recovery = LocalAudioTools.current
     val unavailable by app.dazzit.player.core.UnavailableTracksStore.ids.collectAsStateWithLifecycle()
 
+    val drillListState = rememberLazyListState()
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -102,171 +112,145 @@ internal fun LibraryDrillDownOverlay(
             .testTag("library_drilldown_overlay"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val totalDurationLabel = formatDurationMs(tracks.sumOf { it.durationMs })
-        val countLabel = "${rows.size} ${if (rows.size == 1) "song" else "songs"}"
-        val dirOrSub = groupItem.subtitle.substringBefore(" · ").ifBlank { "" }
-        Column(
+        val countLabel = songCount(rows.size)
+        val lengthLabel = detailLength(tracks.map { it.durationMs })
+        val dirOrSub = groupItem.subtitle.substringBefore(" · ")
+        // Long lists trade artwork size for rows once scrolled. Short ones stay put, so the
+        // taller list can never make itself unscrollable and flicker.
+        val collapsed by remember(drillListState, rows.size) {
+            derivedStateOf { rows.size > 10 && drillListState.firstVisibleItemIndex > 0 }
+        }
+        val motion = LocalDazzitMotion.current
+        val openArtSize = if (LocalDazzitAdaptive.current.heightDp < 600.dp) 72.dp else 112.dp
+        val artSize by animateDpAsState(
+            targetValue = if (collapsed) 44.dp else openArtSize,
+            animationSpec = motion.smoothSpringSpec(),
+            label = "drillArtSize",
+        )
+        Row(
             modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = groupItem.title,
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (dirOrSub.isNotBlank()) {
+            if (tracks.isNotEmpty()) {
+                val lead = groupItem.primaryTrack
+                val localOnly = recovery?.uiState?.value?.localOnly == true
+                val coverUrl = if (localOnly) "" else lead.coverUrl
+                StitchTrackArtwork(
+                    uri = if (coverUrl.isBlank()) lead.uri else null,
+                    contentDescription = null,
+                    maxDimPx = 384,
+                    coverUrl = coverUrl,
+                    modifier = Modifier
+                        .size(artSize)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(
-                    text = dirOrSub,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = groupItem.title,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = if (collapsed) 1 else 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { heading() },
+                )
+                if (dirOrSub.isNotBlank() && dirOrSub != countLabel && !collapsed) {
+                    Text(
+                        text = dirOrSub,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = detailMeta(countLabel, lengthLabel),
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = "$countLabel · $totalDurationLabel",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
         if (tracks.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .applePressScale()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                        .clickable(onClick = onPlayAll)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("drilldown_play_all"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = "Play All",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
+                HigButton(
+                    text = "Play",
+                    onClick = onPlayAll,
+                    size = HigButtonSize.Large,
+                    leadingIcon = Icons.Filled.PlayArrow,
+                    modifier = Modifier.weight(1f).testTag("drilldown_play_all"),
+                )
+                HigButton(
+                    text = "Shuffle",
+                    onClick = onShuffleAll,
+                    style = HigButtonStyle.Tinted,
+                    size = HigButtonSize.Large,
+                    leadingIcon = Icons.Outlined.Shuffle,
+                    modifier = Modifier.weight(1f).testTag("drilldown_shuffle"),
+                )
+                // Songs already on this phone have nothing to download.
+                val download = onDownloadPlaylist?.takeIf {
+                    showExportButton && tracks.any { it.uri == null || it.videoId != null }
                 }
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .defaultMinSize(minHeight = 48.dp)
-                        .applePressScale()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            RoundedCornerShape(12.dp),
-                        )
-                        .clickable(onClick = onShuffleAll)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("drilldown_shuffle"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Shuffle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = "Shuffle",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-
-                if (groupItem.tracks.size > 1) {
-                    var sortMenuOpen by remember { mutableStateOf(false) }
+                val canSort = tracks.size > 1
+                if (canSort || showExportButton) {
+                    var menuOpen by remember { mutableStateOf(false) }
                     Box {
                         IconButton(
-                            onClick = { sortMenuOpen = true },
-                            modifier = Modifier.size(48.dp).testTag("drilldown_sort"),
+                            onClick = { menuOpen = true },
+                            modifier = Modifier.size(48.dp).testTag("drilldown_more"),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Sort,
-                                contentDescription = "Sort songs",
+                                imageVector = Icons.Outlined.MoreHoriz,
+                                contentDescription = "More actions",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
                             )
                         }
-                        app.dazzit.player.ui.hig.HigPopoverMenu(
-                            expanded = sortMenuOpen,
-                            onDismissRequest = { sortMenuOpen = false },
+                        HigPopoverMenu(
+                            expanded = menuOpen,
+                            onDismissRequest = { menuOpen = false },
+                            alignEnd = true,
                         ) {
-                            PlaylistSortOption.entries.forEach { option ->
-                                app.dazzit.player.ui.hig.HigMenuItem(
-                                    title = option.label,
-                                    checked = option == sortOption,
-                                    onClick = {
-                                        onSortChange(option)
-                                        sortMenuOpen = false
-                                    },
+                            if (download != null) {
+                                HigMenuItem(
+                                    title = "Download",
+                                    icon = Icons.Outlined.Download,
+                                    onClick = { menuOpen = false; download() },
+                                    modifier = Modifier.testTag("drilldown_download_playlist"),
                                 )
                             }
+                            if (showExportButton) {
+                                HigMenuItem(
+                                    title = "Export",
+                                    icon = Icons.Outlined.IosShare,
+                                    onClick = { menuOpen = false; onExportPlaylist() },
+                                    modifier = Modifier.testTag("drilldown_export_playlist"),
+                                )
+                            }
+                            if (canSort) {
+                                PlaylistSortOption.entries.forEach { option ->
+                                    HigMenuItem(
+                                        title = "Sort: ${option.label}",
+                                        checked = option == sortOption,
+                                        onClick = {
+                                            onSortChange(option)
+                                            menuOpen = false
+                                        },
+                                        modifier = Modifier.testTag("drilldown_sort_${option.name}"),
+                                    )
+                                }
+                            }
                         }
-                    }
-                }
-
-                // Songs already on this phone have nothing to download.
-                if (showExportButton && onDownloadPlaylist != null && tracks.any { it.uri == null || it.videoId != null }) {
-                    IconButton(
-                        onClick = onDownloadPlaylist,
-                        modifier = Modifier.size(48.dp).testTag("drilldown_download_playlist"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Download,
-                            contentDescription = "Download playlist",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-                if (showExportButton) {
-                    Row(
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .applePressScale()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                            .border(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                RoundedCornerShape(12.dp),
-                            )
-                            .clickable(onClick = onExportPlaylist)
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("drilldown_export_playlist"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.IosShare,
-                            contentDescription = "Export playlist",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(18.dp),
-                        )
                     }
                 }
             }
@@ -282,7 +266,6 @@ internal fun LibraryDrillDownOverlay(
                 EmptyLibraryStage(title = "No tracks yet")
             }
         } else {
-            val drillListState = rememberLazyListState()
             val drillScope = rememberCoroutineScope()
             var drillReverseSort by remember { mutableStateOf(false) }
             val canReorder = isCustomPlaylist && rows.size > 1 && !drillReverseSort && sortOption == PlaylistSortOption.MANUAL
@@ -378,6 +361,7 @@ internal fun LibraryDrillDownOverlay(
                                     },
                                     onLongClick = { onMoreTrack(track, item.ref.key.takeIf { isCustomPlaylist }) },
                                 )
+                                .semantics { if (isPlayingTrack) stateDescription = "Now playing" }
                                 .padding(start = 10.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
                                 .testTag("drilldown_track_${track.id}"),
                             verticalAlignment = Alignment.CenterVertically,

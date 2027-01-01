@@ -597,10 +597,8 @@ internal fun MusicHomeFeedList(
             if (mode != HomeFeedMode.LOCAL) item(key = "home_ref_moods") {
                 HomeFindYourMoodShelf(
                     horizontalPadding = horizontalPadding,
-                    onSelectMood = { title, query ->
-                        feedState.search(query)
-                        onOpenRadio(title, query)
-                    },
+                    // The station has its own page. Searching here too would replace Home behind it.
+                    onSelectMood = { title, query -> onOpenRadio(title, query) },
                 )
             }
             if (vibeFilteredSongs.size > 4) {

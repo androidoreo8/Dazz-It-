@@ -1,13 +1,15 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.ExploreSearchSessionState
+import app.dazzit.player.ui.exploreEntryQuery
 import org.junit.Assert.*
 import org.junit.Test
 
 class HomeReturnTest {
     @Test fun detailBackPreservesCurrentPagesAndDoesNotReplayEffects() {
         val entry = HomeReturn { HomeRequests() }
-        val session = Any()
-        fun home() = entry.current("mixed", session, listOf("local"), emptyList<String>(), 1)
+        val account = Any()
+        fun home() = entry.current("mixed", account)
         val feed = home()
         val initial = "" to 0
         assertTrue(feed.needsLoad(initial))
@@ -47,6 +49,16 @@ class HomeReturnTest {
         assertFalse(feed.needsMore(3))
     }
 
+    @Test fun backNeverReloadsAnExploreSearch() {
+        val empty = ExploreSearchSessionState()
+        val live = ExploreSearchSessionState(draft = "soul", activeQuery = "soul")
+        assertEquals("jazz", exploreEntryQuery(false, "jazz", "", live)) // a newly opened page
+        assertNull(exploreEntryQuery(true, "jazz", "soul", live)) // Back from an artist
+        assertNull(exploreEntryQuery(true, "jazz", "soul", empty.copy(lastConsumedInitialQuery = ""))) // cleared
+        assertEquals("soul", exploreEntryQuery(true, "jazz", "soul", empty)) // process was recreated
+        assertNull(exploreEntryQuery(true, "jazz", "", empty))
+    }
+
     @Test fun searchStartsAtTopAndClearingRestoresTheHomeSpot() {
         val feed = HomeRequests()
         assertNull(feed.searchScroll("", 0, 3, 40))
@@ -70,19 +82,22 @@ class HomeReturnTest {
         assertFalse(feed.requests.needsLoad(feed.query to feed.reload))
     }
 
-    @Test fun changesInvalidateOnlyTheCurrentEntry() {
+    @Test fun onlyTheSourceOrAccountReplacesTheFeed() {
         val entry = HomeReturn { HomeRequests() }
-        fun state(mode: String = "mixed", account: String = "a", songs: String = "x",
-                  saved: String = "s", scan: Long = 1) =
-            entry.current(mode, account, listOf(songs), listOf(saved), scan)
+        fun state(mode: String = "mixed", account: String? = "a") = entry.current(mode, account)
         val first = state()
         assertTrue(first.needsLoad("" to 0))
-        assertTrue(state().needsLoad("" to 0)) // cancelled before completion
+        assertSame(first, state()) // cancelled before completion, retried on the same rows
         assertNotSame(first, state(account = "b"))
         assertNotSame(first, state())
-        assertNotSame(state(), state(songs = "y"))
-        assertNotSame(state(), state(saved = "new"))
-        assertNotSame(state(), state(scan = 2))
+        assertNotSame(state(), state(account = null))
         assertNotSame(state(), state(mode = "local"))
+    }
+
+    @Test fun aSearchRestoredAfterProcessDeathKeepsItsText() {
+        val feed = MusicHomeFeedState("jazz")
+        assertEquals("jazz", feed.query)
+        assertEquals("jazz", feed.input)
+        assertTrue(feed.requests.needsLoad(feed.query to feed.reload))
     }
 }
