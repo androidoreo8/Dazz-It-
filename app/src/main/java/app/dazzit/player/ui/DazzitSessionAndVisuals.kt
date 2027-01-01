@@ -457,9 +457,11 @@ internal fun DazzitViewModel.setDeepPerformanceModeImpl(enabled: Boolean) {
 }
 
 internal fun DazzitViewModel.setSeamlessQualityUpgradeEnabledImpl(enabled: Boolean) {
+    val revision = transportRevision
+    val track = _uiState.value.activeTrack
     viewModelScope.launch {
         settingsStore.setSeamlessQualityUpgradeEnabled(enabled)
-        if (enabled) {
+        if (enabled && revision == transportRevision && sameSong(track, _uiState.value.activeTrack)) {
             triggerPidazzIt()
         }
     }
@@ -477,63 +479,55 @@ internal fun DazzitViewModel.triggerPidazzItImpl() {
         _uiState.update { it.copy(statusEvent = statusMessage("Play a song first to Pidazz It!")) }
         return
     }
-    viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+    val revision = transportRevision
+    qualityUpgradeJob?.cancel()
+    qualityUpgradeJob = viewModelScope.launch {
         _uiState.update {
             it.copy(
                 qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
                     phase = app.dazzit.player.ui.components.QualityUpgradePhase.PIDAZZING,
                     label = "Pidazzing",
-                    detail = "Searching local copies & addons",
+                    detail = "Searching local copies",
                 ),
             )
         }
-        val localCandidates = app.dazzit.player.core.QualityUpgradeCoordinator
-            .findHigherQualityLocalCandidates(
+        val bestLocal = withContext(Dispatchers.Default) {
+            app.dazzit.player.core.QualityUpgradeCoordinator.findHigherQualityLocalCandidates(
                 activeTrack = active,
-                libraryTracks = state.queue,
-            )
-        val rankedAddons = app.dazzit.player.core.QualityUpgradeCoordinator
-            .eligibleAddonsInPriorityOrder(state.settings.addonSources)
-
-        val bestLocal = localCandidates.firstOrNull()
+                libraryTracks = state.queue.filter { it.canPlayOffline() && !it.isReferenceTone },
+            ).firstOrNull().also { best ->
+                if (best?.track == null) qualityUpgradeCache.putMiss(active.id)
+                else qualityUpgradeCache.putMatch(
+                    sourceKey = active.id, targetId = best.track.id, sourceLabel = best.sourceLabel,
+                    isLocal = true, tier = best.tier, sampleOffset = 0L, loudnessGainDb = 0f,
+                )
+            }
+        }
+        if (revision != transportRevision || !sameSong(active, _uiState.value.activeTrack)) {
+            _uiState.update { it.copy(qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus()) }
+            return@launch
+        }
         if (bestLocal?.track != null) {
-            qualityUpgradeCache.putMatch(
-                sourceKey = active.id,
-                targetId = bestLocal.track.id,
-                sourceLabel = bestLocal.sourceLabel,
-                isLocal = true,
-                tier = bestLocal.tier,
-                sampleOffset = 0L,
-                loudnessGainDb = 0f,
-            )
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                selectTrackAndPlay(bestLocal.track)
-                _uiState.update {
-                    it.copy(
-                        qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
-                            phase = app.dazzit.player.ui.components.QualityUpgradePhase.UPGRADED,
-                            label = bestLocal.tier.label,
-                            detail = "Upgraded to ${bestLocal.sourceLabel}",
-                        ),
-                        statusEvent = statusMessage("Upgraded to ${bestLocal.sourceLabel}"),
-                    )
-                }
+            _uiState.update {
+                it.copy(
+                    qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
+                        phase = app.dazzit.player.ui.components.QualityUpgradePhase.UPGRADED,
+                        label = bestLocal.tier.label,
+                        detail = "Found ${bestLocal.sourceLabel}",
+                    ),
+                )
             }
+            selectTrackAndPlay(bestLocal.track)
         } else {
-            qualityUpgradeCache.putMiss(active.id)
-            val addonNote = if (rankedAddons.isNotEmpty()) {
-                "No higher local copy; checked ${rankedAddons.size} addon source(s)"
-            } else {
-                "Already at highest available quality"
-            }
+            val note = "No better local copy found"
             _uiState.update {
                 it.copy(
                     qualityUpgradeStatus = app.dazzit.player.ui.components.QualityUpgradeUiStatus(
                         phase = app.dazzit.player.ui.components.QualityUpgradePhase.UNAVAILABLE,
-                        label = "Best available",
-                        detail = addonNote,
+                        label = "No better copy",
+                        detail = note,
                     ),
-                    statusEvent = statusMessage(addonNote),
+                    statusEvent = statusMessage(note),
                 )
             }
         }

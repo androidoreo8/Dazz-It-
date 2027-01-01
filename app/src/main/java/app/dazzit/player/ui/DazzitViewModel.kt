@@ -2165,6 +2165,7 @@ class DazzitViewModel internal constructor(
 
     // ---- Performance Mode, Seamless Quality Upgrade (Pidazz It!), Smart Lyric Sync, Updater & Backup ----
 
+    internal var qualityUpgradeJob: Job? = null
     internal val qualityUpgradeCache by lazy {
         app.dazzit.player.core.QualityUpgradeCacheStore(getApplication())
     }
@@ -2204,12 +2205,7 @@ class DazzitViewModel internal constructor(
 
     fun deleteSmartLyricModel(modelId: String) = deleteSmartLyricModelImpl(modelId)
 
-    /**
-     * Triggers Seamless Quality Upgrade / `Pidazz It!` across BOTH local higher-quality copies
-     * (`FLAC`, `WAV`, `ALAC`, `DSD`, or higher-resolution files) AND enabled priority-ranked addons.
-     * Supports both YouTube Music Opus streams and local lossy/lower-tier files.
-     * Shows the top-left `Pidazzing` morphing pill right below the fidelity badge.
-     */
+    /** Look for a higher-quality copy of the current song in the local library. */
     fun triggerPidazzIt() = triggerPidazzItImpl()
 
     fun setGithubUpdaterRepoSlug(slug: String) = setGithubUpdaterRepoSlugImpl(slug)
