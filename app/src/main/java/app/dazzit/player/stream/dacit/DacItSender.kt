@@ -203,17 +203,17 @@ internal class DacItSender(
     private fun stream(peers: List<Sink>, header: ByteArray, item: Bpa1Sender.Item,
         session: Boolean = false, divisor: Int = 0, paced: Boolean = false,
         plan: WirePlan = WirePlan(item.start.format.sampleRate, if (item.start.format.bitDepth == 16) ENC_PCM_16 else ENC_PCM_24),
-    ): Long = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true).use {
+    ): Long = PlaybackLease(context, options?.network == true && options?.preferences?.wifi == true).use { lease ->
         RateAdapter(item, plan).use { adapter ->
             try {
                 monitor?.start(item.start.format, plan, options?.preferences ?: LinkPreferences())
-                transfer(peers, header, item, session, divisor, paced, plan, adapter)
+                transfer(peers, header, item, session, divisor, paced, plan, adapter, lease.wifiBoost)
             } finally { monitor?.stop() }
         }
     }
 
     private fun transfer(peers: List<Sink>, header: ByteArray, item: Bpa1Sender.Item,
-        session: Boolean, divisor: Int, paced: Boolean, plan: WirePlan, adapter: RateAdapter): Long {
+        session: Boolean, divisor: Int, paced: Boolean, plan: WirePlan, adapter: RateAdapter, wifiBoost: PlaybackWifiBoost?): Long {
         val info = item.start
         val art = if (session) coverFrame() else null
         hub?.begin(header, currentKind, info, sender.positionBase, art, videoId())
@@ -253,10 +253,12 @@ internal class DacItSender(
         var nextReport = 0L
         var switched = false
         while (!sender.cancelled) {
-            if (sender.paused) {
+            val waitedForResume = sender.paused
+            if (waitedForResume) {
                 monitor?.pause()
                 hub?.pause(true)
                 peers.forEach { it.signal(byteArrayOf(CMD_STATE_PAUSED.toByte())) }
+                wifiBoost?.setPlaying(false)
                 sender.awaitResume()
                 if (sender.cancelled) break
                 monitor?.resume()
@@ -265,6 +267,8 @@ internal class DacItSender(
                 due = System.nanoTime()
             }
             if (sender.consumeSwitch()) { switched = true; break }
+            // A track switch also wakes awaitResume. Only boost the continuing track.
+            if (waitedForResume && !sender.cancelled) wifiBoost?.setPlaying(true)
             val packet = adapter.next(packetLimit) ?: break
             val offset = adapter.offset
             val decodedBytes = if (plan.kbps == 0) packet.size - offset
