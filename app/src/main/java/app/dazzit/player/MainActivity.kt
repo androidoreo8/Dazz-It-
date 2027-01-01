@@ -1350,16 +1350,15 @@ class MainActivity : ComponentActivity() {
                                 .then(if (wheel) Modifier.focusRequester(deckFocus).focusGroup() else Modifier)
                                 .then(sharedBoundsModifier)
                                 .clip(sheetShape)
-                                // Absorb unconsumed touches only while expanded so users can touch
-                                // Home/Library/Settings immediately once dismissal begins.
+                                // Being touchable is enough to keep touches from the page behind. Never consume them
+                                // here: the first small move of a swipe would then cancel it for the decks and buttons.
+                                // Only while expanded, so that page answers once dismissal begins.
                                 .then(
                                     if (isPlayerExpanded) {
                                         Modifier.pointerInput(Unit) {
                                             awaitPointerEventScope {
                                                 while (true) {
                                                     awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Final)
-                                                        .changes
-                                                        .forEach { it.consume() }
                                                 }
                                             }
                                         }

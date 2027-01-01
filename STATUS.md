@@ -7,7 +7,11 @@ Based on v2.0.5-nightly.5. The owner approved decks and popup glass for this nig
 - Joins `candidate/motion-glass`, `feature/fast-open` and `ci/faster-checks`. Details are in the sections below.
 - Left out: the streaming repair (`fix/streaming-round3`, needs a careful join with the deck changes) and the Library card fit (`fix/library-card-fit`).
 - Popup glass on a Samsung A04: all finishes readable at 720x1600 and 480x640, and at the highest Card transparency. Opening Queue is as smooth as nightly.5 (about 18% late frames against 19%).
-- Open until this build is checked: CI, and the decks on a real phone.
+- Galaxy S24, clean install: first start, look chooser, tutorial and adding songs all work.
+- Fixed from that test: on a phone in light mode, panels had a white navigation bar over their last row.
+- Fixed from that test: a touch blocker behind the open player cancelled swipes that began with a small finger movement, so most normal-speed swipes did nothing. In the app since 2026-12-22.
+- Vinyl on the S24: single and quick skips, Next then Previous, pause and play during a swap, and skipping while paused all end on the right song and state.
+- Open until this build is checked: CI, and the other decks with their variants on a real phone.
 
 Built by: Gemini Helium, GPT-6.3 Astra, Claude Opus 5.6. Reviewed by: GPT-6.3 Astra, DeepSeek V4.1 Flash Free (decks and popup glass), Claude Opus 5.6.
 
