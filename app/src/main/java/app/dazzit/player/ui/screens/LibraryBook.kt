@@ -101,7 +101,8 @@ internal fun BookLibraryStage(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 560.dp
         val high = minOf(maxHeight * .93f, 640.dp)
-        val pageWidth = if (wide) minOf((maxWidth - 40.dp) / 2, high * .9f) else minOf(maxWidth - 36.dp, high, 420.dp)
+        // The centred spread has a 52 dp letter strip over its right edge.
+        val pageWidth = if (wide) minOf(maxWidth / 2 - 60.dp, high * .9f) else minOf(maxWidth - 36.dp, high, 420.dp)
         val pageHeight = minOf(high, pageWidth * 1.5f)
         val spine = if (wide) maxWidth / 2 else (maxWidth - pageWidth) / 2
         val topEdge = (maxHeight - pageHeight) / 2
@@ -162,6 +163,7 @@ internal fun BookLibraryStage(
             Box(
                 Modifier.offset(start, topEdge).size(if (wide) pageWidth * 2 else pageWidth, pageHeight)
                     .spotlightAnchorBounds(item.primaryTrack.id)
+                    .pageActions(activeIndex, items.size, onSelect)
                     .semantics { contentDescription = listOf(item.title, item.subtitle).filter(String::isNotBlank).joinToString(", ") }
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
