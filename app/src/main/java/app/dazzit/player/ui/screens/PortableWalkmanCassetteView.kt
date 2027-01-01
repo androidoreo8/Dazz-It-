@@ -3,10 +3,8 @@ package app.dazzit.player.ui.screens
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -143,9 +141,12 @@ internal fun PortableWalkmanCassetteDeck(
     val deckSilverTop = Color(0xFFA7ACB2)
     val deckSilverBottom = Color(0xFF81878F)
 
+    val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateMotion = motion.enabled && !deepPerf
     val playGlowAlpha by animateFloatAsState(
         targetValue = if (uiState.isPlaying) 0.92f else 0.35f,
-        animationSpec = tween(260),
+        animationSpec = if (animateMotion) motion.microSpringSpec() else androidx.compose.animation.core.snap(),
         label = "walkmanPlayGlow",
     )
 
@@ -179,6 +180,9 @@ internal fun PortableWalkmanCassetteDeck(
     val shakeOffsetPx = remember { Animatable(0f) }
     val ejectProgress = remember { Animatable(0f) } // 0 = seated, 1 = ejected out
     val tapeSwapDir = remember { mutableFloatStateOf(1f) }
+    var shakeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var ejectJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val ejectGen = remember { object { var value = 0L } }
     var lastObservedTransitionId by remember { mutableLongStateOf(uiState.trackTransitionEvent.eventId) }
     var lastBoundarySfxMs by remember { mutableLongStateOf(0L) }
 
@@ -188,25 +192,37 @@ internal fun PortableWalkmanCassetteDeck(
             lastBoundarySfxMs = now
             emitSfx(PlayerUiSfx.CASSETTE_SEEK_RESIST)
         }
-        scope.launch {
-            shakeOffsetPx.stop()
-            val pulses = listOf(-12f, 11f, -8f, 6f, -3f, 0f)
-            pulses.forEach { target ->
-                shakeOffsetPx.animateTo(target, tween(34, easing = FastOutSlowInEasing))
-            }
+        if (!animateMotion) return
+        shakeJob?.cancel()
+        shakeJob = scope.launch {
+            shakeOffsetPx.knock(-12f)
         }
     }
 
-    suspend fun runEjectSwapAnimation(direction: Float) {
+    fun launchEjectSwapAnimation(direction: Float) {
+        ejectGen.value += 1L
+        val myGen = ejectGen.value
+        ejectJob?.cancel()
         tapeSwapDir.floatValue = direction
         emitSfx(PlayerUiSfx.CASSETTE_KEY_EJECT)
         emitSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
-        ejectProgress.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
-        emitSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
-        kotlinx.coroutines.delay(95L)
-        emitSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
-        ejectProgress.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
-        emitSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+        if (!animateMotion) {
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
+            emitSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+            return
+        }
+        ejectJob = scope.launch {
+            ejectProgress.animateTo(1f, motion.microSpringSpec())
+            if (ejectGen.value != myGen) return@launch
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+            kotlinx.coroutines.delay(motion.duration(95).toLong())
+            if (ejectGen.value != myGen) return@launch
+            emitSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
+            ejectProgress.animateTo(0f, spring(dampingRatio = 0.72f, stiffness = 360f))
+            if (ejectGen.value != myGen) return@launch
+            emitSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+        }
     }
 
     // Play eject/swap animation identically for manual skips, bottom UI switches, AND natural auto-advance.
@@ -214,7 +230,7 @@ internal fun PortableWalkmanCassetteDeck(
         val nextId = uiState.trackTransitionEvent.eventId
         if (nextId > lastObservedTransitionId) {
             lastObservedTransitionId = nextId
-            runEjectSwapAnimation(uiState.trackTransitionEvent.direction.toFloat().coerceIn(-1f, 1f))
+            launchEjectSwapAnimation(uiState.trackTransitionEvent.direction.toFloat().coerceIn(-1f, 1f))
         }
     }
 
@@ -349,10 +365,7 @@ internal fun PortableWalkmanCassetteDeck(
                                 .defaultMinSize(minWidth = 48.dp, minHeight = 32.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
-                                    scope.launch {
-                                        runEjectSwapAnimation(1f)
-                                        onSkipNext()
-                                    }
+                                    onSkipNext()
                                 }
                                 .testTag("walkman_eject_btn"),
                             shape = RoundedCornerShape(8.dp),

@@ -937,10 +937,11 @@ private fun CoverFlowStageBody(
     val settings = uiState.settings
     val sharedCtx = LocalSharedPlayerTransition.current
 
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
     AnimatedContent(
         targetState = uiState.showLyrics,
         transitionSpec = {
-            if (!motion.enabled) EnterTransition.None togetherWith ExitTransition.None
+            if (!motion.enabled || deepPerf) EnterTransition.None togetherWith ExitTransition.None
             else {
                 (slideInVertically(motion.tweenSpec(320)) { if (targetState) it / 8 else -it / 8 } +
                     fadeIn(motion.tweenSpec(280))) togetherWith

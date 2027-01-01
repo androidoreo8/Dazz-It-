@@ -238,7 +238,7 @@ fun CoverFlowCarousel(
                             isDragging = false
                             latestOnChange(target)
                             val initialSlotVel = (-vx / stepPx).coerceIn(-18f, 18f)
-                            scope.launch {
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                 animIdx.snapTo(fromPos)
                                 if (latestMotion.enabled && !latestDeepPerf) {
                                     animIdx.animateTo(
@@ -258,7 +258,7 @@ fun CoverFlowCarousel(
                             settlingTarget = target
                             isDragging = false
                             latestOnChange(target)
-                            scope.launch {
+                            scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
                                 animIdx.snapTo(fromPos)
                                 if (latestMotion.enabled && !latestDeepPerf) {
                                     animIdx.animateTo(

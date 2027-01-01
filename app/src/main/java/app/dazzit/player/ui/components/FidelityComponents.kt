@@ -216,9 +216,9 @@ fun XmbPspGoWallpaper(
     val animatedPageOffsetState = androidx.compose.animation.core.animateFloatAsState(
         targetValue = pageIndex,
         animationSpec = if (animateWaves) {
-            androidx.compose.animation.core.tween(
-                durationMillis = motion.duration(820),
-                easing = app.dazzit.player.ui.theme.AppleEase,
+            androidx.compose.animation.core.spring(
+                dampingRatio = 0.90f,
+                stiffness = app.dazzit.player.ui.theme.higSpringStiffness(0.55f, motion.clampedSpeed),
             )
         } else {
             androidx.compose.animation.core.snap()
