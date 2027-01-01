@@ -1666,20 +1666,17 @@ class DazzitViewModel internal constructor(
         val modes = PlaybackMode.entries
         val cur = _uiState.value.playbackMode.ordinal
         val next = modes[(cur + direction + modes.size) % modes.size]
-        if (next == PlaybackMode.SMART_DJ) {
-            startSmartDj()
-        } else {
-            smartDjVoice.stopSpeaking()
-            localEngine.setDuckGain(1.0f)
-            _uiState.update {
-                it.copy(
-                    playbackMode = next,
-                    smartDjActive = false,
-                )
-            }
-        }
+        smartDjVoice.stopSpeaking()
+        localEngine.setDuckGain(1.0f)
+        val picks = cycledDjPicks
+        cycledDjPicks = emptySet()
+        _uiState.update { it.switchMode(next, picks) }
+        if (next == PlaybackMode.SMART_DJ) lineUpSmartDj()
         syncMediaSession(force = true)
     }
+
+    /** Songs Smart DJ lined up after the mode button reached it. */
+    internal var cycledDjPicks: Set<String> = emptySet()
 
     fun toggleLyrics() {
         _uiState.update {

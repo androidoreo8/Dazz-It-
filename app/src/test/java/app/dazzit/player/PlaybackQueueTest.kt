@@ -181,6 +181,22 @@ class PlaybackQueueTest {
         assertEquals(a, nextTrack(state.copy(queue = listOf(a)))?.track)
     }
 
+    @Test fun changingTheOrderKeepsTheSongAndTheListenersQueue() {
+        var state = initial.copy(playbackMode = PlaybackMode.SMART_SHUFFLE, upNextQueue = listOf(b))
+        for (mode in PlaybackMode.entries) {
+            state = state.switchMode(mode)
+            assertEquals(initial.activeTrack, state.activeTrack)
+            assertEquals(initial.playbackState, state.playbackState)
+            assertEquals(listOf(b), state.upNextQueue)
+            assertEquals(b, nextTrack(state, manual = true)?.track)
+        }
+        val dj = state.switchMode(PlaybackMode.SMART_DJ).copy(upNextQueue = listOf(c, b), smartDjUpcoming = listOf(c, b))
+        assertEquals(c, nextTrack(dj)?.track)
+        val left = dj.switchMode(PlaybackMode.SHUFFLE, djAdded = setOf("c"))
+        assertEquals(listOf(b), left.upNextQueue)
+        assertFalse(left.smartDjActive)
+    }
+
     @Test fun djCompletesTheCurrentSetButOnlyRefillsAutomaticallyWhenEnabledAndActive() {
         val flow = MutableStateFlow(initial.copy(playbackMode = PlaybackMode.SMART_DJ, smartDjActive = true,
             upNextQueue = listOf(c), smartDjUpcoming = listOf(c),

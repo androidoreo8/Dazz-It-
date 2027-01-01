@@ -30,6 +30,20 @@ internal fun DazzitUiState.canStartNextDjSet(manual: Boolean) =
     playbackMode == PlaybackMode.SMART_DJ && (manual || smartDjActive && settings.queueAutoContinueEnabled) &&
         (localOnly || activeTrack?.videoId == null || streaming.mixed) && playableLibrary().isNotEmpty()
 
+/** Changing the order decides what comes next. The song being heard and the listener's own queue stay. */
+internal fun DazzitUiState.switchMode(next: PlaybackMode, djAdded: Set<String> = emptySet()): DazzitUiState {
+    // Passing Smart DJ on the way to another order must not leave its picks behind.
+    val rest = if (djAdded.isEmpty()) upNextQueue else upNextQueue.filterNot { it.id in djAdded }
+    return copy(
+        playbackMode = next,
+        smartDjActive = next == PlaybackMode.SMART_DJ,
+        smartDjChapterTitle = null,
+        smartDjNote = null,
+        upNextQueue = rest,
+        smartDjUpcoming = rest,
+    )
+}
+
 /** Keep the complete chosen list, including songs before the starting index, across queue consumption. */
 internal fun DazzitUiState.repeatOrder(): List<LibraryTrack> {
     if (playbackMode != PlaybackMode.REPEAT_ALL) return emptyList()

@@ -8,6 +8,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.smart.SmartAudioEngine
+import app.dazzit.player.core.smart.SmartDjSet
 import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.PlaylistCodec
@@ -241,24 +242,49 @@ internal fun DazzitViewModel.exportPlaylistToUriImpl(
     }
 }
 
-internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int, deckResume: Boolean? = null) {
-    val state = _uiState.value
+/** Picks a set to follow the current song without touching what is playing. */
+internal fun DazzitViewModel.lineUpSmartDj() {
+    val before = _uiState.value
+    if (before.upNextQueue.isNotEmpty() || !before.canStartNextDjSet(manual = true)) return
+    viewModelScope.launch {
+        val djSet = withContext(Dispatchers.Default) { smartDjSet(before, null) } ?: return@launch
+        _uiState.update {
+            if (it.playbackMode != PlaybackMode.SMART_DJ || !it.smartDjActive || it.upNextQueue.isNotEmpty() ||
+                it.activeTrack?.id != before.activeTrack?.id
+            ) return@update it
+            upNextEdited = true
+            cycledDjPicks = djSet.queue.mapTo(HashSet()) { song -> song.id }
+            it.copy(
+                smartDjChapterTitle = djSet.chapterTitle,
+                smartDjNote = djSet.curatorNote,
+                smartDjUpcoming = djSet.queue,
+                upNextQueue = djSet.queue,
+            )
+        }
+    }
+}
+
+private fun DazzitViewModel.smartDjSet(state: DazzitUiState, seedTracks: List<LibraryTrack>?): SmartDjSet? {
     val pool = (seedTracks ?: state.queue).ifEmpty { state.queue }.filter {
         app.dazzit.player.stream.DiscoveryFilter.visible(it) &&
             state.allowsPlayback(it)
     }
-    if (pool.isEmpty()) return
-
-    smartDjMoodPivot += moodPivotDelta
+    if (pool.isEmpty()) return null
     val best = bestCopies(pool)
     val songs = pool.distinctBy { it.id }.filter { best[it.id] == it.id }
-    val djSet = SmartAudioEngine.buildSmartDjSet(
+    return SmartAudioEngine.buildSmartDjSet(
         pool = songs,
         // A copy of the playing song counts as the playing song.
         currentTrack = state.activeTrack?.let { active -> songs.firstOrNull { it.id == best[active.id] } ?: active },
         memory = smartMemory.copy(recentTrackIds = smartMemory.recentTrackIds.map { best[it] ?: it }.distinct()),
         moodPivot = smartDjMoodPivot,
     )
+}
+
+internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int, deckResume: Boolean? = null) {
+    smartDjMoodPivot += moodPivotDelta
+    val djSet = smartDjSet(_uiState.value, seedTracks) ?: return
+    cycledDjPicks = emptySet()
     val lead = djSet.queue.firstOrNull() ?: return
     val upcoming = djSet.queue.drop(1)
     upNextEdited = true
