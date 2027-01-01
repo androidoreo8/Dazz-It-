@@ -3,8 +3,6 @@
 mod model;
 mod projection;
 pub(super) mod seed;
-#[cfg(test)]
-mod tests;
 pub(super) mod transport;
 
 pub(super) use model::portable;
@@ -35,9 +33,26 @@ fn safe_text(text: &str, key: bool) -> bool {
         return true;
     }
     let compact = lower.replace(['_', '-', ' '], "");
+    if compact.contains("auth") && compact != "author" {
+        return false;
+    }
     ![
-        "cookie", "token", "guestid", "visitor", "secret", "password", "apikey", "credential",
-        "auth", "session", "signin", "signature", "privatekey", "server", "url", "uri", "path",
+        "cookie",
+        "token",
+        "guestid",
+        "visitor",
+        "secret",
+        "password",
+        "apikey",
+        "credential",
+        "session",
+        "signin",
+        "signature",
+        "privatekey",
+        "server",
+        "url",
+        "uri",
+        "path",
     ]
     .iter()
     .any(|fragment| compact.contains(fragment))
@@ -212,3 +227,6 @@ pub(super) fn view(profile: &str, library: &str) -> Option<String> {
     let text = serde_json::to_string(&result).ok()?;
     (text.len() <= MAX_BYTES * 2).then_some(text)
 }
+
+#[cfg(test)]
+mod tests;

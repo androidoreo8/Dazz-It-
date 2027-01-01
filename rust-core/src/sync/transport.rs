@@ -20,9 +20,13 @@ const TAG: usize = 16;
 type Key = [u8; 32];
 
 pub(crate) fn identity() -> Option<Vec<u8>> {
-    let mut keys = Builder::new(KNOWN.parse().ok()?).generate_keypair().ok()?;
-    keys.private.extend_from_slice(&keys.public);
-    Some(keys.private)
+    let builder = Builder::new(KNOWN.parse().ok()?);
+    let keys = builder.generate_keypair().ok()?;
+    let private = Zeroizing::new(keys.private);
+    let mut wrapped_input = Vec::with_capacity(64);
+    wrapped_input.extend_from_slice(&private);
+    wrapped_input.extend_from_slice(&keys.public);
+    Some(wrapped_input)
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -371,7 +375,16 @@ fn write_frame(endpoint: &Endpoint, stream: &mut TcpStream, data: &[u8]) -> Opti
     endpoint.live()?;
     let size = u16::try_from(data.len()).ok()?;
     stream.write_all(&size.to_be_bytes()).ok()?;
-    stream.write_all(data).ok()
+    let mut remaining = data;
+    while !remaining.is_empty() {
+        endpoint.live()?;
+        let sent = stream.write(remaining).ok()?;
+        if sent == 0 {
+            return None;
+        }
+        remaining = &remaining[sent..];
+    }
+    Some(())
 }
 
 impl Channel {
@@ -485,7 +498,8 @@ mod tests {
         let qr = format!("{PREFIX}{}{}", hex(&a[32..]), "00".repeat(32));
         let client = prepare(b.clone(), false, None, Some(qr)).unwrap();
         assert!(join(host, client).is_none());
-        let host = prepare(a.clone(), true, Some(identity().unwrap()[32..].to_vec()), None);
+        let wrong = identity().unwrap()[32..].to_vec();
+        let host = prepare(a.clone(), true, Some(wrong), None);
         let client = prepare(b, false, Some(a[32..].to_vec()), None);
         assert!(join(host.unwrap(), client.unwrap()).is_none());
     }

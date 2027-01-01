@@ -43,7 +43,12 @@ fn extensions_survive_and_invalid_inputs_fail_closed() {
     assert!(journal(&" ".repeat(MAX_BYTES + 1)).is_none());
     assert!(super::parse(&format!("{}0{}", "[".repeat(13), "]".repeat(13))).is_none());
     assert!(super::parse(&json!("x".repeat(513)).to_string()).is_none());
-    for key in ["device_eq_bindings_json", "library_theme", "usb_prompt", "cookie"] {
+    for key in [
+        "device_eq_bindings_json",
+        "library_theme",
+        "usb_prompt",
+        "cookie",
+    ] {
         let op = json!([{"kind":"setting","key":key,"value":"true"}]);
         assert!(append(EMPTY, A, &op.to_string()).is_none());
     }
@@ -101,7 +106,8 @@ fn concurrent_add_survives_observed_removal_and_later_edit_wins() {
     assert_eq!(v["pins"]["song"][&song].as_array().unwrap().len(), 1);
     assert_eq!(v["ratings"][&song], 17);
     assert_eq!(v["settings"]["dark_theme"], "true");
-    let new = edit(&joined, A, json!([{"kind":"rating","song":song,"quarters":0}]));
+    let clear = json!([{"kind":"rating","song":song,"quarters":0}]);
+    let new = edit(&joined, A, clear);
     let replay = merge(&right, &new).unwrap();
     assert_eq!(read(&replay, json!([]))["ratings"][&song], 0);
 }
@@ -111,7 +117,8 @@ fn duplicate_occurrences_keep_their_positions_even_when_missing() {
     let (seed, song) = seed();
     let list = format!("0000000000000002-{A}");
     let item = json!({"kind":"item","list":list,"song":song,"position":5});
-    let seed = edit(&seed, A, json!([{"kind":"playlist","name":"Blue"},item]));
+    let playlist = json!({"kind":"playlist","name":"Blue"});
+    let seed = edit(&seed, A, json!([playlist,item]));
     let another = edit(&seed, B, json!([item]));
     let moved = edit(
         &seed,

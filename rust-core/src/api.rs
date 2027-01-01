@@ -3836,33 +3836,6 @@ impl PersonalSongPreview {
     }
 }
 
-#[cfg(test)]
-mod personal_draw_tests {
-    use super::reveal_personal_song;
-
-    #[test]
-    fn one_use_local_draw_rejects_ambiguous_or_stale_handles() {
-        assert!(reveal_personal_song(vec![], 0).is_none());
-        assert!(reveal_personal_song(vec![0, 1], 1).is_none());
-        assert!(reveal_personal_song(vec![4, 4], 0).is_none());
-        assert!(reveal_personal_song(vec![4, 9], 2).is_none());
-        let reveal = || reveal_personal_song(vec![4, 9], 1).unwrap();
-        let cancelled = reveal();
-        cancelled.cancel();
-        assert_eq!(cancelled.handle(), None);
-        assert_eq!(cancelled.accept(9), None);
-        for wrong in [0, 4] {
-            let changed = reveal();
-            assert_eq!(changed.accept(wrong), None);
-            assert_eq!(changed.accept(9), None);
-        }
-        let preview = reveal();
-        assert_eq!(preview.handle(), Some(9));
-        assert_eq!(preview.accept(9), Some(9));
-        assert_eq!(preview.accept(9), None);
-    }
-}
-
 /// Profile journals and local library facts contain no paths or account data.
 #[uniffi::export]
 pub fn sync_merge(local: String, incoming: String) -> Option<String> {
@@ -3950,4 +3923,31 @@ pub fn sync_seed(device: String, facts: String) -> Option<String> {
 #[uniffi::export]
 pub fn sync_portable_setting(key: String, value: String) -> bool {
     crate::sync::portable(&key, &value)
+}
+
+#[cfg(test)]
+mod personal_draw_tests {
+    use super::reveal_personal_song;
+
+    #[test]
+    fn one_use_local_draw_rejects_ambiguous_or_stale_handles() {
+        assert!(reveal_personal_song(vec![], 0).is_none());
+        assert!(reveal_personal_song(vec![0, 1], 1).is_none());
+        assert!(reveal_personal_song(vec![4, 4], 0).is_none());
+        assert!(reveal_personal_song(vec![4, 9], 2).is_none());
+        let reveal = || reveal_personal_song(vec![4, 9], 1).unwrap();
+        let cancelled = reveal();
+        cancelled.cancel();
+        assert_eq!(cancelled.handle(), None);
+        assert_eq!(cancelled.accept(9), None);
+        for wrong in [0, 4] {
+            let changed = reveal();
+            assert_eq!(changed.accept(wrong), None);
+            assert_eq!(changed.accept(9), None);
+        }
+        let preview = reveal();
+        assert_eq!(preview.handle(), Some(9));
+        assert_eq!(preview.accept(9), Some(9));
+        assert_eq!(preview.accept(9), None);
+    }
 }

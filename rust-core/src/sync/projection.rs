@@ -128,7 +128,13 @@ fn resolve<'a>(events: &'a Changes<'a>, library: &[Value]) -> Option<View<'a>> {
             }
             // Always group against an anchor, never chain fuzzy matches.
             let anchors = groups.entry(k).or_default();
-            let previous = nearby(anchors, tags.duration_ms).next().copied();
+            let previous = anchors.get(&tags.duration_ms).copied().or_else(|| {
+                let mut candidates = nearby(anchors, tags.duration_ms);
+                match (candidates.next(), candidates.next()) {
+                    (Some(&one), None) => Some(one),
+                    _ => None,
+                }
+            });
             if let Some(anchor) = previous {
                 canonical = anchor;
             } else {
@@ -258,7 +264,9 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
         }
     }
     for playlist in out.playlists.values_mut() {
-        playlist.items.sort_unstable_by_key(|row| (row.position, row.id));
+        playlist
+            .items
+            .sort_unstable_by_key(|row| (row.position, row.id));
     }
     // The global legacy counter already covers track and day breakdowns.
     // Summing those would count the same restored history again under new tags.
