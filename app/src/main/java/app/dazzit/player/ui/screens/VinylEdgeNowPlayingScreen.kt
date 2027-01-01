@@ -6,11 +6,8 @@ import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -318,6 +315,8 @@ fun VinylEdgeNowPlayingScreen(
     onCancelMechanicalPlayback: () -> Unit = {},
 ) {
     val motion = LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateMotion = motion.enabled && !deepPerf
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
@@ -335,6 +334,8 @@ fun VinylEdgeNowPlayingScreen(
     var isSwapping by remember { mutableStateOf(false) }
     var isEngagingPlay by remember { mutableStateOf(false) }
     var engageJob by remember { mutableStateOf<Job?>(null) }
+    val swapCoord = remember { DeckSwapCoordinator() }
+    var swapJob by remember { mutableStateOf<Job?>(null) }
     var isTonearmLifted by remember { mutableStateOf(false) }
     var isScrubbingBar by remember { mutableStateOf(false) }
     var isDraggingArmDirect by remember { mutableStateOf(false) }
@@ -372,11 +373,15 @@ fun VinylEdgeNowPlayingScreen(
             prevIsPlaying = nowPlaying
             if (!isSwapping) {
                 emitPlayerSfx(if (nowPlaying) PlayerUiSfx.MOTOR_RESUME else PlayerUiSfx.MOTOR_PAUSE)
-                if (motion.enabled && vinylCfg.enableMotorBacklash) {
+                if (animateMotion && vinylCfg.enableMotorBacklash) {
+                    val kickSpec = spring<Float>(
+                        dampingRatio = 0.78f,
+                        stiffness = app.dazzit.player.ui.theme.higSpringStiffness(0.24f, motion.clampedSpeed),
+                    )
                     if (!nowPlaying) {
-                        motorKickDeg.animateTo(motorKickDeg.value - 4f, tween(240, easing = FastOutSlowInEasing))
+                        motorKickDeg.animateTo(motorKickDeg.value - 4f, kickSpec)
                     } else {
-                        motorKickDeg.animateTo(motorKickDeg.value + 1.8f, tween(260, easing = FastOutSlowInEasing))
+                        motorKickDeg.animateTo(motorKickDeg.value + 1.8f, kickSpec)
                     }
                 }
             }
@@ -384,8 +389,12 @@ fun VinylEdgeNowPlayingScreen(
     }
 
     fun startPlayWithCue(gateToken: Long? = null) {
-        if (isSwapping || isEngagingPlay || latestIsPlaying) return
-        if (!motion.enabled) {
+        if (isEngagingPlay || latestIsPlaying) return
+        if (swapCoord.isSwapping) {
+            swapCoord.setResumeAfterSwap(true)
+            return
+        }
+        if (!animateMotion) {
             emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
             val resolved = gateToken ?: if (latestIsGatePending) latestGateToken else null
             if (resolved != null) latestOnCommitMechanical(resolved) else latestOnTogglePlayPause()
@@ -411,13 +420,18 @@ fun VinylEdgeNowPlayingScreen(
     }
 
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
-        if (uiState.isMechanicalGatePending && !uiState.isPlaying && !isSwapping && !isEngagingPlay) {
+        if (uiState.isMechanicalGatePending && !uiState.isPlaying && !swapCoord.isSwapping && !isEngagingPlay) {
             startPlayWithCue(uiState.mechanicalGateToken)
         }
     }
 
     fun togglePlaybackWithCue() {
-        if (isSwapping) return
+        if (swapCoord.isSwapping) {
+            val nextResume = !swapCoord.resumeAfterSwap
+            swapCoord.setResumeAfterSwap(nextResume)
+            if (!nextResume && latestIsGatePending) latestOnCancelMechanical()
+            return
+        }
         if (isEngagingPlay) {
             engageJob?.cancel()
             isEngagingPlay = false
@@ -434,39 +448,96 @@ fun VinylEdgeNowPlayingScreen(
     }
 
     fun swapRecord(dir: Int, callSkipCallback: Boolean = true) {
-        if (isSwapping) return
+        engageJob?.cancel()
+        isEngagingPlay = false
+        val start = swapCoord.requestSwap(
+            dir = dir,
+            currentlyPlaying = latestIsPlaying,
+            callSkipCallback = callSkipCallback,
+            fromSwipe = false,
+        )
+        swapJob?.cancel()
         isSwapping = true
-        val wasPlaying = latestIsPlaying
-        scope.launch {
+        if (start.shouldPauseAudioNow) {
+            latestOnTogglePlayPause()
+        }
+        if (!animateMotion) {
             try {
-                if (wasPlaying) {
-                    latestOnTogglePlayPause()
+                if (!start.cancelOnly) {
+                    emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
+                    val skips = swapCoord.consumePendingSkips(start.generation) ?: 0
+                    applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                    emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
                 }
-                emitPlayerSfx(PlayerUiSfx.VINYL_DISC_LIFT)
+                if (swapCoord.resumeAfterSwap) {
+                    emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
+                    val resolved = if (latestIsGatePending) latestGateToken else null
+                    if (resolved != null) latestOnCommitMechanical(resolved) else latestOnTogglePlayPause()
+                } else if (latestIsGatePending) {
+                    latestOnCancelMechanical()
+                }
+            } finally {
+                if (swapCoord.finish(start.generation)) {
+                    isSwapping = false
+                    scope.launch {
+                        swapSlideRatio.snapTo(0f)
+                        swapAlpha.snapTo(1f)
+                    }
+                }
+            }
+            return
+        }
+        swapJob = scope.launch {
+            try {
+                if (start.cancelOnly) {
+                    val rSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.85f, responseSeconds = 0.32f)) }
+                    val rAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                    rSlide.join()
+                    rAlpha.join()
+                    val resume = swapCoord.resumeAfterSwap
+                    // The swap has to be over first, or the cue would only be noted for a swap that never lands.
+                    if (swapCoord.finish(start.generation)) {
+                        isSwapping = false
+                        if (resume) startPlayWithCue(if (latestIsGatePending) latestGateToken else null)
+                    }
+                    return@launch
+                }
+                if (!start.wasAlreadySwapping) {
+                    emitPlayerSfx(PlayerUiSfx.VINYL_DISC_LIFT)
+                }
                 emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
-                val outTarget = if (dir > 0) -0.95f else 0.95f
-                val exitSlide = launch { swapSlideRatio.animateTo(outTarget, tween(motion.duration(250), easing = FastOutLinearInEasing)) }
-                val exitAlpha = launch { swapAlpha.animateTo(0f, tween(motion.duration(200))) }
+                val outTarget = if (start.dir > 0) -0.95f else 0.95f
+                val exitSlide = launch { swapSlideRatio.animateTo(outTarget, motion.microSpringSpec()) }
+                val exitAlpha = launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
                 exitSlide.join()
                 exitAlpha.join()
 
-                if (callSkipCallback) {
-                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
-                }
-                swapSlideRatio.snapTo(if (dir > 0) 0.95f else -0.95f)
+                val skips = swapCoord.consumePendingSkips(start.generation) ?: return@launch
+                applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                swapSlideRatio.snapTo(if (start.dir > 0) 0.95f else -0.95f)
                 delay(24L)
 
                 emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
-                val enterSlide = launch { swapSlideRatio.animateTo(0f, tween(motion.duration(280), easing = FastOutSlowInEasing)) }
-                val enterAlpha = launch { swapAlpha.animateTo(1f, tween(motion.duration(220))) }
+                val enterSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.85f, responseSeconds = 0.34f)) }
+                val enterAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
                 enterSlide.join()
                 enterAlpha.join()
 
-                if (wasPlaying) {
-                    startPlayWithCue(if (latestIsGatePending) latestGateToken else null)
+                val shouldResume = swapCoord.resumeAfterSwap
+                if (swapCoord.finish(start.generation)) {
+                    swapSlideRatio.snapTo(0f)
+                    swapAlpha.snapTo(1f)
+                    isSwapping = false
+                    if (shouldResume) {
+                        startPlayWithCue(if (latestIsGatePending) latestGateToken else null)
+                    }
                 }
             } finally {
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    swapSlideRatio.snapTo(0f)
+                    swapAlpha.snapTo(1f)
+                    isSwapping = false
+                }
             }
         }
     }
@@ -509,8 +580,8 @@ fun VinylEdgeNowPlayingScreen(
     }
     val animatedArmDeg by animateFloatAsState(
         targetValue = targetArmDeg,
-        animationSpec = if (isScrubbingBar || isDraggingArmDirect || !motion.enabled) {
-            tween(durationMillis = 0)
+        animationSpec = if (isScrubbingBar || isDraggingArmDirect || !animateMotion) {
+            androidx.compose.animation.core.snap()
         } else {
             spring(dampingRatio = 0.80f, stiffness = 175f)
         },

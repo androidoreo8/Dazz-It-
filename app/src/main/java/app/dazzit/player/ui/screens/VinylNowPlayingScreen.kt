@@ -6,13 +6,10 @@ import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -226,6 +223,8 @@ fun VinylNowPlayingScreen(
     onCancelMechanicalPlayback: () -> Unit = {},
 ) {
     val motion = LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateMotion = motion.enabled && !deepPerf
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val deckLight = rememberDeckLight(uiState.activeTrack)
@@ -299,6 +298,11 @@ fun VinylNowPlayingScreen(
     var isEngagingPlay by remember { mutableStateOf(false) }
     var isEngagingSwingingOverGroove by remember { mutableStateOf(false) }
     var engageJob by remember { mutableStateOf<Job?>(null) }
+    val swapCoord = remember { DeckSwapCoordinator() }
+    var swapJob by remember { mutableStateOf<Job?>(null) }
+    var cueJob by remember { mutableStateOf<Job?>(null) }
+    var armSettleJob by remember { mutableStateOf<Job?>(null) }
+    var seatJob by remember { mutableStateOf<Job?>(null) }
     var suppressNextArmPlayChoreography by remember { mutableStateOf(false) }
     var isGrooveSeeking by remember { mutableStateOf(false) }
     var grooveSeekOscTick by remember { mutableIntStateOf(0) }
@@ -321,6 +325,26 @@ fun VinylNowPlayingScreen(
 
     val latestPositionMs by rememberUpdatedState(uiState.positionMs)
     val latestDurationForArm by rememberUpdatedState(uiState.durationMs)
+
+    fun scheduleArmSettleClear(delayMs: Long) {
+        armSettleJob?.cancel()
+        isArmSettling = true
+        armSettleJob = scope.launch {
+            if (animateMotion && delayMs > 0L) delay(delayMs)
+            isArmSettling = false
+        }
+    }
+
+    fun scheduleSpindleSeatPulse(preDelayMs: Long, holdMs: Long) {
+        seatJob?.cancel()
+        seatJob = scope.launch {
+            if (animateMotion && preDelayMs > 0L) delay(preDelayMs)
+            isSpindleSeatingResist = true
+            emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
+            if (animateMotion && holdMs > 0L) delay(holdMs)
+            isSpindleSeatingResist = false
+        }
+    }
 
     // Play aged-motor backlash + authentic HTML lift-before-swing/clip-resist SFX when playback state flips
     LaunchedEffect(uiState.isPlaying) {
@@ -345,42 +369,36 @@ fun VinylNowPlayingScreen(
                     armClipResistOverrideDeg = vinylTonearmTargetAngleDeg(isPlaying = true, progress = holdPct)
                     if (!skipSfx) emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
                     isTonearmLifted = true
-                    delay(140L)
+                    if (animateMotion) delay(140L)
                     armClipResistOverrideDeg = VINYL_ARM_ANGLE_CLIP_RESIST
-                    delay(160L)
+                    if (animateMotion) delay(160L)
                     armClipResistOverrideDeg = null
                     isTonearmLifted = false
-                    isArmSettling = true
                     if (!skipSfx) emitPlayerSfx(PlayerUiSfx.VINYL_ARM_CLIP_SNAP)
-                    scope.launch {
-                        delay(260L)
-                        isArmSettling = false
-                    }
+                    scheduleArmSettleClear(260L)
                 } else if (!skipPlayChoreography) {
                     // Fallback when started from outside UI (e.g. hardware headset button): run cue choreography
                     armClipResistOverrideDeg = VINYL_ARM_ANGLE_PARKED
                     if (!skipSfx) emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
                     isTonearmLifted = true
-                    delay(140L)
+                    if (animateMotion) delay(140L)
                     armClipResistOverrideDeg = null
-                    delay(210L)
+                    if (animateMotion) delay(210L)
                     isTonearmLifted = false
-                    isArmSettling = true
                     if (!skipSfx) emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
-                    scope.launch {
-                        delay(260L)
-                        isArmSettling = false
-                    }
+                    scheduleArmSettleClear(260L)
                 }
             }
 
-            if (motion.enabled && vinylCfg.enableMotorBacklash) {
+            if (animateMotion && vinylCfg.enableMotorBacklash) {
+                val kickSpec = spring<Float>(
+                    dampingRatio = 0.78f,
+                    stiffness = app.dazzit.player.ui.theme.higSpringStiffness(0.26f, motion.clampedSpeed),
+                )
                 if (!nowPlaying) {
-                    motorKickDeg.animateTo(motorKickDeg.value - 4.5f, tween(180, easing = FastOutSlowInEasing))
-                    motorKickDeg.animateTo(motorKickDeg.value - 4.8f, tween(420, easing = FastOutSlowInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value - 9.3f, kickSpec)
                 } else {
-                    motorKickDeg.animateTo(motorKickDeg.value - 3.8f, tween(220, easing = FastOutLinearInEasing))
-                    motorKickDeg.animateTo(motorKickDeg.value + 1.5f, tween(340, easing = FastOutSlowInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value - 2.3f, kickSpec)
                 }
             }
         }
@@ -399,17 +417,13 @@ fun VinylNowPlayingScreen(
             armClipResistOverrideDeg = VINYL_ARM_ANGLE_INNER
             emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
             isTonearmLifted = true
-            delay(170L)
+            if (animateMotion) delay(170L)
             armClipResistOverrideDeg = VINYL_ARM_ANGLE_OUTER
-            delay(260L)
+            if (animateMotion) delay(260L)
             armClipResistOverrideDeg = null
             isTonearmLifted = false
-            isArmSettling = true
             emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
-            scope.launch {
-                delay(240L)
-                isArmSettling = false
-            }
+            scheduleArmSettleClear(240L)
         }
         prevObservedPositionMs = uiState.positionMs
     }
@@ -461,8 +475,12 @@ fun VinylNowPlayingScreen(
     }
 
     fun startPlayWithTonearmDrop(gateToken: Long? = null) {
-        if (isSwapping || isDraggingArm || isEngagingPlay || latestIsPlaying) return
-        if (!motion.enabled) {
+        if (isDraggingArm || isEngagingPlay || latestIsPlaying) return
+        if (swapCoord.isSwapping) {
+            swapCoord.setResumeAfterSwap(true)
+            return
+        }
+        if (!animateMotion) {
             isTonearmLifted = false
             armClipResistOverrideDeg = null
             isEngagingSwingingOverGroove = false
@@ -470,6 +488,7 @@ fun VinylNowPlayingScreen(
             commitPlayAfterTonearmDrop(gateToken)
             return
         }
+        cueJob?.cancel()
         engageJob?.cancel()
         isEngagingPlay = true
         engageJob = scope.launch {
@@ -510,7 +529,13 @@ fun VinylNowPlayingScreen(
     }
 
     fun togglePlaybackWithTonearm() {
-        if (isSwapping || isDraggingArm) return
+        if (isDraggingArm) return
+        if (swapCoord.isSwapping) {
+            val nextResume = !swapCoord.resumeAfterSwap
+            swapCoord.setResumeAfterSwap(nextResume)
+            if (!nextResume && latestIsGatePending) latestOnCancelMechanical()
+            return
+        }
         if (isEngagingPlay) {
             cancelEngagingPlay()
             return
@@ -524,7 +549,7 @@ fun VinylNowPlayingScreen(
 
     // Complete externally staged mechanical gate (from Home/Library/Miniplayer/Queue) via tonearm drop choreography
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
-        if (uiState.isMechanicalGatePending && !uiState.isPlaying && !isSwapping && !isDraggingArm && !isEngagingPlay) {
+        if (uiState.isMechanicalGatePending && !uiState.isPlaying && !swapCoord.isSwapping && !isDraggingArm && !isEngagingPlay) {
             startPlayWithTonearmDrop(uiState.mechanicalGateToken)
         }
     }
@@ -536,43 +561,95 @@ fun VinylNowPlayingScreen(
         needsSpindleTug: Boolean = !fromSwipe,
         callSkipCallback: Boolean = true,
     ) {
-        if (isSwapping) return
         cancelEngagingPlay()
+        cueJob?.cancel()
+        val start = swapCoord.requestSwap(
+            dir = dir,
+            currentlyPlaying = latestIsPlaying,
+            callSkipCallback = callSkipCallback,
+            fromSwipe = fromSwipe,
+        )
+        swapJob?.cancel()
         isSwapping = true
         isDiscHeld = false
         isDiscSwiping = false
         discTargetTxPx = 0f
-        val wasPlaying = latestIsPlaying
+        if (start.wasAlreadySwapping) {
+            // The arm may have been on its way back; it waits at rest while another record lands.
+            armClipResistOverrideDeg = null
+            isEngagingSwingingOverGroove = false
+            isTonearmLifted = false
+            isArmSettling = false
+            isSpindleSeatingResist = false
+        }
 
-        if (!motion.enabled) {
+        if (start.shouldPauseAudioNow) {
+            suppressNextCueSfx = true
+            latestOnTogglePlayPause()
+        }
+
+        if (!animateMotion) {
             try {
-                if (wasPlaying) {
-                    suppressNextCueSfx = true
-                    latestOnTogglePlayPause()
+                if (!start.cancelOnly) {
+                    emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
+                    val skips = swapCoord.consumePendingSkips(start.generation) ?: 0
+                    applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                    emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
                 }
-                emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
-                if (callSkipCallback) {
-                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
-                }
-                emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
-                if (wasPlaying) {
+                if (swapCoord.resumeAfterSwap) {
                     emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
                     commitPlayAfterTonearmDrop(if (latestIsGatePending) latestGateToken else null)
                 } else if (latestIsGatePending) {
                     latestOnCancelMechanical()
                 }
             } finally {
-                isSpindleSeatingResist = false
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    isSpindleSeatingResist = false
+                    isSwapping = false
+                }
             }
             return
         }
 
-        scope.launch {
+        swapJob = scope.launch {
             try {
-                if (wasPlaying) {
-                    suppressNextCueSfx = true
-                    latestOnTogglePlayPause()
+                if (start.cancelOnly) {
+                    // User reversed direction before leaving the platter: glide straight back from live pose.
+                    val rSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.85f, responseSeconds = 0.32f)) }
+                    val rAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                    val rTilt = launch { swapTiltDeg.animateTo(0f, motion.smoothSpringSpec()) }
+                    val rScale = launch { swapScale.animateTo(1f, motion.microSpringSpec()) }
+                    rSlide.join()
+                    rAlpha.join()
+                    rTilt.join()
+                    rScale.join()
+                    if (!swapCoord.isCurrent(start.generation)) return@launch
+                    if (swapCoord.resumeAfterSwap) {
+                        armClipResistOverrideDeg = VINYL_ARM_ANGLE_PARKED
+                        isEngagingSwingingOverGroove = false
+                        emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
+                        isTonearmLifted = true
+                        delay(motion.duration(140).toLong())
+                        armClipResistOverrideDeg = null
+                        isEngagingSwingingOverGroove = true
+                        delay(motion.duration(210).toLong())
+                        isTonearmLifted = false
+                        isArmSettling = true
+                        emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
+                        delay(motion.duration(140).toLong())
+                        isEngagingSwingingOverGroove = false
+                        // Playing again ends the swap, so a skip from here on pauses the music like any other.
+                        if (!swapCoord.finish(start.generation)) return@launch
+                        isSwapping = false
+                        commitPlayAfterTonearmDrop(if (latestIsGatePending) latestGateToken else null)
+                        scheduleArmSettleClear(motion.duration(120).toLong())
+                    } else if (latestIsGatePending) {
+                        latestOnCancelMechanical()
+                    }
+                    return@launch
+                }
+
+                if (!start.wasAlreadySwapping && start.shouldPauseAudioNow) {
                     emitPlayerSfx(PlayerUiSfx.MOTOR_PAUSE)
                     emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
                     isTonearmLifted = true
@@ -585,22 +662,24 @@ fun VinylNowPlayingScreen(
                     delay(motion.duration(150).toLong())
                 }
 
-                if (fromSwipe) {
-                    // Preserve smooth visual continuation from where the user released the lifted disc.
-                    swapSlideRatio.snapTo(startTxRatio.coerceIn(-0.85f, 0.85f))
-                    swapScale.snapTo(1.028f)
-                    if (needsSpindleTug) {
+                if (!start.wasAlreadySwapping) {
+                    if (fromSwipe) {
+                        // Preserve smooth visual continuation from where the user released the lifted disc.
+                        swapSlideRatio.snapTo(startTxRatio.coerceIn(-0.85f, 0.85f))
+                        swapScale.snapTo(1.028f)
+                        if (needsSpindleTug) {
+                            emitPlayerSfx(PlayerUiSfx.VINYL_SPINDLE_TUG)
+                        }
+                    } else {
                         emitPlayerSfx(PlayerUiSfx.VINYL_SPINDLE_TUG)
+                        swapScale.animateTo(1.028f, motion.microSpringSpec())
+                        delay(motion.duration(30).toLong())
                     }
-                } else {
-                    emitPlayerSfx(PlayerUiSfx.VINYL_SPINDLE_TUG)
-                    swapScale.animateTo(1.028f, tween(motion.duration(130), easing = FastOutSlowInEasing))
-                    delay(motion.duration(30).toLong())
                 }
 
                 emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
-                val outTarget = if (dir > 0) -1.18f else 1.18f
-                val outTilt = if (dir > 0) -2.2f else 2.2f
+                val outTarget = if (start.dir > 0) -1.18f else 1.18f
+                val outTilt = if (start.dir > 0) -2.2f else 2.2f
                 val exitSlide = launch { swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec()) }
                 val exitAlpha = launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
                 val exitTilt = launch { swapTiltDeg.animateTo(outTilt, motion.smoothSpringSpec()) }
@@ -608,11 +687,10 @@ fun VinylNowPlayingScreen(
                 exitAlpha.join()
                 exitTilt.join()
 
-                if (callSkipCallback) {
-                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
-                }
-                swapSlideRatio.snapTo(if (dir > 0) 1.18f else -1.18f)
-                swapTiltDeg.snapTo(if (dir > 0) 1.8f else -1.8f)
+                val skips = swapCoord.consumePendingSkips(start.generation) ?: return@launch
+                applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                swapSlideRatio.snapTo(if (start.dir > 0) 1.18f else -1.18f)
+                swapTiltDeg.snapTo(if (start.dir > 0) 1.8f else -1.8f)
                 swapAlpha.snapTo(0f)
                 delay(32L)
 
@@ -626,12 +704,13 @@ fun VinylNowPlayingScreen(
                 enterTilt.join()
                 enterScale.join()
 
+                if (!swapCoord.isCurrent(start.generation)) return@launch
                 isSpindleSeatingResist = true
                 emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
                 swapScale.animateTo(1f, motion.microSpringSpec())
                 isSpindleSeatingResist = false
 
-                if (wasPlaying) {
+                if (swapCoord.resumeAfterSwap) {
                     // Lift at park (140ms) -> swing over groove (210ms) -> drop onto groove (140ms) -> start audio!
                     armClipResistOverrideDeg = VINYL_ARM_ANGLE_PARKED
                     isEngagingSwingingOverGroove = false
@@ -646,21 +725,25 @@ fun VinylNowPlayingScreen(
                     emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
                     delay(motion.duration(140).toLong())
                     isEngagingSwingingOverGroove = false
+                    // Playing again ends the swap, so a skip from here on pauses the music like any other.
+                    if (!swapCoord.finish(start.generation)) return@launch
+                    isSwapping = false
                     commitPlayAfterTonearmDrop(if (latestIsGatePending) latestGateToken else null)
-                    delay(motion.duration(120).toLong())
-                    isArmSettling = false
+                    scheduleArmSettleClear(motion.duration(120).toLong())
                 } else if (latestIsGatePending) {
                     latestOnCancelMechanical()
                 }
             } finally {
-                swapSlideRatio.snapTo(0f)
-                swapAlpha.snapTo(1f)
-                swapScale.snapTo(1f)
-                swapTiltDeg.snapTo(0f)
-                armClipResistOverrideDeg = null
-                isEngagingSwingingOverGroove = false
-                isSpindleSeatingResist = false
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    swapSlideRatio.snapTo(0f)
+                    swapAlpha.snapTo(1f)
+                    swapScale.snapTo(1f)
+                    swapTiltDeg.snapTo(0f)
+                    armClipResistOverrideDeg = null
+                    isEngagingSwingingOverGroove = false
+                    isSpindleSeatingResist = false
+                    isSwapping = false
+                }
             }
         }
     }
@@ -751,13 +834,13 @@ fun VinylNowPlayingScreen(
         // dragging snaps this Animatable directly to the finger's angle, and release animates
         // smoothly FROM that exact angle to targetArmDeg.
         val armAngleAnim = remember { Animatable(targetArmDeg) }
-        LaunchedEffect(targetArmDeg, isDraggingArm, motion.enabled) {
+        LaunchedEffect(targetArmDeg, isDraggingArm, animateMotion) {
             if (isDraggingArm) return@LaunchedEffect
             if (abs(armAngleAnim.value - targetArmDeg) < 0.05f) {
                 armAngleAnim.snapTo(targetArmDeg)
                 return@LaunchedEffect
             }
-            if (motion.enabled) {
+            if (animateMotion) {
                 armAngleAnim.animateTo(
                     targetValue = targetArmDeg,
                     animationSpec = spring(
@@ -1290,36 +1373,32 @@ fun VinylNowPlayingScreen(
                                                     } else if (latestIsGatePending) {
                                                         latestOnCancelMechanical()
                                                     }
-                                                    scope.launch {
+                                                    cueJob?.cancel()
+                                                    cueJob = scope.launch {
                                                         armClipResistOverrideDeg = VINYL_ARM_ANGLE_CLIP_RESIST
-                                                        delay(120L)
+                                                        if (animateMotion) delay(120L)
                                                         armClipResistOverrideDeg = null
-                                                        isArmSettling = true
                                                         emitPlayerSfx(PlayerUiSfx.VINYL_ARM_CLIP_SNAP)
-                                                        delay(240L)
-                                                        isArmSettling = false
+                                                        scheduleArmSettleClear(240L)
                                                     }
                                                 } else {
                                                     val needsAudioStart = !latestIsPlaying || latestIsGatePending
-                                                    isArmSettling = true
                                                     if (needsAudioStart) {
+                                                        isArmSettling = true
                                                         isEngagingSwingingOverGroove = true
-                                                        scope.launch {
-                                                            if (motion.enabled) delay(motion.duration(150).toLong())
+                                                        cueJob?.cancel()
+                                                        cueJob = scope.launch {
+                                                            if (animateMotion) delay(motion.duration(150).toLong())
                                                             isEngagingSwingingOverGroove = false
                                                             if (!isDraggingArm && !isSwapping && (!latestIsPlaying || latestIsGatePending)) {
                                                                 commitPlayAfterTonearmDrop(
                                                                     if (latestIsGatePending) latestGateToken else null,
                                                                 )
                                                             }
-                                                            if (motion.enabled) delay(motion.duration(100).toLong())
-                                                            isArmSettling = false
+                                                            scheduleArmSettleClear(motion.duration(100).toLong())
                                                         }
                                                     } else {
-                                                        scope.launch {
-                                                            delay(240L)
-                                                            isArmSettling = false
-                                                        }
+                                                        scheduleArmSettleClear(240L)
                                                     }
                                                 }
                                             }
@@ -1417,13 +1496,7 @@ fun VinylNowPlayingScreen(
 
                                         if (!moved) {
                                             if (!latestIsPlaying) {
-                                                scope.launch {
-                                                    delay(220L)
-                                                    isSpindleSeatingResist = true
-                                                    emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
-                                                    delay(140L)
-                                                    isSpindleSeatingResist = false
-                                                }
+                                                scheduleSpindleSeatPulse(preDelayMs = 220L, holdMs = 140L)
                                             }
                                             if (!taken) latestOnTapStage()
                                         } else if (latestIsPlaying) {
@@ -1442,13 +1515,7 @@ fun VinylNowPlayingScreen(
                                             )
                                         } else {
                                             discTargetTxPx = 0f
-                                            scope.launch {
-                                                delay(280L)
-                                                isSpindleSeatingResist = true
-                                                emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
-                                                delay(150L)
-                                                isSpindleSeatingResist = false
-                                            }
+                                            scheduleSpindleSeatPulse(preDelayMs = 280L, holdMs = 150L)
                                         }
                                         break
                                     }

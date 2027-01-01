@@ -57,9 +57,10 @@ fun DazzleSeekbar(
     var dragProgress by remember { mutableFloatStateOf(liveProgress) }
     var widthPx by remember { mutableFloatStateOf(1f) }
     val displayProgress = if (dragging) dragProgress else liveProgress
+    val animateTrack = app.dazzit.player.ui.theme.LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
     val trackHeight by animateDpAsState(
         targetValue = if (dragging) 13.dp else 7.dp,
-        animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
+        animationSpec = if (animateTrack) spring(dampingRatio = 0.84f, stiffness = 420f) else androidx.compose.animation.core.snap(),
         label = "dazzle_seekbar_height",
     )
     val shape = RoundedCornerShape(999.dp)

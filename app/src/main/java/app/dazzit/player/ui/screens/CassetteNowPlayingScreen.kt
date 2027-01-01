@@ -5,13 +5,10 @@ import app.dazzit.player.ui.components.mouldedShell
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -187,6 +184,8 @@ fun CassetteNowPlayingScreen(
     onClearSimulationPosition: (String) -> Unit = {},
 ) {
     val motion = LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateMotion = motion.enabled && !deepPerf
     val emitPlayerSfx = LocalPlayerUiSfx.current
     val sharedCtx = LocalSharedPlayerTransition.current
     val deckLight = rememberDeckLight(uiState.activeTrack)
@@ -199,6 +198,12 @@ fun CassetteNowPlayingScreen(
     var isClosingDoor by remember { mutableStateOf(false) }
     var isEngagingPlay by remember { mutableStateOf(false) }
     var engagePlayJob by remember { mutableStateOf<Job?>(null) }
+    var stopFlashJob by remember { mutableStateOf<Job?>(null) }
+    var seatJob by remember { mutableStateOf<Job?>(null) }
+    val swapCoord = remember { DeckSwapCoordinator() }
+    var swapJob by remember { mutableStateOf<Job?>(null) }
+    val doorCoord = remember { DeckDoorCoordinator(initialOpen = false) }
+    var doorJob by remember { mutableStateOf<Job?>(null) }
     var isSwapping by remember { mutableStateOf(false) }
     var isStopFlashing by remember { mutableStateOf(false) }
     var seekSpinDir by remember { mutableIntStateOf(0) }
@@ -243,13 +248,15 @@ fun CassetteNowPlayingScreen(
                 emitPlayerSfx(if (nowPlaying) PlayerUiSfx.MOTOR_RESUME else PlayerUiSfx.MOTOR_PAUSE)
             }
             suppressNextMotorSfx = false
-            if (motion.enabled && cassetteCfg.enableMotorBacklash) {
+            if (animateMotion && cassetteCfg.enableMotorBacklash) {
+                val kickSpec = spring<Float>(
+                    dampingRatio = 0.78f,
+                    stiffness = app.dazzit.player.ui.theme.higSpringStiffness(0.26f, motion.clampedSpeed),
+                )
                 if (!nowPlaying) {
-                    motorKickDeg.animateTo(motorKickDeg.value - 4.5f, tween(180, easing = FastOutSlowInEasing))
-                    motorKickDeg.animateTo(motorKickDeg.value - 4.8f, tween(420, easing = FastOutSlowInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value - 9.3f, kickSpec)
                 } else {
-                    motorKickDeg.animateTo(motorKickDeg.value - 3.8f, tween(220, easing = FastOutLinearInEasing))
-                    motorKickDeg.animateTo(motorKickDeg.value + 1.5f, tween(340, easing = FastOutSlowInEasing))
+                    motorKickDeg.animateTo(motorKickDeg.value - 2.3f, kickSpec)
                 }
             }
         }
@@ -522,12 +529,12 @@ fun CassetteNowPlayingScreen(
             isDoorOpen -> -56f
             else -> 0f
         },
-        animationSpec = if (isDoorDragging) {
-            tween(1)
-        } else if (motion.enabled) {
-            spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow)
+        animationSpec = if (isDoorDragging || !animateMotion) {
+            androidx.compose.animation.core.snap()
+        } else if (doorDetentAngleDeg != null) {
+            motion.microSpringSpec()
         } else {
-            motion.tweenSpec(1)
+            spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessMediumLow)
         },
         label = "cassetteDoorAngle",
     )
@@ -564,6 +571,47 @@ fun CassetteNowPlayingScreen(
         }
     }
 
+    fun cancelSwapReturnToRest() {
+        if (!swapCoord.cancel()) return
+        swapJob?.cancel()
+        swapJob = null
+        isSwapping = false
+        isSeatingResist = false
+        scope.launch {
+            if (animateMotion) {
+                launch { swapSlideRatio.animateTo(0f, motion.smoothSpringSpec()) }
+                launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                launch { swapScale.animateTo(1f, motion.microSpringSpec()) }
+                launch { swapTiltDeg.animateTo(0f, motion.smoothSpringSpec()) }
+            } else {
+                swapSlideRatio.snapTo(0f)
+                swapAlpha.snapTo(1f)
+                swapScale.snapTo(1f)
+                swapTiltDeg.snapTo(0f)
+            }
+        }
+    }
+
+    fun scheduleStopFlash() {
+        stopFlashJob?.cancel()
+        isStopFlashing = true
+        stopFlashJob = scope.launch {
+            delay(160L)
+            isStopFlashing = false
+        }
+    }
+
+    fun scheduleSeatPulse() {
+        seatJob?.cancel()
+        seatJob = scope.launch {
+            if (animateMotion) delay(240L)
+            isSeatingResist = true
+            emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
+            if (animateMotion) delay(150L)
+            isSeatingResist = false
+        }
+    }
+
     fun cancelEngagingOrDoorClose() {
         engagePlayJob?.cancel()
         engagePlayJob = null
@@ -574,9 +622,13 @@ fun CassetteNowPlayingScreen(
     }
 
     fun startClosedEngageLeadIn(gateToken: Long? = null) {
-        if (isDoorOpen || isClosingDoor || isSwapping || isEngagingPlay || latestIsPlaying) return
+        if (isDoorOpen || isClosingDoor || isEngagingPlay || latestIsPlaying) return
+        if (swapCoord.isSwapping) {
+            swapCoord.setResumeAfterSwap(true)
+            return
+        }
         val fromGate = gateToken != null || latestIsGatePending
-        if (!motion.enabled) {
+        if (!animateMotion) {
             if (!latestIsSimRewinding) {
                 commitCassettePlay(gateToken, respectGateCancellation = fromGate)
             }
@@ -589,7 +641,7 @@ fun CassetteNowPlayingScreen(
                 // Roller & capstan engage lead-in while tape door stays latched
                 delay(motion.duration(150).toLong())
                 while (latestIsSimRewinding) delay(40L)
-                if (!isDoorOpen && !isClosingDoor && !isSwapping && !latestIsPlaying) {
+                if (!isDoorOpen && !isClosingDoor && !swapCoord.isSwapping && !latestIsPlaying) {
                     commitCassettePlay(gateToken, respectGateCancellation = fromGate)
                 }
             } finally {
@@ -599,76 +651,110 @@ fun CassetteNowPlayingScreen(
     }
 
     fun openDoor() {
-        if (isDoorOpen || isClosingDoor || isSwapping) return
         cancelEngagingOrDoorClose()
+        cancelSwapReturnToRest()
+        if (isDoorOpen && !doorCoord.isMoving) return
+        val myGen = doorCoord.requestOpen() ?: return
+        doorJob?.cancel()
+        isClosingDoor = false
+        isDoorLatchHighlight = false
         if (latestIsPlaying) {
             latestOnTogglePlayPause()
         }
         emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
-        if (!motion.enabled) {
-            isDoorOpen = true
-            return
-        }
-        scope.launch {
-            // Match HTML .is-unlatching (-5deg 90ms) -> full open (-56deg)
-            doorDetentAngleDeg = -5f
-            delay(90L)
+        if (!animateMotion) {
             doorDetentAngleDeg = null
             isDoorOpen = true
+            doorCoord.finish(myGen)
+            return
+        }
+        doorJob = scope.launch {
+            try {
+                // Match HTML .is-unlatching (-5deg 90ms) -> full open (-56deg)
+                doorDetentAngleDeg = -5f
+                delay(motion.duration(90).toLong())
+                if (!doorCoord.isCurrent(myGen)) return@launch
+                doorDetentAngleDeg = null
+                isDoorOpen = true
+            } finally {
+                if (doorCoord.finish(myGen)) {
+                    doorDetentAngleDeg = null
+                }
+            }
         }
     }
 
     fun closeDoor(resumeAfter: Boolean, gateToken: Long? = null) {
-        if (!isDoorOpen || isClosingDoor || isSwapping) return
+        // Closing to play keeps the song that is waiting to start; only the lead-in stops.
+        engagePlayJob?.cancel()
+        engagePlayJob = null
+        isEngagingPlay = false
+        cancelSwapReturnToRest()
+        if (!isDoorOpen && !doorCoord.isMoving) return
         if (!resumeAfter && latestIsGatePending) {
             latestOnCancelMechanical()
         }
+        val myGen = doorCoord.requestClose(resumeAfter) ?: return
+        doorJob?.cancel()
         val shouldCommitGate = resumeAfter && (gateToken != null || latestIsGatePending)
-        if (!motion.enabled) {
+        if (!animateMotion) {
             emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+            doorDetentAngleDeg = null
+            isDoorLatchHighlight = false
+            isClosingDoor = false
             isDoorOpen = false
+            doorCoord.finish(myGen)
             if (resumeAfter && !latestIsPlaying && !latestIsSimRewinding) {
                 commitCassettePlay(gateToken, respectGateCancellation = shouldCommitGate)
             }
             return
         }
         isClosingDoor = true
-        scope.launch {
+        doorJob = scope.launch {
             try {
                 // Match HTML 3-stage close: closing-resist (-7deg 210ms) -> latch-click (+1deg 110ms) -> latched (0deg)
                 doorDetentAngleDeg = -7f
                 delay(motion.duration(210).toLong())
+                if (!doorCoord.isCurrent(myGen)) return@launch
                 isDoorLatchHighlight = true
                 doorDetentAngleDeg = 1f
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
                 isDoorOpen = false
                 delay(motion.duration(110).toLong())
+                if (!doorCoord.isCurrent(myGen)) return@launch
                 doorDetentAngleDeg = null
                 isDoorLatchHighlight = false
                 isClosingDoor = false
-                if (resumeAfter) {
+                if (doorCoord.resumeOnClose) {
                     while (latestIsSimRewinding) delay(40L)
-                    if (!isDoorOpen && !isSwapping && !latestIsPlaying) {
+                    if (doorCoord.isCurrent(myGen) && !isDoorOpen && !swapCoord.isSwapping && !latestIsPlaying) {
                         commitCassettePlay(gateToken, respectGateCancellation = shouldCommitGate)
                     }
                 }
             } finally {
-                doorDetentAngleDeg = null
-                isDoorLatchHighlight = false
-                isClosingDoor = false
+                if (doorCoord.finish(myGen)) {
+                    doorDetentAngleDeg = null
+                    isDoorLatchHighlight = false
+                    isClosingDoor = false
+                }
             }
         }
     }
 
     fun togglePlaybackWithDeck() {
-        if (isSwapping || isClosingDoor) return
+        if (swapCoord.isSwapping) {
+            val nextResume = !swapCoord.resumeAfterSwap
+            swapCoord.setResumeAfterSwap(nextResume)
+            if (!nextResume && latestIsGatePending) latestOnCancelMechanical()
+            return
+        }
         if (isEngagingPlay) {
             cancelEngagingOrDoorClose()
             return
         }
         if (!latestIsPlaying) {
             emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_PLAY)
-            if (isDoorOpen) {
+            if (isDoorOpen || doorCoord.isMoving) {
                 closeDoor(resumeAfter = true, gateToken = if (latestIsGatePending) latestGateToken else null)
             } else {
                 startClosedEngageLeadIn(gateToken = if (latestIsGatePending) latestGateToken else null)
@@ -676,11 +762,7 @@ fun CassetteNowPlayingScreen(
         } else {
             cancelEngagingOrDoorClose()
             emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
-            scope.launch {
-                isStopFlashing = true
-                delay(160L)
-                isStopFlashing = false
-            }
+            scheduleStopFlash()
             latestOnTogglePlayPause()
         }
     }
@@ -691,7 +773,7 @@ fun CassetteNowPlayingScreen(
         if (cassetteCfg.deckLayout != CassetteDeckLayout.OPEN_REEL &&
             uiState.isMechanicalGatePending &&
             !uiState.isPlaying &&
-            !isSwapping &&
+            !swapCoord.isSwapping &&
             !isClosingDoor &&
             !isEngagingPlay &&
             !isDoorDragging
@@ -705,72 +787,128 @@ fun CassetteNowPlayingScreen(
     }
 
     fun swapCassette(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
-        if (isSwapping || isClosingDoor) return
         cancelEngagingOrDoorClose()
+        doorJob?.cancel()
+        val wasAboutToPlay = doorCoord.resumeOnClose
+        doorCoord.cancel(isDoorOpen)
+        doorDetentAngleDeg = null
+        isDoorLatchHighlight = false
+        isClosingDoor = false
+        val start = swapCoord.requestSwap(
+            dir = dir,
+            currentlyPlaying = latestIsPlaying,
+            callSkipCallback = callSkipCallback,
+            fromSwipe = fromSwipe,
+        )
+        if (wasAboutToPlay) swapCoord.setResumeAfterSwap(true)
+        swapJob?.cancel()
         isSwapping = true
         isShellHeld = false
         isShellDragging = false
         shellTargetTxPx = 0f
-        val wasPlaying = latestIsPlaying
-        if (wasPlaying) {
+        if (start.shouldPauseAudioNow) {
             latestOnTogglePlayPause()
         }
 
-        if (!motion.enabled) {
+        if (!animateMotion) {
             try {
-                if (!isDoorOpen) {
-                    emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
-                    isDoorOpen = true
+                if (!start.cancelOnly) {
+                    if (!isDoorOpen) {
+                        emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
+                        isDoorOpen = true
+                    }
+                    emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
+                    val skips = swapCoord.consumePendingSkips(start.generation) ?: 0
+                    applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                    emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
                 }
-                emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
-                if (callSkipCallback) {
-                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
-                }
-                emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
-                if (!(fromSwipe && !wasPlaying)) {
+                if (!(fromSwipe && !swapCoord.resumeAfterSwap)) {
                     emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
                     isDoorOpen = false
-                    if (wasPlaying && !latestIsSimRewinding) {
+                    if (swapCoord.resumeAfterSwap && !latestIsSimRewinding) {
                         commitCassettePlay(
                             gateToken = if (latestIsGatePending) latestGateToken else null,
                             respectGateCancellation = latestIsGatePending,
                         )
-                    } else if (!wasPlaying && latestIsGatePending) {
+                    } else if (!swapCoord.resumeAfterSwap && latestIsGatePending) {
                         latestOnCancelMechanical()
                     }
                 } else if (latestIsGatePending) {
                     latestOnCancelMechanical()
                 }
             } finally {
-                isSeatingResist = false
-                isDoorLatchHighlight = false
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    isSeatingResist = false
+                    isDoorLatchHighlight = false
+                    isSwapping = false
+                }
             }
             return
         }
 
-        scope.launch {
+        swapJob = scope.launch {
             try {
-                if (!isDoorOpen) {
+                if (start.cancelOnly) {
+                    val rSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.32f)) }
+                    val rAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                    val rTilt = launch { swapTiltDeg.animateTo(0f, motion.smoothSpringSpec()) }
+                    val rScale = launch { swapScale.animateTo(1f, motion.microSpringSpec()) }
+                    rSlide.join()
+                    rAlpha.join()
+                    rTilt.join()
+                    rScale.join()
+                    if (!swapCoord.isCurrent(start.generation)) return@launch
+                    if (swapCoord.resumeAfterSwap) {
+                        if (isDoorOpen) {
+                            delay(motion.duration(90).toLong())
+                            doorDetentAngleDeg = -7f
+                            delay(motion.duration(210).toLong())
+                            isDoorLatchHighlight = true
+                            doorDetentAngleDeg = 1f
+                            emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
+                            isDoorOpen = false
+                            delay(motion.duration(110).toLong())
+                            doorDetentAngleDeg = null
+                            isDoorLatchHighlight = false
+                        }
+                        while (latestIsSimRewinding) delay(40L)
+                        if (swapCoord.isCurrent(start.generation) && !latestIsPlaying && !isDoorOpen) {
+                            commitCassettePlay(
+                                gateToken = if (latestIsGatePending) latestGateToken else null,
+                                respectGateCancellation = latestIsGatePending,
+                            )
+                        }
+                    } else if (latestIsGatePending) {
+                        latestOnCancelMechanical()
+                    }
+                    return@launch
+                }
+
+                if (!start.wasAlreadySwapping && !isDoorOpen) {
                     emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_UNLATCH)
                     doorDetentAngleDeg = -5f
                     delay(motion.duration(90).toLong())
                     doorDetentAngleDeg = null
                     isDoorOpen = true
                     delay(motion.duration(220).toLong())
+                } else if (!isDoorOpen) {
+                    doorDetentAngleDeg = null
+                    isDoorOpen = true
                 }
 
-                if (!fromSwipe) {
-                    emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_TUG)
-                    swapScale.animateTo(1.032f, tween(motion.duration(120), easing = FastOutSlowInEasing))
-                    delay(motion.duration(40).toLong())
-                } else {
-                    swapScale.snapTo(1.032f)
+                if (!start.wasAlreadySwapping) {
+                    if (!fromSwipe) {
+                        emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_TUG)
+                        swapScale.animateTo(1.032f, motion.microSpringSpec())
+                        delay(motion.duration(40).toLong())
+                    } else {
+                        swapScale.snapTo(1.032f)
+                    }
                 }
 
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
-                val outTarget = if (dir > 0) -1.22f else 1.22f
-                val outTilt = if (dir > 0) -3f else 3f
+                val outTarget = if (start.dir > 0) -1.22f else 1.22f
+                val outTilt = if (start.dir > 0) -3f else 3f
                 val exitJob = launch {
                     swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec())
                 }
@@ -784,11 +922,10 @@ fun CassetteNowPlayingScreen(
                 alphaOutJob.join()
                 tiltOutJob.join()
 
-                if (callSkipCallback) {
-                    if (dir > 0) latestOnSkipNext() else latestOnSkipPrevious()
-                }
-                swapSlideRatio.snapTo(if (dir > 0) 1.22f else -1.22f)
-                swapTiltDeg.snapTo(if (dir > 0) 2.4f else -2.4f)
+                val skips = swapCoord.consumePendingSkips(start.generation) ?: return@launch
+                applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                swapSlideRatio.snapTo(if (start.dir > 0) 1.22f else -1.22f)
+                swapTiltDeg.snapTo(if (start.dir > 0) 2.4f else -2.4f)
                 swapAlpha.snapTo(0f)
                 delay(32L)
 
@@ -810,12 +947,13 @@ fun CassetteNowPlayingScreen(
                 enterTiltJob.join()
                 enterScaleJob.join()
 
+                if (!swapCoord.isCurrent(start.generation)) return@launch
                 isSeatingResist = true
                 emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
-                swapScale.animateTo(1f, tween(motion.duration(150), easing = FastOutSlowInEasing))
+                swapScale.animateTo(1f, motion.microSpringSpec())
                 isSeatingResist = false
 
-                if (fromSwipe && !wasPlaying) {
+                if (fromSwipe && !swapCoord.resumeAfterSwap) {
                     if (latestIsGatePending) latestOnCancelMechanical()
                     return@launch
                 }
@@ -832,9 +970,9 @@ fun CassetteNowPlayingScreen(
                 doorDetentAngleDeg = null
                 isDoorLatchHighlight = false
 
-                if (wasPlaying) {
+                if (swapCoord.resumeAfterSwap) {
                     while (latestIsSimRewinding) delay(40L)
-                    if (!latestIsPlaying && !isDoorOpen) {
+                    if (swapCoord.isCurrent(start.generation) && !latestIsPlaying && !isDoorOpen) {
                         commitCassettePlay(
                             gateToken = if (latestIsGatePending) latestGateToken else null,
                             respectGateCancellation = latestIsGatePending,
@@ -844,14 +982,16 @@ fun CassetteNowPlayingScreen(
                     latestOnCancelMechanical()
                 }
             } finally {
-                swapSlideRatio.snapTo(0f)
-                swapAlpha.snapTo(1f)
-                swapScale.snapTo(1f)
-                swapTiltDeg.snapTo(0f)
-                doorDetentAngleDeg = null
-                isSeatingResist = false
-                isDoorLatchHighlight = false
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    swapSlideRatio.snapTo(0f)
+                    swapAlpha.snapTo(1f)
+                    swapScale.snapTo(1f)
+                    swapTiltDeg.snapTo(0f)
+                    doorDetentAngleDeg = null
+                    isSeatingResist = false
+                    isDoorLatchHighlight = false
+                    isSwapping = false
+                }
             }
         }
     }
@@ -1173,7 +1313,7 @@ fun CassetteNowPlayingScreen(
                             activeTint = accent,
                             visualHeight = 22.dp,
                             tag = "cassette_key_rew",
-                            enabled = !isSwapping && !isDoorOpen,
+                            enabled = !isDoorOpen,
                             onPressStart = { heldSeekKeyDir = -1 },
                             onPressEnd = {
                                 if (heldSeekKeyDir < 0) {
@@ -1204,7 +1344,7 @@ fun CassetteNowPlayingScreen(
                             activeTint = accent,
                             visualHeight = 22.dp,
                             tag = "cassette_key_ff",
-                            enabled = !isSwapping && !isDoorOpen,
+                            enabled = !isDoorOpen,
                             onPressStart = { heldSeekKeyDir = 1 },
                             onPressEnd = {
                                 if (heldSeekKeyDir > 0) {
@@ -1226,11 +1366,7 @@ fun CassetteNowPlayingScreen(
                                     togglePlaybackWithDeck()
                                 } else {
                                     emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
-                                    scope.launch {
-                                        isStopFlashing = true
-                                        delay(160L)
-                                        isStopFlashing = false
-                                    }
+                                    scheduleStopFlash()
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -1243,13 +1379,12 @@ fun CassetteNowPlayingScreen(
                             visualHeight = 22.dp,
                             tag = "cassette_key_eject",
                             onClick = {
-                                if (!isSwapping) {
-                                    emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_EJECT)
-                                    if (isDoorOpen) {
-                                        closeDoor(resumeAfter = false)
-                                    } else {
-                                        openDoor()
-                                    }
+                                emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_EJECT)
+                                val wantClose = isDoorOpen || (doorCoord.isMoving && doorCoord.targetOpen)
+                                if (wantClose) {
+                                    closeDoor(resumeAfter = false)
+                                } else {
+                                    openDoor()
                                 }
                             },
                             modifier = Modifier.weight(1f),
@@ -1416,13 +1551,7 @@ fun CassetteNowPlayingScreen(
                                                         swapCassette(if (dxTotal < 0f) 1 else -1, fromSwipe = true)
                                                     } else {
                                                         shellTargetTxPx = 0f
-                                                        scope.launch {
-                                                            delay(240L)
-                                                            isSeatingResist = true
-                                                            emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
-                                                            delay(150L)
-                                                            isSeatingResist = false
-                                                        }
+                                                        scheduleSeatPulse()
                                                     }
                                                     break
                                                 }
@@ -2095,9 +2224,8 @@ fun CassetteNowPlayingScreen(
                                 contentDescription = if (isDoorOpen) "Close cassette door" else "Open cassette door"
                                 stateDescription = if (isDoorOpen) "Open" else "Latched"
                                 onClick {
-                                    if (!isSwapping) {
-                                        if (isDoorOpen) closeDoor(resumeAfter = false) else openDoor()
-                                    }
+                                    val wantClose = isDoorOpen || (doorCoord.isMoving && doorCoord.targetOpen)
+                                    if (wantClose) closeDoor(resumeAfter = false) else openDoor()
                                     true
                                 }
                             }

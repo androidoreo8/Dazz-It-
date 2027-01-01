@@ -138,13 +138,19 @@ internal fun DazzleLyricsExpansion(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(44.dp)
-                    .semantics {
-                        contentDescription = "Close lyrics"
-                        onClick {
-                            latestClose()
-                            true
-                        }
-                    }
+                    .then(
+                        if (open) {
+                            Modifier.semantics {
+                                contentDescription = "Close lyrics"
+                                onClick {
+                                    latestClose()
+                                    true
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .pointerInput(Unit) { detectTapGestures { latestClose() } }
                     .pointerInput(Unit) {
                         val tracker = VelocityTracker()

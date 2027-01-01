@@ -5,11 +5,8 @@ import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.Pressing
 import app.dazzit.player.ui.components.pressedSurface
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -197,10 +194,15 @@ internal fun OpenReelDeckStage(
     var tapeThreaded by remember { mutableStateOf(true) }
     var transportPhase by remember { mutableStateOf(OpenReelTransportPhase.READY) }
     var isPreparingPlay by remember { mutableStateOf(false) }
-    var resistShakePx by remember { mutableFloatStateOf(0f) }
+    val resistShakeAnim = remember { Animatable(0f) }
+    var resistShakeJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var prepareJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val prepareGen = remember { object { var value = 0L } }
 
     val swapSlideRatio = remember { Animatable(0f) }
     val swapAlpha = remember { Animatable(1f) }
+    val swapCoord = remember { DeckSwapCoordinator() }
+    var swapJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var isSwapping by remember { mutableStateOf(false) }
 
     val latestOnPlaybackReady by rememberUpdatedState(onPlaybackReady)
@@ -225,41 +227,60 @@ internal fun OpenReelDeckStage(
     }
 
     val motion = app.dazzit.player.ui.theme.LocalDazzitMotion.current
+    val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
+    val animateMotion = motion.enabled && !deepPerf
     val deckLight = rememberDeckLight(uiState.activeTrack)
     val playSfx = LocalPlayerUiSfx.current
 
+    fun cancelPreparePlay() {
+        prepareGen.value += 1L
+        prepareJob?.cancel()
+        prepareJob = null
+        isPreparingPlay = false
+    }
+
     // Chronological mount -> thread -> engage -> spinup sequence before starting audio playback.
-    suspend fun runChronologicalPrepareAndPlay() {
-        if (isPreparingPlay || isSwapping) return
+    fun launchChronologicalPrepareAndPlay() {
+        if (swapCoord.isSwapping) {
+            swapCoord.setResumeAfterSwap(true)
+            return
+        }
+        cancelPreparePlay()
+        val myGen = prepareGen.value
         isPreparingPlay = true
-        try {
-            if (!leftReelMounted) {
-                transportPhase = OpenReelTransportPhase.MOUNTING
-                playSfx(PlayerUiSfx.REEL_MOUNT)
-                leftReelMounted = true
-                delay(380L)
+        prepareJob = scope.launch {
+            try {
+                if (!leftReelMounted) {
+                    transportPhase = OpenReelTransportPhase.MOUNTING
+                    playSfx(PlayerUiSfx.REEL_MOUNT)
+                    leftReelMounted = true
+                    if (animateMotion) delay(380L)
+                }
+                if (!rightReelMounted) {
+                    transportPhase = OpenReelTransportPhase.MOUNTING
+                    playSfx(PlayerUiSfx.REEL_MOUNT)
+                    rightReelMounted = true
+                    if (animateMotion) delay(380L)
+                }
+                if (!tapeThreaded) {
+                    transportPhase = OpenReelTransportPhase.THREADING
+                    playSfx(PlayerUiSfx.REEL_THREAD)
+                    tapeThreaded = true
+                    if (animateMotion) delay(440L)
+                }
+                if (prepareGen.value == myGen && shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)) {
+                    playSfx(PlayerUiSfx.REEL_ENGAGE)
+                    if (animateMotion) delay(160L)
+                    if (prepareGen.value != myGen) return@launch
+                    playSfx(PlayerUiSfx.REEL_SPINUP)
+                    transportPhase = OpenReelTransportPhase.READY
+                    latestOnPlaybackReady?.invoke()
+                }
+            } finally {
+                if (prepareGen.value == myGen) {
+                    isPreparingPlay = false
+                }
             }
-            if (!rightReelMounted) {
-                transportPhase = OpenReelTransportPhase.MOUNTING
-                playSfx(PlayerUiSfx.REEL_MOUNT)
-                rightReelMounted = true
-                delay(380L)
-            }
-            if (!tapeThreaded) {
-                transportPhase = OpenReelTransportPhase.THREADING
-                playSfx(PlayerUiSfx.REEL_THREAD)
-                tapeThreaded = true
-                delay(440L)
-            }
-            if (shouldAllowOpenReelPlayback(leftReelMounted, rightReelMounted, tapeThreaded)) {
-                playSfx(PlayerUiSfx.REEL_ENGAGE)
-                delay(160L)
-                playSfx(PlayerUiSfx.REEL_SPINUP)
-                transportPhase = OpenReelTransportPhase.READY
-                latestOnPlaybackReady?.invoke()
-            }
-        } finally {
-            isPreparingPlay = false
         }
     }
 
@@ -267,7 +288,7 @@ internal fun OpenReelDeckStage(
     LaunchedEffect(playRequestToken) {
         if (playRequestToken != lastHandledPlayReqToken) {
             lastHandledPlayReqToken = playRequestToken
-            runChronologicalPrepareAndPlay()
+            launchChronologicalPrepareAndPlay()
         }
     }
 
@@ -283,51 +304,75 @@ internal fun OpenReelDeckStage(
 
     fun triggerResistShake() {
         playSfx(PlayerUiSfx.REEL_STOP)
-        scope.launch {
-            for (v in listOf(-10f, 10f, -7f, 6f, -3f, 0f)) {
-                resistShakePx = v
-                delay(28L)
-            }
+        if (!animateMotion) return
+        resistShakeJob?.cancel()
+        resistShakeJob = scope.launch {
+            resistShakeAnim.knock(-10f)
         }
     }
 
     fun runSwapAnimation(dir: Int, autoMountAndThread: Boolean = false) {
-        if (isSwapping) return
+        cancelPreparePlay()
+        val start = swapCoord.requestSwap(
+            dir = dir,
+            currentlyPlaying = autoMountAndThread,
+            callSkipCallback = false,
+            fromSwipe = false,
+        )
+        swapJob?.cancel()
         isSwapping = true
-        if (!autoMountAndThread && uiState.isPlaying) {
+        if (!autoMountAndThread && uiState.isPlaying && !start.wasAlreadySwapping) {
             onPauseForSwap?.invoke()
         }
-        scope.launch {
+        swapJob = scope.launch {
             try {
-                tapeThreaded = false
-                playSfx(PlayerUiSfx.REEL_STOP)
-                delay(120L)
-                leftReelMounted = false
-                rightReelMounted = false
-                playSfx(PlayerUiSfx.REEL_REWIND)
-                val outTarget = if (dir > 0) -1.1f else 1.1f
-                launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
-                swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec())
-                swapSlideRatio.snapTo(if (dir > 0) 1.1f else -1.1f)
-                delay(24L)
-                playSfx(PlayerUiSfx.REEL_MOUNT)
-                launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
-                swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.34f))
-                if (autoMountAndThread) {
+                if (!start.wasAlreadySwapping) {
+                    tapeThreaded = false
+                    playSfx(PlayerUiSfx.REEL_STOP)
+                    if (animateMotion) delay(120L)
+                    leftReelMounted = false
+                    rightReelMounted = false
+                    playSfx(PlayerUiSfx.REEL_REWIND)
+                } else {
+                    // The reels may already be back on when the next skip arrives.
+                    tapeThreaded = false
+                    leftReelMounted = false
+                    rightReelMounted = false
+                }
+                if (animateMotion) {
+                    val outTarget = if (start.dir > 0) -1.1f else 1.1f
+                    val outAlpha = launch { swapAlpha.animateTo(0f, motion.microSpringSpec()) }
+                    val outSlide = launch { swapSlideRatio.animateTo(outTarget, motion.smoothSpringSpec()) }
+                    outAlpha.join()
+                    outSlide.join()
+                    swapSlideRatio.snapTo(if (start.dir > 0) 1.1f else -1.1f)
+                    delay(24L)
+                    playSfx(PlayerUiSfx.REEL_MOUNT)
+                    val inAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
+                    val inSlide = launch { swapSlideRatio.animateTo(0f, motion.momentumSpringSpec(dampingRatio = 0.84f, responseSeconds = 0.34f)) }
+                    inAlpha.join()
+                    inSlide.join()
+                } else {
+                    playSfx(PlayerUiSfx.REEL_MOUNT)
+                }
+                if (swapCoord.isCurrent(start.generation) && swapCoord.resumeAfterSwap) {
                     leftReelMounted = true
                     rightReelMounted = true
-                    delay(80L)
+                    if (animateMotion) delay(80L)
                     tapeThreaded = true
                     playSfx(PlayerUiSfx.REEL_THREAD)
-                    delay(120L)
+                    if (animateMotion) delay(120L)
+                    if (!swapCoord.isCurrent(start.generation)) return@launch
                     playSfx(PlayerUiSfx.REEL_ENGAGE)
                     transportPhase = OpenReelTransportPhase.READY
                     latestOnPlaybackReady?.invoke()
                 }
             } finally {
-                swapSlideRatio.snapTo(0f)
-                swapAlpha.snapTo(1f)
-                isSwapping = false
+                if (swapCoord.finish(start.generation)) {
+                    swapSlideRatio.snapTo(0f)
+                    swapAlpha.snapTo(1f)
+                    isSwapping = false
+                }
             }
         }
     }
@@ -347,7 +392,7 @@ internal fun OpenReelDeckStage(
         if (ev.eventId != lastTransitionId) {
             lastTransitionId = ev.eventId
             when {
-                ev.reason == TrackTransitionReason.AUTO_ADVANCE -> {
+                ev.reason == TrackTransitionReason.AUTO_ADVANCE && !isSwapping -> {
                     runSwapAnimation(dir = 1, autoMountAndThread = true)
                 }
                 ev.reason == TrackTransitionReason.MANUAL_SKIP && !isSwapping -> {
@@ -361,33 +406,34 @@ internal fun OpenReelDeckStage(
     LaunchedEffect(onSwapTriggerToken) {
         if (onSwapTriggerToken != lastSwapToken) {
             lastSwapToken = onSwapTriggerToken
-            runSwapAnimation(dir = onSwapDirection, autoMountAndThread = false)
+            // The same track change also arrives above; starting twice would turn the reels around.
+            if (!isSwapping) runSwapAnimation(dir = onSwapDirection, autoMountAndThread = false)
         }
     }
 
     val leftMountAnim by animateFloatAsState(
         targetValue = if (leftReelMounted) 1f else 1.18f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 310f),
+        animationSpec = if (animateMotion) spring(dampingRatio = 0.68f, stiffness = 310f) else androidx.compose.animation.core.snap(),
         label = "openReelLeftMount",
     )
     val rightMountAnim by animateFloatAsState(
         targetValue = if (rightReelMounted) 1f else 1.18f,
-        animationSpec = spring(dampingRatio = 0.68f, stiffness = 310f),
+        animationSpec = if (animateMotion) spring(dampingRatio = 0.68f, stiffness = 310f) else androidx.compose.animation.core.snap(),
         label = "openReelRightMount",
     )
     val leftAlpha by animateFloatAsState(
         targetValue = if (leftReelMounted) 1f else 0.56f,
-        animationSpec = tween(220),
+        animationSpec = if (animateMotion) motion.microSpringSpec() else androidx.compose.animation.core.snap(),
         label = "openReelLeftAlpha",
     )
     val rightAlpha by animateFloatAsState(
         targetValue = if (rightReelMounted) 1f else 0.56f,
-        animationSpec = tween(220),
+        animationSpec = if (animateMotion) motion.microSpringSpec() else androidx.compose.animation.core.snap(),
         label = "openReelRightAlpha",
     )
     val threadAnim by animateFloatAsState(
         targetValue = if (tapeThreaded) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.76f, stiffness = 240f),
+        animationSpec = if (animateMotion) spring(dampingRatio = 0.76f, stiffness = 240f) else androidx.compose.animation.core.snap(),
         label = "openReelThreadAnim",
     )
 
@@ -449,7 +495,7 @@ internal fun OpenReelDeckStage(
             .fillMaxSize()
             .clipToBounds()
             .graphicsLayer {
-                translationX = strainOffsetX + resistShakePx + swapSlideRatio.value * size.width * 0.72f
+                translationX = strainOffsetX + resistShakeAnim.value + swapSlideRatio.value * size.width * 0.72f
                 translationY = strainOffsetY
                 rotationZ = strainRotDeg
                 alpha = swapAlpha.value
@@ -552,9 +598,11 @@ internal fun OpenReelDeckStage(
                             change.consume()
                             handled = true
                             if (tapeThreaded && (totalDy < -14f || abs(totalDx) > 18f)) {
+                                cancelPreparePlay()
                                 tapeThreaded = false
                                 playSfx(PlayerUiSfx.REEL_STOP)
                             } else if (!tapeThreaded && (totalDy > 10f || abs(totalDx) > 14f)) {
+                                cancelPreparePlay()
                                 tapeThreaded = true
                                 playSfx(PlayerUiSfx.REEL_THREAD)
                                 playSfx(PlayerUiSfx.REEL_ENGAGE)
@@ -565,6 +613,7 @@ internal fun OpenReelDeckStage(
                             if (tapeThreaded) {
                                 triggerResistShake()
                             } else {
+                                cancelPreparePlay()
                                 leftReelMounted = !leftReelMounted
                                 playSfx(PlayerUiSfx.REEL_MOUNT)
                             }
@@ -574,6 +623,7 @@ internal fun OpenReelDeckStage(
                             if (tapeThreaded) {
                                 triggerResistShake()
                             } else {
+                                cancelPreparePlay()
                                 rightReelMounted = !rightReelMounted
                                 playSfx(PlayerUiSfx.REEL_MOUNT)
                             }
