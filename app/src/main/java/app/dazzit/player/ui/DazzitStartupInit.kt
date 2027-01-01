@@ -24,14 +24,17 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Test builds note how long after launch each saved part arrived. */
+/** `adb shell setprop log.tag.DazzItStart D` shows how long after launch each saved part arrived. */
 internal fun startupMark(part: String) {
-    if (app.dazzit.player.BuildConfig.DEBUG) android.util.Log.i("DazzItStart",
+    if (android.util.Log.isLoggable("DazzItStart", android.util.Log.DEBUG)) android.util.Log.i("DazzItStart",
         "$part ${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()} ms")
 }
 
 internal fun DazzitViewModel.initializeViewModel(application: Application) {
     startupMark("model")
+    // The first screen waits for these. Read them together, not one after the other.
+    viewModelScope.launch(Dispatchers.IO) { runCatching { settingsStore.settingsFlow.first() } }
+    viewModelScope.launch(Dispatchers.IO) { runCatching { moduleSecurityRepo } }
     app.dazzit.player.stream.DiscoveryFilter.load(application)
     app.dazzit.player.net.SecureDns.failureListener = ::setTransientStatus
     viewModelScope.launch(Dispatchers.IO) {
