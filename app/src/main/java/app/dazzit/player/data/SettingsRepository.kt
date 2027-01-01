@@ -848,7 +848,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setPlayerUiStyle(style: PlayerUiStyle) {
-        save(Keys.PLAYER_UI_STYLE, style.name)
+        save(Keys.PLAYER_UI_STYLE, style.selectableOrDefault().name)
     }
 
     suspend fun setMiniplayerTransitionStyle(style: MiniplayerTransitionStyle) {

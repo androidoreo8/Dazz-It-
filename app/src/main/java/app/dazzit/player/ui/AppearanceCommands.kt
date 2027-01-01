@@ -69,7 +69,8 @@ internal class AppearanceCommands(
         }
     }
 
-    fun setPlayerUiStyle(style: PlayerUiStyle) {
+    fun setPlayerUiStyle(requested: PlayerUiStyle) {
+        val style = requested.selectableOrDefault()
         _uiState.update { it.copy(settings = it.settings.copy(playerUiStyle = style)) }
         viewModelScope.launch { settingsRepo.setPlayerUiStyle(style) }
     }

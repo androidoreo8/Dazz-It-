@@ -83,7 +83,7 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 /**
  * Dedicated Player UI Studio page accessible from Settings -> Player UI.
  * Hosts live interactive previews, UI sound controls, and per-UI customization settings
- * for every Player UI (Default, Cover Flow, Cassette, Vinyl, Vinyl Edge, CD Player, CD Tray, dazu!, dazhu).
+ * for every Player UI (Default, Cover Flow, Cassette, Vinyl, Vinyl Edge, CD Player, CD Tray, dazu!, Spectrum).
  */
 @Composable
 fun PlayerUiStudioScreen(
@@ -225,7 +225,7 @@ fun PlayerUiStudioScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(PlayerUiStyle.entries, key = { it.name }) { style ->
+                items(PlayerUiStyle.selectable, key = { it.name }) { style ->
                     val selected = !showThemePackTab && style == activeStyle
                     Surface(
                         modifier = Modifier

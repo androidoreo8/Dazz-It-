@@ -46,7 +46,9 @@ internal data class LayoutOffer(
                 SeekbarStyle.entries.find { it.name == fields[2] },
                 option(0), option(1), option(2),
             )
-            return result.takeIf { !it.empty && it.encode() == raw }
+            if (result.empty || result.encode() != raw) return null
+            // A retired Player UI from an older sender is dropped; library and seek bar still apply.
+            return result.copy(player = result.player?.takeUnless { it.isRetired }).takeIf { !it.empty }
         }
     }
 }

@@ -44,6 +44,7 @@ enum class PlayerUiStyle(
     CD_PLAYER("CD Player", "Disc"),
     CD_TRAY("CD Tray", "Deck"),
     DAZU_OSU("dazu!", "Rhythm"),
+    /** Retired Player UI. Stable ID kept so old saves, backups and share links still parse; never selectable. */
     DAZHU_GD("dazhu", "Dash"),
     SPECTRUM("Spectrum", "Visual"),
     ;
@@ -59,10 +60,20 @@ enum class PlayerUiStyle(
         else -> 0L
     }
 
+    /** True for Player UIs that were removed from the app and must never be shown or routed. */
+    val isRetired: Boolean
+        get() = this == DAZHU_GD
+
+    /** Maps a retired style to the designated fallback; live styles pass through unchanged. */
+    fun selectableOrDefault(): PlayerUiStyle = if (isRetired) DEFAULT else this
+
     companion object {
+        /** Player UIs the user can pick. Retired styles are excluded. */
+        val selectable: List<PlayerUiStyle> = entries.filterNot { it.isRetired }
+
         fun fromStoredName(raw: String?): PlayerUiStyle {
             if (raw == "VINYL_EDGE") return VINYL
-            return entries.firstOrNull { it.name == raw } ?: DEFAULT
+            return (entries.firstOrNull { it.name == raw } ?: DEFAULT).selectableOrDefault()
         }
     }
 }
