@@ -50,18 +50,22 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import app.dazzit.player.core.UnavailableTracksStore
 import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.sound.DrawSounds
 import app.dazzit.player.sound.InterfaceSound
 import app.dazzit.player.sound.LocalInterfaceSound
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.PlaylistNameDialog
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.components.runVisualizerFrames
 import app.dazzit.player.ui.components.spotlightAnchorBounds
+import app.dazzit.player.ui.components.systemMotionOff
 import app.dazzit.player.ui.components.visualizerVisible
 import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -72,6 +76,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun MixtapeStage(
     vm: DazzitViewModel,
+    category: LibraryCategory,
+    library: List<LibraryTrack>,
     visible: List<LibraryTrack>,
     playing: LibraryTrack?,
     isPlaying: Boolean,
@@ -85,41 +91,50 @@ internal fun MixtapeStage(
         context.applicationContext.getSharedPreferences("dazz_draw", Context.MODE_PRIVATE).getBoolean("sounds", true)
     }
     DrawSounds(vm, sounds, rising = false, card = { 4 }) {
-        val tape = viewModel<Mixtape>()
+        val tape = viewModel<Mixtape>(key = "mixtape_${category.name}")
         val sound = LocalInterfaceSound.current
         var naming by remember { mutableStateOf(false) }
-        LaunchedEffect(visible) { if (tape.songs.isEmpty()) tape.fill(vm, visible) }
+        val unavailable by UnavailableTracksStore.ids.collectAsStateWithLifecycle()
+        val catalog by produceState<List<LibraryTrack>?>(null, library, visible, unavailable) {
+            value = withContext(Dispatchers.Default) { localDrawCatalog(library, visible.asSequence(), unavailable) }
+        }
+        val eligible = catalog ?: return@DrawSounds
+        LaunchedEffect(eligible) { tape.refresh(vm, eligible) }
         val live = vm.uiState.value
-        val moods by produceState(listOf(TapeMood.Mix), visible, live.settings.likedTrackIds) {
+        val moods by produceState(listOf(TapeMood.Mix), eligible, live.settings.likedTrackIds, live.playCountsById) {
             value = withContext(Dispatchers.Default) {
                 TapeMood.entries.filter {
-                    it == TapeMood.Mix || it.pool(visible, live.playCountsById, live.settings.likedTrackIds).size >= TAPE_LENGTH
+                    it == TapeMood.Mix || it.pool(eligible, live.playCountsById, live.settings.likedTrackIds).size >= TAPE_LENGTH
                 }
             }
         }
         val spinning = tape.busy || (isPlaying && tape.songs.any { it.id == playing?.id })
         val actions: @Composable () -> Unit = {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact = maxWidth < 320.dp
+            val size = if (compact) HigButtonSize.Medium else HigButtonSize.Large
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 HigButton("Play", { onPlay(tape.songs, 0) }, Modifier.weight(1f), enabled = tape.songs.isNotEmpty(),
-                    size = HigButtonSize.Large, leadingIcon = Icons.Outlined.PlayArrow)
-                val left = TAPE_LENGTH - tape.kept.size
+                    size = size, leadingIcon = if (compact) null else Icons.Outlined.PlayArrow)
+                val left = tape.songs.size - tape.kept.size
                 HigButton(if (tape.kept.isEmpty()) "New tape" else "Swap $left", {
                     sound(InterfaceSound.DEAL)
-                    tape.fill(vm, visible)
-                }, Modifier.weight(1f).testTag("mixtape_new"), style = HigButtonStyle.Tinted, size = HigButtonSize.Large,
-                    enabled = left > 0)
+                    tape.fill(vm, eligible)
+                }, Modifier.weight(if (compact) 1.35f else 1f).testTag("mixtape_new"), style = HigButtonStyle.Tinted, size = size,
+                    enabled = left > 0 && !tape.busy)
                 DrawIcon(if (tape.saved) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
                     if (tape.saved) "Saved" else "Save tape", { naming = true }, Modifier.testTag("mixtape_save"),
                     tint = if (tape.saved) rememberHigColors().accent else rememberHigColors().label,
-                    enabled = tape.songs.isNotEmpty() && !tape.saved)
+                    enabled = tape.songs.isNotEmpty() && !tape.saved && !tape.busy)
+            }
             }
         }
         val rows: LazyListScope.() -> Unit = {
             items(tape.songs.size) { at ->
                 TapeRow(tape, at, playing?.id, { onPlay(tape.songs, at) }, onMenu) { track ->
                     sound(InterfaceSound.CARD)
-                    tape.fill(vm, visible, only = track.id)
+                    tape.fill(vm, eligible, only = track.id)
                 }
             }
         }
@@ -132,7 +147,7 @@ internal fun MixtapeStage(
                     val side = rememberScrollState()
                     Column(Modifier.weight(.46f).dapScroll(side).verticalScroll(side).padding(bottom = bottom),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Moods(tape, moods) { tape.choose(vm, it, visible) }
+                        Moods(tape, moods) { tape.choose(vm, it, eligible) }
                         Cassette(tape, spinning, Modifier.fillMaxWidth())
                         actions()
                     }
@@ -145,7 +160,7 @@ internal fun MixtapeStage(
                 LazyColumn(Modifier.fillMaxSize().dapScroll(list, bottom), list,
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottom + 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    item { Moods(tape, moods) { tape.choose(vm, it, visible) } }
+                    item { Moods(tape, moods) { tape.choose(vm, it, eligible) } }
                     item {
                         Cassette(tape, spinning, Modifier.padding(vertical = 12.dp).widthIn(max = 460.dp).fillMaxWidth())
                     }
@@ -185,13 +200,14 @@ private fun TapeRow(
     tape: Mixtape, at: Int, playing: String?, play: () -> Unit, menu: (LibraryTrack) -> Unit, swap: (LibraryTrack) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
+    val animate = motion.enabled && !systemMotionOff() && !LocalDeepPerformanceMode.current
     val colors = rememberHigColors()
     val whole = tape.kept.isEmpty()
     AnimatedContent(
         targetState = tape.songs.getOrNull(at),
         contentKey = { it?.id },
         transitionSpec = {
-            if (!motion.enabled) EnterTransition.None togetherWith ExitTransition.None
+            if (!animate) EnterTransition.None togetherWith ExitTransition.None
             else {
                 val wait = if (whole) at * 35 else 0
                 (fadeIn(motion.tweenSpec(260, wait)) + slideInVertically(motion.tweenSpec(300, wait)) { it / 2 }) togetherWith
@@ -200,9 +216,10 @@ private fun TapeRow(
         },
         label = "tapeRow",
     ) { track ->
+        val current = track != null && track.id == tape.songs.getOrNull(at)?.id
         if (track != null) Row(
             Modifier.fillMaxWidth().heightIn(min = 60.dp).spotlightAnchorBounds(track.id)
-                .higPressable(play, role = Role.Button, pressedScale = .985f, onLongClickLabel = "Show options",
+                .higPressable(play, enabled = current, role = Role.Button, pressedScale = .985f, onLongClickLabel = "Show options",
                     onLongClick = { menu(track) }),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -218,8 +235,8 @@ private fun TapeRow(
             Row {
                 DrawIcon(Icons.Outlined.PushPin, "Keep", { tape.keep(track.id) },
                     Modifier.semantics { stateDescription = if (kept) "On" else "Off" },
-                    tint = if (kept) colors.accent else colors.secondaryLabel.copy(alpha = .6f))
-                DrawIcon(Icons.Outlined.Refresh, "Swap", { swap(track) }, tint = colors.secondaryLabel, enabled = !kept)
+                    tint = if (kept) colors.accent else colors.secondaryLabel.copy(alpha = .6f), enabled = current && !tape.busy)
+                DrawIcon(Icons.Outlined.Refresh, "Swap", { swap(track) }, tint = colors.secondaryLabel, enabled = current && !kept && !tape.busy)
             }
         }
     }
@@ -232,7 +249,7 @@ private fun Cassette(tape: Mixtape, spinning: Boolean, modifier: Modifier) {
     val deep = LocalDeepPerformanceMode.current
     val sound by rememberUpdatedState(LocalInterfaceSound.current)
     val colors = rememberHigColors()
-    val animate = motion.enabled && !deep
+    val animate = motion.enabled && !deep && !systemMotionOff()
     val drop = remember { Animatable(if (animate && tape.shown != tape.cut) 0f else 1f) }
     LaunchedEffect(tape.cut) {
         if (tape.shown == tape.cut) return@LaunchedEffect

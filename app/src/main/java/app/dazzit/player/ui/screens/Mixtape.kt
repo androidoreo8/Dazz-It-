@@ -6,13 +6,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import app.dazzit.player.core.UnavailableTracksStore
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
 import java.time.LocalDateTime
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -57,7 +59,7 @@ internal fun fillTape(
     pick: (List<LibraryTrack>) -> LibraryTrack?,
 ): List<LibraryTrack> {
     val pool = mood.pool(catalog, plays, liked)
-    val slots = MutableList(TAPE_LENGTH) { i -> old.getOrNull(i)?.takeIf { it.id in hold } }
+    val slots = MutableList(TAPE_LENGTH) { i -> old.getOrNull(i)?.takeIf { it.id in hold && it in catalog } }
     for (i in slots.indices) {
         if (slots[i] != null) continue
         val used = slots.filterNotNull()
@@ -102,8 +104,27 @@ internal class Mixtape : ViewModel() {
         private set
     var shown = 0
     private var passed = emptySet<String>()
+    private var drawing: Job? = null
+    private var source: List<LibraryTrack>? = null
 
-    fun keep(id: String) { kept = if (id in kept) kept - id else kept + id }
+    fun keep(id: String) {
+        if (!busy && songs.any { it.id == id }) kept = if (id in kept) kept - id else kept + id
+    }
+
+    /** A filter or rescan can invalidate both the displayed tape and a draw still in progress. */
+    fun refresh(vm: DazzitViewModel, catalog: List<LibraryTrack>) {
+        if (source == catalog) return
+        source = catalog
+        drawing?.cancel()
+        busy = false
+        val valid = songs.filter { it in catalog }
+        if (valid == songs && songs.isNotEmpty() && songs.size >= minOf(TAPE_LENGTH, catalog.size)) return
+        songs = valid
+        kept = kept intersect valid.mapTo(HashSet()) { it.id }
+        saved = false
+        mood = TapeMood.Mix
+        fill(vm, catalog)
+    }
 
     fun choose(vm: DazzitViewModel, next: TapeMood, visible: List<LibraryTrack>) {
         if (busy || next == mood) return
@@ -120,7 +141,7 @@ internal class Mixtape : ViewModel() {
     }
 
     /** Swaps [only] one song, or every song that isn't kept. */
-    fun fill(vm: DazzitViewModel, visible: List<LibraryTrack>, only: String? = null) {
+    fun fill(vm: DazzitViewModel, catalog: List<LibraryTrack>, only: String? = null) {
         if (busy) return
         busy = true
         val live = vm.uiState.value
@@ -128,12 +149,12 @@ internal class Mixtape : ViewModel() {
         val hold = if (only != null) before.mapTo(HashSet()) { it.id }.apply { remove(only) } else kept
         val skip = passed + before.map { it.id }
         val wanted = mood
-        viewModelScope.launch {
+        drawing = viewModelScope.launch {
             try {
                 val liked = live.settings.likedTrackIds
                 val next = withContext(Dispatchers.Default) {
-                    val catalog = localDrawCatalog(live.queue, visible.asSequence(), UnavailableTracksStore.ids.value)
                     fillTape(before, hold, skip, wanted, catalog, live.playCountsById, liked) { pool ->
+                        ensureActive()
                         drawBatch(pool, emptySet(), 1, live.playCountsById, liked).firstOrNull()
                             ?.let { pick -> pick.track.takeIf { pick.handle.finish(true) } }
                     }
@@ -149,9 +170,10 @@ internal class Mixtape : ViewModel() {
                     cut++
                 }
             } catch (_: LinkageError) {
+                ensureActive()
                 empty = songs.isEmpty()
             } finally {
-                busy = false
+                if (isActive) busy = false
             }
         }
     }

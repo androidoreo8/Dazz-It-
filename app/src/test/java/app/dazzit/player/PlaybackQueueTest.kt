@@ -56,6 +56,10 @@ class PlaybackQueueTest {
         assertEquals(a, initial.widditTrack(room.copy(trackId = "other-device")))
         assertNull(initial.widditTrack(room.copy(trackId = "missing", trackTitle = "Unknown")))
         assertNull(initial.widditTrack(room.copy(trackId = "")))
+        val local = a.copy(id = "content://media/external/audio/media/42", title = "Local")
+        val collision = initial.copy(activeTrack = local, queue = listOf(local, b))
+        assertNull(collision.widditTrack(room.copy(trackId = local.id, trackTitle = "Missing")))
+        assertEquals(b, collision.widditTrack(room.copy(trackId = local.id, trackTitle = b.title, trackArtist = b.artist)))
     }
 
     @Test fun lyricsConfirmationAppliesOnlyToTheDisplayedOfferAndSong() {

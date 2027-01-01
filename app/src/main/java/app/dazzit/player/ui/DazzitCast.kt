@@ -4,6 +4,7 @@ import android.net.Uri
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.integrations.widdit.WidditRoom
+import app.dazzit.player.integrations.widdit.isDeviceUri
 import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.stream.server.resolveServer
 import kotlinx.coroutines.flow.update
@@ -12,11 +13,10 @@ internal fun DazzitUiState.widditTrack(room: WidditRoom): LibraryTrack? {
     if (room.trackId.isBlank()) return null
     val candidates = (sequenceOf(activeTrack).filterNotNull() + queue.asSequence() +
         upNextQueue.asSequence() + savedTracks.asSequence()).filter { allowsPlayback(it) }
-    return candidates.firstOrNull { it.id == room.trackId }
-        ?: candidates.firstOrNull {
-            room.trackTitle.isNotBlank() && it.title.equals(room.trackTitle, ignoreCase = true) &&
-                it.artist.equals(room.trackArtist, ignoreCase = true)
-        }
+    fun matchesTags(track: LibraryTrack) = room.trackTitle.isNotBlank() &&
+        track.title.equals(room.trackTitle, ignoreCase = true) && track.artist.equals(room.trackArtist, ignoreCase = true)
+    return candidates.firstOrNull { it.id == room.trackId && (!it.id.isDeviceUri() || matchesTags(it)) }
+        ?: candidates.firstOrNull(::matchesTags)
 }
 
 internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {

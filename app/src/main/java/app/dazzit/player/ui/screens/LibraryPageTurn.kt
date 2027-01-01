@@ -16,8 +16,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import app.dazzit.player.data.LibraryScrollMode
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
+import app.dazzit.player.ui.components.systemMotionOff
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.LocalUiSoundTick
 import app.dazzit.player.ui.theme.rubberBandPx
@@ -28,6 +32,14 @@ import kotlinx.coroutines.flow.drop
 
 // A jump across the library only riffles through the last few.
 private const val FAR = 4f
+
+/** The gesture stages have no list scroll actions for a screen reader to invoke. */
+internal fun Modifier.pageActions(index: Int, count: Int, select: (Int) -> Unit): Modifier = semantics {
+    customActions = listOfNotNull(
+        if (index > 0) CustomAccessibilityAction("Previous item") { select(index - 1); true } else null,
+        if (index + 1 < count) CustomAccessibilityAction("Next item") { select(index + 1); true } else null,
+    )
+}
 
 /** One finite position that follows the finger and then springs on. Shared by Card Deck and Book. */
 @Stable
@@ -54,7 +66,7 @@ internal fun pageRelease(
 @Composable
 internal fun rememberPageTurn(count: Int, activeIndex: Int, bounce: Boolean, onPosition: ((Float) -> Unit)?): PageTurn {
     val motion = LocalDazzitMotion.current
-    val animated = motion.enabled && !LocalDeepPerformanceMode.current
+    val animated = motion.enabled && !LocalDeepPerformanceMode.current && !systemMotionOff()
     val turn = remember(count) { PageTurn(activeIndex) }
     val report by rememberUpdatedState(onPosition)
     val tick by rememberUpdatedState(LocalUiSoundTick.current)
