@@ -13,7 +13,6 @@ internal class StreamPreloads {
     class Preload {
         lateinit var job: kotlinx.coroutines.Job
         @Volatile var waiting = false
-        @Volatile var failure: String? = null
     }
 }
 

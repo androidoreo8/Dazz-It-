@@ -162,7 +162,8 @@ internal fun DazzitViewModel.choose(
             }
         }
         if (stalePreparation(null)) return true
-        val message = preloads.refusals[streamKey] ?: probe?.failure
+        // Trouble that may pass, or a source that can't be buffered early, still gets a normal try.
+        val message = preloads.refusals[streamKey]
         if (message != null) {
             localOrStop(message)
             return true

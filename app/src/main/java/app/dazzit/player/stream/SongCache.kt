@@ -329,8 +329,15 @@ class SongCache internal constructor(
     }
 
     private fun publish(temp: File, dir: File, generation: Long): Boolean {
-        if (dir.exists()) dir.deleteRecursively()
-        if (generation != epoch || !temp.renameTo(dir)) return false
+        val old = File(root, ".part-old-${temp.name}")
+        // Renames only, so an account change on the main thread never waits for a delete.
+        val moved = synchronized(sessionLock) {
+            if (generation != epoch) return false
+            if (dir.exists()) dir.renameTo(old)
+            temp.renameTo(dir)
+        }
+        old.deleteRecursively()
+        if (!moved) return false
         dir.setLastModified(System.currentTimeMillis())
         trim()
         if (generation == epoch) onCacheUpdated()

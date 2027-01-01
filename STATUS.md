@@ -11,7 +11,16 @@ Built on `25581112`, which passed CI 53106777423 but failed independent review. 
 - A download batch stops at the first refusal. Songs with unknown length still match their downloaded copy.
 - The module security log keeps only the site name and clears paths saved by older builds.
 
-Verified: diff and call sites read line by line, whitespace. Assumed until CI: compilation, tests and register counts. Not checked: a signed-in account, real playback and crossfade timing. No second-model review of this round yet. Contributors: GPT-6.3 Astra (most of the code), Claude Opus 5.6 (log fix, tests, review).
+Independent review by DeepSeek V4.1 Flash Free found four gaps, now fixed:
+
+- A preload that failed for a passing reason stopped the music at the end of the song. It now gets a normal try.
+- A download module answering 401, 403 or 429 now stops the batch with its own message.
+- Saving a finished song to the cache is now one step with the account check, so an old account's file can't replace a good one.
+- Old module request paths are cleared on disk at once, not at the next change.
+
+Kept on purpose: a crossfade you can already hear finishes, even after a queue edit or account change, and its reader stays open.
+
+Verified: diff and call sites read line by line, whitespace. Assumed until CI: compilation, tests and register counts. Not checked: a signed-in account, real playback and crossfade timing. Contributors: GPT-6.3 Astra (most of the code), Claude Opus 5.6 (log fix, review fixes, tests, review), DeepSeek V4.1 Flash Free (review).
 
 ## Streaming-session repair on `cloud/datwo-streaming-session-repair` (candidate only, no version bump/tag/release)
 

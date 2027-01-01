@@ -57,7 +57,7 @@ data class StreamDownloadCandidate(
     override fun toString() = "StreamDownloadCandidate(codec=$codec, bitrateKbps=$bitrateKbps)"
 }
 
-private class DownloadDenied : IOException("Provider declined the download")
+internal class DownloadDenied : IOException("A download module declined the request. Try again later.")
 
 data class StorageLocationsSummary(
     val visibilityMode: StorageVisibilityMode,

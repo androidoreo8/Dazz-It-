@@ -483,6 +483,14 @@ class WebModuleSandboxScrobbleDiscordTest {
         assertEquals(ModuleSecurityRepository.MAX_AUDIT_ENTRIES_PER_MODULE, logs.size)
         assertEquals("OK 124", logs.first().reason)
         assertTrue(logs.none { "track" in it.path })
+
+        // Paths saved by older builds are cleared on disk as soon as the app opens.
+        val prefs = ctx.getSharedPreferences("dazzit_module_security", Context.MODE_PRIVATE)
+        val (key, saved) = prefs.all.entries.single { "\"path\":\"/\"" in it.value.toString() }
+        prefs.edit().putString(key, saved.toString().replace("\"path\":\"/\"", "\"path\":\"/track/SECRET\"")).commit()
+        val reopened = ModuleSecurityRepository(ctx)
+        assertTrue(reopened.snapshot.value.auditLogs["open_mod"].orEmpty().all { it.path == "/" })
+        assertFalse("SECRET" in prefs.getString(key, "").orEmpty())
     }
 
     @Test

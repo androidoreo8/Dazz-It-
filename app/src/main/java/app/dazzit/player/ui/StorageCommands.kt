@@ -7,6 +7,7 @@ import android.net.Uri
 import app.dazzit.player.data.ModuleSecurityRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.hardware.StreamDownloadManager
+import app.dazzit.player.hardware.DownloadDenied
 import app.dazzit.player.hardware.DownloadFolders
 import app.dazzit.player.hardware.DownloadTrackResult
 import app.dazzit.player.core.UnavailableTracksStore
@@ -253,6 +254,7 @@ internal class StorageCommands(
                     throw e
                 } catch (e: Exception) {
                     if (e.isTerminalProviderRefusal()) refusal = playbackRefusalMessage(e, attempt.session, musicLogin.session)
+                    else if (e is DownloadDenied) refusal = e.message
                     DownloadTrackResult(false, message = refusal ?: "Download failed. Try again.")
                 }
                 checkBatch()

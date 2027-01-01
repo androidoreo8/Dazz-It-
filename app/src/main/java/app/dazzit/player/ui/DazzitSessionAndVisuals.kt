@@ -622,7 +622,6 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            probe.failure = playbackRefusalMessage(e, session, musicLogin.session)
             if (e.isTerminalProviderRefusal()) {
                 preloads.refusals[id] = playbackRefusalMessage(e, session, musicLogin.session)
             }

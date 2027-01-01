@@ -52,8 +52,12 @@ class ModuleSecurityRepository(context: Context) : ModuleAuditRecorder {
         val loaded = if (!raw.isNullOrBlank()) {
             runCatching { json.decodeFromString<ModuleSecuritySnapshot>(raw) }
                 .getOrElse { ModuleSecuritySnapshot() }
-                // Older versions kept request paths, which can carry keys.
-                .let { snap -> snap.copy(auditLogs = snap.auditLogs.mapValues { (_, logs) -> logs.map { it.copy(path = "/") } }) }
+                // Older versions kept request paths, which can carry keys. Clear them on disk too.
+                .let { snap ->
+                    val clean = snap.copy(auditLogs = snap.auditLogs.mapValues { (_, logs) -> logs.map { it.copy(path = "/") } })
+                    if (clean != snap) persistLocked(clean)
+                    clean
+                }
         } else {
             ModuleSecuritySnapshot()
         }

@@ -393,6 +393,30 @@ class StreamRefusalPathTest {
         assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("403"))
     }
 
+    @Test fun passingTroubleInAPreloadStillGetsANormalTry() {
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        lateinit var vm: DazzitViewModel
+        val http = Replies {
+            started.countDown()
+            check(finish.await(10, TimeUnit.SECONDS))
+            // Only the normal attempt, after the preload has ended, sees the refusal.
+            if (vm.streamPreloads.running.isEmpty()) 403 to "" else 503 to ""
+        }
+        vm = player(http)
+        try {
+            vm.prefetchUpcomingStreamTrack()
+            await { started.count == 0L }
+            vm.advancePlayback(manual = false)
+            await { vm.waitingAdvance != null }
+        } finally {
+            finish.countDown()
+        }
+        await { vm.streamJob?.isCompleted == true }
+        assertTrue(vm.streamPreloads.refusals.containsKey(id))
+        assertEquals(listOf(track), vm.uiState.value.upNextQueue)
+    }
+
     @Test fun anotherActionEndsTheWaitAndGivesTheSongBack() {
         val started = CountDownLatch(1)
         val finish = CountDownLatch(1)
