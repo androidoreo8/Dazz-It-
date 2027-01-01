@@ -19,7 +19,7 @@ internal class AddOnFailure(message: String) : IOException(message)
  */
 internal object YoutubeAddOn {
     const val PACKAGE = "app.dazzit.youtube"
-    private val streams = Uri.parse("content://$PACKAGE.streams")
+    private val streams by lazy { Uri.parse("content://$PACKAGE.streams") }
     private val address = Regex("http://127\\.0\\.0\\.1:\\d{1,5}/[0-9a-f-]{36}/[A-Za-z0-9_-]{11}")
     private val offline = setOf(
         "NETWORK", "UnknownHostException", "ConnectException", "SocketException", "SocketTimeoutException",
