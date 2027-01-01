@@ -655,6 +655,16 @@ internal fun StitchCompactNavMiniplayer(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
+                .semantics {
+                    onClick(label = "Open player") {
+                        latestOpenNowPlaying()
+                        true
+                    }
+                }
+                .dapButton { latestOpenNowPlaying() }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { latestOpenNowPlaying() })
+                }
                 .pointerInput(Unit) {
                     var dragX = 0f
                     var dragY = 0f
