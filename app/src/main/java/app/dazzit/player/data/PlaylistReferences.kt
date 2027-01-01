@@ -35,7 +35,10 @@ internal fun CustomPlaylist.appendUnique(ids: List<String>): CustomPlaylist {
     return withReferences(references() + ids.filter(known::add).map { PlaylistReference(UUID.randomUUID().toString(), it) })
 }
 
-internal data class PlaylistImport(val rows: List<PlaylistReference>) {
+internal data class PlaylistImport(
+    val rows: List<PlaylistReference>,
+    val cueSlices: List<LibraryTrack> = emptyList(),
+) {
     val summary: String get() {
         val counts = rows.groupingBy { it.issue }.eachCount()
         return listOf("" to "matched", "Missing" to "missing", "Ambiguous" to "ambiguous", "Unsupported" to "unsupported")
@@ -56,15 +59,21 @@ private fun safeLocation(value: String): String? {
     return path.removePrefix("file://").removePrefix("./")
 }
 
-internal fun importM3u(parsed: ParsedPlaylist, library: List<LibraryTrack>): PlaylistImport {
-    val indexed = library.distinctBy { it.id }
+private val CUE_SUFFIX = Regex("[0-9]+_[0-9]+")
+
+internal fun importM3u(parsed: ParsedPlaylist, library: List<LibraryTrack>) = importPlaylistRows(parsed, library)
+
+internal fun importPlaylistRows(parsed: ParsedPlaylist, library: List<LibraryTrack>): PlaylistImport {
+    val slices = mutableListOf<LibraryTrack>()
+    // Previously imported slices share the source URI and must not make it ambiguous.
+    val indexed = library.distinctBy { it.id }.filterNot { "#cue_" in it.id && it.id.substringAfterLast("#cue_").matches(CUE_SUFFIX) }
     val servers = indexed.filter { app.dazzit.player.stream.server.ServerLinks.isServerTrack(it.id) }.associateBy { it.id }
     val paths = indexed.filter { it.canPlayOffline() && !it.isReferenceTone }.mapNotNull { track ->
         safeLocation(track.uri?.toString() ?: return@mapNotNull null)?.let { it to track }
     }
     val exact = paths.groupBy({ it.first }, { it.second })
     val names = paths.groupBy({ it.first.substringAfterLast('/').lowercase() }, { it.second })
-    return PlaylistImport(parsed.entries.map { entry ->
+    val rows = parsed.entries.mapIndexed { index, entry ->
         val key = UUID.randomUUID().toString()
         val server = servers[entry.location]
         val path = safeLocation(entry.location)
@@ -76,7 +85,16 @@ internal fun importM3u(parsed: ParsedPlaylist, library: List<LibraryTrack>): Pla
                 '/' !in path || safeLocation(track.uri.toString())?.endsWith("/$path", true) == true
             }
         }
-        val match = candidates.singleOrNull()
+        val unique = if (candidates.size > 1 && parsed.format != PlaylistFormat.CUE) {
+            candidates.singleOrNull { track ->
+                (entry.title.isNullOrBlank() || entry.title.equals(track.title.trim(), true)) &&
+                    (entry.artist.isNullOrBlank() || entry.artist.equals(track.artist.trim(), true)) &&
+                    (entry.album.isNullOrBlank() || entry.album.equals(track.album.trim(), true))
+            }
+        } else candidates.singleOrNull()
+        val match = if (unique != null && parsed.format == PlaylistFormat.CUE) {
+            PlaylistCodec.cueSlice(unique, entry, index).also(slices::add)
+        } else unique
         val issue = when {
             match != null -> ""
             path == null -> "Unsupported"
@@ -86,7 +104,8 @@ internal fun importM3u(parsed: ParsedPlaylist, library: List<LibraryTrack>): Pla
         val title = match?.title ?: if (path == null) "" else
             entry.title?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/')
         PlaylistReference(key, match?.id ?: "unresolved:$key", title.take(160), issue)
-    })
+    }
+    return PlaylistImport(rows, slices)
 }
 
 data class PlaylistDisplayRow(val ref: PlaylistReference, val track: LibraryTrack?, val playableIndex: Int)

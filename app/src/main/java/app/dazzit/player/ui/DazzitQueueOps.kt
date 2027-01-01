@@ -1,6 +1,6 @@
 package app.dazzit.player.ui
 
-import app.dazzit.player.data.importM3u
+import app.dazzit.player.data.importPlaylistRows
 
 import android.app.Application
 import android.net.Uri
@@ -183,50 +183,31 @@ internal fun DazzitViewModel.importPlaylistUriImpl(uri: Uri) {
             return@launch
         }
         val parsed = withContext(Dispatchers.Default) { PlaylistCodec.parse(rawText, displayName) }
-        if (parsed.format == PlaylistFormat.M3U || parsed.format == PlaylistFormat.M3U8) {
-            val state = _uiState.value
-            val result = withContext(Dispatchers.Default) {
-                importM3u(parsed, state.queue + state.linkedTracks)
-            }
-            if (result.rows.isEmpty()) {
-                setTransientStatus("No playlist entries found")
-                return@launch
-            }
-            val playlist = CustomPlaylist(
-                id = "pl_${java.util.UUID.randomUUID()}", name = parsed.name,
-                trackIds = result.rows.map { it.trackId }, entries = result.rows,
-            )
-            val summary = result.summary
-            playlists.change { current ->
-                current.copy(customPlaylists = listOf(playlist) + current.customPlaylists,
-                    statusEvent = statusMessage("Imported · $summary"))
-            }
+        val state = _uiState.value
+        val result = withContext(Dispatchers.Default) {
+            importPlaylistRows(parsed, state.queue + state.linkedTracks)
+        }
+        if (result.rows.isEmpty()) {
+            setTransientStatus("No playlist entries found")
             return@launch
         }
-        val matched = PlaylistCodec.matchPlaylistTracks(parsed, _uiState.value.queue)
-        if (matched.isEmpty()) {
-            setTransientStatus("No indexed tracks matched ${parsed.name} (${parsed.format.label})")
-            return@launch
-        }
-        val newPl = CustomPlaylist(
-            id = "pl_${System.currentTimeMillis()}_${parsed.name.hashCode()}",
-            name = parsed.name,
-            trackIds = matched.map { it.id }.distinct(),
+        val playlist = CustomPlaylist(
+            id = "pl_${java.util.UUID.randomUUID()}", name = parsed.name,
+            trackIds = result.rows.map { it.trackId }, entries = result.rows,
         )
-        playlists.change { state ->
-            val existingIds = state.queue.mapTo(HashSet()) { it.id }
-            val newCueSlices = matched.filter { it.id !in existingIds }
-            val updatedQueue = if (newCueSlices.isEmpty()) state.queue else state.queue + newCueSlices
-            val updatedPlaylists = listOf(newPl) + state.customPlaylists
-            state.copy(
-                queue = updatedQueue,
-                customPlaylists = updatedPlaylists,
-                statusEvent = statusMessage("Imported ${parsed.name} (${matched.size} tracks · ${parsed.format.extension.uppercase()})"),
+        val summary = result.summary
+        playlists.change { current ->
+            val queue = if (result.cueSlices.isEmpty()) current.queue else {
+                val ids = current.queue.mapTo(HashSet()) { it.id }
+                current.queue + result.cueSlices.filter { ids.add(it.id) }
+            }
+            current.copy(
+                queue = queue,
+                customPlaylists = listOf(playlist) + current.customPlaylists,
+                statusEvent = statusMessage("Imported · $summary"),
             )
         }
-        if (parsed.format == PlaylistFormat.CUE) {
-            persistCurrentQueueSnapshot()
-        }
+        if (result.cueSlices.isNotEmpty()) persistCurrentQueueSnapshot()
     }
 }
 

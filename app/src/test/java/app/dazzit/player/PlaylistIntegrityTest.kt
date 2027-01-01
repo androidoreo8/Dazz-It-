@@ -47,6 +47,39 @@ class PlaylistIntegrityTest {
         }
     }
 
+    @Test fun plsAndXspfPreserveRepeatsMissingAndAmbiguousRows() {
+        val tracks = listOf(file("A/01.flac"), file("B/01.flac").copy(title = "Second"))
+        val pls = PlaylistCodec.parse("[playlist]\nFile1=01.flac\nTitle1=Grid - Second\nFile2=gone.flac\nFile3=01.flac\nFile4=B/01.flac", "x.pls")
+        val xml = PlaylistCodec.parse("""<playlist><trackList>
+            <track><location>01.flac</location><title>Second</title></track>
+            <track><location>gone.flac</location></track>
+            <track><location>01.flac</location></track>
+            <track><location>B/01.flac</location></track>
+            </trackList></playlist>""", "x.xspf")
+        for (parsed in listOf(pls, xml)) {
+            val result = importPlaylistRows(parsed, tracks)
+            check(result.summary == "2 matched · 1 missing · 1 ambiguous")
+            check(result.rows.map { it.issue } == listOf("", "Missing", "Ambiguous", ""))
+            check(result.rows.map { it.key }.toSet().size == 4)
+            check(PlaylistCodec.matchPlaylistTracks(parsed, tracks) == listOf(tracks[1], tracks[1]))
+        }
+    }
+
+    @Test fun cueReimportKeepsSlicesAndMissingRows() {
+        val source = file("disc.flac")
+        val parsed = PlaylistCodec.parse("""FILE "disc.flac" WAVE
+            TRACK 01 AUDIO
+              INDEX 01 00:00:00
+            TRACK 02 AUDIO
+              INDEX 01 00:00:30
+            FILE "missing.flac" WAVE
+            TRACK 03 AUDIO
+              INDEX 01 00:00:00""", "x.cue")
+        val result = importPlaylistRows(parsed, listOf(source))
+        check(result.cueSlices.map { it.cueStartMs } == listOf(0L, 400L))
+        check(importPlaylistRows(parsed, listOf(source) + result.cueSlices).summary == "2 matched · 1 missing")
+    }
+
     @Test fun invalidLocationsNeverFallBackToMatchingNames() {
         val lines = listOf("../a.flac", "%2e%2e%2fa.flac", "%252e%252e/a.flac", "https://example.invalid/a.flac",
             "file://remote/a.flac", "//remote/a.flac", "a.flac?secret", "a%00.flac")
