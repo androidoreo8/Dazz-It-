@@ -201,7 +201,6 @@ fun ObbyFloatingIconNavBar(
                     percent = batteryState.percent,
                     modifier = Modifier
                         .matchParentSize()
-                        .clip(pillShape)
                         .testTag("nav_battery_indicator"),
                 )
             }
