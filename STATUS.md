@@ -27,6 +27,19 @@ Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing p
 
 Built by: Gemini Helium (animation pass), Claude Opus 5.6 (review, fixes, move to the current build).
 
+## candidate — clearer popup glass (`feature/popup-glass`, review only)
+
+Based on `b3e9868e` (v2.0.5-nightly.4). No version number assigned and nothing published.
+
+- Liquid, Acrylic, Frost and Prism popups let more of the cover's colour through. At the default Card transparency the tint now hides about half of the picture, down from roughly 77–82%.
+- Very bright covers are toned down before they go behind a popup (very dark ones are lifted in the light theme). A test holds main text at 4.5:1 and grey text at 3:1 or better over any cover colour, at every Card transparency.
+- Still one picture taken as the popup opens, with no live blur. Prism no longer needs its own colour filter layer.
+- Glass sheets run down behind the navigation bar with their content padded, and the lens no longer bends along a sheet's bottom edge.
+- Audio Pipeline's score card and its Equalizer and Hardware Probe buttons match the glass around them.
+- Checked by reading and contrast calculations only. CI and a look on a device are still needed.
+
+Built by: Claude Opus 5.6.
+
 
 ## 2.0.5-nightly.4 · candidate 202 — P2.5 finish on `cloud/datwo-p25-final` (candidate only, no tag/release)
 
