@@ -27,6 +27,19 @@ class WidditPlaybackEchoTest {
         }
     }
 
+    @Test fun delayedQueueEchoCannotUndoAHandoffButNewRestartsStillWork() {
+        val history = WidditPlaybackHistory()
+        val original = WidditRoom(trackId = "a", playing = true, playbackEpochMs = 100)
+        assertTrue(history.accept(original))
+        assertTrue(history.remember("b|true|500|200"))
+        assertTrue(history.stale(original))
+        assertFalse(history.accept(original))
+        assertFalse(history.accept(WidditRoom(trackId = "b", playing = true, positionMs = 500, playbackEpochMs = 200)))
+        assertTrue(history.accept(original.copy(playbackEpochMs = 300)))
+        history.reset()
+        assertTrue(history.accept(original))
+    }
+
     @Test fun ordinaryPlaybackSendsNothing() {
         val echo = WidditPlaybackEcho()
         for (t in 0L..30_000L step 500) assertFalse(echo.sample(song("a", true, t), t, host = true))

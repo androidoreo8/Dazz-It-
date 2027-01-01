@@ -2,6 +2,31 @@ package app.dazzit.player.integrations.widdit
 
 import kotlin.math.abs
 
+/** An earlier queue update can echo the previous song after a handoff. Epoch
+ * distinguishes such an echo from a fresh restart at exactly the same position. */
+internal class WidditPlaybackHistory {
+    private val recent = LinkedHashSet<String>()
+    private var latest: String? = null
+
+    fun stale(room: WidditRoom) = room.signature() in recent && room.signature() != latest
+
+    fun accept(room: WidditRoom): Boolean = remember(room.signature())
+
+    fun remember(signature: String): Boolean {
+        if (!recent.add(signature)) return false
+        latest = signature
+        if (recent.size > 16) recent.remove(recent.first())
+        return true
+    }
+
+    fun reset() {
+        latest = null
+        recent.clear()
+    }
+
+    private fun WidditRoom.signature() = "$trackId|$playing|$positionMs|$playbackEpochMs"
+}
+
 /** What this phone is playing right now. */
 internal data class WidditLocalPlayback(
     val id: String,
