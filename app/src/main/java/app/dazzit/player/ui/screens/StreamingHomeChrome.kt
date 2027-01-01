@@ -101,9 +101,44 @@ internal class MusicHomeFeedState(
     fun shouldShowModeSwitchLoading(mode: HomeFeedMode): Boolean =
         mode != HomeFeedMode.LOCAL && (busy || !youtubeSettled)
 
+    private var homeRows: HomeRows? = null
+
+    private class HomeRows(
+        val results: List<LibraryTrack>,
+        val rewind: HomeRecommendationPage?,
+        val continuation: String?,
+        val message: String,
+    )
+
     fun triggerSearch() {
-        query = input.trim()
+        val next = input.trim()
+        if (next.isBlank() && query.isNotBlank()) {
+            clearSearch()
+            return
+        }
+        search(next)
         reload++
+    }
+
+    fun search(text: String) {
+        // Keep the loaded Home rows so leaving the search needs no new fetch.
+        if (query.isBlank() && text.isNotBlank()) {
+            homeRows = if (requests.needsLoad(query to reload)) null
+            else HomeRows(results, youtubeRewind, youtubeContinuation, message)
+        }
+        query = text
+    }
+
+    fun clearSearch() {
+        input = ""
+        query = ""
+        val rows = homeRows ?: return
+        homeRows = null
+        results = rows.results
+        youtubeRewind = rows.rewind
+        youtubeContinuation = rows.continuation
+        message = rows.message
+        requests.complete(query to reload)
     }
 
     fun requestMorePages() {

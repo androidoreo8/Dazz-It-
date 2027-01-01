@@ -47,6 +47,29 @@ class HomeReturnTest {
         assertFalse(feed.needsMore(3))
     }
 
+    @Test fun searchStartsAtTopAndClearingRestoresTheHomeSpot() {
+        val feed = HomeRequests()
+        assertNull(feed.searchScroll("", 0, 3, 40))
+        assertEquals(0 to 0, feed.searchScroll("jazz", 1, 3, 40))
+        assertNull(feed.searchScroll("jazz", 1, 5, 12)) // results arrived or Home remounted
+        assertEquals(0 to 0, feed.searchScroll("soul", 2, 5, 12))
+        assertEquals(3 to 40, feed.searchScroll("", 2, 0, 0))
+        assertNull(feed.searchScroll("", 2, 0, 0))
+    }
+
+    @Test fun clearingASearchReusesTheLoadedHomeRows() {
+        val feed = MusicHomeFeedState()
+        feed.message = "home"
+        feed.requests.complete("" to 0)
+        feed.input = "jazz"
+        feed.triggerSearch()
+        feed.message = "searched"
+        feed.clearSearch()
+        assertEquals("", feed.query)
+        assertEquals("home", feed.message)
+        assertFalse(feed.requests.needsLoad(feed.query to feed.reload))
+    }
+
     @Test fun changesInvalidateOnlyTheCurrentEntry() {
         val entry = HomeReturn { HomeRequests() }
         fun state(mode: String = "mixed", account: String = "a", songs: String = "x",

@@ -41,6 +41,22 @@ internal class HomeRequests {
         consumed = maxOf(consumed, nonce)
     }
 
+    private var shownSearch: Pair<String, Int>? = null
+    private var beforeSearch: Pair<Int, Int>? = null
+
+    /** Where Home should jump: the top for a new search, the old spot once it is cleared. */
+    fun searchScroll(query: String, reload: Int, index: Int, offset: Int): Pair<Int, Int>? {
+        if (query.isBlank()) {
+            shownSearch = null
+            return beforeSearch.also { beforeSearch = null }
+        }
+        val next = query to reload
+        if (shownSearch == next) return null
+        if (shownSearch == null) beforeSearch = index to offset
+        shownSearch = next
+        return 0 to 0
+    }
+
     fun insertedSpeedDial(visible: Boolean): Boolean {
         val inserted = visible && !speedDial
         speedDial = visible
