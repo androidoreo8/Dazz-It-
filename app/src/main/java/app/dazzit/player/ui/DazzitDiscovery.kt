@@ -8,6 +8,20 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+private fun DazzitViewModel.radioSearch(query: String, publish: (List<LibraryTrack>) -> Unit) {
+    val attempt = musicLogin.capture(songs)
+    onlineScope.launch {
+        val result = withContext(Dispatchers.IO) {
+            runCatching { searchCatalogueRanked(query, attempt.session, open = attempt).tracks }
+        }
+        if (!attempt.current || _uiState.value.localOnly) return@launch
+        result.onSuccess(publish).onFailure {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            setTransientStatus(playbackRefusalMessage(it, attempt.session, musicLogin.session))
+        }
+    }
+}
+
 internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, adventurousness: Float) {
     val st = _uiState.value
     if (!st.allowsPlayback(seedTrack)) return
@@ -23,13 +37,8 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
     selectTrackAndPlay(seedTrack)
     if (st.localOnly) return
     // Also fetch online YouTube Music discovery tracks to blend into the radio queue!
-    onlineScope.launch(Dispatchers.IO) {
-        val online = runCatching {
-            catalogue("${seedTrack.artist} ${seedTrack.title} mix", musicLogin.session)
-        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(emptyList())
-            .filter { it.id != seedTrack.id }
-            .take(10)
-        ensureActive()
+    radioSearch("${seedTrack.artist} ${seedTrack.title} mix") { tracks ->
+        val online = tracks.filter { it.id != seedTrack.id }.take(10)
         if (online.isNotEmpty()) {
             _uiState.update { cur ->
                 if (cur.localOnly) return@update cur
@@ -50,25 +59,15 @@ internal fun DazzitViewModel.startArtistRadioImpl(artistName: String, adventurou
     } else {
         if (st.localOnly) return
         _uiState.update { it.copy(statusEvent = statusMessage("Starting $clean Radio…")) }
-        onlineScope.launch(Dispatchers.IO) {
-            val online = runCatching { catalogue(clean, musicLogin.session) }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrDefault(emptyList())
+        radioSearch(clean) { online ->
             val first = online.firstOrNull()
             if (first != null) {
-                withContext(Dispatchers.Main) {
-                    if (_uiState.value.localOnly) return@withContext
-                    upNextEdited = true
-                    _uiState.update { cur ->
-                        if (cur.localOnly) return@update cur
-                        val next = online.drop(1)
-                        cur.copy(upNextQueue = next, smartDjUpcoming = next)
-                    }
-                    selectTrackAndPlay(first)
-                }
+                upNextEdited = true
+                val next = online.drop(1)
+                _uiState.update { it.copy(upNextQueue = next, smartDjUpcoming = next) }
+                selectTrackAndPlay(first)
             } else {
-                withContext(Dispatchers.Main) {
-                    setTransientStatus("No tracks found for $clean")
-                }
+                setTransientStatus("No tracks found for $clean")
             }
         }
     }
@@ -115,23 +114,30 @@ private fun DazzitViewModel.runExploreRemoteSearch(query: String) {
         exploreSearchController.recordRemoteResults(query, emptyList())
         return
     }
+    val attempt = musicLogin.capture(songs)
     exploreSearchJob = onlineScope.launch(Dispatchers.IO) {
-        var fetched = runCatching {
-            searchCatalogueRanked(query, musicLogin.session, open = songs.openConnection)
-        }.onFailure {
-            if (it is kotlinx.coroutines.CancellationException) throw it
-            if (it.isTerminalProviderRefusal()) {
+        fun failed(error: Throwable) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            attempt.checkCurrent()
+            if (error.isTerminalProviderRefusal()) {
                 exploreSearchController.markSearchFailed(query)
-                return@launch
+                setTransientStatus(playbackRefusalMessage(error, attempt.session, musicLogin.session))
             }
+        }
+        var fetched = runCatching {
+            searchCatalogueRanked(query, attempt.session, open = attempt)
+        }.onFailure {
+            failed(it)
+            if (it.isTerminalProviderRefusal()) return@launch
         }.getOrNull()
         if (fetched == null || (fetched.tracks.isEmpty() && fetched.primaryArtist == null)) {
             kotlinx.coroutines.delay(350L)
             fetched = runCatching {
-                searchCatalogueRanked(query, musicLogin.session, open = songs.openConnection)
-            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.getOrNull()
+                searchCatalogueRanked(query, attempt.session, open = attempt)
+            }.onFailure { failed(it) }.getOrNull()
         }
         ensureActive()
+        attempt.checkCurrent()
         if (fetched != null) {
             exploreSearchController.recordRemoteResults(
                 query = query,

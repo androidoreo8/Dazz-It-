@@ -7,7 +7,7 @@ import java.net.SocketException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
-private val busyServer = Regex("""HTTP (?:408|429|5\d\d)""")
+private val busyServer = Regex("""HTTP (?:408|5\d\d)""")
 
 /** A later empty search or bad candidate cannot disprove an earlier timeout. */
 internal class MatchFailures {
@@ -159,6 +159,8 @@ internal fun playbackFailureMessage(error: Throwable, outcome: PlaybackAuthOutco
     if (outcome == PlaybackAuthOutcome.STALE_SESSION) return "YouTube account changed. Try again."
     val action = streamFailureAction(error)
     for (cause in generateSequence(error) { it.cause }.take(8)) {
+        if (cause is YouTubeAccessDenied && cause.statusCode == 429)
+            return "YouTube is limiting requests. Try again later."
         if (cause is YouTubeAccessDenied)
             return "YouTube denied playback for this request (${cause.statusCode})."
         if (cause is InnerTubeSessionExpiredException && cause.statusCode == 401)

@@ -80,6 +80,8 @@ interface GaplessQueueBridge {
     fun peekNextCandidate(currentTrackId: String): GaplessTrackCandidate?
     fun streamAllowed(token: Long): Boolean = false
     fun commitStream(candidate: GaplessTrackCandidate): Boolean = false
+    fun acceptsHandoff(from: String, candidate: GaplessTrackCandidate, mixed: Boolean): Boolean =
+        if (mixed && candidate.streamed) streamAllowed(candidate.streamToken) else peekNextCandidate(from) == candidate
     fun onGaplessTransitioned(candidate: GaplessTrackCandidate, durationMs: Long, positionMs: Long = 0L)
 }
 
@@ -1119,7 +1121,7 @@ class LocalAudioEngine(
                 val revoked = pending?.candidate?.let {
                     it.streamed && gaplessBridge?.streamAllowed(it.streamToken) != true
                 } == true
-                val checkQueue = pending != null && mixPosMs >= nextQueueCheck
+                val checkQueue = pending != null && !(mixDeck2Started && pending.candidate.streamed) && mixPosMs >= nextQueueCheck
                 if (checkQueue) nextQueueCheck = mixPosMs + 500L
                 val stale = checkQueue && gaplessBridge?.peekNextCandidate(activeTrackId) != pending?.candidate
                 if (revoked || stale || producer.failed.get() || (mixProducerThread != null && !automixEnabledNow) ||
@@ -1140,7 +1142,9 @@ class LocalAudioEngine(
                         val plan = activeAutomix.getMixPlan(
                             activeTrackId, mixReady.candidate.trackId, durationMs, mixReady.durationMs,
                         )
-                        liveMix = plan?.let { MixLiveProcessor(it) }
+                        liveMix = plan?.let { MixLiveProcessor(it) {
+                            !mixReady.candidate.streamed || gaplessBridge?.commitStream(mixReady.candidate) == true
+                        } }
                         activeMixConfig = plan?.config
                     }
                     val processor = liveMix
@@ -1310,7 +1314,7 @@ class LocalAudioEngine(
                     val ready = preloaded
                     // Queue edits and gain changes during preload invalidate the old candidate.
                     if (ready != null && (gaplessEnabledRef.get() || automixBridge?.isEnabled() == true) &&
-                        gaplessBridge?.peekNextCandidate(activeTrackId) == ready.candidate) {
+                        gaplessBridge?.acceptsHandoff(activeTrackId, ready.candidate, mixDeck2Started) == true) {
                         // Recheck at commit: policy, decoder format and queue can change after preload.
                         val strictSink = automixBridge?.strictNativeRelock() == true &&
                             (usbRoute.active || tierABitPerfectEncoding != null)
@@ -1332,7 +1336,7 @@ class LocalAudioEngine(
                         if (stopRequested.get()) break
                         if (seekRequestMs.get() != null) continue
 
-                        if (gaplessBridge?.peekNextCandidate(activeTrackId) != ready.candidate) break
+                        if (gaplessBridge?.acceptsHandoff(activeTrackId, ready.candidate, wasMixing) != true) break
                         val newCueStart = ready.candidate.cueStartMs.coerceAtLeast(0L)
                         val skippedFrames = if (wasMixing) producer.skipped else 0L
                         val carriedFrames = if (wasMixing) producer.deck.get()?.playedFrames ?: 0L else 0L
@@ -1370,7 +1374,7 @@ class LocalAudioEngine(
                             nextOutputEos = false
                         }
 
-                        if (ready.candidate.streamed && gaplessBridge?.commitStream(ready.candidate) != true) break
+                        if (!wasMixing && ready.candidate.streamed && gaplessBridge?.commitStream(ready.candidate) != true) break
                         if (!wasMixing || ready.channels != channels) endHold()
                         preloaded = null
                         // Closing a decoder can take longer than the output's buffer lasts.

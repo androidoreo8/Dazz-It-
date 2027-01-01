@@ -10,6 +10,31 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** One account (including guest) for the whole job, across searches, retries and writes. */
+internal class StreamAttempt(
+    val session: InnerTubeSession?,
+    private val songs: SongCache,
+    private val login: MusicLogin? = null,
+) : StreamConnection {
+    private val generation = login?.playbackGeneration
+    val cacheGeneration = songs.epoch
+    val current get() = generation === login?.playbackGeneration
+
+    fun checkCurrent() {
+        if (!current) throw kotlinx.coroutines.CancellationException("YouTube account changed")
+    }
+
+    fun checkCache() {
+        checkCurrent()
+        if (cacheGeneration != songs.epoch) throw kotlinx.coroutines.CancellationException("Cache cleared")
+    }
+
+    override fun invoke(url: String): java.net.HttpURLConnection {
+        checkCurrent()
+        return songs.openConnection(url)
+    }
+}
+
 /**
  * Manages Metrolist/InnerTune-style cookie authentication for YouTube Music InnerTube.
  * Stores verified cookies and Brand Account metadata inside [EncryptedInnerTubeSessionStore].
@@ -33,7 +58,9 @@ internal class MusicLogin(
         private set
     internal var onPlaybackSessionChanged: () -> Unit = {}
 
-    private fun replaceSession(next: InnerTubeSession?, newLogin: Boolean = false) {
+    @Synchronized fun capture(songs: SongCache) = StreamAttempt(session, songs, this)
+
+    @Synchronized private fun replaceSession(next: InnerTubeSession?, newLogin: Boolean = false) {
         val changed = newLogin || playbackSessionStale(session, next)
         session = next
         if (changed) {

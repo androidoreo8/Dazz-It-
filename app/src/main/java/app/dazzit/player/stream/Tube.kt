@@ -61,19 +61,24 @@ private fun fetch(
 ): JSONObject {
     val c = open(url)
     try {
+        (open as? StreamAttempt)?.checkCurrent()
         InnerTubeAuthInterceptor.apply(c, session, origin = origin)
         if (body != null) {
             c.setRequestProperty("Content-Type", "application/json")
             c.doOutput = true
+            (open as? StreamAttempt)?.checkCurrent()
             c.outputStream.use { it.write(body.toString().toByteArray()) }
         }
+        (open as? StreamAttempt)?.checkCurrent()
         val code = c.responseCode
         if (code == 401 && session?.hasValidAuth == true) throw InnerTubeSessionExpiredException(code)
-        if (code == 401 || code == 403) throw YouTubeAccessDenied(code, session?.hasValidAuth == true)
+        if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, session?.hasValidAuth == true)
         if (code >= 400) {
             throw IOException("InnerTube HTTP $code")
         }
-        return providerResponse(c.inputStream.bufferedReader().use { it.readText() })
+        val response = providerResponse(c.inputStream.bufferedReader().use { it.readText() })
+        (open as? StreamAttempt)?.checkCurrent()
+        return response
     } finally {
         c.disconnect()
     }
@@ -130,8 +135,7 @@ internal fun request(
             if (e.isTerminalProviderRefusal()) throw e
             lastError = e
             val msg = e.message.orEmpty()
-            val retryable = msg.contains("HTTP 400") ||
-                msg.contains("HTTP 429") || msg.contains("HTTP 5")
+            val retryable = msg.contains("HTTP 400") || msg.contains("HTTP 5")
             if (!retryable) throw e
         }
     }
@@ -446,11 +450,11 @@ data class Stream(val url: String, val codec: LocalCodec, val kbps: Int, val rat
 internal object InnerTubeMedia {
     private val CLIENTS = listOf("ANDROID_MUSIC", "IOS_MUSIC", "WEB_REMIX")
 
-    private fun postRustSpec(id: String, client: String): String {
+    private fun postRustSpec(id: String, client: String, open: StreamConnection): String {
         val spec = JSONObject(uniffi.dazzit_core.rustYtBuildPlayerRequest(id, client))
         val url = spec.getString("url")
         val body = spec.getString("body_json")
-        val c = connect(url)
+        val c = open(url)
         try {
             c.requestMethod = "POST"
             val headers = spec.optJSONArray("headers")
@@ -463,10 +467,11 @@ internal object InnerTubeMedia {
                 }
             }
             c.doOutput = true
+            (open as? StreamAttempt)?.checkCurrent()
             c.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = c.responseCode
             // This resolver sends no saved session; refusals are guest refusals.
-            if (code == 401 || code == 403) throw YouTubeAccessDenied(code, usedSavedSession = false)
+            if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, usedSavedSession = false)
             if (code >= 400) throw IOException("InnerTube player HTTP $code")
             return c.inputStream.bufferedReader().use { it.readText() }
         } finally {
@@ -478,7 +483,7 @@ internal object InnerTubeMedia {
     suspend fun pictureUrl(
         id: String,
         awaitProbe: suspend () -> Boolean,
-        post: (String, String) -> String = ::postRustSpec,
+        post: (String, String) -> String = { video, client -> postRustSpec(video, client, ::connect) },
     ): String? {
         for (client in CLIENTS) {
             if (!awaitProbe()) return null
@@ -507,11 +512,11 @@ internal object InnerTubeMedia {
         return null
     }
 
-    fun formats(id: String, preferOpus: Boolean): List<Stream> {
+    fun formats(id: String, preferOpus: Boolean, open: StreamConnection = ::connect): List<Stream> {
         var lastErr: Exception? = null
         for (client in CLIENTS) {
             try {
-                val raw = postRustSpec(id, client)
+                val raw = postRustSpec(id, client, open)
                 // A playability refusal is terminal across clients; this
                 // resolver sends no saved session, so it is a guest refusal.
                 playerPlayabilityError(providerResponse(raw), false)?.let { throw it }
@@ -578,6 +583,8 @@ internal suspend fun youtubeMusicVideoUrl(
         url.startsWith("https://") && URL(url).host.endsWith(".googlevideo.com")
     }
 }
+
+internal fun Int.isYouTubeDenial() = this == 401 || this == 403 || this == 429
 
 internal class YouTubeAccessDenied(
     val statusCode: Int = 403,
@@ -656,6 +663,7 @@ internal fun resolveStream(
 ): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
     val cache = resolvedStreamCache
+    (open as? StreamAttempt)?.checkCache()
     val cacheKey = "$id:${resolver.name}"
     val scope = session?.playbackScope
     val now = nowMs()
@@ -665,7 +673,7 @@ internal fun resolveStream(
     }
     var sawCipherOnly = false
     val formats = if (resolver == Resolver.InnerTubeAlt) {
-        InnerTubeMedia.formats(id, deviceSupportsOpus)
+        InnerTubeMedia.formats(id, deviceSupportsOpus, open)
     } else {
         val response = request("player", JSONObject().put("videoId", id), session, open)
         val streamingData = response.optJSONObject("streamingData")
@@ -709,6 +717,7 @@ internal fun resolveStream(
     if (cache.size > 48) {
         cache.entries.removeIf { it.value.expiresAtMs <= now }
     }
+    (open as? StreamAttempt)?.checkCache()
     cache[cacheKey] = selected
     return selected.stream
 }

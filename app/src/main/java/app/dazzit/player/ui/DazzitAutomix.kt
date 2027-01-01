@@ -203,7 +203,8 @@ internal fun DazzitViewModel.createGaplessBridge(): GaplessQueueBridge = object 
     }
 
     override fun streamAllowed(token: Long) = !_uiState.value.localOnly &&
-        (mixClaims.reader(token) != null || currentStreamDeck()?.let { it.token == token && !it.progressive } == true)
+        (mixClaims.reader(token) != null || mixClaims.committedTrack(token) != null ||
+            currentStreamDeck()?.let { it.token == token && !it.progressive } == true)
 
     override fun commitStream(candidate: GaplessTrackCandidate): Boolean = synchronized(this@createGaplessBridge) {
         val deck = currentStreamDeck() ?: return@synchronized false

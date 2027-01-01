@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import app.dazzit.player.hardware.StreamDownloadCandidate
 import app.dazzit.player.hardware.StreamDownloadManager
+import app.dazzit.player.ui.matchOfflineRecording
 import app.dazzit.player.ui.readerRefusal
 import app.dazzit.player.ui.skipUnreadable
 import java.util.concurrent.CountDownLatch
@@ -93,11 +94,12 @@ class StreamRefusalPathTest {
     }
 
     @Test fun fullDownloadDenialStaysTypedAndGuestEvenAfterSignedInResolution() {
-        for (code in listOf(401, 403)) {
+        for (code in listOf(401, 403, 429)) {
             val http = Replies { if (it == 1) 200 to playable() else code to "" }
             val songs = SongCache(app, http) {}
             val failure = assertThrows(YouTubeAccessDenied::class.java) {
-                songs.prepare(track, StreamSettings(mode = CacheMode.FULL), EmptyCoroutineContext, signedIn) {}
+                songs.prepare(track, StreamSettings(mode = CacheMode.FULL), EmptyCoroutineContext,
+                    StreamAttempt(signedIn, songs)) {}
             }
             assertEquals(code, failure.statusCode)
             assertEquals(false, failure.usedSavedSession)
@@ -156,13 +158,13 @@ class StreamRefusalPathTest {
     }
 
     @Test fun searchStopsAtRefusalEvenAfterAnEmptyResultAndPreservesTransientRetries() {
-        for (code in listOf(401, 403)) {
+        for (code in listOf(401, 403, 429)) {
             val http = Replies { if (it == 1) 200 to "{}" else code to "" }
             val error = assertThrows(IOException::class.java) { searchCatalogueRanked("Song", signedIn, open = http) }
             assertTrue(error.isTerminalProviderRefusal())
             assertEquals(listOf(true, true), http.authorized)
         }
-        val retry = Replies { if (it == 1) 429 to "" else 200 to results }
+        val retry = Replies { if (it == 1) 503 to "" else 200 to results }
         assertEquals(2, searchCatalogueRanked("Song", signedIn, open = retry).tracks.size)
         assertEquals(listOf(true, true), retry.authorized)
         val cancelled = Replies { throw CancellationException() }
@@ -362,7 +364,7 @@ class StreamRefusalPathTest {
         assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("403"))
     }
 
-    @Test fun slowPreloadCannotBlockAdvanceOrStartADuplicate() {
+    @Test fun advanceKeepsWaitingForASlowPreloadWithoutADuplicate() {
         val started = CountDownLatch(1)
         val finish = CountDownLatch(1)
         val http = Replies {
@@ -375,15 +377,80 @@ class StreamRefusalPathTest {
             vm.prefetchUpcomingStreamTrack()
             await { started.count == 0L }
             vm.advancePlayback(manual = false)
-            await { vm.streamJob?.isCompleted == true }
+            await { vm.waitingAdvance != null }
+            // Well past the old 1.5 second limit on the main thread's clock.
+            ShadowLooper.idleMainLooper(5L, TimeUnit.SECONDS)
+            assertTrue(vm.streamJob?.isActive == true)
             assertEquals(1, http.authorized.size)
-            assertEquals(listOf(track), vm.uiState.value.upNextQueue)
-            assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("Still loading"))
         } finally {
             finish.countDown()
         }
-        await { vm.introJob?.isCompleted == true }
+        await { vm.streamJob?.isCompleted == true }
         assertTrue(vm.streamPreloads.refusals.containsKey(id))
+        assertEquals(1, http.authorized.size)
+        assertEquals(listOf(track), vm.uiState.value.upNextQueue)
+        assertTrue(vm.uiState.value.transientStatus.orEmpty().contains("403"))
+    }
+
+    @Test fun anotherActionEndsTheWaitAndGivesTheSongBack() {
+        val started = CountDownLatch(1)
+        val finish = CountDownLatch(1)
+        val http = Replies {
+            started.countDown()
+            check(finish.await(10, TimeUnit.SECONDS))
+            403 to ""
+        }
+        val vm = player(http)
+        try {
+            vm.prefetchUpcomingStreamTrack()
+            await { started.count == 0L }
+            vm.advancePlayback(manual = false)
+            await { vm.waitingAdvance != null }
+            vm.seekTo(0L)
+            await { vm.streamJob?.isCompleted == true }
+            assertEquals(listOf(track), vm.uiState.value.upNextQueue)
+            assertEquals("current", vm.uiState.value.activeTrack?.id)
+        } finally {
+            finish.countDown()
+        }
+    }
+
+    @Test fun rateLimitEndsARangeReadButServerTroubleDoesNotBecomeARefusal() {
+        val stream = Stream("https://media.googlevideo.com/file", LocalCodec.AAC, 128, 44100)
+        for (code in listOf(429, 503)) {
+            val temp = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "range").toFile()
+            val http = Replies { code to "" }
+            val error = assertThrows(IOException::class.java) { openRanges(stream, CacheMode.AUTO, temp, open = http)?.close() }
+            assertEquals(code == 429, error.isTerminalProviderRefusal())
+            assertEquals(1, http.authorized.size)
+        }
+        assertEquals("YouTube is limiting requests. Try again later.",
+            playbackFailureMessage(YouTubeAccessDenied(429, false), PlaybackAuthOutcome.GUEST))
+    }
+
+    @Test fun serverTroubleDuringMatchingNeverMarksTheSongUnavailable() {
+        val vm = player(Replies { 503 to "" })
+        val source = track.copy(id = "spotify:busy", videoId = null)
+        vm._uiState.update { it.copy(upNextQueue = listOf(source), smartDjUpcoming = listOf(source)) }
+        vm.playFromUpNext(0)
+        await { vm.streamJob?.isCompleted == true }
+        assertEquals(listOf(source), vm.uiState.value.upNextQueue)
+        assertFalse(UnavailableTracksStore.isUnavailable(source.id, source.videoId))
+    }
+
+    @Test fun rateLimitStopsTheRestOfADownloadBatch() {
+        val http = Replies { 429 to "" }
+        val vm = player(http)
+        vm.batchDownloadTracks(listOf(track, track.copy(id = "yt:bbbbbbbbbbb", videoId = "bbbbbbbbbbb")))
+        await { vm.uiState.value.transientStatus.orEmpty().contains("limiting") }
+        assertEquals(1, http.authorized.size)
+    }
+
+    @Test fun unknownDurationStillFindsTheSameDownloadedVideo() {
+        val copy = track.copy(id = "dl:$id", uri = Uri.parse("file:///music/song.m4a"))
+        val state = app.dazzit.player.ui.DazzitUiState(savedTracks = listOf(copy))
+        assertEquals(copy, state.matchOfflineRecording(track.copy(durationMs = 0L)))
+        assertNull(state.matchOfflineRecording(track.copy(durationMs = 0L, videoId = "bbbbbbbbbbb", title = "Other")))
     }
 
     @Test fun accountSwitchClosesOnlyUncommittedClaimsAndPreservesThePlayingTitle() {
@@ -487,8 +554,12 @@ class StreamRefusalPathTest {
         } finally {
             resume.countDown()
         }
-        await { vm.failedDownloads.value.any { it.id == source.id } }
+        Thread.sleep(300L)
+        ShadowLooper.idleMainLooper()
         assertEquals(listOf(true), http.authorized)
+        // The account changed, so nothing failed. The batch was simply dropped.
+        assertTrue(vm.failedDownloads.value.none { it.id == source.id })
+        assertNull(vm.uiState.value.activeDownloadLabel)
     }
 
     @Test fun downloadRefusalEscapesCandidateCollectionWithoutLeakingDetails() {
@@ -497,7 +568,7 @@ class StreamRefusalPathTest {
         assertThrows(YouTubeAccessDenied::class.java) {
             runBlocking {
                 StreamDownloadManager.downloadTrack(app, track, vm.uiState.value.settings.copy(webModulesEnabled = false),
-                    StreamSettings(), signedIn, vm.moduleSecurityRepo, open = http)
+                    StreamSettings(), StreamAttempt(signedIn, vm.songs), vm.moduleSecurityRepo)
             }
         }
         assertEquals(listOf(true), http.authorized)
@@ -559,7 +630,8 @@ class StreamRefusalPathTest {
         val http = Replies { if (it == 1) throw java.net.SocketTimeoutException() else 200 to playable() }
         val songs = SongCache(app, http) {}
         val candidates = searchCatalogueRanked("Song", open = Replies { 200 to results }).tracks
-        val match = songs.verifiedMatch(track, candidates, StreamSettings(fallback = false), null) {}
+        val match = songs.verifiedMatch(track, candidates, StreamSettings(fallback = false),
+            StreamAttempt(null, songs)) {}
         assertEquals("bbbbbbbbbbb", match?.videoId)
         assertEquals(2, http.authorized.size)
         val cancelled = Replies { throw CancellationException() }
@@ -574,7 +646,7 @@ class StreamRefusalPathTest {
         val source = track.copy(id = "deezer:repair", videoId = null, streamUnavailable = true)
         vm._uiState.update { it.copy(queue = listOf(source, source.copy(id = "spotify:second"))) }
         vm.repairMissing()
-        await { vm.uiState.value.transientStatus.orEmpty().contains("declined") }
+        await { vm.uiState.value.transientStatus.orEmpty().contains("403") }
         assertEquals(2, http.authorized.size)
         assertNull(vm.savedMatchId(source))
         http.authorized.clear()

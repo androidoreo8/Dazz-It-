@@ -2,7 +2,8 @@ package app.dazzit.player.ui
 
 import app.dazzit.player.stream.Bpa1ReceiverServer
 import app.dazzit.player.stream.MatchFailures
-import app.dazzit.player.stream.InnerTubeSession
+import app.dazzit.player.stream.StreamAttempt
+import app.dazzit.player.stream.playbackRefusalMessage
 import app.dazzit.player.stream.StreamConnection
 import app.dazzit.player.stream.connect
 import app.dazzit.player.stream.isTerminalProviderRefusal
@@ -12,7 +13,7 @@ import app.dazzit.player.stream.SongCache
 import app.dazzit.player.stream.StreamDeck
 import app.dazzit.player.stream.StreamPreloads
 import app.dazzit.player.stream.StreamSettings
-import app.dazzit.player.stream.catalogue
+import app.dazzit.player.stream.searchCatalogueRanked
 import app.dazzit.player.stream.likedMusic
 import app.dazzit.player.stream.dacit.CMD_PAUSE
 import app.dazzit.player.stream.dacit.CMD_PLAY
@@ -678,11 +679,12 @@ class DazzitViewModel internal constructor(
     internal suspend fun findMatches(
         track: LibraryTrack,
         failures: MatchFailures? = null,
-        session: InnerTubeSession? = musicLogin.session,
+        attempt: StreamAttempt = musicLogin.capture(songs),
     ): List<LibraryTrack> = withContext(Dispatchers.IO) {
         if (_uiState.value.localOnly) return@withContext emptyList()
-        val results = app.dazzit.player.stream.searchCatalogueRanked("${track.title} ${track.artist}".trim(), session, failures, songs.openConnection).tracks
+        val results = searchCatalogueRanked("${track.title} ${track.artist}".trim(), attempt.session, failures, attempt).tracks
             .filter { !it.videoId.isNullOrBlank() }
+        attempt.checkCurrent()
         (app.dazzit.player.stream.rankedMatches(track, results) + results).distinctBy { it.videoId }
     }
 
@@ -709,24 +711,26 @@ class DazzitViewModel internal constructor(
             state.spotifyPlaylists.flatMap { pl -> pl.tracks.map { it.toLibraryTrack() } } + state.linkedTracks)
             .distinctBy { it.id }.filter { (app.dazzit.player.stream.isCatalogOnlyTrackId(it.id) || it.videoId != null) &&
                 !replacements.contains(it.id) && (it.streamUnavailable || store.isUnavailable(it.id, it.videoId)) }
+        val attempt = musicLogin.capture(songs)
         repairJob = onlineScope.launch {
             var count = 0
             for ((index, track) in missing.withIndex()) {
                 setTransientStatus("Checking ${index + 1} of ${missing.size}")
                 try {
-                    val session = musicLogin.session
-                    val candidates = findMatches(track, session = session).filter { it.videoId != track.videoId }
+                    val candidates = findMatches(track, attempt = attempt).filter { it.videoId != track.videoId }
                     val picked = withContext(Dispatchers.IO) {
-                        songs.verifiedMatch(track, candidates, state.streaming, session) { ensureActive() }
+                        songs.verifiedMatch(track, candidates, state.streaming, attempt) { ensureActive() }
                     } ?: continue
+                    attempt.checkCurrent()
                     if (replacements.contains(track.id)) continue
                     replacements.edit().putString(track.id, picked.videoId).apply()
                     store.clearAvailable(getApplication(), track.id, track.videoId)
                     count++
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e }
                 catch (e: Exception) {
+                    attempt.checkCurrent()
                     if (e.isTerminalProviderRefusal()) {
-                        setTransientStatus("YouTube declined the match request.")
+                        setTransientStatus(playbackRefusalMessage(e, attempt.session, musicLogin.session))
                         return@launch
                     }
                 }
@@ -896,6 +900,8 @@ class DazzitViewModel internal constructor(
     }
 
     internal var streamJob: Job? = null
+    internal var selectionId = 0L
+    internal var waitingAdvance: Job? = null
     internal var resumeSource: Pair<String, Long>? = null
 
     internal val pcmReceiverOutput by lazy {
@@ -1008,10 +1014,11 @@ class DazzitViewModel internal constructor(
 
     @Synchronized
     private fun resetStreamSession() {
+        songs.resetSession()
         streamPreloads = StreamPreloads()
         cancelStreamDeck()
         mixClaims.discardPending()
-        songs.resetSession()
+        _uiState.update { it.copy(isSyncingYoutubePlaylists = false, activeDownloadLabel = null) }
     }
 
     @Synchronized
@@ -1170,16 +1177,17 @@ class DazzitViewModel internal constructor(
 
     fun refreshYoutubeLikedTracks() {
         if (_uiState.value.localOnly) return
-        val currentSession = musicLogin.session
+        val attempt = musicLogin.capture(songs)
+        val currentSession = attempt.session
         if (currentSession == null || !currentSession.hasValidAuth) {
             _uiState.update { it.copy(youtubeLikedTracks = emptyList()) }
             return
         }
         onlineScope.launch {
             val ytLiked = withContext(Dispatchers.IO) {
-                runCatching { likedMusic(currentSession) }.getOrDefault(emptyList())
+                runCatching { likedMusic(currentSession, attempt) }.getOrNull()
             }
-            _uiState.update { it.copy(youtubeLikedTracks = ytLiked) }
+            if (attempt.current && ytLiked != null) _uiState.update { it.copy(youtubeLikedTracks = ytLiked) }
         }
     }
 
@@ -1194,18 +1202,21 @@ class DazzitViewModel internal constructor(
         if (_uiState.value.localOnly) return
         val current = _uiState.value.activeTrack ?: return
         streamJob?.cancel()
+        val attempt = musicLogin.capture(songs)
         streamJob = onlineScope.launch {
+            var refusal: String? = null
             val alternate = withContext(Dispatchers.IO) {
                 if (current.videoId != null) localMatch(current.copy(durationMs = _uiState.value.durationMs))
                 else {
                     val target = current.recording()
                     songs.saved().firstOrNull { target.matches(it.recording()) }
-                        ?: runCatching { catalogue(current.title + " " + current.artist, musicLogin.session) }
+                        ?: runCatching { searchCatalogueRanked(current.title + " " + current.artist, attempt.session, open = attempt).tracks }
+                            .onFailure { if (it.isTerminalProviderRefusal()) refusal = playbackRefusalMessage(it, attempt.session, musicLogin.session) }
                             .getOrNull()?.firstOrNull { target.matches(it.recording()) }
                 }
             }
-            if (_uiState.value.activeTrack?.id != current.id) return@launch
-            if (alternate == null) _uiState.update { it.copy(statusEvent = statusMessage("No match found")) }
+            if (!attempt.current || _uiState.value.activeTrack?.id != current.id) return@launch
+            if (alternate == null) _uiState.update { it.copy(statusEvent = statusMessage(refusal ?: "No match found")) }
             else choose(alternate, false, true)
         }
     }

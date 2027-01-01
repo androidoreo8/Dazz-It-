@@ -7,7 +7,7 @@ import app.dazzit.player.stream.playbackFailureMessage
 import app.dazzit.player.stream.PlaybackAuthOutcome
 import app.dazzit.player.stream.streamCueDue
 import app.dazzit.player.stream.isTerminalProviderRefusal
-import app.dazzit.player.stream.playbackSessionStale
+import app.dazzit.player.stream.StreamAttempt
 import app.dazzit.player.stream.playbackRefusalMessage
 import app.dazzit.player.stream.dacit.CMD_NEXT
 import app.dazzit.player.stream.dacit.CMD_PAUSE
@@ -148,6 +148,7 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
 }
 
 internal fun DazzitViewModel.skipNextImpl(bypassMechanicalGate: Boolean) {
+    waitingAdvance?.cancel()
     unreadable.reset()
     if (dacItRx.get() != null) return controlDacIt(CMD_NEXT)
     val state = _uiState.value
@@ -168,6 +169,7 @@ internal fun DazzitViewModel.skipNextImpl(bypassMechanicalGate: Boolean) {
 }
 
 internal fun DazzitViewModel.skipPreviousImpl(bypassMechanicalGate: Boolean) {
+    waitingAdvance?.cancel()
     if (dacItRx.get() != null) return controlDacIt(CMD_PREV)
     val state = _uiState.value
     if (state.positionMs > 3000L) {
@@ -564,7 +566,10 @@ internal fun DazzitViewModel.readerRefusal(
     }
 }
 
-internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, duration: Long): Unit = synchronized(this) {
+internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(
+    position: Long, duration: Long, attempt: StreamAttempt = musicLogin.capture(songs),
+): Unit = synchronized(this) {
+    if (!attempt.current) return@synchronized
     val st = _uiState.value
     if (st.localOnly) return@synchronized
     val current = st.activeTrack?.id ?: return@synchronized
@@ -578,7 +583,8 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
     val preloads = streamPreloads
     if (preloads.refusals.containsKey(id)) return@synchronized cancelStreamDeck()
     if (preloads.running.containsKey(id)) return@synchronized
-    val session = musicLogin.session
+    val session = attempt.session
+    val probe = StreamPreloads.Preload()
     val opts = st.streaming
     val request = current to id
     if (introRequest == request && (introJob?.isActive == true || streamDeck.get()?.track?.id == next.id)) return@synchronized
@@ -592,22 +598,23 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
         try {
             if (replacement == null && opts.preferLocal && localMatch(next) != null) return@launch
             if (position == 0L) {
-                songs.prefetchStream(id, opts, session)
+                songs.prefetchStream(id, opts, attempt)
                 return@launch
             }
-            songs.prefetchStream(id, opts, session, bufferIntro = true)
+            songs.prefetchStream(id, opts, attempt, bufferIntro = true)
+            if (opts.mode == app.dazzit.player.stream.CacheMode.FULL && songs.cachedAudioUri(id) == null) return@launch
             if (st.settings.playerUiStyle.isMechanicalGateStyle || next.id == current ||
                 coroutineContext[Job]?.isActive != true) return@launch
             val ready = songs.prepare(
-                next.copy(videoId = id), opts, coroutineContext, session,
+                next.copy(videoId = id), opts, coroutineContext, attempt,
                 preCue = true, onRefusal = readerRefusal(preloads, id),
             ) { reader = it }
             synchronized(this@prefetchUpcomingStreamTrackImpl) {
                 val live = _uiState.value
-                if (streamPreloads === preloads && !playbackSessionStale(session, musicLogin.session) &&
+                if (streamPreloads === preloads && attempt.current && attempt.cacheGeneration == songs.epoch &&
                     !live.localOnly && coroutineContext[Job]?.isActive == true && live.activeTrack?.id == current &&
                     !preloads.refusals.containsKey(id) && effectiveVideoId(next) == id &&
-                    live.automixStatus.enabled && transitionPreview.peek(live, current, smartMemory)?.id == next.id) {
+                    live.automixStatus.enabled && (probe.waiting || transitionPreview.peek(live, current, smartMemory)?.id == next.id)) {
                     streamDeck.set(StreamDeck(current, ready.copy(id = next.id, videoId = id), reader, preloads.scope))
                     reader = null
                 }
@@ -615,17 +622,18 @@ internal fun DazzitViewModel.prefetchUpcomingStreamTrackImpl(position: Long, dur
         } catch (cancel: kotlinx.coroutines.CancellationException) {
             throw cancel
         } catch (e: Exception) {
+            probe.failure = playbackRefusalMessage(e, session, musicLogin.session)
             if (e.isTerminalProviderRefusal()) {
                 preloads.refusals[id] = playbackRefusalMessage(e, session, musicLogin.session)
             }
-            // Leave normal queue advance in charge on an unavailable range or unsupported format.
         } finally {
             reader?.close()
         }
     }
     introJob = job
-    preloads.running[id] = job
-    job.invokeOnCompletion { preloads.running.remove(id, job) }
+    probe.job = job
+    preloads.running[id] = probe
+    job.invokeOnCompletion { preloads.running.remove(id, probe) }
     job.start()
     Unit
 }

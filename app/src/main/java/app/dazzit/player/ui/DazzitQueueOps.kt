@@ -298,6 +298,7 @@ internal fun DazzitViewModel.pivotSmartDjImpl() {
 }
 
 internal fun DazzitViewModel.pauseIfPlayingImpl() {
+    waitingAdvance?.cancel()
     if (_uiState.value.isPlaying) {
         togglePlayPause(bypassMechanicalGate = true)
     }

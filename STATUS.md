@@ -1,5 +1,18 @@
 # Status
 
+## Streaming refusals, round 3 on `fix/streaming-round3` (candidate only, no version bump/tag/release)
+
+Built on `25581112`, which passed CI 53106777423 but failed independent review. All eleven review items are addressed:
+
+- One `StreamAttempt` holds the account and cache generation for a whole job, so searches, retries, downloads and writes stop when either changes.
+- HTTP 429 now ends an attempt like 401 and 403, with its own message. Server trouble such as 503 is never treated as a refusal and never marks a song unavailable.
+- Automatic advance waits for the song already loading instead of giving up after 1.5 seconds. Any other action ends the wait and returns the song to the queue.
+- A crossfade only becomes the playing song if the account and selection are still the ones it was prepared for.
+- A download batch stops at the first refusal. Songs with unknown length still match their downloaded copy.
+- The module security log keeps only the site name and clears paths saved by older builds.
+
+Verified: diff and call sites read line by line, whitespace. Assumed until CI: compilation, tests and register counts. Not checked: a signed-in account, real playback and crossfade timing. No second-model review of this round yet. Contributors: GPT-6.3 Astra (most of the code), Claude Opus 5.6 (log fix, tests, review).
+
 ## Streaming-session repair on `cloud/datwo-streaming-session-repair` (candidate only, no version bump/tag/release)
 
 Second review of `f18ac1c7` on `feature/streaming-refusals` confirmed eleven more gaps. Switching accounts now drops pending audio, links and intros while keeping the playing deck and title. Stale preparations close their reader and restore an unchanged queue. Decoder recovery respects refusals. Late range denials invalidate the link and pending deck. Saved replacements use one video ID. Automatic advance checks for an offline copy after refusal and stops cleanly if none exists. Downloads keep one session. Downloads and playlist sync stop at a refusal. Account and download details are redacted, failure messages are fixed, and profile and radio calls propagate cancellation.

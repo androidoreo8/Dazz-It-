@@ -481,7 +481,8 @@ class WebModuleSandboxScrobbleDiscordTest {
         }
         val logs = repo.snapshot.value.auditLogs["open_mod"].orEmpty()
         assertEquals(ModuleSecurityRepository.MAX_AUDIT_ENTRIES_PER_MODULE, logs.size)
-        assertEquals("/track/124", logs.first().path)
+        assertEquals("OK 124", logs.first().reason)
+        assertTrue(logs.none { "track" in it.path })
     }
 
     @Test

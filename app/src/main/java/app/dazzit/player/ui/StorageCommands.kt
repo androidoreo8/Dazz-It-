@@ -147,20 +147,15 @@ internal class StorageCommands(
         if (_uiState.value.localOnly) throw CancellationException("Stopped downloads in Local mode")
     }
 
-    private fun CoroutineScope.checkDownloadSession(generation: Any) {
-        checkDownloadActive()
-        if (generation !== musicLogin.playbackGeneration) throw java.io.IOException("Account changed")
-    }
-
     private fun CoroutineScope.matchForDownload(
-        track: LibraryTrack, session: InnerTubeSession?, generation: Any,
+        track: LibraryTrack, attempt: StreamAttempt,
     ): LibraryTrack? {
-        checkDownloadSession(generation)
+        attempt.checkCurrent()
         if (!app.dazzit.player.stream.isCatalogOnlyTrackId(track.id) || !track.videoId.isNullOrBlank()) return track
         val candidates = searchCatalogueRanked(
-            "${track.title} ${track.artist}".trim(), session, open = songs.openConnection,
+            "${track.title} ${track.artist}".trim(), attempt.session, open = attempt,
         ).tracks
-        val match = songs.verifiedMatch(track, candidates, songs.settings, session) { checkDownloadSession(generation) }
+        val match = songs.verifiedMatch(track, candidates, songs.settings, attempt) { checkDownloadActive() }
             ?: return null
         return recoveryDownloadTarget(track, match.videoId)
     }
@@ -181,10 +176,13 @@ internal class StorageCommands(
     ) {
         val targets = tracks.asSequence().filterNot { it.isReferenceTone }.distinctBy { it.videoId ?: it.id }.toList()
         if (targets.isEmpty() || _uiState.value.localOnly) return
-        val generation = musicLogin.playbackGeneration
-        val session = musicLogin.session
+        val attempt = musicLogin.capture(songs)
         onlineScope.launchDownload {
-            checkDownloadActive()
+            fun checkBatch() {
+                checkDownloadActive()
+                attempt.checkCurrent()
+            }
+            checkBatch()
             val alreadyDownloaded = runCatching {
                 StreamDownloadManager.loadHiddenDownloadedTracks(application)
             }.getOrDefault(emptyList())
@@ -202,8 +200,9 @@ internal class StorageCommands(
             var duplicateCount = 0
             var failedCount = 0
             var lastMessage = ""
+            var refusal: String? = null
             for ((idx, track) in targets.withIndex()) {
-                checkDownloadActive()
+                checkBatch()
                 if (collection != null && isLocalFile(track) && readableDownload(track)) {
                     savedFiles[track.videoId ?: track.id] = track.uri!!
                     duplicateCount++
@@ -216,7 +215,7 @@ internal class StorageCommands(
                     libraryTracks = libraryPool,
                 )
                 if (dup != null && readableDownload(dup.existingTrack)) {
-                    checkDownloadActive()
+                    checkBatch()
                     failures.update { updateFailedDownloads(it, track, failed = false) }
                     duplicateCount++
                     dup.existingTrack.uri?.let { savedFiles[track.videoId ?: track.id] = it }
@@ -226,7 +225,7 @@ internal class StorageCommands(
 
                 withContext(Dispatchers.Main) {
                     _uiState.update {
-                        checkDownloadActive()
+                        checkBatch()
                         it.copy(
                             activeDownloadLabel = if (targets.size == 1) {
                                 "Downloading ${track.title}…"
@@ -238,27 +237,25 @@ internal class StorageCommands(
                     }
                 }
                 val result = try {
-                    val matched = matchForDownload(track, session, generation)
-                    checkDownloadSession(generation)
+                    val matched = matchForDownload(track, attempt)
+                    checkBatch()
                     if (matched == null) DownloadTrackResult(false, message = "No verified match for ${track.title}")
                     else StreamDownloadManager.downloadTrack(
                         context = application,
                         track = matched,
                         settings = _uiState.value.settings,
                         streamSettings = songs.settings,
-                        innerTubeSession = session,
-                        open = songs.openConnection,
+                        attempt = attempt,
                         securityRepository = moduleSecurityRepo,
                         folder = folder,
                     )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    val message = if (e.isTerminalProviderRefusal()) "YouTube declined the download."
-                        else "Download failed. Try again."
-                    DownloadTrackResult(false, message = message)
+                    if (e.isTerminalProviderRefusal()) refusal = playbackRefusalMessage(e, attempt.session, musicLogin.session)
+                    DownloadTrackResult(false, message = refusal ?: "Download failed. Try again.")
                 }
-                checkDownloadActive()
+                checkBatch()
                 lastMessage = result.message
                 if (result.succeeded && result.savedTrack != null) {
                     failures.update { updateFailedDownloads(it, track, failed = false) }
@@ -267,7 +264,7 @@ internal class StorageCommands(
                     val saved = result.savedTrack.copy(streamUnavailable = false)
                     saved.uri?.let { savedFiles[track.videoId ?: track.id] = it }
                     _uiState.update { state ->
-                        checkDownloadActive()
+                        checkBatch()
                         val updatedQueue = uniqueTracks(listOf(saved), state.queue, byVideo = false)
                         val updatedSaved = uniqueTracks(listOf(saved), state.savedTracks)
                         state.copy(
@@ -279,9 +276,11 @@ internal class StorageCommands(
                 } else {
                     failedCount++
                     failures.update { updateFailedDownloads(it, track, failed = true) }
+                    // Every target in this batch probes YouTube, even when modules are enabled.
+                    if (refusal != null) break
                 }
             }
-            checkDownloadActive()
+            checkBatch()
             refreshStorageSummary()
             val playlistNote = if (folder == null || savedFiles.isEmpty()) "" else {
                 // Songs from this album that were saved earlier belong in the file too.
@@ -297,6 +296,7 @@ internal class StorageCommands(
                         ?.let { DownloadFolders.relativePath(folder.place, it) }?.let { song to it }
                 }
                 val missing = files.size - listed.size
+                checkBatch()
                 when {
                     listed.isEmpty() -> ""
                     !DownloadFolders.writePlaylist(application, folder, DownloadFolders.playlistText(folder.name, listed)) ->
@@ -305,17 +305,17 @@ internal class StorageCommands(
                     else -> " · Playlist file saved"
                 }
             }
-            val summaryMessage = when {
+            val summaryMessage = (refusal ?: when {
                 failedCount > 0 -> (if (targets.size == 1) lastMessage else "$failedCount downloads failed") +
                     " · Retry in Settings"
                 targets.size == 1 -> lastMessage
                 duplicateCount > 0 && okCount == 0 -> "Already Downloaded ($duplicateCount skipped)"
                 duplicateCount > 0 -> "Downloaded $okCount/${targets.size} · $duplicateCount already downloaded"
                 else -> "Downloaded $okCount/${targets.size} tracks"
-            } + playlistNote
+            }) + playlistNote
             withContext(Dispatchers.Main) {
                 _uiState.update {
-                    checkDownloadActive()
+                    checkBatch()
                     it.copy(
                         activeDownloadLabel = null,
                         statusEvent = statusMessage(summaryMessage),

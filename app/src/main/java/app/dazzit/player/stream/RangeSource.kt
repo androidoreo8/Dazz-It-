@@ -30,7 +30,8 @@ private fun range(stream: Stream, start: Long, count: Int, open: StreamConnectio
         // Explicit media refusals stay typed and terminal instead of collapsing
         // to null (which callers treated as "try a full download/another path").
         // Direct stream URLs carry no saved session, so these are guest refusals.
-        if (code == 401 || code == 403) throw YouTubeAccessDenied(code, usedSavedSession = false)
+        if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, usedSavedSession = false)
+        if (code == 408 || code in 500..599) throw IOException("Range HTTP $code")
         if (code != 206) return null
         val header = c.getHeaderField("Content-Range") ?: return null
         val total = header.substringAfterLast('/').toLongOrNull() ?: return null

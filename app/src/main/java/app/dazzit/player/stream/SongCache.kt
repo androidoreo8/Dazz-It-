@@ -25,7 +25,9 @@ class SongCache internal constructor(
     private val root = File(context.cacheDir, "songs")
     private val prefs = context.getSharedPreferences("stream", Context.MODE_PRIVATE)
     private var intro: Pair<Any?, StreamIntro>? = null
-    @Volatile private var epoch = 0L
+    private val sessionLock = Any()
+    @Volatile internal var epoch = 0L
+        private set
     @Volatile var settings = StreamSettings(
         // Retired resolvers use the session-capable default. Keep explicit current choices.
         preferred = Resolver.entries.firstOrNull { it.name == prefs.getString("resolver", null) }
@@ -54,7 +56,8 @@ class SongCache internal constructor(
                 .putInt("buffer_seconds", normalized.bufferSeconds).apply()
         }
 
-    @Synchronized internal fun resetSession() {
+    // Never acquire the disk lock (this) from the main-thread account callback.
+    internal fun resetSession() = synchronized(sessionLock) {
         epoch++
         intro = null
         resetResolvedStreams()
@@ -65,8 +68,10 @@ class SongCache internal constructor(
 
     @Synchronized fun trim(limit: Int = settings.limitGb) {
         if (limit == 0) {
-            epoch++
-            intro = null
+            synchronized(sessionLock) {
+                epoch++
+                intro = null
+            }
             for (dir in entries()) dir.deleteRecursively()
             return
         }
@@ -87,22 +92,23 @@ class SongCache internal constructor(
         return runCatching { read(File(root, videoId)).uri }.getOrNull()
     }
 
-    internal fun checkMatch(videoId: String, options: StreamSettings, session: InnerTubeSession?) {
+    private fun checkMatch(videoId: String, options: StreamSettings, attempt: StreamAttempt) {
+        attempt.checkCache()
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         if (runCatching { read(File(root, videoId)) }.isSuccess) return
-        options.resolve { resolver -> resolveStream(videoId, resolver, session, openConnection) }
+        options.resolve { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
     }
 
     internal fun verifiedMatch(
         track: LibraryTrack,
         candidates: List<LibraryTrack>,
         options: StreamSettings,
-        session: InnerTubeSession?,
+        attempt: StreamAttempt,
         checkActive: () -> Unit,
     ): LibraryTrack? = rankedMatches(track, candidates).take(3).firstOrNull { candidate ->
         checkActive()
         try {
-            checkMatch(requireNotNull(candidate.videoId), options, session)
+            checkMatch(requireNotNull(candidate.videoId), options, attempt)
             true
         } catch (e: Exception) {
             e.throwIfCancelledOrRefused()
@@ -123,28 +129,33 @@ class SongCache internal constructor(
     /**
      * Warms the resolved stream URL in memory for an upcoming YouTube track so switching is near-instant.
      */
-    internal fun prefetchStream(videoId: String, options: StreamSettings, session: InnerTubeSession? = null, bufferIntro: Boolean = false) {
+    internal fun prefetchStream(videoId: String, options: StreamSettings, attempt: StreamAttempt = StreamAttempt(null, this), bufferIntro: Boolean = false) {
+        attempt.checkCache()
         if (!videoId.matches(Regex("[A-Za-z0-9_-]{11}"))) return
         if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
-        val generation = epoch
+        val generation = attempt.cacheGeneration
         try {
-            val stream = options.resolve { resolver -> resolveStream(videoId, resolver, session, openConnection) }
+            val stream = options.resolve { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
             if (bufferIntro && options.mode != CacheMode.FULL) {
-                val bytes = warmIntro(stream, openConnection)
-                synchronized(this) { if (generation == epoch) intro = bytes?.let { session?.playbackScope to it } }
+                val bytes = warmIntro(stream, attempt)
+                synchronized(sessionLock) {
+                    attempt.checkCache()
+                    intro = bytes?.let { attempt.session?.playbackScope to it }
+                }
             }
         } catch (e: Exception) {
             if (generation == epoch && e.isTerminalProviderRefusal()) invalidateResolvedStreamCache(videoId)
-            e.throwIfCancelledOrRefused()
+            throw e
         }
     }
 
-    private fun transfer(url: String, file: File, max: Long, job: CoroutineContext) {
-        val c = openConnection(url)
+    private fun transfer(url: String, file: File, max: Long, job: CoroutineContext, attempt: StreamAttempt) {
+        val c = attempt(url)
         try {
             val code = c.responseCode
-            if (code == 401 || code == 403) throw YouTubeAccessDenied(code, usedSavedSession = false)
-            if (code != 200 || c.contentLengthLong > max ||
+            if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, usedSavedSession = false)
+            if (code != 200) throw IOException("Stream HTTP $code")
+            if (c.contentLengthLong > max ||
                 (file.name == "audio" && c.contentType.orEmpty().startsWith("text/"))) throw IOException()
             c.inputStream.use { src ->
                 file.outputStream().use { dst ->
@@ -152,6 +163,7 @@ class SongCache internal constructor(
                     var total = 0L
                     while (true) {
                         job.ensureActive()
+                        attempt.checkCache()
                         val n = src.read(buf)
                         if (n == -1) break
                         total += n
@@ -177,10 +189,13 @@ class SongCache internal constructor(
     }
 
     internal fun prepare(track: LibraryTrack, options: StreamSettings, job: CoroutineContext,
-                         session: InnerTubeSession? = null,
+                         attempt: StreamAttempt,
                          preCue: Boolean = false,
                          onRefusal: (Exception) -> Unit = {},
                          attach: (ReadAhead) -> Unit): LibraryTrack {
+        attempt.checkCache()
+        val generation = attempt.cacheGeneration
+        val session = attempt.session
         val id = requireNotNull(track.videoId)
         require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
         val dir = File(root, id)
@@ -190,22 +205,23 @@ class SongCache internal constructor(
         }
         if (preCue && options.mode == CacheMode.FULL) throw IOException("No cached audio")
         root.mkdirs()
-        val generation = epoch
         try {
             return options.resolve { resolver ->
             job.ensureActive()
-            val stream = resolveStream(id, resolver, session, openConnection)
+            val stream = resolveStream(id, resolver, session, attempt)
             val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()
             var reader: ReadAhead? = null
             var handedOff = false
             try {
-                val warm = synchronized(this) {
+                val warm = synchronized(sessionLock) {
+                    attempt.checkCache()
                     intro?.takeIf { it.first === session?.playbackScope && it.second.url == stream.url }
                         ?.second?.also { intro = null }
                 }
                 reader = openReader(id, stream, options, temp, warm, onRefusal)
+                attempt.checkCache()
                 if (preCue && reader == null) throw IOException("Progressive buffering unavailable")
-                if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job)
+                if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job, attempt)
                 val extractor = MediaExtractor()
                 val format = try {
                     if (reader == null) extractor.setDataSource(File(temp, "audio").path)
@@ -223,12 +239,14 @@ class SongCache internal constructor(
                     .put("channels", format.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
                     .put("kbps", stream.kbps).put("codec", stream.codec.name).toString())
                 job.ensureActive()
+                attempt.checkCache()
                 if (reader == null) {
                     if (highResCoverUrl.isNotBlank()) {
                         downloadCoverBestEffort(highResCoverUrl, File(temp, "cover"))
                     }
                     synchronized(this) {
-                        if (generation != epoch || !publish(temp, dir)) throw IOException()
+                        attempt.checkCache()
+                        if (!publish(temp, dir, generation)) throw IOException()
                         read(dir)
                     }
                 } else {
@@ -241,7 +259,8 @@ class SongCache internal constructor(
                                 val coverTmp = File(targetDir, ".cover.tmp")
                                 if (downloadCoverBestEffort(highResCoverUrl, coverTmp)) {
                                     val finalTarget = File(if (dir.exists()) dir else targetDir, "cover")
-                                    runCatching { coverTmp.renameTo(finalTarget) }
+                                    if (generation == epoch) runCatching { coverTmp.renameTo(finalTarget) }
+                                    else coverTmp.delete()
                                 } else {
                                     runCatching { coverTmp.delete() }
                                 }
@@ -250,9 +269,10 @@ class SongCache internal constructor(
                     }
                     reader.commitWhenComplete {
                         synchronized(this) {
-                            if (generation == epoch) publish(temp, dir)
+                            if (generation == epoch) publish(temp, dir, generation)
                         }
                     }
+                    attempt.checkCache()
                     attach(reader)
                     handedOff = true
                     ready
@@ -308,12 +328,12 @@ class SongCache internal constructor(
         }
     }
 
-    private fun publish(temp: File, dir: File): Boolean {
+    private fun publish(temp: File, dir: File, generation: Long): Boolean {
         if (dir.exists()) dir.deleteRecursively()
-        if (!temp.renameTo(dir)) return false
+        if (generation != epoch || !temp.renameTo(dir)) return false
         dir.setLastModified(System.currentTimeMillis())
         trim()
-        onCacheUpdated()
+        if (generation == epoch) onCacheUpdated()
         return true
     }
 }

@@ -52,6 +52,8 @@ class ModuleSecurityRepository(context: Context) : ModuleAuditRecorder {
         val loaded = if (!raw.isNullOrBlank()) {
             runCatching { json.decodeFromString<ModuleSecuritySnapshot>(raw) }
                 .getOrElse { ModuleSecuritySnapshot() }
+                // Older versions kept request paths, which can carry keys.
+                .let { snap -> snap.copy(auditLogs = snap.auditLogs.mapValues { (_, logs) -> logs.map { it.copy(path = "/") } }) }
         } else {
             ModuleSecuritySnapshot()
         }
@@ -190,7 +192,7 @@ class ModuleSecurityRepository(context: Context) : ModuleAuditRecorder {
                 timestampMs = System.currentTimeMillis(),
                 moduleId = moduleId,
                 hostname = normalizedHost.ifBlank { "(unknown)" },
-                path = path.ifBlank { "/" },
+                path = "/", // Module paths can carry keys, so only the host is kept.
                 httpStatus = httpStatus,
                 verdict = verdict,
                 reason = reason,
