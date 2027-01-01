@@ -174,7 +174,8 @@ internal fun LyricsStyleBackdrop(
     modifier: Modifier = Modifier,
 ) {
     val allowBackdropBlur = canvasBackdropEnabled && !LocalDeepPerformanceMode.current
-    val animateArtwork = allowBackdropBlur && isPlaying && LocalDazzitMotion.current.enabled &&
+    val systemOff = systemMotionOff()
+    val animateArtwork = allowBackdropBlur && isPlaying && !systemOff && LocalDazzitMotion.current.enabled &&
         (style == LyricsWindowStyle.APPLE_MUSIC || style == LyricsWindowStyle.APPLE_MUSIC_SIDE_BY_SIDE ||
             style == LyricsWindowStyle.MINIMAL_SINGLE_LINE || style == LyricsWindowStyle.KARAOKE_STAGE ||
             style == LyricsWindowStyle.CINEMA)

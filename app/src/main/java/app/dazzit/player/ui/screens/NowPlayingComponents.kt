@@ -1985,6 +1985,10 @@ fun SmartDjSheet(
 val LocalToggleStopAfterTrack = androidx.compose.runtime.staticCompositionLocalOf<((String) -> Unit)?> { null }
 val LocalSortQueueByHarmony = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }
 
+/** Keeps a dragged row under the finger when it swaps with a row of another height. */
+internal fun queueSwapOffset(from: Int, size: Int, to: Int, otherSize: Int): Float =
+    if (to > from) (from + size - to - otherSize).toFloat() else (from - to).toFloat()
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun QueueSheet(
@@ -2031,7 +2035,7 @@ fun QueueSheet(
                             curCenter in item.offset.toFloat()..(item.offset + item.size).toFloat()
                     }
                     if (target != null && target.index in latestUpNext.indices) {
-                        val deltaOffset = (curItem.offset - target.offset).toFloat()
+                        val deltaOffset = queueSwapOffset(curItem.offset, curItem.size, target.offset, target.size)
                         latestOnMove(curIdx, target.index)
                         draggedIndex = target.index
                         dragOffsetY += deltaOffset
@@ -2378,7 +2382,7 @@ fun QueueSheet(
                                                     curCenter in other.offset.toFloat()..(other.offset + other.size).toFloat()
                                             }
                                             if (swapTarget != null && swapTarget.index in latestUpNext.indices) {
-                                                val deltaOffset = (curItem.offset - swapTarget.offset).toFloat()
+                                                val deltaOffset = queueSwapOffset(curItem.offset, curItem.size, swapTarget.offset, swapTarget.size)
                                                 latestOnMove(curIdx, swapTarget.index)
                                                 draggedIndex = swapTarget.index
                                                 dragOffsetY += deltaOffset

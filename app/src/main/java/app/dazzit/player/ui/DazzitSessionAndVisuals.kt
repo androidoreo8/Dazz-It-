@@ -495,7 +495,7 @@ internal fun DazzitViewModel.triggerPidazzItImpl() {
                             label = bestLocal.tier.label,
                             detail = "Upgraded to ${bestLocal.sourceLabel}",
                         ),
-                        statusEvent = playbackNote("Upgraded to ${bestLocal.sourceLabel}"),
+                        statusEvent = statusMessage("Upgraded to ${bestLocal.sourceLabel}"),
                     )
                 }
             }
