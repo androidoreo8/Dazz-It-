@@ -9,9 +9,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import app.dazzit.player.ui.LibraryTrack
 import java.net.Inet4Address
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
@@ -30,7 +30,15 @@ private const val SERVICE = "_dazzit-sync._tcp."
 /** Like DACIt's WifiProof, discovery supplies a route only. No name or address grants trust. */
 private class Discovery(context: Context) {
     private val cm = checkNotNull(context.getSystemService(ConnectivityManager::class.java))
-    private val wifi = checkNotNull(cm.activeNetwork)
+    private val wifi = cm.activeNetwork.also { network ->
+        val caps = network?.let(cm::getNetworkCapabilities)
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) {
+            throw SyncProblem("Turn off your VPN to sync.")
+        }
+        if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) != true) {
+            throw SyncProblem("Put both devices on the same Wi-Fi.")
+        }
+    }!!
     private val nsd = checkNotNull(context.getSystemService(NsdManager::class.java))
     private val lock = checkNotNull(context.applicationContext.getSystemService(WifiManager::class.java))
         .createMulticastLock("dazzit_profile_mdns").apply { setReferenceCounted(false) }
@@ -129,44 +137,33 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
         scanned: String?,
         showQr: (String?) -> Unit,
         approve: suspend (String) -> Boolean,
-    ) {
+    ): ByteArray? {
         require(host == (scanned == null))
-        session(host, null, scanned, showQr) { link, comparison ->
-            if (!approve(comparison)) return@session
+        return session(host, null, scanned, showQr) { link, comparison ->
+            if (!approve(comparison)) return@session null
             val pin = checkNotNull(link.io { link.confirm() })
             withContext(Dispatchers.IO) {
                 currentCoroutineContext().ensureActive()
                 ProfileKeys.remember(app, pin)
             }
+            pin
         }
     }
 
-    suspend fun sync(
-        host: Boolean,
-        peer: ByteArray,
-        library: List<LibraryTrack>,
-        review: suspend (before: String, candidate: String) -> Boolean,
-    ) {
+    /** Returns the joined journal for review. The connection is closed by then. */
+    suspend fun exchange(peer: ByteArray, profile: String): String {
         val pin = peer.copyOf()
-        session(host, pin, null, {}) { link, _ ->
-            val snapshot = withContext(Dispatchers.IO) { ProfileJournal.snapshot(app) }
-            val candidate = checkNotNull(link.io { link.exchange(snapshot.profile) })
-            val views = withContext(Dispatchers.Default) { snapshot.views(candidate, library) }
-            if (!review(views.first, views.second)) return@session
-            withContext(Dispatchers.IO) {
-                currentCoroutineContext().ensureActive()
-                ProfileKeys.open(app, pin) { ProfileJournal.accept(app, snapshot, candidate) }
-            }
-        }
+        val host = withContext(Dispatchers.IO) { ProfileKeys.hosts(app, pin) }
+        return session(host, pin, null, {}) { link, _ -> checkNotNull(link.io { link.exchange(profile) }) }
     }
 
-    private suspend fun session(
+    private suspend fun <T> session(
         host: Boolean,
         pin: ByteArray?,
         scanned: String?,
         showQr: (String?) -> Unit,
-        use: suspend (ProfileLink, String) -> Unit,
-    ) = withContext(Dispatchers.Main.immediate) {
+        use: suspend (ProfileLink, String) -> T,
+    ): T = withContext(Dispatchers.Main.immediate) {
         check(lifecycle.currentState == Lifecycle.State.RESUMED)
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_DESTROY) {
@@ -205,6 +202,8 @@ internal class ProfileWifi(context: Context, private val lifecycle: Lifecycle) {
                 check(local == discovery.address())
                 use(link, comparison)
             }
+        } catch (_: TimeoutCancellationException) {
+            throw SyncProblem("Couldn’t find the other device.")
         } finally {
             lifecycle.removeObserver(observer)
             active?.let { it.cancel(); it.close() }

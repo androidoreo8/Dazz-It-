@@ -1299,6 +1299,15 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    /** Device sync. Running it twice changes nothing more. */
+    suspend fun changeLikedTracks(add: Set<String>, drop: Set<String>) {
+        if (add.isEmpty() && drop.isEmpty()) return
+        store.edit { prefs ->
+            val current = decodeOrDefault(prefs[Keys.LIKED_TRACK_IDS_JSON]) { emptyList<String>() }
+            prefs[Keys.LIKED_TRACK_IDS_JSON] = ConfigJson.encodeToString((current.filterNot { it in drop } + add).distinct())
+        }
+    }
+
     suspend fun setOnlineMetadataAndArtEnabled(enabled: Boolean) {
         save(Keys.ONLINE_METADATA_AND_ART_ENABLED, enabled)
     }

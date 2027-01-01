@@ -34,7 +34,7 @@ data class SpeedDialState(
 internal object SpeedDialRules {
     const val SHOWN = 9
     /** Pins whose item is missing stay stored, so allow more than are shown. */
-    private const val STORED = 27
+    const val STORED = 27
     private const val CUSTOM_PREFIX = "custom_playlist_"
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -151,6 +151,15 @@ internal object SpeedDial {
             .commit())
         shownCount = null
         mutable.value = next
+    }
+
+    /** Device sync. Pins that don't fit stay in the shared profile. */
+    fun sync(context: Context, add: List<SpeedDialPin>, drop: List<SpeedDialPin>, lists: Set<String>) {
+        update(context) { state ->
+            val kept = state.pins.filterNot { pin -> drop.any { SpeedDialRules.samePin(it, pin.kind, pin.id) } }
+            val next = state.copy(pins = (kept + add).distinctBy { it.kind to it.id }.take(SpeedDialRules.STORED))
+            lists.fold(next) { all, id -> SpeedDialRules.playlistDeleted(all, id) }
+        }
     }
 
     fun isPinned(kind: PinKind, id: String): Boolean =

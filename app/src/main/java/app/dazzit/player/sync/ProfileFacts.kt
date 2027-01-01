@@ -5,6 +5,8 @@ import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.data.references
 import app.dazzit.player.ui.LibraryTrack
+import java.security.MessageDigest
+import java.time.LocalDate
 import kotlin.math.roundToInt
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -13,6 +15,10 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import uniffi.dazzit_core.syncPortableSetting
+
+/** A private stand-in for a local id. It is only ever compared on this device. */
+internal fun profileRef(id: String): String =
+    MessageDigest.getInstance("SHA-256").digest(id.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
 
 /** Indices in the returned view refer to this exact library snapshot. */
 internal fun localProfileTags(library: List<LibraryTrack>): String = buildJsonArray {
@@ -33,7 +39,6 @@ internal fun profileFacts(snapshot: BackupBundle, library: List<LibraryTrack>): 
     val pins = app?.speedDial?.pins.orEmpty()
     val songs = pins.filter { it.kind == PinKind.SONG }.associateBy { it.id }
     val playlists = pins.filter { it.kind == PinKind.PLAYLIST }.map { it.id.removePrefix("custom_playlist_") }
-    require(playlists.all { id -> lists.any { it.id == id } })
     val names = lists.flatMap { it.references() }.associate { it.trackId to it.title }
     val referenced = buildSet {
         addAll(app?.likedTrackIds.orEmpty())
@@ -46,7 +51,8 @@ internal fun profileFacts(snapshot: BackupBundle, library: List<LibraryTrack>): 
     val local = library.associateBy { it.id }
     val linked = snapshot.linkedTracks.associateBy { it.id }
     val legacyArtists = snapshot.pinnedArtistsJson?.let { Json.decodeFromString<Set<String>>(it) }
-    val days = history.activeDates + history.dailyPlays.keys + history.dailyMs.keys
+    val days = (history.activeDates + history.dailyPlays.keys + history.dailyMs.keys)
+        .filter { runCatching { LocalDate.parse(it).toString() == it }.getOrDefault(false) }
 
     return buildJsonObject {
         put("tracks", buildJsonArray {
@@ -59,6 +65,7 @@ internal fun profileFacts(snapshot: BackupBundle, library: List<LibraryTrack>): 
                 val rating = app?.starRatings?.get(id) ?: 0f
                 require(rating in 0f..5f)
                 add(buildJsonObject {
+                    put("id", profileRef(id))
                     put("tags", buildJsonObject {
                         put("title", title)
                         put("artist", track?.artist ?: ref?.artist ?: stats?.artist ?: songs[id]?.subtitle.orEmpty())
@@ -76,6 +83,7 @@ internal fun profileFacts(snapshot: BackupBundle, library: List<LibraryTrack>): 
         })
         put("playlists", buildJsonArray {
             for (list in lists) add(buildJsonObject {
+                put("id", profileRef(list.id))
                 put("name", list.name)
                 put("pinned", list.id in playlists)
                 put("songs", JsonArray(list.trackIds.map { JsonPrimitive(indices.getValue(it)) }))

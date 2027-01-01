@@ -71,6 +71,8 @@ struct View<'a> {
     daily: BTreeMap<&'a str, Totals>,
     hourly: [u32; 24],
     removals: BTreeSet<&'a str>,
+    /// Pin targets as they were written. The pins themselves ignore case.
+    names: BTreeMap<String, &'a str>,
 }
 
 #[derive(Serialize)]
@@ -86,20 +88,38 @@ struct Item<'a> {
     song: &'a str,
 }
 
-fn library_index(library: &[Value]) -> Option<Index<Option<usize>>> {
-    let mut index = Index::new();
+#[derive(Default)]
+struct Library {
+    near: Index<Vec<usize>>,
+    exact: BTreeMap<String, Vec<usize>>,
+}
+
+impl Library {
+    /// Every copy of this recording here. Songs with too few tags need equal tags.
+    fn find(&self, tags: &Song) -> Option<Vec<usize>> {
+        let text = serde_json::to_string(tags).ok()?;
+        let mut out = self.exact.get(&text).cloned().unwrap_or_default();
+        if let Some(durations) = key(tags).and_then(|k| self.near.get(&k)) {
+            out.extend(nearby(durations, tags.duration_ms).flatten());
+        }
+        out.sort_unstable();
+        out.dedup();
+        Some(out)
+    }
+}
+
+fn library_index(library: &[Value]) -> Option<Library> {
+    let mut index = Library::default();
     for (i, value) in library.iter().enumerate() {
         let tags = Song::deserialize(value).ok()?;
         if !tags.valid() {
             continue;
         }
+        let text = serde_json::to_string(&tags).ok()?;
+        index.exact.entry(text).or_default().push(i);
         if let Some(k) = key(&tags) {
-            index
-                .entry(k)
-                .or_default()
-                .entry(tags.duration_ms)
-                .and_modify(|v| *v = None)
-                .or_insert(Some(i));
+            let durations = index.near.entry(k).or_default();
+            durations.entry(tags.duration_ms).or_default().push(i);
         }
     }
     Some(index)
@@ -113,17 +133,8 @@ fn resolve<'a>(events: &'a Changes<'a>, library: &[Value]) -> Option<View<'a>> {
         let Change::Song { tags } = op else {
             continue;
         };
-        let mut found = None;
         let mut canonical = id;
         if let Some(k) = key(tags) {
-            if let Some(durations) = local.get(&k) {
-                let mut matches = nearby(durations, tags.duration_ms);
-                if let Some(&Some(i)) = matches.next() {
-                    if matches.next().is_none() {
-                        found = Some(i);
-                    }
-                }
-            }
             // Always group against an anchor, never chain fuzzy matches.
             let anchors = groups.entry(k).or_default();
             let previous = anchors.get(&tags.duration_ms).copied().or_else(|| {
@@ -141,10 +152,8 @@ fn resolve<'a>(events: &'a Changes<'a>, library: &[Value]) -> Option<View<'a>> {
         }
         out.aliases.insert(id, canonical);
         if id == canonical {
-            out.songs.insert(
-                id,
-                json!({"tags": tags, "localIndex": found, "missing": found.is_none()}),
-            );
+            let here = local.find(tags)?;
+            out.songs.insert(id, json!({"tags": tags, "local": here}));
         }
     }
     Some(out)
@@ -174,7 +183,11 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
                 let target = match category.as_str() {
                     "song" => out.aliases[target.as_str()].to_owned(),
                     "playlist" => target.clone(),
-                    _ => target.trim().to_lowercase(),
+                    _ => {
+                        let name = target.trim();
+                        out.names.insert(name.to_lowercase(), name);
+                        name.to_lowercase()
+                    }
                 };
                 out.pins
                     .entry(category)

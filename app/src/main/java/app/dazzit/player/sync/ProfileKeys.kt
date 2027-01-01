@@ -115,6 +115,13 @@ internal object ProfileKeys {
             block(identity)
         }
 
+    /** Both devices reach the same answer, so nobody has to choose who goes first. */
+    fun hosts(context: Context, peer: ByteArray): Boolean = open(context, peer) { identity ->
+        val own = identity.copyOfRange(IDENTITY - PIN, IDENTITY)
+        val at = own.indices.first { own[it] != peer[it] }
+        own[at].toUByte() < peer[at].toUByte()
+    }
+
     fun remember(context: Context, peer: ByteArray) = access(context) { _, pins ->
         require(peer.size == PIN)
         if (pins.none { it.contentEquals(peer) }) pins.add(peer.copyOf())

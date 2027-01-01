@@ -83,7 +83,7 @@ fn replay_and_any_order_cannot_inflate_plays() {
     assert_eq!(v["totals"]["listenMs"], 800 + 90 + 40);
     assert_eq!(v["hourly"][0], 4);
     assert_eq!(v["tracks"][&song]["plays"], 4);
-    assert_eq!(v["songs"][&song]["missing"], true);
+    assert_eq!(v["songs"][&song]["local"], json!([]));
     assert!(append(&seed, A, r#"[{"kind":"tally","scope":"hour","target":"24","plays":1,"listenMs":0,"losslessMs":0}]"#).is_none());
 }
 
@@ -129,7 +129,7 @@ fn concurrent_add_survives_observed_removal_and_later_edit_wins() {
     let joined = merge(&left, &right).unwrap();
     assert_eq!(joined, merge(&right, &left).unwrap());
     let v = read(&joined, json!([tags(182000)]));
-    assert_eq!(v["songs"][&song]["localIndex"], 0);
+    assert_eq!(v["songs"][&song]["local"], json!([0]));
     assert_eq!(v["likes"][&song].as_array().unwrap().len(), 1);
     assert_eq!(v["pins"]["song"][&song].as_array().unwrap().len(), 1);
     assert_eq!(v["ratings"][&song], 17);
@@ -141,7 +141,7 @@ fn concurrent_add_survives_observed_removal_and_later_edit_wins() {
 }
 
 #[test]
-fn duplicate_occurrences_keep_their_positions_even_when_missing() {
+fn duplicate_occurrences_keep_their_positions() {
     let (seed, song) = seed();
     let list = format!("0000000000000002-{A}");
     let item = json!({"kind":"item","list":list,"song":song,"position":5});
@@ -163,7 +163,7 @@ fn duplicate_occurrences_keep_their_positions_even_when_missing() {
     let rows = &v["playlists"][&list]["items"];
     assert_eq!(rows[0]["position"], 5);
     assert_eq!(rows[1]["position"], 9);
-    assert_eq!(v["songs"][&song]["missing"], true);
+    assert_eq!(v["songs"][&song]["local"], json!([0, 1]));
 }
 
 fn facts() -> Value {
@@ -318,7 +318,7 @@ fn odd_titles_never_stop_a_sync() {
     let v = read(&p, library);
     assert_eq!(rows(&v, &links["l"]).len(), 2);
     let found: Vec<_> = v["songs"].as_object().unwrap().values().collect();
-    assert!(found.iter().any(|song| song["localIndex"] == 1));
+    assert!(found.iter().any(|song| song["local"] == json!([1])));
     assert!(!p.contains("example.test"));
 }
 
