@@ -168,7 +168,32 @@ import kotlin.math.roundToInt
 // The page always runs behind the bottom buttons. The portrait arcs and wheel only keep their
 // focused card centered above them; their other cards still carry on underneath.
 internal fun libraryStageUnderlapsDock(theme: LibraryTheme, landscape: Boolean): Boolean =
-    landscape || (theme != LibraryTheme.DEFAULT && theme != LibraryTheme.WHEEL)
+    landscape || theme == LibraryTheme.CLUSTER || theme == LibraryTheme.DOOR_FLIP || theme == LibraryTheme.WALL_3D
+
+/** Height of the bottom buttons over a stage that draws behind them. Its focus sits midway above them. */
+internal val LocalStageDock = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/** Centres the stage on the screen, with the letter strip over its edge, or keeps it beside the strip. */
+@Composable
+private fun LibraryStageWithRail(
+    centered: Boolean,
+    modifier: Modifier,
+    stage: @Composable () -> Unit,
+    rail: @Composable () -> Unit,
+) {
+    androidx.compose.ui.layout.Layout(contents = listOf(stage, rail), modifier = modifier) { (stages, rails), constraints ->
+        val strip = rails.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+        val stripWidth = strip.maxOfOrNull { it.width } ?: 0
+        val width = (constraints.maxWidth - if (centered) 0 else stripWidth).coerceAtLeast(0)
+        val body = stages.map {
+            it.measure(androidx.compose.ui.unit.Constraints.fixed(width, constraints.maxHeight))
+        }
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            body.forEach { it.placeRelative(0, 0) }
+            strip.forEach { it.placeRelative(constraints.maxWidth - it.width, 0) }
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1078,15 +1103,16 @@ fun LibraryScreen(
                                 val wheel = app.dazzit.player.dap.usingDapKeys()
                                 val itemLetters = remember(catItems) { catItems.map { it.letter } }
                                 val latestCatItems by rememberUpdatedState(catItems)
-                                Row(
+                                LibraryStageWithRail(
+                                    // A narrow screen has no spare width, so its wide arc cards stay beside the strip.
+                                    centered = currentTheme != LibraryTheme.WHEEL &&
+                                        (currentTheme != LibraryTheme.DEFAULT || adaptive.widthDp >= 480.dp),
                                     modifier = Modifier.fillMaxSize()
                                         .padding(bottom = if (floatingDock) 0.dp else dockInset),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
+                                    stage = {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxHeight()
+                                            .fillMaxSize()
                                             .dapCollection(
                                                 count = catItems.size,
                                                 index = safeIdx,
@@ -1126,6 +1152,7 @@ fun LibraryScreen(
                                         // Use the renderers' existing snap paths during key navigation.
                                         androidx.compose.runtime.CompositionLocalProvider(
                                             LocalDazzitMotion provides if (wheel) motion.copy(enabled = false) else motion,
+                                            LocalStageDock provides if (floatingDock && !adaptive.isLandscape) dockInset else 0.dp,
                                         ) {
                                         when (currentTheme) {
                                             LibraryTheme.WHEEL -> {
@@ -1225,10 +1252,10 @@ fun LibraryScreen(
                                         }
                                         }
                                     }
-
+                                    },
+                                    rail = {
                                     Box(
                                         modifier = Modifier
-                                            .align(Alignment.Top)
                                             .padding(start = 2.dp, end = 6.dp, bottom = if (floatingDock) dockInset else 0.dp),
                                     ) {
                                         LiveScrollRail(
@@ -1245,7 +1272,8 @@ fun LibraryScreen(
                                             onLongPressSort = { showSortOptionsDialog = true },
                                         )
                                     }
-                                }
+                                    },
+                                )
                             }
                         }
                         }

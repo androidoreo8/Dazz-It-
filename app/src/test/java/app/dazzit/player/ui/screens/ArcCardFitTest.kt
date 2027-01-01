@@ -11,12 +11,13 @@ class ArcCardFitTest {
             for (focus in listOf(0.85f, 1f, 1.08f, 1.2f, 1.45f)) {
                 for (wanted in listOf(170f, 282f, 380f, 551f)) {
                     val width = arcCardWidthDp(wanted, focus, available)
-                    val inset = arcFocusInsetDp(width, focus, available)
+                    val inset = arcFocusInsetDp(width, focus)
                     val anchored = (available + width) / 2f + inset
                     val far = anchored - width * focus
                     val label = "$available $focus $wanted"
                     assertTrue(label, anchored <= available + 0.01f)
                     assertTrue(label, far >= -0.01f)
+                    assertEquals(label, available / 2f, (anchored + far) / 2f, 0.01f)
                 }
             }
         }
@@ -25,7 +26,6 @@ class ArcCardFitTest {
     @Test
     fun cardWithRoomToGrowIsUnchanged() {
         assertEquals(282f, arcCardWidthDp(282f, 1.08f, 328f), 0f)
-        assertEquals(0f, arcFocusInsetDp(282f, 1.08f, 328f), 0f)
     }
 
     @Test

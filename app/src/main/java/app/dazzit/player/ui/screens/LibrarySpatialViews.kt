@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -691,11 +692,12 @@ fun ClusterHoneycombStage(
         }
     }
 
+    val dockPx = with(LocalDensity.current) { LocalStageDock.current.toPx() }
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
-            .pointerInput(coords, hexRadiusPx, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
+            .pointerInput(coords, hexRadiusPx, dockPx, safeConfig.zoomEnabled, safeConfig.minZoom, safeConfig.maxZoom) {
                 val velocityTracker = VelocityTracker()
                 awaitEachGesture {
                     val firstDown = awaitFirstDown(requireUnconsumed = false)
@@ -771,7 +773,7 @@ fun ClusterHoneycombStage(
                                 val pivot = event.calculateCentroid(useCurrent = false)
                                 val correction = 1f / userZoom - 1f / before
                                 accumX += (pivot.x - size.width * 0.5f) * correction
-                                accumY += (pivot.y - size.height * 0.5f) * correction
+                                accumY += (pivot.y - (size.height - dockPx) * 0.5f) * correction
                             }
 
                             val mode = latestScrollMode
@@ -935,13 +937,15 @@ fun ClusterHoneycombStage(
             .testTag("cluster_honeycomb_stage"),
     ) {
         val cx = constraints.maxWidth * 0.5f
-        val cy = constraints.maxHeight * 0.5f
+        // The covers fill the screen, and the focused one sits midway between the header and the buttons.
+        val cy = (constraints.maxHeight - dockPx) * 0.5f
+        val halfH = constraints.maxHeight - cy
         val activeZoom = if (safeConfig.zoomEnabled) userZoom.coerceIn(safeConfig.minZoom, safeConfig.maxZoom) else 1.0f
         val effZoom = activeZoom.coerceAtLeast(0.25f)
         // Allow for the fisheye pulling the outer ring inward, plus one moving ring.
         val warpMargin = 1f / (1f - 0.14f * safeConfig.fisheyeStrength.coerceIn(0f, 1.8f))
         val cullHalfW = cx / effZoom * warpMargin + nodeHalfPx
-        val cullHalfH = cy / effZoom * warpMargin + nodeHalfPx
+        val cullHalfH = halfH / effZoom * warpMargin + nodeHalfPx
         val useCascade = motion.enabled && !deepPerf
         val moving = isGesturing || panXAnim.isRunning || panYAnim.isRunning || settlingTargetIdx >= 0
         val useGpuBlur = Build.VERSION.SDK_INT >= 31 && motion.enabled && !deepPerf && !moving
@@ -966,6 +970,7 @@ fun ClusterHoneycombStage(
                 .graphicsLayer {
                     scaleX = activeZoom
                     scaleY = activeZoom
+                    transformOrigin = TransformOrigin(0.5f, if (size.height > 0f) cy / size.height else 0.5f)
                 },
         ) {
             val sharp = coverPixels(nodeHalfPx * 2f * activeZoom, safeConfig.artResolution.maxDimPx)
@@ -1027,7 +1032,7 @@ fun ClusterHoneycombStage(
                                     val fp = hexToPixel(fc.first, fc.second)
                                     focusDx = fp.x + activePanX
                                     focusDy = fp.y + activePanY
-                                    val fEdge = clusterEdge(focusDx, focusDy, cx, cy, activeZoom)
+                                    val fEdge = clusterEdge(focusDx, focusDy, cx, halfH, activeZoom)
                                     focusExtra = (clusterFisheyeScale(fEdge, safeConfig.fisheyeStrength) - 1f).coerceAtLeast(0f)
                                 } else {
                                     focusDx = 0f
@@ -1039,7 +1044,7 @@ fun ClusterHoneycombStage(
                                     rawDy = basePos.y + nodePanY,
                                     hexRadiusPx = hexRadiusPx,
                                     halfWidth = cx,
-                                    halfHeight = cy,
+                                    halfHeight = halfH,
                                     zoom = activeZoom,
                                     fisheyeStrength = safeConfig.fisheyeStrength,
                                     hasFocusAnchor = hasFocus,
@@ -1493,12 +1498,14 @@ fun DoorFlipLibraryStage(
             .testTag("door_flip_stage"),
         contentAlignment = Alignment.Center,
     ) {
+        val dock = LocalStageDock.current
         if (safeConfig.showHallwayLines) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
-                val sy = size.height / 760f
+                val open = size.height - dock.toPx()
+                val sy = open / 760f
                 val vx = 195f * sx
-                val vy = 345f * sy
+                val vy = open * 0.5f
                 val corners = listOf(
                     Offset(0f, 0f),
                     Offset(size.width, 0f),
@@ -1536,7 +1543,7 @@ fun DoorFlipLibraryStage(
                         val w = 322f * sx * s
                         val h = 560f * sy * s
                         val left = vx - w * 0.5f
-                        val top = vy - h * 0.51f
+                        val top = vy - h * 0.5f
                         val fade = when {
                             depth < 0f -> (1f + depth / 0.8f).coerceIn(0f, 1f)
                             depth > safeConfig.hallwayDepth - 0.5f -> (1f - (depth - (safeConfig.hallwayDepth - 0.5f)) / 1.5f).coerceIn(0f, 1f)
@@ -1560,11 +1567,12 @@ fun DoorFlipLibraryStage(
         }
 
         val doorFitW = min(safeConfig.doorWidthDp, (maxWidth.value * 0.86f).coerceAtLeast(150f))
-        val doorFitH = min(safeConfig.doorHeightDp, (maxHeight.value * 0.88f).coerceAtLeast(180f))
+        val doorFitH = min(safeConfig.doorHeightDp, ((maxHeight - dock).value * 0.88f).coerceAtLeast(180f))
         val doorScale = min(doorFitW / safeConfig.doorWidthDp, doorFitH / safeConfig.doorHeightDp).coerceIn(0.45f, 1.30f)
 
         Box(
             modifier = Modifier
+                .offset(y = -dock / 2)
                 .width((safeConfig.doorWidthDp * doorScale).dp)
                 .height((safeConfig.doorHeightDp * doorScale).dp),
             contentAlignment = Alignment.Center,

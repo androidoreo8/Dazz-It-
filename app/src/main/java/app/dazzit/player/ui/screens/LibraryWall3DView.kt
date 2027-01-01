@@ -273,10 +273,11 @@ fun Wall3DLibraryStage(
             .clipToBounds()
             .testTag("wall_3d_stage"),
     ) {
+        val dock = LocalStageDock.current
         val visibleRowTarget = if (isHorizontal) rows.coerceAtLeast(1) else min(rows.coerceAtLeast(1), safeConfig.rows.coerceIn(1, 8))
-        val effectiveTileDp = remember(safeConfig.tileSizeDp, maxWidth, maxHeight, visibleRowTarget, cols, isHorizontal, safeConfig.tileSpacing, adaptive.isTinyScreen) {
+        val effectiveTileDp = remember(safeConfig.tileSizeDp, maxWidth, maxHeight, dock, visibleRowTarget, cols, isHorizontal, safeConfig.tileSpacing, adaptive.isTinyScreen) {
             val base = safeConfig.tileSizeDp
-            val heightBudget = ((maxHeight.value - 52f) / (visibleRowTarget * safeConfig.tileSpacing)).coerceIn(48f, 152f)
+            val heightBudget = (((maxHeight - dock).value - 52f) / (visibleRowTarget * safeConfig.tileSpacing)).coerceIn(48f, 152f)
             val widthBudget = if (!isHorizontal && cols > 0) {
                 ((maxWidth.value - 24f) / (cols * safeConfig.tileSpacing)).coerceIn(44f, 152f)
             } else {
@@ -566,13 +567,14 @@ fun Wall3DLibraryStage(
         }
 
         val maxWidthPx = with(density) { maxWidth.toPx() }
-        val maxHeightPx = with(density) { maxHeight.toPx() }
+        // Half the stage height is measured from the middle of the free area, so the lower part is the longer one.
+        val maxHeightPx = with(density) { (maxHeight + dock).toPx() }
 
         // Full-bleed stationary 3D wall box — NEVER shifts right when left track card opens
         Box(
             modifier = Modifier
+                .offset(y = -dock / 2)
                 .fillMaxSize()
-                .clipToBounds()
                 .pointerInput(order, maxPanX, maxPanY, cellPx, isHorizontal, safeConfig.minZoom, safeConfig.maxZoom) {
                     val velocityTracker = VelocityTracker()
                     awaitEachGesture {
@@ -1082,7 +1084,7 @@ fun Wall3DLibraryStage(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .zIndex(120f)
-                .padding(start = if (adaptive.isTinyScreen) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp),
+                .padding(start = if (adaptive.isTinyScreen) 6.dp else 12.dp, top = 8.dp, bottom = 8.dp + dock),
         ) {
             panelItem.value?.let { item ->
                 Wall3DLeftDetailsPanel(

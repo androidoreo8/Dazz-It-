@@ -17,12 +17,14 @@ class LibraryStageDockTest {
         assertEquals(922, (top + bottom) / 2)
     }
 
+    @Test fun onlyViewsThatFillTheScreenRunBehindTheButtons() {
+        val behind = LibraryTheme.entries.filter { libraryStageUnderlapsDock(it, landscape = false) }.toSet()
+        assertEquals(setOf(LibraryTheme.CLUSTER, LibraryTheme.DOOR_FLIP, LibraryTheme.WALL_3D), behind)
+    }
+
     @Test fun landscapeAndOtherCoverStagesKeepTheirFloatingBehavior() {
         for (theme in LibraryTheme.entries) {
             assertTrue(libraryStageUnderlapsDock(theme, landscape = true))
-            if (theme != LibraryTheme.DEFAULT && theme != LibraryTheme.WHEEL) {
-                assertTrue(libraryStageUnderlapsDock(theme, landscape = false))
-            }
         }
     }
 }

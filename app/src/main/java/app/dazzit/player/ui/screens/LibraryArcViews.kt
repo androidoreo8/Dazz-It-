@@ -405,7 +405,7 @@ private fun VerticalArcLibraryStage(
                 // Mirror TransformOrigin cleanly so Left Arc bends just as dramatically as Right Arc!
                 val origin = if (isRightAnchored) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
                 val targetCardW = arcCardWidthDp(config.cardWidthDp * config.cardScale, config.focusScale, maxWidth.value).dp
-                val focusInsetDp = arcFocusInsetDp(targetCardW.value, config.focusScale, maxWidth.value) *
+                val focusInsetDp = arcFocusInsetDp(targetCardW.value, config.focusScale) *
                     (if (isRightAnchored) 1f else -1f)
                 val targetCardH = arcCardHeightDp(config.cardLengthDp * config.cardScale, config.focusScale, maxHeight.value).dp
 
@@ -1728,11 +1728,10 @@ internal fun arcCardHeightDp(wantedDp: Float, focusScale: Float, availableDp: Fl
     wantedDp.coerceAtMost((availableDp / focusScale.coerceAtLeast(1f)).coerceAtLeast(96f))
 
 /**
- * How far the focused card moves toward its anchored edge so its far edge stays on screen.
- * The card is centred but grows from the anchored edge, so all of the growth lands on the other side.
+ * How far the focused card moves toward its anchored edge to stay centred.
+ * It grows from that edge, so without this all of the growth would land on the other side.
  */
-internal fun arcFocusInsetDp(widthDp: Float, focusScale: Float, availableDp: Float): Float =
-    (widthDp * focusScale - (availableDp + widthDp) / 2f).coerceAtLeast(0f)
+internal fun arcFocusInsetDp(widthDp: Float, focusScale: Float): Float = widthDp * (focusScale - 1f) / 2f
 
 /** Cards slide under the letter strip, behind the bottom buttons and off the screen. Only the header stops them. */
 private fun Modifier.clipBelowHeader() = drawWithContent {
