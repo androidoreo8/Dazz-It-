@@ -61,6 +61,12 @@ internal fun buildAllTracksLookup(state: DazzitUiState): Map<String, LibraryTrac
 }
 
 /** Keep the first familiar tracks and a uniform sample of the other artists. */
+internal fun DazzitUiState.sameQueueSource(anchor: LibraryTrack, track: LibraryTrack) =
+    localOnly || streaming.mixed || (anchor.videoId == null) == (track.videoId == null)
+
+internal fun DazzitUiState.radioCandidates(seed: LibraryTrack) =
+    localCandidates().filter { sameQueueSource(seed, it) }
+
 internal fun radioQueue(
     candidates: Sequence<LibraryTrack>,
     seed: LibraryTrack,

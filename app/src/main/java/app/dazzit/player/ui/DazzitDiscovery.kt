@@ -37,7 +37,7 @@ private fun DazzitViewModel.radioSearch(
 internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, adventurousness: Float) {
     val st = _uiState.value
     if (!st.allowsPlayback(seedTrack)) return
-    val initialQueue = radioQueue(st.localCandidates(), seedTrack, adventurousness)
+    val initialQueue = radioQueue(st.radioCandidates(seedTrack), seedTrack, adventurousness)
     upNextEdited = true
     _uiState.update { cur ->
         cur.copy(
@@ -47,16 +47,14 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
         )
     }
     selectTrackAndPlay(seedTrack)
-    if (st.localOnly) return
-    // Also fetch online YouTube Music discovery tracks to blend into the radio queue!
+    if (st.localOnly || !st.streaming.mixed && seedTrack.videoId == null) return
     radioSearch("${seedTrack.artist} ${seedTrack.title} mix", seedTrack.id) { tracks ->
-        val online = tracks.filter { it.id != seedTrack.id }.take(10)
-        if (online.isNotEmpty()) {
-            _uiState.update { cur ->
-                if (cur.localOnly) return@update cur
-                val merged = (cur.upNextQueue + online).distinctBy { it.videoId ?: it.id }
-                cur.copy(upNextQueue = merged, smartDjUpcoming = merged)
-            }
+        _uiState.update { cur ->
+            if (cur.localOnly) return@update cur
+            val online = tracks.filter { it.id != seedTrack.id && cur.sameQueueSource(seedTrack, it) }.take(10)
+            if (online.isEmpty()) return@update cur
+            val merged = (cur.upNextQueue + online).distinctBy { it.videoId ?: it.id }
+            cur.copy(upNextQueue = merged, smartDjUpcoming = merged)
         }
     }
 }

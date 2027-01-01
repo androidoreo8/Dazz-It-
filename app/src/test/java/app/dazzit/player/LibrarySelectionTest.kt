@@ -16,6 +16,21 @@ class LibrarySelectionTest {
     private fun track(n: Int) = LibraryTrack("id$n", "Track $n", if (n < 10) "A" else "B",
         "", LocalCodec.FLAC, AudioFormat(48000, 16, 2), 1000L, 500)
 
+    @Test fun radioUsesTheSeedSourceAndRechecksItWhenOnlineResultsArrive() {
+        val local = track(0)
+        val online = track(1).copy(videoId = "aaaaaaaaaaa")
+        val all = listOf(local, online)
+        val state = DazzitUiState(queue = all, settings = app.dazzit.player.data.UserSettings(
+            homeFeedMode = app.dazzit.player.data.HomeFeedMode.MIXED))
+        val mixed = state.copy(streaming = state.streaming.copy(mixed = true))
+        assertEquals(all, mixed.radioCandidates(local).toList())
+        assertTrue(mixed.sameQueueSource(local, online))
+        val separate = mixed.copy(streaming = mixed.streaming.copy(mixed = false))
+        assertEquals(listOf(local), separate.radioCandidates(local).toList())
+        assertEquals(listOf(online), separate.radioCandidates(online).toList())
+        assertFalse(separate.sameQueueSource(local, online))
+    }
+
     @Test fun radioKeepsFirstCopyAndExcludesSeed() {
         val tracks = (0..9999).map(::track)
         val state = DazzitUiState(queue = tracks, savedTracks = tracks.take(100))

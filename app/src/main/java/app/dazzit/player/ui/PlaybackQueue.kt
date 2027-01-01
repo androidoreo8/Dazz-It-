@@ -35,7 +35,7 @@ internal fun DazzitUiState.repeatOrder(): List<LibraryTrack> {
     if (playbackMode != PlaybackMode.REPEAT_ALL) return emptyList()
     val order = playableTracks(playOrder)
     if (localOnly || streaming.mixed || activeTrack == null) return order
-    return order.filter { (it.videoId == null) == (activeTrack.videoId == null) }
+    return order.filter { sameQueueSource(activeTrack, it) }
 }
 
 /** Previous can return to an earlier song after the tail has already been consumed. */
@@ -301,7 +301,7 @@ internal class PlaybackQueue(
         state.update { st ->
             if (!st.allowsPlayback(track)) return@update st.copy(statusEvent = statusMessage("Switch to Mixed to queue online tracks"))
             val anchor = st.activeTrack ?: st.upNextQueue.firstOrNull()
-            if (!st.localOnly && !st.streaming.mixed && anchor != null && (anchor.videoId == null) != (track.videoId == null))
+            if (anchor != null && !st.sameQueueSource(anchor, track))
                 return@update st.copy(statusEvent = statusMessage("Enable Mixed Queue"))
             val queue = buildList {
                 if (first) add(track)
