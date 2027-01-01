@@ -91,6 +91,7 @@ internal fun BoxScope.MainActivityOverlays(
     paintDropletState: PaintDropletTransitionState,
     playerArtworkMorphProgress: Float,
     navigateTopLevel: (PrimaryNavTab) -> Unit,
+    openSettingsPage: (app.dazzit.player.data.SettingsCategory) -> Unit,
 ) {
     // Global top floating pill notification:
     // - Preserves last text during exit so it never shrinks into a lone circle while sliding up.
@@ -122,12 +123,7 @@ internal fun BoxScope.MainActivityOverlays(
         pillLower.contains("no usb") ||
         pillLower.contains("unverified") ||
         pillLower.contains("permission")
-    val issueActionLabel = when {
-        pillLower.contains("usb") || pillLower.contains("dac") || pillLower.contains("output") || pillLower.contains("audio") || pillLower.contains("dsd") -> "Audio Settings"
-        pillLower.contains("login") || pillLower.contains("sign in") || pillLower.contains("token") || pillLower.contains("spotify") || pillLower.contains("qobuz") || pillLower.contains("tidal") -> "Sources"
-        isIssuePill -> "Settings"
-        else -> null
-    }
+    val issueAction = pillAction(displayPillText, isIssuePill)
     val animatePill = motion.enabled && !uiState.settings.deepPerformanceMode
     AnimatedVisibility(
         visible = app.dazzit.player.ui.components.statusPillVisible(uiState.transientStatus, pillPin),
@@ -241,14 +237,18 @@ internal fun BoxScope.MainActivityOverlays(
                                 onClick = { vm.openStreamInYouTube(offer) },
                             )
                         }
-                        if (issueActionLabel != null) {
+                        if (issueAction != null) {
                             Spacer(Modifier.width(6.dp))
                             app.dazzit.player.ui.hig.HigButton(
-                                text = issueActionLabel,
+                                text = issueAction.label,
                                 style = app.dazzit.player.ui.hig.HigButtonStyle.Filled,
                                 size = app.dazzit.player.ui.hig.HigButtonSize.Small,
                                 // Navigates only; the pinned message stays until the user dismisses it.
-                                onClick = { navigateTopLevel(PrimaryNavTab.SETTINGS) },
+                                onClick = {
+                                    val category = issueAction.category
+                                    if (category != null) openSettingsPage(category)
+                                    else navigateTopLevel(PrimaryNavTab.SETTINGS)
+                                },
                             )
                         }
                     }

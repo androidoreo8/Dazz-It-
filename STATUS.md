@@ -1,5 +1,11 @@
 # Status
 
+## P2.5 QR scanning and status message buttons (`fix/p25-qr-and-pill`, not built)
+
+- "Scan with camera" and DACIt fingerprint scanning now read a full-size photo (kept in app cache, deleted after each result) instead of the small preview picture.
+- "Audio Settings" and "Sources" on an expanded status message open the Audio and Streaming pages; Back returns to the screen or player underneath.
+- Nothing compiled or run. Open: CI, then camera scanning and Back on a device.
+
 ## Next nightly candidate — streaming repair joined with the decks (`candidate/nightly-7`, no version yet)
 
 - `candidate/nightly-6` plus `fix/streaming-round3`. Both changed how a song is chosen, so three files were joined by hand: a new choice now cancels a waiting automatic advance, ends an older deck animation, and keeps its own account and Play or Pause wish through the USB prompt.

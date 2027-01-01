@@ -215,7 +215,19 @@ internal fun NavGraphBuilder.registerDazzitRoutes(
         }
     }
 
-    composable<SettingsRoute> {
+    composable<SettingsRoute> { entry ->
+        val reopenPlayer by entry.savedStateHandle.getStateFlow(SETTINGS_JUMP_PLAYER_KEY, false)
+            .collectAsStateWithLifecycle()
+        val playerOpen = isPlayerExpanded()
+        // Opening the player again by hand ends the promise to reopen it on Back.
+        LaunchedEffect(playerOpen) {
+            if (playerOpen) entry.savedStateHandle[SETTINGS_JUMP_PLAYER_KEY] = false
+        }
+        // Registered before the screen, so its own search Back still comes first.
+        BackHandler(enabled = reopenPlayer && !playerOpen) {
+            navController.popBackStack()
+            onSetPlayerExpanded(true)
+        }
         CompositionLocalProvider(
             app.dazzit.player.ui.components.LocalNavAnimatedVisibilityScope provides this@composable,
         ) {

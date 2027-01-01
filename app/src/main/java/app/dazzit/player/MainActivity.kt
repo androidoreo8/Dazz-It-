@@ -612,6 +612,12 @@ class MainActivity : ComponentActivity() {
             }
 
             fun navigateTopLevel(tab: PrimaryNavTab) {
+                // A Settings page opened from a status message is not part of any tab's saved screens.
+                if (tab != PrimaryNavTab.SETTINGS &&
+                    navController.currentBackStackEntry?.savedStateHandle?.get<Boolean>(SETTINGS_JUMP_KEY) == true
+                ) {
+                    navController.popBackStack()
+                }
                 val currentDest = navController.currentBackStackEntry?.destination
                 val alreadyOnTab = when (tab) {
                     PrimaryNavTab.HOME -> currentDest?.hasRoute<HomeRoute>() == true
@@ -633,6 +639,19 @@ class MainActivity : ComponentActivity() {
                         inclusive = false
                         saveState = true
                     }
+                }
+            }
+
+            fun openSettingsPage(category: app.dazzit.player.data.SettingsCategory) {
+                val onSettings = navController.currentBackStackEntry?.destination?.hasRoute<SettingsRoute>() == true
+                val fromPlayer = isPlayerExpanded
+                vm.setLastSettingsCategory(category)
+                isPlayerExpanded = false
+                if (!settingsJumpNeedsEntry(onSettings, fromPlayer)) return
+                navController.navigate(SettingsRoute)
+                navController.currentBackStackEntry?.savedStateHandle?.let {
+                    it[SETTINGS_JUMP_KEY] = true
+                    it[SETTINGS_JUMP_PLAYER_KEY] = fromPlayer
                 }
             }
 
@@ -1466,6 +1485,7 @@ class MainActivity : ComponentActivity() {
                         paintDropletState = paintDropletState,
                         playerArtworkMorphProgress = playerArtworkMorphProgress,
                         navigateTopLevel = ::navigateTopLevel,
+                        openSettingsPage = ::openSettingsPage,
                     )
                     } // Shared overlay depth includes Output and global dialogs.
                     if (splashOverlayActive) {
