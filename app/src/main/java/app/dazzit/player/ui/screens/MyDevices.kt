@@ -74,6 +74,7 @@ internal object MyDevices {
         shown = true
     }
 
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     @Composable
     fun Host(vm: DazzitViewModel) {
         LaunchedEffect(vm) {
