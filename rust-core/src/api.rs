@@ -3663,6 +3663,27 @@ pub fn rust_yt_parse_visitor(response_json: String) -> Option<String> {
     crate::yt_resolver::parse_visitor(&response_json)
 }
 
+/// A guest player response stays on the phone. Only the selected bytes reach the speaker.
+#[uniffi::export]
+pub fn rust_yt_cast_stream(
+    response_json: String,
+    video_id: String,
+    allow_webm: bool,
+    required_itag: u32,
+    max_bitrate_bps: u32,
+    now_epoch_s: u64,
+) -> Option<String> {
+    let stream = crate::yt_resolver::cast_stream(
+        &response_json,
+        &video_id,
+        allow_webm,
+        required_itag,
+        max_bitrate_bps,
+        now_epoch_s,
+    )?;
+    serde_json::to_string(&stream).ok()
+}
+
 #[uniffi::export]
 pub fn rust_yt_parse_player_streams(
     response_json: String,

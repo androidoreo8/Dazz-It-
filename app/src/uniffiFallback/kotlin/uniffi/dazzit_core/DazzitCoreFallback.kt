@@ -1249,6 +1249,15 @@ fun rustYtBuildVisitorRequest(): String = missingNativeCore()
 
 fun rustYtParseVisitor(responseJson: String): String? = missingNativeCore()
 
+fun rustYtCastStream(
+    responseJson: String,
+    videoId: String,
+    allowWebm: Boolean,
+    requiredItag: UInt,
+    maxBitrateBps: UInt,
+    nowEpochS: ULong,
+): String? = missingNativeCore()
+
 fun rustYtParsePlayerStreams(
     responseJson: String,
     preferOpus: Boolean,

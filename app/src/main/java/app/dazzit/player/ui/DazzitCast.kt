@@ -69,6 +69,8 @@ internal fun DazzitViewModel.castTrack(track: LibraryTrack, history: Boolean, sw
 
 internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast.CastController.Host {
     override val localOnly: Boolean get() = _uiState.value.localOnly
+    override val maxKbps: Int get() = _uiState.value.settings.streamQualityWifi.maxBitrateKbps
+    override fun castStarted(track: LibraryTrack, positionMs: Long) = recordPlaybackStart(track, positionMs)
 
     override fun resolveCastTrack(track: LibraryTrack): LibraryTrack {
         if (!ServerLinks.isServerTrack(track.id)) return track
@@ -123,6 +125,8 @@ internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast
         playing: Boolean,
         buffering: Boolean,
     ) {
+        if (playing && !buffering) listening.advance(track.id, positionMs)
+        if (!playing) listening.flush()
         val playback = when {
             buffering -> PlaybackState.Buffering
             playing -> PlaybackState.Playing(positionMs, durationMs)

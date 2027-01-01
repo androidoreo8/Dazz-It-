@@ -542,10 +542,10 @@ internal object InnerTubeMedia {
     fun forgetGuest() { guest = null }
 
     /** The player answer for a guest. One refused as a robot is asked again with a new guest ID. */
-    fun guestAnswer(id: String, open: StreamConnection): String {
+    fun guestAnswer(id: String, open: StreamConnection, retry: Boolean = true): String {
         val spec = { uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", guestId(open)) }
         val raw = post(spec(), open)
-        if (playerPlayabilityError(providerResponse(raw), false)?.message?.endsWith("Not a bot") != true) return raw
+        if (!retry || playerPlayabilityError(providerResponse(raw), false)?.message?.endsWith("Not a bot") != true) return raw
         guest = null
         return post(spec(), open)
     }

@@ -44,6 +44,7 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
         return
     }
     if (castActive) {
+        listening.seek(positionMs)
         cast.seekTo(positionMs)
         syncMediaSession(force = true)
         persistPlaybackCheckpoint(force = true)
