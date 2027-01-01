@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.mouldedShell
 import androidx.compose.animation.AnimatedVisibilityScope
@@ -65,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -1099,6 +1101,8 @@ fun CassetteNowPlayingScreen(
         LocalStageHorizontalSwipeGate provides (!isOpenReel || openReelSwipeReady),
     ) {
     AnalogNowPlayingShell(
+        immersiveDeck = true,
+        immersiveInLandscape = true,
         onStageSwipe = if (isOpenReel) { dir -> skipReel(dir, true) } else null,
         playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || doorCoord.resumeOnClose),
         uiState = uiState,
@@ -1306,6 +1310,14 @@ fun CassetteNowPlayingScreen(
                         rotationZ = strainJitterRotDeg
                     }
                     .offset(x = strainJitterXDp, y = strainJitterYDp)
+                    .then(
+                        immersiveDevice { size ->
+                            // The keys show only the lower half of their touch height.
+                            val top = if (cassetteCfg.showWalkmanKeys) 24.dp.toPx() else 0f
+                            val deck = Rect(0f, top, size.width, size.height)
+                            ImmersiveDevice(deck, { roundedRectOutline(deck, 18.dp.toPx()) })
+                        },
+                    )
                     .testTag("cassette_deck_stage"),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -1430,6 +1442,7 @@ fun CassetteNowPlayingScreen(
                                 .fillMaxSize()
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(colorScheme.surfaceContainerLowest)
+                                .softBody(12.dp)
                                 .border(1.dp, outlineVariant.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
                         ) {
                             Column(
@@ -2349,6 +2362,7 @@ private fun WalkmanTapPianoKey(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .height(48.dp)
+            .then(immersiveButton())
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -2432,6 +2446,7 @@ private fun WalkmanHoldPianoKey(
             .minimumInteractiveComponentSize()
             .height(48.dp)
             .alpha(if (enabled) 1f else 0.45f)
+            .then(immersiveButton())
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

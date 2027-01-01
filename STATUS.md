@@ -1,5 +1,16 @@
 # Status
 
+## Immersive view on the cassette and CD players (`feature/immersive-machines`, on `candidate/nightly-8`, not built)
+
+- Classic, Portable, Open Reel, CD Player and CD Tray now join the immersive view. An outline of the machine replaces the full screen button's ring; a tap anywhere on the machine except its own buttons brings the controls back.
+- These five also do it in landscape: the machine stays left when lyrics take the right side, otherwise it goes to the middle. The vinyl decks are still portrait only.
+- A machine that already fills the width moves but hardly grows, as on most phones in portrait. The Portable sideways already fills the screen and is unchanged.
+- Materials, in its own commit: soft light on the Classic, Portable, CD and tray bodies, a faint pool on the reel deck, a lit edge on both vinyl records, and no brushed grain on the Portable's upper half. Corner screws stay tied to their existing setting.
+- Nothing compiled or run. The new geometry tests are for CI.
+- Phone check, each player: fade and return; button presses while faded (no return); tap on the body (returns, and opens nothing); seek drag, door, lid and tray while faded; Open Reel unmounted swipe stays paused; landscape with and without lyrics; 480x640; Hint Highlights off; Reduced motion.
+
+Built by: Claude Sonnet 5.6.
+
 ## USB Direct decodes in Rust for local lossless songs (`feature/rust-usb-path`, not built)
 
 - Local FLAC, WAV and ALAC, 16 to 24 bits, on Exclusive USB are now decoded by Rust and queued to the USB driver inside Rust. No sample passes through Kotlin or MediaCodec. Gapless, seek, CUE ranges, app volume (now applied in Rust on this path) and the visualizer follow.

@@ -2,14 +2,20 @@ package app.dazzit.player
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import app.dazzit.player.ui.screens.OpenReelLayout
 import app.dazzit.player.ui.screens.capsuleOutline
 import app.dazzit.player.ui.screens.computeEdgeImmersiveGeometry
 import app.dazzit.player.ui.screens.computeEdgeTonearmGeometry
 import app.dazzit.player.ui.screens.immersiveMove
+import app.dazzit.player.ui.screens.insideOutline
+import app.dazzit.player.ui.screens.openReelOutline
+import app.dazzit.player.ui.screens.outlineBounds
 import app.dazzit.player.ui.screens.outlineWinding
 import app.dazzit.player.ui.screens.resampleOutline
+import app.dazzit.player.ui.screens.roundedRectOutline
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -85,5 +91,55 @@ class ImmersiveStageTest {
         assertEquals(5f, xs.max(), 0.001f)
         assertEquals(-5f, ys.min(), 0.001f)
         assertEquals(105f, ys.max(), 0.001f)
+    }
+
+    @Test
+    fun inLandscapeTheMachineLeavesTheRightHalfToTheLyrics() {
+        val deck = Rect(20f, 40f, 380f, 280f)
+        val beside = immersiveMove(deck, Offset.Zero, 850f, 400f, centred = false, split = true)
+        assertTrue(beside.x + beside.scale * deck.right <= 425f)
+        val alone = immersiveMove(deck, Offset.Zero, 850f, 400f, centred = true, split = true)
+        assertEquals(425f, alone.x + alone.scale * deck.center.x, 0.1f)
+        assertTrue(alone.y + alone.scale * deck.top >= 0f)
+        assertTrue(alone.y + alone.scale * deck.bottom <= 400f)
+    }
+
+    @Test
+    fun aMachineStaysOnSmallAndNarrowScreens() {
+        for ((w, h) in listOf(384f to 512f, 360f to 800f)) {
+            val deck = Rect(6f, 60f, w - 6f, 60f + (w - 12f) * 0.74f)
+            for (centred in listOf(false, true)) {
+                val m = immersiveMove(deck, Offset.Zero, w, h, centred)
+                assertTrue(m.x + m.scale * deck.left >= 0f)
+                assertTrue(m.x + m.scale * deck.right <= w)
+                assertTrue(m.y + m.scale * deck.top >= 0f)
+                assertTrue(m.y + m.scale * deck.bottom <= h)
+            }
+        }
+    }
+
+    @Test
+    fun roundedBodyOutlineKeepsItsBoundsAndCutsTheCorners() {
+        val body = Rect(10f, 20f, 210f, 220f)
+        val round = roundedRectOutline(body, 100f)
+        assertEquals(body.left, outlineBounds(round).left, 0.001f)
+        assertEquals(body.bottom, outlineBounds(round).bottom, 0.001f)
+        assertTrue(insideOutline(round, body.center))
+        assertFalse(insideOutline(round, Offset(15f, 25f)))
+        assertTrue(insideOutline(roundedRectOutline(body, 8f), Offset(15f, 25f)))
+        assertEquals(1f, outlineWinding(round), 0f)
+    }
+
+    @Test
+    fun openReelOutlineHoldsBothReelsAndTheHead() {
+        val layout = OpenReelLayout(400f, 500f, false, 1f)
+        val outline = openReelOutline(layout, 1f)
+        assertTrue(insideOutline(outline, layout.supply))
+        assertTrue(insideOutline(outline, layout.takeup))
+        assertTrue(insideOutline(outline, layout.head))
+        // One shape: the gap between the reels belongs to it too.
+        assertTrue(insideOutline(outline, (layout.supply + layout.takeup) / 2f))
+        assertEquals(layout.head.y + 17f, outlineBounds(outline).bottom, 0.5f)
+        assertEquals(layout.supply.y - layout.radius, outlineBounds(outline).top, 0.5f)
     }
 }

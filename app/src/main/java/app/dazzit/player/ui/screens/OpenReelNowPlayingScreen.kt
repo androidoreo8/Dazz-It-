@@ -4,6 +4,7 @@ import kotlinx.coroutines.coroutineScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.animation.core.AnimationSpec
 import app.dazzit.player.ui.hig.HigSlider
+import app.dazzit.player.ui.components.deckPool
 import app.dazzit.player.ui.components.rememberDeckLight
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -658,10 +659,16 @@ internal fun OpenReelDeckStage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    immersiveDevice {
+                        val outline = openReelOutline(layout, this.density)
+                        ImmersiveDevice(outlineBounds(outline), { outline.copyOf() })
+                    },
+                )
                 .then(interactionModifier),
         ) {
             // The deck itself never moves, so it is drawn once.
-            Canvas(modifier = Modifier.fillMaxSize()) {
+            Canvas(modifier = Modifier.fillMaxSize().deckPool()) {
                 drawReelSpindle(supplyCenter, baseReelR)
                 drawReelSpindle(takeupCenter, baseReelR)
             }

@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.recordEdge
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.Pressing
 import app.dazzit.player.ui.components.pressedSurface
@@ -1190,6 +1191,8 @@ fun VinylEdgeNowPlayingScreen(
                                 .border(2.dp, Color(0xFFD5DDE4), CircleShape),
                         )
                     }
+
+                    Box(Modifier.fillMaxSize().graphicsLayer { alpha = swapAlpha.value }.recordEdge(activeCenter, discRadiusPx))
 
                     // 3. Machined Aluminum Tonearm Assembly (Lower-Right Pivot, Parked on Right When Paused)
                     val edgeArmColors = when (vinylCfg.tonearmFinish) {

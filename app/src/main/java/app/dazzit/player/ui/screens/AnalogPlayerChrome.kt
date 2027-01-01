@@ -212,6 +212,8 @@ internal fun AnalogNowPlayingShell(
     titleSideRoom: androidx.compose.ui.unit.Dp = 0.dp,
     /** The deck registers an [ImmersiveTarget]: once the controls fade, its machine takes the screen. */
     immersiveDeck: Boolean = false,
+    /** The machine also takes the screen in landscape, beside the lyrics when there are any. */
+    immersiveInLandscape: Boolean = false,
     stageVisual: @Composable (
         track: LibraryTrack?,
         progress: Float,
@@ -247,7 +249,8 @@ internal fun AnalogNowPlayingShell(
     val immersiveStage = remember { ImmersiveStage() }
     var touching by remember { mutableStateOf(false) }
     val immersiveEligible = immersiveDeck && activeTrack != null && !uiState.showLyrics &&
-        !adaptive.isLandscape && !adaptive.useSplitLandscapeLayout && settings.controlsFadeSeconds > 0 &&
+        (immersiveInLandscape || !adaptive.isLandscape && !adaptive.useSplitLandscapeLayout) &&
+        settings.controlsFadeSeconds > 0 &&
         settings.fadeActionDock && settings.fadeSeekbar && settings.fadeBottomButtons
     val immersive = immersiveStage.active && immersiveEligible
     fun wakeFromImmersive() {
@@ -395,6 +398,7 @@ internal fun AnalogNowPlayingShell(
 
     val hidden = if (immersiveDeck) Modifier.immersiveHidden(immersiveStage) else Modifier
     val captionOn = settings.showBottomLyricsCaption && !uiState.activeLyrics?.lines.isNullOrEmpty()
+    immersiveStage.split = isSplitLandscape
 
     CompositionLocalProvider(LocalImmersiveStage provides immersiveStage.takeIf { immersiveDeck }) {
     Box(
@@ -431,7 +435,7 @@ internal fun AnalogNowPlayingShell(
         )
 
         // Under the deck: these lyrics are only to read, so the deck's gestures come first.
-        if (immersiveDeck) {
+        if (immersiveDeck && !isSplitLandscape) {
             val mounted by remember { derivedStateOf { immersiveStage.move.value > 0.01f } }
             if (captionOn && (immersive || mounted)) {
                 SideLyrics(
@@ -933,7 +937,9 @@ internal fun AnalogNowPlayingShell(
         }
 
         if (immersiveDeck) {
-            ImmersiveMotion(immersiveStage, immersive, captionOn)
+            // In landscape the lyrics are the ones that take the controls' column.
+            val besideLyrics = uiState.isPlaying && !uiState.activeLyrics?.lines.isNullOrEmpty()
+            ImmersiveMotion(immersiveStage, immersive, if (isSplitLandscape) besideLyrics else captionOn)
             if (immersive) ImmersiveExitKey(::wakeFromImmersive)
             if (settings.hintHighlights) ImmersiveHint(immersiveStage)
         }

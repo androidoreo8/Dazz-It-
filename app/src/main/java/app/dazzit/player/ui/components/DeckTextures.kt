@@ -7,7 +7,10 @@ import android.graphics.Shader
 import android.graphics.SweepGradient
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -16,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.drawscope.scale
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.rememberArtworkPalette
@@ -63,6 +68,54 @@ internal fun rememberDeckLight(track: LibraryTrack?): DeckLight? {
     if (LocalDeepPerformanceMode.current) return null
     val accent = rememberArtworkPalette(track?.uri, track?.coverUrl, track?.id).vibrant
     return remember(accent) { DeckLight(accent) }
+}
+
+/** Soft light from the upper left on a moulded body: a broad highlight, a shaded lower part and a thin lit edge. */
+internal fun Modifier.softBody(corner: Dp) = drawWithCache {
+    val round = CornerRadius(minOf(corner.toPx(), size.minDimension / 2f))
+    val light = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = 0.10f), Color.Transparent),
+        center = Offset(size.width * 0.28f, size.height * 0.10f),
+        radius = (size.maxDimension * 0.72f).coerceAtLeast(1f),
+    )
+    val shade = Brush.verticalGradient(0.62f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.14f))
+    val edge = Brush.verticalGradient(
+        0f to Color.White.copy(alpha = 0.22f), 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.22f),
+    )
+    val line = 1.dp.toPx()
+    val inside = Size(size.width - line, size.height - line)
+    val stroke = Stroke(line)
+    onDrawBehind {
+        drawRoundRect(light, cornerRadius = round)
+        drawRoundRect(shade, cornerRadius = round)
+        drawRoundRect(edge, Offset(line / 2f, line / 2f), inside, round, style = stroke)
+    }
+}
+
+/** The lit upper left and shaded lower right edge of a record of [radius] px around [centre]. */
+internal fun Modifier.recordEdge(centre: Offset? = null, radius: Float? = null) = drawWithCache {
+    val c = centre ?: Offset(size.width / 2f, size.height / 2f)
+    val line = 1.5.dp.toPx()
+    val r = (radius ?: size.minDimension / 2f) - line / 2f
+    val rim = Brush.linearGradient(
+        0f to Color.White.copy(alpha = 0.24f), 0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.30f),
+        start = c - Offset(r, r) * 0.71f, end = c + Offset(r, r) * 0.71f,
+    )
+    val stroke = Stroke(line)
+    onDrawWithContent {
+        drawContent()
+        if (r > 0f) drawCircle(rim, r, c, style = stroke)
+    }
+}
+
+/** A faint pool of light on a deck that has no body. */
+internal fun Modifier.deckPool() = drawWithCache {
+    val centre = Offset(size.width * 0.42f, size.height * 0.40f)
+    val reach = (size.minDimension * 0.62f).coerceAtLeast(1f)
+    val pool = Brush.radialGradient(
+        listOf(Color.White.copy(alpha = 0.06f), Color.Transparent), center = centre, radius = reach,
+    )
+    onDrawBehind { drawCircle(pool, reach, centre) }
 }
 
 internal fun Modifier.mouldedShell(light: DeckLight?) =

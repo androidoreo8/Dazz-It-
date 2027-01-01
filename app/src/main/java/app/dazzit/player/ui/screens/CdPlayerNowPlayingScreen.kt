@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.softBody
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import app.dazzit.player.ui.components.Pressing
@@ -59,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -776,6 +778,8 @@ fun CdPlayerNowPlayingScreen(
     }
 
     AnalogNowPlayingShell(
+        immersiveDeck = true,
+        immersiveInLandscape = true,
         playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || lidCoord.resumeOnClose),
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
@@ -959,7 +963,18 @@ fun CdPlayerNowPlayingScreen(
                         translationX = lidResistShake.value + strainJitterXPx
                         translationY = strainJitterYPx
                         rotationZ = strainJitterRotDeg
-                    },
+                    }
+                    .then(
+                        immersiveDevice { size ->
+                            val round = Rect(0f, 0f, size.width, size.height)
+                            // The hinge keys hang below the body.
+                            val keys = if (cdCfg.showDiscmanKeys) 16.dp.toPx() else 0f
+                            ImmersiveDevice(
+                                Rect(0f, 0f, size.width, size.height + keys),
+                                { roundedRectOutline(round, round.width / 2f) },
+                            )
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 // Circular Metallic Chassis + Recessed Optical Laser Well
@@ -975,6 +990,7 @@ fun CdPlayerNowPlayingScreen(
                                 1.0f to colorScheme.surfaceContainerLowest,
                             ),
                         )
+                        .softBody(chassisDiameterDp / 2)
                         .border(1.dp, colorScheme.outline.copy(alpha = 0.28f), CircleShape)
                         .padding(14.dp),
                     contentAlignment = Alignment.Center,
@@ -1794,6 +1810,7 @@ internal fun CdTapKey(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .height(48.dp)
+            .then(immersiveButton())
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1883,6 +1900,7 @@ internal fun CdHoldKey(
             .minimumInteractiveComponentSize()
             .height(48.dp)
             .alpha(if (enabled) 1f else 0.45f)
+            .then(immersiveButton())
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
