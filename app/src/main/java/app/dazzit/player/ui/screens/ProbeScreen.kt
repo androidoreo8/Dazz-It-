@@ -269,8 +269,8 @@ fun ProbeScreen(
                                 val chDesc = if (dacInfo.volumeChannels.isEmpty()) "Master (ch 0)"
                                 else "ch ${dacInfo.volumeChannels.joinToString(", ")}"
                                 Text(
-                                    text = "UAC ${dacInfo.uacVersion}.0 · FU ${dacInfo.featureUnitId ?: "-"} · $chDesc · " +
-                                        "HW Vol=${dacInfo.hasHardwareVolume} · Mute=${dacInfo.hasHardwareMute}",
+                                    text = "UAC ${dacInfo.uacVersion}.0, FU ${dacInfo.featureUnitId ?: "-"}, $chDesc, " +
+                                        "hardware volume ${if (dacInfo.hasHardwareVolume) "yes" else "no"}, mute ${if (dacInfo.hasHardwareMute) "yes" else "no"}",
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -283,7 +283,7 @@ fun ProbeScreen(
                                     } else {
                                         append("Native DSD: none")
                                     }
-                                    append(" · ")
+                                    append(", ")
                                     append(if (dopReady) "DoP carrier available" else "DoP unconfirmed")
                                 }
                                 Text(
@@ -311,9 +311,9 @@ fun ProbeScreen(
                                 ) {
                                     Text(
                                         text = buildString {
-                                            append("Buf ${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
-                                            uiState.usbSelectedAltSummary?.let { append(" · $it") }
-                                            uiState.usbLockedRateHz?.let { append(" · ${it / 1000.0} kHz") }
+                                            append("Buffer ${uiState.streamBufferMs} ms, ${uiState.streamUnderruns} underruns")
+                                            uiState.usbSelectedAltSummary?.let { append(", $it") }
+                                            uiState.usbLockedRateHz?.let { append(", ${it / 1000.0} kHz") }
                                         },
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.primary,

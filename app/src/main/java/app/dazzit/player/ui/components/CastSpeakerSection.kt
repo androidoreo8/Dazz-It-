@@ -107,7 +107,7 @@ internal fun CastSpeakerSection(vm: DazzitViewModel, autoSearch: Boolean = false
             cast.renderers.filter { it.udn != target?.udn }.forEach { renderer ->
                 HigListRow(
                     title = renderer.name,
-                    subtitle = "UPnP / DLNA",
+                    subtitle = "DLNA",
                     leadingIcon = Icons.Outlined.Speaker,
                     onClick = { vm.cast.connect(renderer) },
                 )

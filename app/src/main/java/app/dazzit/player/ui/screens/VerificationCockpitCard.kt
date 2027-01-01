@@ -166,7 +166,7 @@ internal fun VerificationCockpitCard(
                         text = if (uiState.rustFidelityActive) {
                             "RUST FIDELITY AUTHORITY ACTIVE"
                         } else {
-                            "FALLBACK MODE · BIT-PERFECT DISABLED"
+                            "FALLBACK MODE, BIT-PERFECT DISABLED"
                         },
                         style = MonoSmStyle,
                         color = authorityTint,
@@ -196,7 +196,7 @@ internal fun VerificationCockpitCard(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "P3 · P3.5 · P4.1 Readiness",
+                        text = "Readiness",
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -206,7 +206,7 @@ internal fun VerificationCockpitCard(
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Text(
-                        text = "$totalPassed / $totalItems PASSED",
+                        text = "$totalPassed of $totalItems PASSED",
                         style = MonoSmStyle,
                         color = if (totalPassed == totalItems) {
                             MaterialTheme.colorScheme.primary
@@ -269,7 +269,7 @@ internal fun VerificationCockpitCard(
                             )
                         }
                         Text(
-                            text = "$passedInPhase/${phaseItems.size}",
+                            text = "$passedInPhase of ${phaseItems.size}",
                             style = MonoSmStyle,
                             color = if (passedInPhase == phaseItems.size) {
                                 MaterialTheme.colorScheme.primary
@@ -428,7 +428,7 @@ internal fun VerificationCockpitCard(
                                                         .padding(horizontal = 8.dp, vertical = 3.dp),
                                                 ) {
                                                     Text(
-                                                        text = "LIVE · ${live.label}",
+                                                        text = "LIVE ${live.label}",
                                                         style = MonoSmStyle,
                                                         color = liveTint,
                                                     )

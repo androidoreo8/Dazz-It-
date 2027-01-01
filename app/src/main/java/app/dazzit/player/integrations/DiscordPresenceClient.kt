@@ -44,7 +44,7 @@ data class DiscordPresenceConfig(
     val appName: String = "Dazz It!",
     val detailsTemplate: String = "{title}",
     val stateTemplate: String = "{artist}",
-    val largeTextTemplate: String = "{album} · {codec} {sampleRate}",
+    val largeTextTemplate: String = "{album}, {codec} {sampleRate}",
     val showTimestamps: Boolean = true,
     val showCodecBadge: Boolean = true,
     val playingStatus: DiscordOnlineStatus = DiscordOnlineStatus.ONLINE,
@@ -129,7 +129,7 @@ object DiscordPresenceProtocol {
             .replace("{codec}", track.codec.name)
             .replace("{sampleRate}", khz)
             .replace("{bitDepth}", "${track.format.bitDepth}-bit")
-            .replace(Regex("\\s+·\\s*$"), "")
+            .replace(Regex("(\\s+·|,)\\s*$"), "")
             .trim()
             .take(128)
     }

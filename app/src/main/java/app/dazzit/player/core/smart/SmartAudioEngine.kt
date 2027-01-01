@@ -137,7 +137,7 @@ object SmartAudioEngine {
             results += SmartPlaylist(
                 id = "smart_pl_archive",
                 title = if (lossless.isNotEmpty()) "Lossless Archive" else "Top Fidelity",
-                subtitle = "${archiveTracks.size} ${if (archiveTracks.size == 1) "track" else "tracks"} · ${formatDurationMs(totalMs)} · ${lead.codec.name}",
+                subtitle = "${archiveTracks.size} ${if (archiveTracks.size == 1) "track" else "tracks"}, ${formatDurationMs(totalMs)}, ${lead.codec.name}",
                 watermark = "01",
                 moodTag = "Master Purity",
                 tracks = archiveTracks,
@@ -152,7 +152,7 @@ object SmartAudioEngine {
             results += SmartPlaylist(
                 id = "smart_pl_flow",
                 title = "Smart Flow",
-                subtitle = "${orderedFlow.size} tracks · ${formatDurationMs(totalMs)} · ~$avgBpm BPM",
+                subtitle = "${orderedFlow.size} tracks, ${formatDurationMs(totalMs)}, ~$avgBpm BPM",
                 watermark = "02",
                 moodTag = "Seamless Arc",
                 tracks = orderedFlow,
@@ -172,7 +172,7 @@ object SmartAudioEngine {
             results += SmartPlaylist(
                 id = "smart_pl_warm",
                 title = "Midnight Textures",
-                subtitle = "${warmTracks.size} tracks · ${formatDurationMs(totalMs)} · Warm Focus",
+                subtitle = "${warmTracks.size} tracks, ${formatDurationMs(totalMs)}",
                 watermark = "03",
                 moodTag = "Late Session",
                 tracks = warmTracks,
@@ -348,9 +348,9 @@ object SmartAudioEngine {
         }
 
         val curatorNote = buildString {
-            append("$chapterTitle · ~${leadProfile.estimatedBpm.roundToInt()} BPM")
+            append("$chapterTitle, ~${leadProfile.estimatedBpm.roundToInt()} BPM")
             if (secondTrack != null) {
-                append(" · Next: ${secondTrack.title}")
+                append(", next is ${secondTrack.title}")
             }
         }
 

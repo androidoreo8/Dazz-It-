@@ -458,7 +458,7 @@ fun EarmaginationScreen(
                         ?: "Choose a reviewer database first.",
                 ) {
                     HigListRow(
-                        title = "1. Your IEM / Headphone",
+                        title = "1. Your headphones",
                         subtitle = state.sourceModel?.displayLabel ?: "Choose your model",
                         leadingIcon = Icons.Outlined.Headphones,
                         leadingTint = MaterialTheme.colorScheme.primary,
@@ -577,7 +577,7 @@ fun EarmaginationScreen(
                     HigToggleRow(
                         title = "Earmagination active",
                         subtitle = when {
-                            state.enabled -> "On · ${state.targetModel?.displayLabel ?: "Target"}"
+                            state.enabled -> "Hear as ${state.targetModel?.displayLabel ?: "Target"}"
                             curvesLoading && state.sourceModel != null && state.targetModel != null -> "Loading curves…"
                             sameModel -> "Same model — no EQ needed"
                             dspReady -> "Tap to apply target sound"
@@ -1002,7 +1002,7 @@ private fun EarmaginationModelPickerSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (role == PickerRole.SOURCE) "Your IEM / Headphone" else "Hear as",
+                        text = if (role == PickerRole.SOURCE) "Your headphones" else "Hear as",
                         style = HigType.title3,
                         color = colors.label,
                         maxLines = 1,

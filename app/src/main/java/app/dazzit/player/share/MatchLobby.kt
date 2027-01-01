@@ -21,7 +21,7 @@ internal fun MatchLobby(incoming: MatchChallenge? = null, onClose: () -> Unit) {
     var selected by remember(incoming) { mutableStateOf(incoming) }
     Text("Dazz Off!", style = MaterialTheme.typography.titleLarge)
     Text("Online matches and verified rankings are unavailable.")
-    Text("Iz Dazz It? · Local challenge", style = MaterialTheme.typography.titleMedium)
+    Text("Iz Dazz It?", style = MaterialTheme.typography.titleMedium)
     Text("Up to $IZ_ROUNDS_PER_GAME rounds with the same settings. Each player uses their own library.")
     val challenge = selected
     if (incoming == null) {
@@ -41,7 +41,7 @@ internal fun MatchLobby(incoming: MatchChallenge? = null, onClose: () -> Unit) {
         HigButton(if (details) "Hide scoring" else "Review scoring", { details = !details }, style = HigButtonStyle.Tinted)
         if (details) {
             IZ_SNIPPET_LABELS.zip(IZ_TIER_BASE_POINTS).forEach { (length, points) ->
-                Text("$length · $points base points")
+                Text("$length, $points base points")
             }
         }
         if (incoming == null) {
@@ -61,7 +61,7 @@ internal fun MatchLobby(incoming: MatchChallenge? = null, onClose: () -> Unit) {
 @Composable
 internal fun MatchStart(onStart: (Boolean) -> Unit) {
     val preset = matchInbox.pending ?: return
-    Text("Dazz Off! · Local practice · ${preset.label}")
+    Text("Dazz Off! ${preset.label} practice")
     HigButton("Start challenge", {
         if (matchInbox.take(preset)) onStart(preset.hook)
     })
@@ -75,7 +75,7 @@ internal fun MatchRematch(hook: Boolean) {
     HigButton(if (visible) "Hide challenge code" else "Share challenge settings",
         { visible = !visible }, style = HigButtonStyle.Tinted)
     if (visible) {
-        Text("Local library · ${preset.label} · Settings only")
+        Text("${preset.label} settings for songs on this device")
         OfferQr(preset.link)
     }
 }

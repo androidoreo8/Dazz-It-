@@ -88,7 +88,7 @@ fun GraphicEqDeckCard(
                 Text(
                     text = when {
                         enabled -> "${bandsDb.size}-band active"
-                        otherDspActiveSummary.isNotBlank() -> "GEQ off · Other DSP active: $otherDspActiveSummary"
+                        otherDspActiveSummary.isNotBlank() -> "GEQ off, other effects on: $otherDspActiveSummary"
                         else -> "Bypassed"
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -113,7 +113,7 @@ fun GraphicEqDeckCard(
         }
 
         var count by remember(bandsDb.size) { mutableStateOf(bandsDb.size) }
-        Text("Bands · $count", style = MaterialTheme.typography.labelMedium)
+        Text("$count bands", style = MaterialTheme.typography.labelMedium)
         HigSlider(
             value = count.toFloat(),
             onValueChange = { count = it.roundToInt() },
@@ -294,7 +294,7 @@ fun ToneAndDitherCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Bass and Treble", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        text = "100 Hz · 10 kHz",
+                        text = "100 Hz and 10 kHz",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -417,7 +417,7 @@ fun DitherCustomizableCard(
                 Text("Output Dither", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (settings.enabled) {
-                        "${settings.shape.title} · ${settings.bitDepth.title}"
+                        "${settings.shape.title}, ${settings.bitDepth.title}"
                     } else {
                         "Off (Bit-Perfect safe)"
                     },
@@ -542,7 +542,7 @@ fun TubeAmpSimulatorCard(
                 Text("Tube Amplifier Simulator", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (settings.isAudiblyChanging()) {
-                        "${settings.topology.title} · ${(settings.wetMix * 100f).roundToInt()}% mix"
+                        "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
                     } else {
                         "Bypassed (Asymmetric harmonic & transformer voicing)"
                     },
@@ -557,9 +557,9 @@ fun TubeAmpSimulatorCard(
             )
         }
         val eqRelationTube = when (eqActiveInChain) {
-            true -> "Does not use EQ bands · Applied after active EQ in DSP chain"
-            false -> "Does not use EQ bands · Running standalone (EQ is off)"
-            null -> "Independent of EQ · Works with or without PEQ/GEQ"
+            true -> "Runs after the EQ"
+            false -> "Runs without the EQ"
+            null -> "Works with or without the EQ"
         }
         Text(
             text = eqRelationTube,
@@ -638,7 +638,7 @@ fun TubeAmpSimulatorCard(
         pctSlider("Transformer Warmth", settings.transformerWarmth, "tube_amp_warmth_slider") {
             onUpdate(settings.copy(transformerWarmth = it))
         }
-        pctSlider("Dry / Wet Mix", settings.wetMix, "tube_amp_mix_slider") {
+        pctSlider("Mix", settings.wetMix, "tube_amp_mix_slider") {
             onUpdate(settings.copy(wetMix = it))
         }
     }
@@ -669,9 +669,9 @@ fun R2rDacSimulatorCard(
                 Text("R2R DAC Simulator", style = MaterialTheme.typography.titleMedium)
                 Text(
                     text = if (settings.isAudiblyChanging()) {
-                        "${settings.topology.title} · ${(settings.wetMix * 100f).roundToInt()}% mix"
+                        "${settings.topology.title}, ${(settings.wetMix * 100f).roundToInt()}% mix"
                     } else {
-                        "Bypassed (Discrete resistor-ladder NOS / OS voicing)"
+                        "Bypassed (Discrete resistor-ladder voicing)"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -684,9 +684,9 @@ fun R2rDacSimulatorCard(
             )
         }
         val eqRelationR2r = when (eqActiveInChain) {
-            true -> "Does not use EQ bands · Applied after active EQ in DSP chain"
-            false -> "Does not use EQ bands · Running standalone (EQ is off)"
-            null -> "Independent of EQ · Works with or without PEQ/GEQ"
+            true -> "Runs after the EQ"
+            false -> "Runs without the EQ"
+            null -> "Works with or without the EQ"
         }
         Text(
             text = eqRelationR2r,
@@ -765,7 +765,7 @@ fun R2rDacSimulatorCard(
         r2rSlider("Analog Stage Warmth", settings.analogWarmth, "r2r_dac_warmth_slider") {
             onUpdate(settings.copy(analogWarmth = it))
         }
-        r2rSlider("Dry / Wet Mix", settings.wetMix, "r2r_dac_mix_slider") {
+        r2rSlider("Mix", settings.wetMix, "r2r_dac_mix_slider") {
             onUpdate(settings.copy(wetMix = it))
         }
     }
@@ -800,7 +800,7 @@ fun DspLatencyLoadCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text("DSP Latency & Load", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${snapshot.activeStageCount} active stage${if (snapshot.activeStageCount == 1) "" else "s"} · est. only",
+                    text = "${snapshot.activeStageCount} active stage${if (snapshot.activeStageCount == 1) "" else "s"}, estimated",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

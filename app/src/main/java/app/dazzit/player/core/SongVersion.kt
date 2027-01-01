@@ -22,7 +22,7 @@ enum class SongVersionKind(val label: String, val meaning: String) {
 
 /** What a song seems to be and the clues that say so. No clues usually means the normal studio recording. */
 data class SongVersion(val kinds: List<SongVersionKind>, val reasons: List<String>) {
-    val label: String get() = if (kinds.isEmpty()) "Probably studio" else kinds.joinToString(" · ") { it.label }
+    val label: String get() = if (kinds.isEmpty()) "Probably studio" else kinds.joinToString(", ") { it.label }
 }
 
 /** Reads the version from the names people give recordings. It never listens to the sound itself. */

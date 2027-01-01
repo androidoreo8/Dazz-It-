@@ -1086,7 +1086,7 @@ private fun DazhuRunnerStage(
                 color = Color.Black.copy(alpha = 0.56f),
             ) {
                 Text(
-                    text = if (cfg.interactiveMode) "${currentMode.label} · ATT $attempts" else currentMode.label,
+                    text = if (cfg.interactiveMode) "${currentMode.label}, try $attempts" else currentMode.label,
                     style = MonoSmStyle,
                     color = currentMode.accent,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -1103,7 +1103,7 @@ private fun DazhuRunnerStage(
         ) {
             Text(
                 text = if (!rhythmReady && isPlaying) {
-                    "${effectiveVibe.category.label} · Intro"
+                    "${effectiveVibe.category.label} intro"
                 } else {
                     SongVibeEngine.compactLabel(effectiveVibe)
                 },

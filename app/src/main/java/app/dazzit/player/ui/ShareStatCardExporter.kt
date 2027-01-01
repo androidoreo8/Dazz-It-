@@ -59,17 +59,17 @@ object ShareStatCardExporter {
             val fit = android.text.TextUtils.ellipsize(clean, text, 920f, android.text.TextUtils.TruncateAt.END)
             canvas.drawText(fit.toString(), 80f, baseline, text)
         }
-        line("DAZZ WAZZ IT!    /    " + period.uppercase(), 106f, 34f, bright)
+        line("DAZZ WAZZ IT!  " + period.uppercase(), 106f, 34f, bright)
         line("%,d".format(summary.totalMinutes), 382f, 246f)
         line("minutes of music", 460f, 64f, bright)
         line(summary.listenerPersona, 620f, 90f)
-        line("01    /    TOP ARTIST", 750f, 32f, bright)
+        line("TOP ARTIST", 750f, 32f, bright)
         line(summary.topArtists.firstOrNull()?.artist ?: "Unrecorded", 850f, 86f)
-        line("02    /    TOP TRACK", 967f, 32f, bright)
+        line("TOP TRACK", 967f, 32f, bright)
         line(summary.topTracks.firstOrNull()?.title ?: "Unrecorded", 1067f, 86f)
         paint.color = bright
         canvas.drawRect(80f, 1160f, 1000f, 1164f, paint)
-        line("${playCountLabel(summary.totalPlays)}    /    ${summary.uniqueArtistsCount} artists    /    ${summary.activeDaysCount} active days", 1250f, 40f)
+        line("${playCountLabel(summary.totalPlays)}, ${summary.uniqueArtistsCount} artists, ${summary.activeDaysCount} active days", 1250f, 40f)
         return image
     }
 
@@ -191,7 +191,7 @@ object ShareStatCardExporter {
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
             letterSpacing = 0.14f
         }
-        canvas.drawText("DAZZ WAZZIT! · ${range.label.uppercase()}", 92f, 128f, monoPaint)
+        canvas.drawText("DAZZ WAZZIT! ${range.label.uppercase()}", 92f, 128f, monoPaint)
 
         val personaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.parseColor("#CBD5E1")
@@ -218,7 +218,7 @@ object ShareStatCardExporter {
             textSize = 34f
         }
         canvas.drawText(
-            "${playCountLabel(summary.totalPlays)} · ${summary.currentStreakDays}d streak · ${summary.losslessPercent}% lossless",
+            "${playCountLabel(summary.totalPlays)}, ${summary.currentStreakDays}d streak, ${summary.losslessPercent}% lossless",
             92f,
             406f,
             subPaint,
@@ -336,7 +336,7 @@ object ShareStatCardExporter {
             textSize = 24f
             typeface = Typeface.create(Typeface.MONOSPACE, Typeface.NORMAL)
         }
-        canvas.drawText("Local-first listening journal · Dazz It!", 92f, 1286f, footerPaint)
+        canvas.drawText("Dazz It!", 92f, 1286f, footerPaint)
 
         return bitmap
     }

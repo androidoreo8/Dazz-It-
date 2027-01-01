@@ -38,7 +38,7 @@ internal fun rememberDirectCheck(playing: Boolean): @Composable () -> Unit {
                 } catch (e: LinkageError) {
                     report = "Native USB library unavailable on this device."
                 } catch (e: Exception) {
-                    report = "Check incomplete · ${e.message ?: "USB playback failed"}"
+                    report = "Check incomplete: ${e.message ?: "USB playback failed"}"
                 } finally {
                     session?.close()
                     session = null

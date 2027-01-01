@@ -181,7 +181,7 @@ internal class UniffiRustFidelityAuthority(
 
     override val isRustBacked: Boolean = true
 
-    override fun hello(): String = "$rustHello · Rust fidelity authority active"
+    override fun hello(): String = "$rustHello, Rust fidelity authority active"
 
     override fun setObserver(observer: PlaybackObserver) {
         rustPlayer.setObserver(object : RustPlaybackObserver {

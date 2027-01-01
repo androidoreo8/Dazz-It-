@@ -208,7 +208,7 @@ internal fun izBuildSpoilerFreeShare(
     stepCount: Int,
     unscoredTag: String? = null,
 ): String = buildString {
-    append("Iz Dazz It? · ")
+    append("Iz Dazz It? ")
     append(modeLabel)
     if (!unscoredTag.isNullOrBlank()) {
         append(" [")
@@ -218,13 +218,13 @@ internal fun izBuildSpoilerFreeShare(
     append('\n')
     append("Score ")
     append(session.score)
-    append(" · ")
+    append(", ")
     append(session.correct)
     append('/')
     append(session.rounds)
-    append(" · Grade ")
+    append(", grade ")
     append(grade)
-    append(" · Streak ")
+    append(", streak ")
     append(session.bestStreak)
     session.history.forEachIndexed { idx, step ->
         append('\n')
@@ -646,7 +646,7 @@ internal fun IzDailyHeroCard(
                 )
                 Text(
                     text = if (availableCount > 0) {
-                        "$availableCount offline song${if (availableCount == 1) "" else "s"} · 9 tiers (0.01s–30s)"
+                        "$availableCount offline song${if (availableCount == 1) "" else "s"}, 0.01 to 30 s clips"
                     } else {
                         "Scan local music to unlock today's challenge"
                     },
@@ -708,7 +708,7 @@ internal fun IzDailyHeroCard(
                         color = izTertiaryInk(colors, bestBoxBg),
                     )
                     Text(
-                        text = "${dailyBest.score} pts · ${dailyBest.correct}/${dailyBest.rounds} · ${dailyBest.grade}",
+                        text = "${dailyBest.score} pts, ${dailyBest.correct} of ${dailyBest.rounds}, ${dailyBest.grade}",
                         style = HigType.footnote.copy(
                             fontWeight = FontWeight.SemiBold,
                             fontFeatureSettings = "tnum",
@@ -1110,7 +1110,7 @@ internal fun IzProgressiveTimeline(
         isPlayingSnippet -> "Playing clip"
         isPreparing -> "Preparing…"
         revealed -> "Full $fullLabel unlocked"
-        isAudioReady -> "Ready · ${stepLabels.getOrElse(stepIndex) { "" }}"
+        isAudioReady -> "Ready, ${stepLabels.getOrElse(stepIndex) { "" }}"
         else -> "Unlocked ${stepLabels.getOrElse(stepIndex) { "" }}"
     }
 
@@ -1914,7 +1914,7 @@ internal fun IzRecapCard(
                     text = buildString {
                         append(modeLabel)
                         if (!dateLabel.isNullOrBlank()) {
-                            append(" · ")
+                            append(", ")
                             append(dateLabel)
                         }
                     },
@@ -2024,7 +2024,7 @@ internal fun IzRecapCard(
                     append("Best streak ")
                     append(session.bestStreak)
                     if (isDaily && dailyBest != null) {
-                        append(" · Best today ")
+                        append(", best today ")
                         append(dailyBest.score)
                         append(" pts (")
                         append(dailyBest.grade)

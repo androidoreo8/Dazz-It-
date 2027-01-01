@@ -415,9 +415,9 @@ object LibraryScanner {
                                     discoveredCount = total,
                                     processedCount = done,
                                     stageLabel = when (depth) {
-                                        LibraryScanDepth.FORCE_REBUILD -> "Rebuilding $done / $total..."
-                                        LibraryScanDepth.FULL -> "Inspecting $done / $total..."
-                                        LibraryScanDepth.QUICK -> "Indexing $done / $total..."
+                                        LibraryScanDepth.FORCE_REBUILD -> "Rebuilding $done of $total..."
+                                        LibraryScanDepth.FULL -> "Inspecting $done of $total..."
+                                        LibraryScanDepth.QUICK -> "Indexing $done of $total..."
                                     },
                                 ),
                             )

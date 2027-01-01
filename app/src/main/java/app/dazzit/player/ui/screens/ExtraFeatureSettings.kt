@@ -47,9 +47,9 @@ internal fun DacAppVolumeRow(vm: DazzitViewModel) {
                 state.usbHardwareVolumeRange != null && state.usbHardwareMuted -> "DAC muted"
             state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT &&
                 state.outputFacts?.volumeMode == app.dazzit.player.core.VolumeMode.HARDWARE &&
-                state.usbHardwareVolumeRange != null -> "DAC volume · %.2f dB".format(state.usbHardwareVolumeDb)
+                state.usbHardwareVolumeRange != null -> "DAC volume, %.2f dB".format(state.usbHardwareVolumeDb)
             state.outputFacts?.mixerBehaviorGranted == app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT &&
-                state.outputFacts?.volumeMode == app.dazzit.player.core.VolumeMode.SOFTWARE -> "App volume · PCM adjusted"
+                state.outputFacts?.volumeMode == app.dazzit.player.core.VolumeMode.SOFTWARE -> "App volume"
             state.dacAppVolume -> "App volume for $dac from the next playback."
             else -> "Uses the DAC’s volume control when available, otherwise app volume."
         },

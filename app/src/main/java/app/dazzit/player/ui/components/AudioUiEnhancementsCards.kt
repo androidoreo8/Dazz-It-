@@ -92,7 +92,7 @@ fun AudioPathStatusAndControlsCard(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = "SELECTED PATH · $pathTitle",
+            text = pathTitle,
             style = MonoSmStyle,
             color = MaterialTheme.colorScheme.primary,
         )
@@ -281,7 +281,7 @@ fun DisplayArtworkAndVolumeTogglesCard(
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     modifier = Modifier.searchTarget("seekbar_volume_dist"),
-                    text = "Seekbar Volume Drag Distance · ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
+                    text = "Seekbar Volume Drag Distance: ${prefs.seekbarVolumeDragDistancePx.toInt()} px",
                     style = HigType.body,
                     color = colors.label,
                 )
@@ -298,7 +298,7 @@ fun DisplayArtworkAndVolumeTogglesCard(
                     }
                 }
                 Text(
-                    text = "Seekbar Volume Sensitivity · ${String.format(java.util.Locale.US, "%.2f", prefs.seekbarVolumeSensitivity)}×",
+                    text = "Seekbar Volume Sensitivity: ${String.format(java.util.Locale.US, "%.2f", prefs.seekbarVolumeSensitivity)}×",
                     style = HigType.body,
                     color = colors.label,
                 )
@@ -414,7 +414,7 @@ fun SereinAddonSetupCard(modifier: Modifier = Modifier) {
         OutlinedTextField(
             value = urlDraft,
             onValueChange = { urlDraft = it.trim() },
-            label = { Text("Serein / Ephemera Manifest URL") },
+            label = { Text("Manifest address") },
             placeholder = { Text("https://serein.gaury.dev/...") },
             singleLine = true,
             modifier = Modifier
@@ -550,7 +550,7 @@ fun GamingModeCard(modifier: Modifier = Modifier) {
             modifier = Modifier.testTag("settings_gaming_mode_toggle"),
         )
         Text(
-            text = "Music Mix Level · ${cfg.musicDuckPercent}%",
+            text = "Music Mix Level: ${cfg.musicDuckPercent}%",
             style = MonoSmStyle,
             color = colors.label,
         )

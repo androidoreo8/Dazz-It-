@@ -309,9 +309,9 @@ private fun StereoAudioLevelMeterCard(
                     )
                     Text(
                         text = if (snapshot.isActive) {
-                            "Live PCM · ${formatSampleRateLabel(snapshot.sampleRateHz)}"
+                            "Live, ${formatSampleRateLabel(snapshot.sampleRateHz)}"
                         } else {
-                            "Idle · Waiting for playback"
+                            "Waiting for playback"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,7 +344,7 @@ private fun StereoAudioLevelMeterCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = if (clipped) "CLIP · RESET" else "NO CLIP",
+                        text = if (clipped) "CLIPPED, RESET" else "NO CLIP",
                         style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
                         color = if (clipped) clipColor else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -567,7 +567,7 @@ private fun FrequencySpectrumAnalyzerCard(
                         color = accent,
                     )
                     Text(
-                        text = "20 Hz – ${formatFreqKhz(snapshot.maxFreqHz)} · 160-Band Thermal Log FFT",
+                        text = "20 Hz – ${formatFreqKhz(snapshot.maxFreqHz)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -837,8 +837,8 @@ private fun StaticSpectrogramCard(
         spectrogram?.isLiveRolling == true -> "Live History"
         spectrogram?.estimatedCutoffHz != null -> {
             val hz = spectrogram.estimatedCutoffHz
-            if (hz >= 1000f) String.format(Locale.US, "Full · ~%.1f kHz", hz / 1000f)
-            else String.format(Locale.US, "Full · ~%.0f Hz", hz)
+            if (hz >= 1000f) String.format(Locale.US, "Full, ~%.1f kHz", hz / 1000f)
+            else String.format(Locale.US, "Full, ~%.0f Hz", hz)
         }
         spectrogram != null -> "Full Track"
         else -> "Awaiting Audio"
@@ -968,7 +968,7 @@ private fun StaticSpectrogramCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
                 )
                 Text(
-                    text = "20Hz · 100Hz · 1kHz · 10kHz",
+                    text = "20 Hz  100 Hz  1 kHz  10 kHz",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                 )

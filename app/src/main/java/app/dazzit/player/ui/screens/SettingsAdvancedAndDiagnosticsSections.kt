@@ -91,7 +91,7 @@ internal fun LazyListScope.settingsAdvancedSection(
         SettingsGroup("Appearance") {
             SettingsSubmenuGroupCard(
                 title = "Theme & Status",
-                valueBadge = "${if (settings.customAccent != 0L) "Custom" else settings.xmbColorTheme.title} · ${if (settings.darkTheme) "Dark" else "Light"}",
+                valueBadge = "${if (settings.customAccent != 0L) "Custom" else settings.xmbColorTheme.title}, ${if (settings.darkTheme) "Dark" else "Light"}",
                 icon = Icons.Outlined.DarkMode,
                 expanded = expandedSubmenuId == "appearance_status",
                 tag = "settings_group_appearance_status",
@@ -398,13 +398,13 @@ internal fun LazyListScope.settingsAdvancedSection(
                     if (settings.allowLocalHttpForModules) {
                         "Local RFC1918/loopback HTTP permitted; public hosts still enforce HTTPS"
                     } else {
-                        "Strict HTTPS only · loopback/RFC1918/link-local blocked"
+                        "Secure web addresses only"
                     },
                 )
                 val legalUriHandler = androidx.compose.ui.platform.LocalUriHandler.current
                 FactLine(
                     "About",
-                    "Dazz It! v${BuildConfig.VERSION_NAME} · Maintainer: androidoreo8 (jjjbal123@gmail.com)",
+                    "Dazz It! v${BuildConfig.VERSION_NAME}, maintained by androidoreo8 (jjjbal123@gmail.com)",
                 )
                 FlowRow(
                     modifier = Modifier
@@ -623,7 +623,7 @@ internal fun LibraryReviewActions(
         icon = Icons.Outlined.AutoAwesome,
         title = "Add lyrics, covers and tags",
         value = uiState.batchEnrichProgress?.let { prog ->
-            if (prog.isRunning) "${prog.processed}/${prog.total}" else "Done"
+            if (prog.isRunning) "${prog.processed} of ${prog.total}" else "Done"
         } ?: "Batch",
         onClick = { onOpenBatchEnrichSheet() },
         tag = "settings_diagnostics_batch_enrich",

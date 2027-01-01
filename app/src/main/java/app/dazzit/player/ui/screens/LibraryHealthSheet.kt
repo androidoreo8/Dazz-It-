@@ -137,7 +137,7 @@ private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthS
         section("Extra copies", state.duplicates.map { it.key }, state, session)
         items(state.duplicates, key = { it.key }) { group ->
             val keep = group.entries.first { it.track.id == group.recommendedKeepTrackId }
-            Pick(group.key, "${keep.track.title} · ${keep.track.artist}", describe(group), state, session)
+            Pick(group.key, "${keep.track.title} by ${keep.track.artist}", describe(group), state, session)
         }
 
         section("Missing covers", state.covers.map { it.key }, state, session)
@@ -148,7 +148,7 @@ private fun LibraryHealthList(state: LibraryHealthState, session: LibraryHealthS
                     Modifier.padding(start = HigSpacing.x2).size(44.dp).clip(ContinuousRoundedShape(HigRadius.control)),
                 )
                 Pick(
-                    fix.key, "${fix.track.title} · ${fix.track.artist}",
+                    fix.key, "${fix.track.title} by ${fix.track.artist}",
                     fix.from?.let { "Use the cover from “${it.title}”" } ?: "Use the cover found online",
                     state, session, Modifier.weight(1f),
                 )
@@ -223,4 +223,4 @@ private fun describe(fix: TagFix): String = fix.after.entries.joinToString("\n")
 private fun needs(song: LibraryTrack, state: LibraryHealthState): String = listOfNotNull(
     "No cover".takeIf { state.coverless.any { it.id == song.id } },
     "Unclear tags".takeIf { state.unclear.any { it.id == song.id } },
-).joinToString(" · ")
+).joinToString(", ")

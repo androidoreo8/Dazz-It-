@@ -52,7 +52,7 @@ internal fun LibrarySortOptionsSheet(
             ) {
                 Text("Sort Library By", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${sortBy.title} · ${if (sortDescending) "Descending" else "Ascending"}",
+                    text = "${sortBy.title}, ${if (sortDescending) "Descending" else "Ascending"}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )

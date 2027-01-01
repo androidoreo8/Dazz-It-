@@ -72,7 +72,7 @@ data class LyricsMatchExplanation(
         return buildString {
             append(provider)
             if (matchedTitle.isNotBlank()) {
-                append(" · ")
+                append(", ")
                 append(matchedTitle)
             }
             if (matchedArtist.isNotBlank()) {
@@ -85,10 +85,10 @@ data class LyricsMatchExplanation(
                 append(")")
             }
             if (dur != null) {
-                append(" · ")
+                append(", ")
                 append(dur)
             }
-            append(" · ")
+            append(", ")
             append(pct)
             append("%")
         }

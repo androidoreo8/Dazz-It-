@@ -104,7 +104,7 @@ internal val WHEEL_HELP = listOf(
     "Hold Play" to "Item menu",
     "Back" to "Back",
     "Hold Back" to "Now Playing or start",
-    "Previous / Next" to "Change song",
-    "Hold Previous / Next" to "Seek 10 s",
+    "Previous or Next" to "Change song",
+    "Hold Previous or Next" to "Seek 10 s",
     "Sliders" to "Select, turn, select",
 )

@@ -231,7 +231,7 @@ internal class StorageCommands(
                             activeDownloadLabel = if (targets.size == 1) {
                                 "Downloading ${track.title}…"
                             } else {
-                                "Downloading ${idx + 1}/${targets.size} · ${track.title}"
+                                "Downloading ${idx + 1} of ${targets.size}: ${track.title}"
                             },
                             statusEvent = if (idx == 0) StatusEvent("Downloading ${track.title} ($quality)…") else it.statusEvent,
                         )
@@ -302,18 +302,18 @@ internal class StorageCommands(
                 when {
                     listed.isEmpty() -> ""
                     !DownloadFolders.writePlaylist(application, folder, DownloadFolders.playlistText(folder.name, listed)) ->
-                        " · Playlist file couldn't be saved"
-                    missing > 0 -> " · Playlist file saved without $missing"
-                    else -> " · Playlist file saved"
+                        ". Playlist file couldn't be saved"
+                    missing > 0 -> ". Playlist file saved without $missing"
+                    else -> ". Playlist file saved"
                 }
             }
             val summaryMessage = (refusal ?: when {
                 failedCount > 0 -> (if (targets.size == 1) lastMessage else "$failedCount downloads failed") +
-                    " · Retry in Settings"
+                    ". Retry in Settings"
                 targets.size == 1 -> lastMessage
                 duplicateCount > 0 && okCount == 0 -> "Already Downloaded ($duplicateCount skipped)"
-                duplicateCount > 0 -> "Downloaded $okCount/${targets.size} · $duplicateCount already downloaded"
-                else -> "Downloaded $okCount/${targets.size} tracks"
+                duplicateCount > 0 -> "Downloaded $okCount of ${targets.size}, $duplicateCount already downloaded"
+                else -> "Downloaded $okCount of ${targets.size} tracks"
             }) + playlistNote
             withContext(Dispatchers.Main) {
                 _uiState.update {

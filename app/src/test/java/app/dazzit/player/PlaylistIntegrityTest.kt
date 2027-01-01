@@ -30,7 +30,7 @@ class PlaylistIntegrityTest {
         for (ext in listOf("m3u", "m3u8")) {
             val parsed = PlaylistCodec.parse("\uFEFF#EXTM3U\r\na+b.flac\n#EXTINF:1,Grid - Absent\nnone.flac\nb.flac\nTwo/b.flac\na+b.flac", "Grid.$ext")
             val result = importM3u(parsed, library)
-            check(result.summary == "3 matched · 1 missing · 1 ambiguous")
+            check(result.summary == "3 matched, 1 missing, 1 ambiguous")
             check(result.rows[1].title == "Absent")
             check(result.rows.map { it.key }.distinct().size == 5)
             val pl = CustomPlaylist("p", "Test").withReferences(result.rows)
@@ -58,7 +58,7 @@ class PlaylistIntegrityTest {
             </trackList></playlist>""", "x.xspf")
         for (parsed in listOf(pls, xml)) {
             val result = importPlaylistRows(parsed, tracks)
-            check(result.summary == "2 matched · 1 missing · 1 ambiguous")
+            check(result.summary == "2 matched, 1 missing, 1 ambiguous")
             check(result.rows.map { it.issue } == listOf("", "Missing", "Ambiguous", ""))
             check(result.rows.map { it.key }.toSet().size == 4)
             check(PlaylistCodec.matchPlaylistTracks(parsed, tracks) == listOf(tracks[1], tracks[1]))
@@ -77,7 +77,7 @@ class PlaylistIntegrityTest {
               INDEX 01 00:00:00""", "x.cue")
         val result = importPlaylistRows(parsed, listOf(source))
         check(result.cueSlices.map { it.cueStartMs } == listOf(0L, 400L))
-        check(importPlaylistRows(parsed, listOf(source) + result.cueSlices).summary == "2 matched · 1 missing")
+        check(importPlaylistRows(parsed, listOf(source) + result.cueSlices).summary == "2 matched, 1 missing")
     }
 
     @Test fun invalidLocationsNeverFallBackToMatchingNames() {

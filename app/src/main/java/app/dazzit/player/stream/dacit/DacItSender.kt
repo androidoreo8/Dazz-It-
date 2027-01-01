@@ -228,9 +228,9 @@ internal class DacItSender(
         }
         val rate = if (divisor > 0) info.format.sampleRate * info.format.bitDepth / 4 else plan.rate * plan.frameBytes
         formatLabel(when {
-            divisor > 0 -> "ADPCM · ${plan.rate / divisor} Hz"
-            plan.kbps > 0 -> "Opus · ${plan.kbps} kbps"
-            else -> "PCM · ${plan.rate} Hz · ${plan.frameBytes * 4} bit"
+            divisor > 0 -> "ADPCM, ${plan.rate / divisor} Hz"
+            plan.kbps > 0 -> "Opus, ${plan.kbps} kbps"
+            else -> "PCM, ${plan.rate} Hz, ${plan.frameBytes * 4} bit"
         })
         val framed = header.size >= 4 &&
             (((header[0].toInt() and 0xFF) shl 24) or

@@ -242,7 +242,7 @@ internal fun RecapHero(
                 if (summary.activeDaysCount > 0) {
                     add("${formatGroupedCount(summary.activeDaysCount)} ${pluralLabel(summary.activeDaysCount, "day", "days")}")
                 }
-            }.joinToString("  ·  ")
+            }.joinToString(", ")
         }
     }
     val cleanPeriod = periodLabel.trim().ifEmpty { "Listening Recap" }.uppercase(Locale.getDefault())
@@ -576,7 +576,7 @@ internal fun RecapFinale(
             ) {
                 RecapPosterStamp(
                     periodText = cleanPeriod,
-                    sideLabel = "SIDE B · KEEPSAKE",
+                    sideLabel = "SIDE B",
                     accentColor = scheme.tertiary,
                     dividerColor = colors.separator,
                 )
@@ -833,7 +833,7 @@ internal fun RecapFinale(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "DAZZ IT! · $cleanPeriod",
+                                text = "DAZZ IT! $cleanPeriod",
                                 style = MonoSmStyle.copy(letterSpacing = 0.9.sp),
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -847,7 +847,7 @@ internal fun RecapFinale(
                                     text = buildString {
                                         append("${formatGroupedCount(summary.totalPlays)} ${pluralLabel(summary.totalPlays, "play", "plays")}")
                                         if (summary.activeDaysCount > 0) {
-                                            append(" · ${formatGroupedCount(summary.activeDaysCount)}d")
+                                            append(", ${formatGroupedCount(summary.activeDaysCount)}d")
                                         }
                                     },
                                     style = MonoSmStyle,
@@ -952,7 +952,7 @@ private fun PersonaHeadlineBlock(
         )
         if (!subtitle.isNullOrBlank()) {
             Text(
-                text = "Peak · $subtitle",
+                text = "Peak $subtitle",
                 style = MonoSmStyle,
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,

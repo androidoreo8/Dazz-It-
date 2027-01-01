@@ -280,7 +280,7 @@ private fun enumeratePreDazzRoutes(context: Context): List<PreDazzRouteOption> {
         val subtitle = buildString {
             if (product.isNotBlank() && !product.equals(label, ignoreCase = true)) {
                 append(product)
-                append(" · ")
+                append(", ")
             }
             append("Android Audio")
         }
@@ -318,8 +318,7 @@ private fun enumeratePreDazzRoutes(context: Context): List<PreDazzRouteOption> {
             .ifBlank { "USB Audio DAC" }
         val subtitle = buildString {
             append("Direct USB")
-            if (bus > 0 && addr > 0) append(" · Bus $bus/$addr")
-            if (!hasPermission) append(" · Permission needed")
+            if (!hasPermission) append(", permission needed")
         }
         options += PreDazzRouteOption(
             id = "usb:$bus:$addr:${device.vendorId}:${device.productId}",
@@ -1313,7 +1312,7 @@ fun PreDazzSheet(
 
                 // Honest status / error banner (never claims Bit-Perfect)
                 val bannerText = localBanner ?: status.lastError ?: when {
-                    status.state == "Playing" -> "Cue preview playing · ${status.underruns} underruns"
+                    status.state == "Playing" -> "Cue preview playing, ${status.underruns} underruns"
                     status.state == "Paused" -> "Cue preview paused"
                     cueRoute == null -> "Choose a different output for Cue"
                     else -> "Main playback is unaffected"
@@ -1391,7 +1390,7 @@ fun PreDazzSheet(
                                         Text(
                                             text = listOf(track.artist, track.album)
                                                 .filter { it.isNotBlank() }
-                                                .joinToString(" · ")
+                                                .joinToString(", ")
                                                 .ifBlank { "Local file" },
                                             style = HigType.caption1,
                                             color = onSurfaceVariant,

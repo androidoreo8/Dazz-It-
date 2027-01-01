@@ -95,7 +95,7 @@ fun FirstLaunchGesturesTutorialDialog(
         listOf(
             TutorialCardData(
                 icon = Icons.Outlined.PlayCircle,
-                title = "Swipe Play / Pause",
+                title = "Swipe the play button",
                 body = "Tap to play or pause. Swipe right for the next song or left for the last one, and swipe Up or Down for custom shortcuts.",
             ),
             TutorialCardData(
@@ -194,7 +194,7 @@ fun FirstLaunchGesturesTutorialDialog(
                             }
                         }
                         Text(
-                            text = "${page + 1} / ${cards.size}",
+                            text = "${page + 1} of ${cards.size}",
                             style = HigType.caption2,
                             color = MaterialTheme.colorScheme.primary,
                         )

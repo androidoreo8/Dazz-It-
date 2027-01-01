@@ -275,7 +275,7 @@ class PcmReceiverOutput(
                     is UsbDirectPcmSink.OpenResult.Ready -> {
                         usbSink = res.sink
                         val altText = res.sink.activeAltSetting?.let { alt ->
-                            "alt ${alt.altSetting} · ${alt.bitResolution}b/${alt.subslotBytes}B"
+                            "alt ${alt.altSetting}, ${alt.bitResolution}b/${alt.subslotBytes}B"
                         }
                         val facts = OutputFacts(
                             deviceId = res.sink.deviceId,
@@ -323,7 +323,7 @@ class PcmReceiverOutput(
                     tierAActiveEncoding = null,
                 )
                 cb.onOutputFactsObserved(if (vendor) observedFacts.copy(verification = Verification.ASSUMED) else observedFacts,
-                    null, if (vendor) "Direct requested · unverified" else null)
+                    null, if (vendor) "Direct requested, unverified" else null)
             }
 
             val ch = format.channels.coerceAtLeast(1)
@@ -460,7 +460,7 @@ class PcmReceiverOutput(
                     } else if (activeUsb.writeMsbI32(samples)) {
                         if (pendingUsbFacts != null && activeUsb.completedFrames() > 0L) {
                             cb.onOutputFactsObserved(pendingUsbFacts.copy(verification = Verification.VERIFIED),
-                                format.sampleRate, activeUsb.activeAltSetting?.let { "alt ${it.altSetting} · ${it.bitResolution}b/${it.subslotBytes}B" })
+                                format.sampleRate, activeUsb.activeAltSetting?.let { "alt ${it.altSetting}, ${it.bitResolution}b/${it.subslotBytes}B" })
                             pendingUsbFacts = null
                         }
                         LiveAudioTelemetryBus.pushMsbI32(samples, samples.size, format.sampleRate, ch)
@@ -552,7 +552,7 @@ class PcmReceiverOutput(
                             )
                             if (facts != lastMixerFacts) {
                                 lastMixerFacts = facts
-                                cb.onOutputFactsObserved(facts, null, if (vendor) "Direct requested · unverified" else null)
+                                cb.onOutputFactsObserved(facts, null, if (vendor) "Direct requested, unverified" else null)
                             }
                         }
                     }
@@ -576,7 +576,7 @@ class PcmReceiverOutput(
             drained.set(eofSignaled.get() && running.get())
         } catch (e: Exception) {
             if (running.get()) {
-                cb.onError(if (requireDirectUsb) "USB ${format.sampleRate} Hz/${format.bitDepth} bit: ${e.message ?: e.javaClass.simpleName}" else e.message ?: "Receiver playback failure")
+                cb.onError(if (requireDirectUsb) "USB ${format.sampleRate} Hz, ${format.bitDepth} bit: ${e.message ?: e.javaClass.simpleName}" else e.message ?: "Receiver playback failure")
             }
         } finally {
             effects.close()

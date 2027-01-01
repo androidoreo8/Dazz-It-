@@ -426,7 +426,7 @@ fun BatchSelectionFloatingBar(
                         maxLines = 1,
                     )
                     Text(
-                        text = "Drag to sweep · tap to toggle",
+                        text = "Drag or tap to select",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

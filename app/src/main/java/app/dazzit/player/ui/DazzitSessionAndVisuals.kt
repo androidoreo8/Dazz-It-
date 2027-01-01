@@ -737,7 +737,7 @@ internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
         _uiState.update { it.copy(sleepTimerRemainingMinutes = null, statusEvent = statusMessage("Sleep timer off")) }
         return
     }
-    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, statusEvent = statusMessage("Sleep timer · ${minutes}m")) }
+    _uiState.update { it.copy(sleepTimerRemainingMinutes = minutes, statusEvent = statusMessage("Sleep timer set for ${minutes} min")) }
     sleepTimerJob = viewModelScope.launch {
         val duration = minutes.toLong() * 60_000L
         val deadline = android.os.SystemClock.uptimeMillis() + duration

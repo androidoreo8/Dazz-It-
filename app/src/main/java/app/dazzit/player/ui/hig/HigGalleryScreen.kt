@@ -300,24 +300,24 @@ fun HigGalleryScreen(
 
                 if (selectedTab == 0) {
                     item(key = "typography") {
-                        HigListSection(header = "Typography (Inter / Dynamic Type)") {
+                        HigListSection(header = "Typography") {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(HigSpacing.x2),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Text("Large Title · 34/41", style = HigType.largeTitle, color = colors.label)
-                                Text("Title 1 · 28/34", style = HigType.title1, color = colors.label)
-                                Text("Title 2 · 22/28", style = HigType.title2, color = colors.label)
-                                Text("Title 3 · 20/25", style = HigType.title3, color = colors.label)
-                                Text("Headline · 17/22 SemiBold", style = HigType.headline, color = colors.label)
-                                Text("Body · 17/22 Regular", style = HigType.body, color = colors.label)
-                                Text("Callout · 16/21", style = HigType.callout, color = colors.secondaryLabel)
-                                Text("Subheadline · 15/20", style = HigType.subheadline, color = colors.secondaryLabel)
-                                Text("Footnote · 13/18", style = HigType.footnote, color = colors.secondaryLabel)
-                                Text("Caption 1 · 12/16", style = HigType.caption1, color = colors.secondaryLabel)
-                                Text("Caption 2 · 11/13", style = HigType.caption2, color = colors.secondaryLabel)
+                                Text("Large Title", style = HigType.largeTitle, color = colors.label)
+                                Text("Title 1", style = HigType.title1, color = colors.label)
+                                Text("Title 2", style = HigType.title2, color = colors.label)
+                                Text("Title 3", style = HigType.title3, color = colors.label)
+                                Text("Headline", style = HigType.headline, color = colors.label)
+                                Text("Body", style = HigType.body, color = colors.label)
+                                Text("Callout", style = HigType.callout, color = colors.secondaryLabel)
+                                Text("Subheadline", style = HigType.subheadline, color = colors.secondaryLabel)
+                                Text("Footnote", style = HigType.footnote, color = colors.secondaryLabel)
+                                Text("Caption 1", style = HigType.caption1, color = colors.secondaryLabel)
+                                Text("Caption 2", style = HigType.caption2, color = colors.secondaryLabel)
                             }
                         }
                     }

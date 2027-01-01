@@ -180,16 +180,16 @@ object StreamDownloadManager {
             settings.storageVisibilityMode == StorageVisibilityMode.PUBLIC_STORAGE ->
                 "External App Cache (Android/data/${context.packageName}/cache/songs)"
             else ->
-                "App Data (Hidden) · internal/cache/songs"
+                "Hidden app storage"
         }
 
         val downloadDisplay = when {
             settings.storageVisibilityMode == StorageVisibilityMode.HIDDEN_APP_DATA ->
-                "App Data (Hidden) · internal/downloads"
+                "Hidden app storage"
             !settings.customDownloadFolderUri.isNullOrBlank() ->
-                "Shown in Storage · ${friendlyUriLabel(settings.customDownloadFolderUri)}"
+                "${friendlyUriLabel(settings.customDownloadFolderUri)}"
             else ->
-                "Shown in Storage · Music/Dazzit"
+                "Music/Dazzit"
         }
 
         return StorageLocationsSummary(
@@ -875,11 +875,11 @@ object StreamDownloadManager {
 
     private fun buildQualityLabel(probed: ProbedAudio, sourceLabel: String): String {
         val spec = when {
-            probed.codec.isLossless() -> "${probed.codec.name} ${probed.bitDepth}-bit/${probed.sampleRate / 1000}kHz"
+            probed.codec.isLossless() -> "${probed.codec.name} ${probed.bitDepth}-bit, ${probed.sampleRate / 1000} kHz"
             probed.bitrateKbps > 0 -> "${probed.codec.name} ${probed.bitrateKbps} kbps"
             else -> probed.codec.name
         }
-        return "$spec · $sourceLabel"
+        return "$spec, $sourceLabel"
     }
 
     /** A different song with the same artist and title gets a number, so it can't replace the first one. */

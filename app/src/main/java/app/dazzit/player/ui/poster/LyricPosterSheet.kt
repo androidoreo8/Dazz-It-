@@ -315,7 +315,7 @@ internal fun LyricPosterSheet(request: LyricPosterRequest, onDismiss: () -> Unit
                 return@Column
             }
             HigSegmentedControl(
-                options = listOf("Lines ${selected.size}/${LyricPosterLogic.MAX_LINES}", "Image", "Video"),
+                options = listOf("Lines ${selected.size} of ${LyricPosterLogic.MAX_LINES}", "Image", "Video"),
                 selectedIndex = tab,
                 onSelect = { tab = it; if (it != 0) video = it == 2 },
             )

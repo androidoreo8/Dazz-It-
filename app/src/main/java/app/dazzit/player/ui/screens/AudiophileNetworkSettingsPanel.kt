@@ -61,7 +61,7 @@ import kotlin.math.roundToInt
 private val networkServersJson = Json { ignoreUnknownKeys = true }
 
 /**
- * ReplayGain / LUFS Normalization
+ * Volume matching
  * with automatic Bit-Perfect bypass notice (enforced in Rust `fidelity.rs`).
  */
 @Composable
@@ -82,12 +82,12 @@ fun ReplayGainCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("ReplayGain / LUFS Normalization", style = MaterialTheme.typography.titleSmall)
+            Text("ReplayGain", style = MaterialTheme.typography.titleSmall)
             Text(
                 text = if (settings.replayGainMode == "OFF") {
-                    "Off · Bit-Perfect output eligible"
+                    "Off"
                 } else {
-                    "Active (${settings.replayGainMode}) · Bit-Perfect badge automatically bypassed in fidelity engine"
+                    "On (${settings.replayGainMode}). Changes the signal, so Bit-Perfect is not shown."
                 },
                 style = MonoSmStyle,
                 color = if (settings.replayGainMode == "OFF") {
@@ -145,7 +145,7 @@ fun ReplayGainCard(
                     Column(Modifier.weight(1f)) {
                         Text("Prevent Peak Clipping", style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "Clamp gain using track/album true peak tags",
+                            text = "Clamp gain using track or album true peak tags",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -243,7 +243,7 @@ fun AudiophileNetworkServersCard(
             // ---- 2. UPnP / DLNA ----
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.CastConnected, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("UPnP / DLNA Media Servers", style = MaterialTheme.typography.titleSmall)
+                Text("DLNA media servers", style = MaterialTheme.typography.titleSmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
@@ -254,7 +254,7 @@ fun AudiophileNetworkServersCard(
                             val found = withContext(Dispatchers.IO) { UpnpDlnaClient.discoverMediaServers(timeoutMs = 2_500) }
                             upnpServers = found
                             upnpStatus = if (found.isEmpty()) {
-                                "No UPnP / DLNA servers found on LAN"
+                                "No DLNA servers found on this network"
                             } else {
                                 "Found ${found.size} server(s)"
                             }
@@ -313,10 +313,10 @@ fun AudiophileNetworkServersCard(
 
             HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
-            // ---- 3. SMB / NFS / WebDAV NAS ----
+            // ---- 3. Network storage ----
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(Icons.Outlined.FolderShared, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
-                Text("SMB / NFS / WebDAV NAS", style = MaterialTheme.typography.titleSmall)
+                Text("Network storage", style = MaterialTheme.typography.titleSmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 NetworkShareProtocol.entries.forEach { proto ->
@@ -332,7 +332,7 @@ fun AudiophileNetworkServersCard(
                 OutlinedTextField(
                     value = shareHost,
                     onValueChange = { shareHost = it },
-                    label = { Text("Host / IP") },
+                    label = { Text("Host address") },
                     placeholder = { Text("192.168.1.10") },
                     singleLine = true,
                     modifier = Modifier
@@ -386,7 +386,7 @@ fun AudiophileNetworkServersCard(
                             val res = withContext(Dispatchers.IO) { NetworkShareClient.listEntries(cfg) }
                             res.onSuccess { list ->
                                 shareItems = list
-                                shareStatus = "WebDAV OK · ${list.size} entries"
+                                shareStatus = "WebDAV works, ${list.size} entries"
                             }.onFailure { err ->
                                 shareStatus = err.message ?: "WebDAV browse failed"
                             }

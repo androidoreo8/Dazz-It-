@@ -337,7 +337,7 @@ fun DazzUSoundProfileScreen(
             }
 
             result != null -> {
-                var name by remember { mutableStateOf(headphone?.let { "${it.name} · DazzU" }?.take(48) ?: "My sound") }
+                var name by remember { mutableStateOf(headphone?.let { "${it.name} DazzU" }?.take(48) ?: "My sound") }
                 val tasteText = now.settled
                 Column(Modifier.padding(horizontal = HigSpacing.x2), verticalArrangement = Arrangement.spacedBy(HigSpacing.x2)) {
                     Text("Your sound", style = HigType.title3, color = colors.label)
@@ -433,7 +433,7 @@ private fun ExcerptAlignmentControls(
     val colors = rememberHigColors()
     val subtitle = when {
         !enabled -> "Plays straight through"
-        window != null && window.isValid -> "Same clip · ${window.formatRange()}"
+        window != null && window.isValid -> "Same clip, ${window.formatRange()}"
         else -> "Restarts each switch on one clip"
     }
     HigListSection(modifier = Modifier.fillMaxWidth().testTag("dazzu_excerpt_controls")) {

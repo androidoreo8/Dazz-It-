@@ -235,7 +235,7 @@ object SquigLinkCrawler {
                 val folder = db?.optString("folder").orEmpty().trim('/')
                 if (!folder.matches(Regex("[A-Za-z0-9_/-]*"))) continue
                 val path = if (folder.isBlank()) root else "$root/$folder"
-                val label = listOfNotNull(obj.optString("name", user), db?.optString("type")).joinToString(" · ")
+                val label = listOfNotNull(obj.optString("name", user), db?.optString("type")).joinToString(", ")
                 add(SquigReviewerSite(user, label, path, origin = SquigSiteOrigin.OFFICIAL_INDEXED))
             }
         }

@@ -304,7 +304,7 @@ internal fun queueDestination(
         }
         if (pending != null) tail = cursor.playableTracks(pending).drop(1)
         if (next.origin == Origin.DJ) {
-            note = "${cursor.smartDjChapterTitle ?: "Smart DJ"} · Playing ${next.track.title}"
+            note = "${cursor.smartDjChapterTitle ?: "Smart DJ"}, playing ${next.track.title}"
         }
         destination = QueueDestination(next, tail, note)
         if (index + 1 < steps) {

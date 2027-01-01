@@ -664,7 +664,7 @@ fun ExploreSearchScreen(
                         val topArtist = rankedArtist?.name?.takeIf { it.isNotBlank() } ?: leadTrack.artist
                         val topArtistAvatar = rankedArtist?.avatarUrl?.takeIf { it.isNotBlank() } ?: leadTrack.coverUrl
                         val topArtistSubtitle = rankedArtist?.subtitle?.takeIf { it.isNotBlank() && !it.equals("Artist", ignoreCase = true) }
-                            ?: "${combinedResults.size} matching tracks · tap to open discography"
+                            ?: "${combinedResults.size} matching tracks"
                         if (topArtist.isNotBlank()) {
                             item(key = "explore_top_artist") {
                                 Surface(
@@ -733,7 +733,7 @@ fun ExploreSearchScreen(
                                                 verticalArrangement = Arrangement.spacedBy(3.dp),
                                             ) {
                                                 Text(
-                                                    text = "TOP RESULT · ARTIST",
+                                                    text = "TOP RESULT",
                                                     style = MonoSmStyle,
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
@@ -788,7 +788,7 @@ fun ExploreSearchScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text(
-                                        text = "TRACKS · ${combinedResults.size}",
+                                        text = "${combinedResults.size} TRACKS",
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -895,7 +895,7 @@ fun ExploreSearchScreen(
                                     Text(
                                         text = listOf(track.artist, track.album)
                                             .filter { it.isNotBlank() }
-                                            .joinToString(" · "),
+                                            .joinToString(", "),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

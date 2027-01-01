@@ -12,7 +12,7 @@ enum class AddonSourceKind(
     MONOCHROME_API("Monochrome API"),
     MUZO_DATA("Muzo Data"),
     GITHUB_MANIFEST("GitHub Repo"),
-    WEB_API("Web / JSON API"),
+    WEB_API("Web API"),
     WEB_MODULE("Web Module"),
 }
 

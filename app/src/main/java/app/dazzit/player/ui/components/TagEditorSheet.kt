@@ -277,7 +277,7 @@ private fun Matches(state: TagEditorState, session: TagEditorSession) {
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (state.single) "${match.artist} · ${match.album}" else match.artist, style = HigType.footnote,
+                        if (state.single) "${match.artist}, ${match.album}" else match.artist, style = HigType.footnote,
                         color = colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                 }

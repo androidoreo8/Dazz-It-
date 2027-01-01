@@ -359,7 +359,7 @@ fun BottomLyricsCaptionStrip(
                                 TextAlign.Start else TextAlign.Center)
                         if (isUnsynced && !isLoading && !showPreIntro) {
                         Text(
-                            text = if (isHoldingIntro) "UNSYNCED · HOLDING INTRO" else "UNSYNCED · AUTO-SCROLL",
+                            text = if (isHoldingIntro) "INTRO" else "AUTO-SCROLL",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                             color = colorScheme.tertiary,
                             modifier = Modifier
@@ -744,8 +744,8 @@ fun CanvasLyricsStage(
                         modifier = Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)), maxDimPx = 96,
                     )
                     Text(
-                        track?.let { listOf(it.title, it.artist).filter { part -> part.isNotBlank() }.joinToString(" · ") }
-                            ?: "Paper Grid · Sample",
+                        track?.let { listOf(it.title, it.artist).filter { part -> part.isNotBlank() }.joinToString(", ") }
+                            ?: "Paper Grid",
                         style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )

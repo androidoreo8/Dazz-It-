@@ -237,7 +237,7 @@ internal fun DazzitViewModel.approveDuplicateGroupImpl(groupId: String, keepTrac
         _uiState.update { state ->
             state.copy(
                 potentialDuplicates = state.potentialDuplicates.filterNot { it.groupId == groupId },
-                statusEvent = statusMessage("Kept best copy · removed ${dropIds.size}"),
+                statusEvent = statusMessage("Kept best copy, removed ${dropIds.size}"),
             )
         }
     }
@@ -438,8 +438,8 @@ internal class BatchWrites {
     }
 
     fun summary(flagged: Int) = buildString {
-        append("Saved · $lyrics lyrics · $covers covers · $tags tags")
-        if (flagged > 0) append(" · $flagged flagged")
+        append("Saved $lyrics lyrics, $covers covers, $tags tags")
+        if (flagged > 0) append(", $flagged flagged")
         if (failures.isNotEmpty()) append("\nFailed (${failures.size})")
         failures.forEach { append("\n$it") }
     }
@@ -625,7 +625,7 @@ internal fun DazzitViewModel.cancelBatchEnrichImpl() {
         st.copy(
             batchEnrichProgress = cur?.copy(
                 isRunning = false,
-                summaryMessage = "Cancelled at ${cur.processed}/${cur.total}",
+                summaryMessage = "Cancelled at ${cur.processed} of ${cur.total}",
             ),
         )
     }

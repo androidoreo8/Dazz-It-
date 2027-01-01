@@ -215,7 +215,7 @@ enum class UiSoundOutputChannel(
     val badge: String,
 ) {
     MEDIA("Media", "Media"),
-    NOTIFICATION_SYSTEM("Notification / System", "System"),
+    NOTIFICATION_SYSTEM("System", "System"),
     ;
 
     companion object {
@@ -351,7 +351,7 @@ enum class LibrarySortBy(
     val title: String,
     val subtitle: String,
 ) {
-    TITLE("Title", "Alphabetical A–Z / Z–A"),
+    TITLE("Title", "Alphabetical"),
     ARTIST("Artist", "Group and order by artist name"),
     ALBUM("Album", "Order by album title"),
     DATE_ADDED("Date Added", "Newest or oldest additions first"),

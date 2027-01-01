@@ -16,7 +16,7 @@ enum class OutputEndpointKind(val label: String) {
     BLUETOOTH("Bluetooth"),
     WIRED("Wired"),
     SPEAKER("Speaker"),
-    CAST("Wireless / Cast"),
+    CAST("Wireless"),
     OTHER("Audio Output"),
 }
 
@@ -118,7 +118,7 @@ class AudioOutputController(private val context: Context) {
                             id = r.id,
                             name = r.name.toString().ifBlank { "Wireless Route" },
                             description = r.description?.toString()?.takeIf { it.isNotBlank() }
-                                ?: if (r.isSystemRoute) "System Audio Route" else "Cast / Wireless Receiver",
+                                ?: if (r.isSystemRoute) "System Audio Route" else "Wireless receiver",
                             isSelected = r.id in activeIds,
                             volume = r.volume,
                             maxVolume = r.volumeMax.coerceAtLeast(1),
@@ -262,7 +262,7 @@ class AudioOutputController(private val context: Context) {
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> "Wired Headphones"
             AudioDeviceInfo.TYPE_WIRED_HEADSET -> "Wired Headset"
             AudioDeviceInfo.TYPE_USB_DEVICE -> "USB Audio DAC"
-            AudioDeviceInfo.TYPE_USB_HEADSET -> "USB-C DAC / Headset"
+            AudioDeviceInfo.TYPE_USB_HEADSET -> "USB-C headset"
             AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "Bluetooth Audio"
             else -> kind.label
         }

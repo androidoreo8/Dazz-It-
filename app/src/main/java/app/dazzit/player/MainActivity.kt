@@ -858,7 +858,7 @@ class MainActivity : ComponentActivity() {
                 val summary = buildString {
                     append("Dazz It! — 2026 Dazz Wazzit!")
                     if (recap.totalPlays > 0) {
-                        append("\n${recap.formattedDuration} listened · ${recap.losslessPercent}% lossless")
+                        append("\n${recap.formattedDuration} listened, ${recap.losslessPercent}% lossless")
                         recap.topArtists.firstOrNull()?.let { append("\nTop Artist: ${it.artist}") }
                         recap.topTracks.firstOrNull()?.let { append("\nTop Track: ${it.title}") }
                     } else {

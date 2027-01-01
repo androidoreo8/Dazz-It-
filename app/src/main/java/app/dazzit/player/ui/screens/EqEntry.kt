@@ -3,7 +3,7 @@ package app.dazzit.player.ui.screens
 internal enum class DspSectionTab(val label: String) {
     EASY_EQ("EasyEQ"),
     GRAPHIC_10("Graphic EQ"),
-    PARAMETRIC("Squig / PEQ"),
+    PARAMETRIC("PEQ"),
     TONE_DITHER("Tone & DSP"),
     SPEAKER_EQ("Speaker EQ"),
 }

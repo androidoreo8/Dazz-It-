@@ -217,7 +217,7 @@ internal fun DazzitViewModel.importPlaylistUriImpl(uri: Uri) {
             current.copy(
                 queue = queue,
                 customPlaylists = listOf(playlist) + current.customPlaylists,
-                statusEvent = statusMessage("Imported · $summary"),
+                statusEvent = statusMessage("Imported, $summary"),
             )
         }
         if (result.cueSlices.isNotEmpty()) persistCurrentQueueSnapshot()

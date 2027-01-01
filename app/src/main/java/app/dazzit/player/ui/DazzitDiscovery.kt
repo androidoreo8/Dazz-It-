@@ -43,7 +43,7 @@ internal fun DazzitViewModel.startTrackRadioImpl(seedTrack: LibraryTrack, advent
         cur.copy(
             upNextQueue = initialQueue,
             smartDjUpcoming = initialQueue,
-            statusEvent = statusMessage("Radio · ${seedTrack.title}"),
+            statusEvent = statusMessage("Radio from ${seedTrack.title}"),
         )
     }
     selectTrackAndPlay(seedTrack)

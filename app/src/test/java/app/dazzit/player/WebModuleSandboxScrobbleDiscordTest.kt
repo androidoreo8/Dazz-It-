@@ -675,7 +675,7 @@ class WebModuleSandboxScrobbleDiscordTest {
             enabled = true,
             appName = "Dazz It!",
             detailsTemplate = "{title}",
-            stateTemplate = "{artist} · {bitDepth}",
+            stateTemplate = "{artist}, {bitDepth}",
             largeTextTemplate = "{album} ({codec} {sampleRate})",
             showTimestamps = true,
             showCodecBadge = true,
@@ -699,7 +699,7 @@ class WebModuleSandboxScrobbleDiscordTest {
         val activity = playingD.getJSONArray("activities").getJSONObject(0)
         assertEquals(2, activity.getInt("type"))
         assertEquals("Blue in Green", activity.getString("details"))
-        assertEquals("Miles Davis · 24-bit", activity.getString("state"))
+        assertEquals("Miles Davis, 24-bit", activity.getString("state"))
         assertEquals("Kind of Blue (FLAC 96kHz)", activity.getJSONObject("assets").getString("large_text"))
         assertTrue(activity.has("timestamps"))
 

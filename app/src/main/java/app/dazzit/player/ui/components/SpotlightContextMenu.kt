@@ -434,7 +434,7 @@ fun SpotlightContextMenuHost(
                 })
             }
             if (track.artist.isNotBlank() && !app.dazzit.player.stream.DiscoveryFilter.visible(track)) {
-                add(SpotlightMenuAction("allow_artist", "Not AI · Allow artist", Icons.AutoMirrored.Outlined.PlaylistAdd) {
+                add(SpotlightMenuAction("allow_artist", "Not AI, allow artist", Icons.AutoMirrored.Outlined.PlaylistAdd) {
                     app.dazzit.player.stream.DiscoveryFilter.allow(track.artist)
                     recovery.setTransientStatus("Allowed ${track.artist}")
                 })

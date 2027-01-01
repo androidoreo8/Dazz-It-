@@ -9,10 +9,10 @@ internal enum class Action(val label: String) {
     MODE("By mode"), SYSTEM("Android"), EARLIER("Previous item"), LATER("Next item"),
     UP("Up"), DOWN("Down"),
     LEFT("Left"), RIGHT("Right"),
-    SELECT("Select"), BACK("Back"), PLAY("Play / pause"),
+    SELECT("Select"), BACK("Back"), PLAY("Play or pause"),
     PREVIOUS("Previous track"), NEXT("Next track"), REWIND("Back 10 s"), FORWARD("Ahead 10 s"),
-    LIKE("Like / unlike"), APPS("Apps"), SWITCH_MODE("Switch Nav / Media"), RADIAL_MENU("Radial menu"),
-    NEXT_REGION("Next focus region"), PLAYER_HOME("Player / Home"),
+    LIKE("Like or unlike"), APPS("Apps"), SWITCH_MODE("Switch key mode"), RADIAL_MENU("Radial menu"),
+    NEXT_REGION("Next focus region"), PLAYER_HOME("Player or Home"),
     PLAY_SELECT("Select (play in player)"), ITEM_MENU("Item menu")
 }
 

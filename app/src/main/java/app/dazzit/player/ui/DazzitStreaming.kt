@@ -185,7 +185,7 @@ internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
     rx.exclusive = options.exclusive && options.link in listOf(DacLink.TCP, DacLink.USB)
     dacItRx.set(rx)
     reconnect.begin(RouteChoice(options, false))
-    _uiState.update { it.copy(offlineRoom = null, guestControl = false, muteHost = false, dacItStatus = if (options.room != null) "Looking for room…" else "Listening · ${options.link}") }
+    _uiState.update { it.copy(offlineRoom = null, guestControl = false, muteHost = false, dacItStatus = if (options.room != null) "Looking for room…" else "Listening on ${options.link}") }
     syncMediaSession(force = true)
     viewModelScope.launch(Dispatchers.IO) {
         val error = runCatching { DacItPlatform.receive(getApplication<Application>(), options, rx) }.exceptionOrNull()
@@ -253,7 +253,7 @@ private suspend fun DazzitViewModel.openGuestSong(meta: ParsedMetaPayload, video
         producer = feed
         val item = feed.open(DacSession.Selection(chosen, start, reader)) ?: return null
         success = true
-        return WidditReplica.Source(item, if (local != null) "Widdit · Local" else "Widdit · Online") {
+        return WidditReplica.Source(item, if (local != null) "Widdit, Local" else "Widdit, Online") {
             feed.close()
             reader?.close()
         }

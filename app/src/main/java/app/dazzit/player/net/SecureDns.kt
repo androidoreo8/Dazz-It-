@@ -81,7 +81,7 @@ object SecureDns : Dns {
         )
         val started = System.nanoTime()
         probe.lookup(TEST_HOST)
-        "Working · ${(System.nanoTime() - started) / 1_000_000} ms"
+        "Working, ${(System.nanoTime() - started) / 1_000_000} ms"
     }
 
     private fun report(message: String) {

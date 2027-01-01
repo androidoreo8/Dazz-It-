@@ -42,7 +42,7 @@ internal data class PlaylistImport(
     val summary: String get() {
         val counts = rows.groupingBy { it.issue }.eachCount()
         return listOf("" to "matched", "Missing" to "missing", "Ambiguous" to "ambiguous", "Unsupported" to "unsupported")
-            .mapNotNull { (key, label) -> counts[key]?.let { "$it $label" } }.joinToString(" · ")
+            .mapNotNull { (key, label) -> counts[key]?.let { "$it $label" } }.joinToString(", ")
     }
 }
 

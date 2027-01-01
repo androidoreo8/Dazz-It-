@@ -172,7 +172,7 @@ fun MetadataConflictsSheet(
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = "Existing tags/covers are never overwritten without approval",
+                        text = "Existing tags and covers are never overwritten without approval",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -349,7 +349,7 @@ private fun ConflictComparisonCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${conflict.currentArtist} · ${conflict.currentAlbum}",
+                    text = "${conflict.currentArtist}, ${conflict.currentAlbum}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -374,7 +374,7 @@ private fun ConflictComparisonCard(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "ONLINE MATCH · ${conflict.onlineCandidate.sourceProvider.uppercase()}",
+                    text = "ONLINE MATCH FROM ${conflict.onlineCandidate.sourceProvider.uppercase()}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -386,7 +386,7 @@ private fun ConflictComparisonCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = "${conflict.onlineCandidate.artist} · ${conflict.onlineCandidate.album}",
+                    text = "${conflict.onlineCandidate.artist}, ${conflict.onlineCandidate.album}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -665,7 +665,7 @@ fun PotentialDuplicatesSheet(
                                                 }
                                             }
                                             Text(
-                                                text = "${entry.track.artist} · ${entry.codecLabel}",
+                                                text = "${entry.track.artist}, ${entry.codecLabel}",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 maxLines = 1,
@@ -919,7 +919,7 @@ fun BatchEnrichSheet(
                         }
                         Text(
                             text = progress.summaryMessage
-                                ?: "Processing ${progress.processed} / ${progress.total} · ${progress.lyricsWritten} lyrics · ${progress.coverWritten} covers · ${progress.metadataWritten} tags",
+                                ?: "Processing ${progress.processed} of ${progress.total}, ${progress.lyricsWritten} lyrics, ${progress.coverWritten} covers, ${progress.metadataWritten} tags",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.weight(1f),

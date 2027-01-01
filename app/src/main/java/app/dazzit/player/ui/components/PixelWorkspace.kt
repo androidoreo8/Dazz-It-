@@ -55,7 +55,7 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Box(Modifier.size(8.dp).background(accent))
-            Text("DAZZ  /  " + title.uppercase(), color = ink, style = HigType.caption1,
+            Text("DAZZ  " + title.uppercase(), color = ink, style = HigType.caption1,
                 fontFamily = FontFamily.Monospace, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             repeat(3) { Box(Modifier.size(8.dp).border(higHairline(), edge)) }

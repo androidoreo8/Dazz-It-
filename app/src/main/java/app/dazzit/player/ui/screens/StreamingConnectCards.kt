@@ -200,9 +200,9 @@ internal fun MuzoConnectCard(muzo: MuzoConnect) {
                     Text("Muzo Connect", style = MaterialTheme.typography.titleMedium)
                     Text(
                         text = if (session != null) {
-                            "Connected · ${session.user}"
+                            "Connected as ${session.user}"
                         } else {
-                            "data.kouzu.in · PKCE"
+                            "data.kouzu.in"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -351,7 +351,7 @@ internal fun SpotifyConnectCard(
                     text = if (isSignedIn) {
                         val name = spotify.displayName?.takeIf { it.isNotBlank() } ?: "Spotify Account"
                         val plan = spotify.product?.takeIf { it.isNotBlank() }?.replaceFirstChar { it.uppercase() }
-                        if (plan != null) "Connected · $name ($plan)" else "Connected · $name"
+                        if (plan != null) "Connected as $name ($plan)" else "Connected as $name"
                     } else {
                         "sp_dc + client-token"
                     },
@@ -364,7 +364,7 @@ internal fun SpotifyConnectCard(
             if (isSignedIn) {
                 Text(
                     text = if (playlistsCount > 0) {
-                        "$playlistsCount playlists · $trackCount tracks · ${spotify.canvasCacheCount} Canvases"
+                        "$playlistsCount playlists, $trackCount tracks, ${spotify.canvasCacheCount} Canvases"
                     } else {
                         "Tap Sync Playlists to import"
                     },

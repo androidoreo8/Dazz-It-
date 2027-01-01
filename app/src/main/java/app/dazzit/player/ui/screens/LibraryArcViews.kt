@@ -1311,7 +1311,7 @@ private fun ArcTrackCard(
                 ) {
                     CodecChip(label = item.codecLabel, isHiRes = item.isHiRes)
                     Text(
-                        text = if (isVertical) "${item.durationLabel} · ${item.bitrateLabel}" else item.durationLabel,
+                        text = if (isVertical) "${item.durationLabel}, ${item.bitrateLabel}" else item.durationLabel,
                         style = MonoSmStyle,
                         color = titleColor,
                         maxLines = 1,
@@ -1333,7 +1333,7 @@ private fun ArcTrackCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (isVertical) "${item.subtitle} · ${item.durationLabel}" else item.subtitle,
+                    text = if (isVertical) "${item.subtitle}, ${item.durationLabel}" else item.subtitle,
                     style = MonoSmStyle,
                     color = subtitleColor,
                     maxLines = 1,

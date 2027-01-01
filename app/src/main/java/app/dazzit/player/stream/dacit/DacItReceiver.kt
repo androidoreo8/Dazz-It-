@@ -177,7 +177,7 @@ internal class DacItReceiver(
         }
         if (meta !== m) meta?.let(metadata)
         if (paused) listener.onPause()
-        status("$label · ${format.formatted()}" + if (lossy) " · Lossy" else "")
+        status("$label, ${format.formatted()}" + if (lossy) ", lossy" else "")
     }
 
     private fun push(format: AudioFormat, data: ByteArray, length: Int) {
@@ -426,7 +426,7 @@ internal class DacItReceiver(
             window?.flush(System.nanoTime(), true)
             stream?.let { retired.add(it) }
             if (retired.size > 8) retired.remove(retired.first())
-            status("UDP · ${window?.lost ?: 0} packets lost")
+            status("UDP, ${window?.lost ?: 0} packets lost")
             end()
             window = null
             stream = null
@@ -468,7 +468,7 @@ internal class DacItReceiver(
         wasConnected = true
         caps()?.let { send(it) }
         var opus: uniffi.dazzit_core.LinkDecoder? = null
-        status("$label · Connected")
+        status("$label, Connected")
         var format: AudioFormat? = null
         var guest: app.dazzit.player.ui.WidditReplica? = null
         var local = false
@@ -552,7 +552,7 @@ internal class DacItReceiver(
                     opus = null
                     format = null
                     sourceKind = 0
-                    status("$label · Ready")
+                    status("$label, Ready")
                 }
             }
         }

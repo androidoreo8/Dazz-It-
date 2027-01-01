@@ -37,7 +37,7 @@ internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
         // Ignore a gesture finishing on a profile that is no longer visible.
         if (EasyEqPrefs.state.value == state) EasyEqPrefs.updateActiveProfile(context, edit)
     }
-    HigListSection(header = "Sound Dial · ${state.activeRoute.label}") {
+    HigListSection(header = "Sound Dial for ${state.activeRoute.label}") {
         Column(Modifier.fillMaxWidth().padding(if (short) 8.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(if (short) 4.dp else 6.dp)) {
             if (bypass) Text("Bypassed during Pure Mode or listening tests.", style = HigType.footnote, color = colors.secondaryLabel)
             if (active == null) {
@@ -69,17 +69,17 @@ internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
                     }
                     Column(Modifier.weight(1f).padding(start = 8.dp)) {
                         Text(profile.intent.label, style = HigType.headline, color = colors.label)
-                        Text(if (short) "Slide to set · Tap for off" else "Slide across and release to set. Tap for off.", style = HigType.footnote, color = colors.secondaryLabel)
+                        Text(if (short) "Slide to set, tap for off" else "Slide across and release to set. Tap for off.", style = HigType.footnote, color = colors.secondaryLabel)
                         val band = profile.intent.band(if (profile.baseline && draft == profile.strength) 0 else draft, rate)
                         DialCurve(remember(band) { PeqPreset("Dial", 0f, listOfNotNull(band)) }, rate)
-                        Text(if (profile.baseline && draft == profile.strength) "Baseline · dial bypassed" else "Dial before preamp", style = HigType.caption1, color = colors.secondaryLabel)
+                        Text(if (profile.baseline && draft == profile.strength) "Baseline" else "Dial before preamp", style = HigType.caption1, color = colors.secondaryLabel)
                     }
                 }
                 if (profile.strength > 0) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(true, false).forEach { dry ->
                             HigButton(
-                                text = if (dry) "A · Baseline" else "B · Dial",
+                                text = if (dry) "A Baseline" else "B Dial",
                                 onClick = { update { it.copy(baseline = dry) } },
                                 style = if (profile.baseline == dry) HigButtonStyle.Filled else HigButtonStyle.Gray,
                                 modifier = Modifier.semantics { selected = profile.baseline == dry },
@@ -101,19 +101,19 @@ internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
                             val copy = preview.copy
                             val target = remember { SoundDial.source(profile, rate) }
                             DialCurve(target, rate, copy)
-                            Text("Accent · source     Gray · copy", style = HigType.caption1, color = colors.secondaryLabel)
+                            Text("Source in colour, copy in gray", style = HigType.caption1, color = colors.secondaryLabel)
                             SelectionContainer {
                                 Text(remember(copy) { copy.exportText() }, style = HigType.footnote, color = colors.label)
                             }
                             if (!graphic && preview.peakDb > .001f) Text(
-                                "Same filters · %.2f dB extra headroom".format(preview.peakDb),
+                                "Same filters, %.2f dB extra headroom".format(preview.peakDb),
                                 style = HigType.footnote, color = colors.label,
                             )
                             if (graphic) Text(
-                                "GEQ approximation · %.2f dB RMS · %.2f dB peak error".format(preview.rmsDb, preview.peakDb),
+                                "GEQ approximation, %.2f dB RMS, %.2f dB peak error".format(preview.rmsDb, preview.peakDb),
                                 style = HigType.footnote, color = colors.label,
                             )
-                            Text("EasyEQ at $rate Hz · preamp %.2f → %.2f dB".format(target.preampDb, copy.preamp),
+                            Text("EasyEQ at $rate Hz, preamp %.2f → %.2f dB".format(target.preampDb, copy.preamp),
                                 style = HigType.footnote, color = colors.label)
                             Text("Apply replaces this profile’s copy and pauses the dial and mood EQ. Manual EQ stays separate. Playback may add headroom.",
                                 style = HigType.footnote, color = colors.secondaryLabel)
@@ -132,7 +132,7 @@ internal fun SoundDialPanel(state: EasyEqState, rate: Int, bypass: Boolean) {
                     { update { it.copy(useCopy = active == null) } }, style = HigButtonStyle.Gray,
                 )
                 if (active != null) {
-                    Text("$name copy · ${copy.rate} Hz · %.2f dB preamp".format(copy.preamp),
+                    Text("$name copy, ${copy.rate} Hz, %.2f dB preamp".format(copy.preamp),
                         style = HigType.headline, color = colors.label)
                     if (rate != copy.rate) Text("Bands above the current range are skipped.", style = HigType.footnote)
                     SelectionContainer {

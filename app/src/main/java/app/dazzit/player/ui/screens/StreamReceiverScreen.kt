@@ -347,7 +347,7 @@ fun StreamReceiverScreen(
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                         Text(
-                                            text = "${snap.transportMode.label} · ${snap.connectionState.label}",
+                                            text = "${snap.transportMode.label}, ${snap.connectionState.label}",
                                             style = MonoSmStyle,
                                             color = MaterialTheme.colorScheme.primary,
                                         )
@@ -377,7 +377,7 @@ fun StreamReceiverScreen(
                                             overflow = TextOverflow.Ellipsis,
                                         )
                                         Text(
-                                            text = dacMetadata("${incoming.artist} · ${incoming.album}", "Remote audio"),
+                                            text = dacMetadata("${incoming.artist}, ${incoming.album}", "Remote audio"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
@@ -414,7 +414,7 @@ fun StreamReceiverScreen(
                                             style = MaterialTheme.typography.labelMedium,
                                         )
                                         Text(
-                                            text = "${uiState.streamBufferMs} / $targetMs ms",
+                                            text = "${uiState.streamBufferMs} of $targetMs ms",
                                             style = MonoSmStyle,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -434,14 +434,14 @@ fun StreamReceiverScreen(
 
                                 val receivedKb = String.format(Locale.US, "%.1f KB", snap.bytesReceived / 1024.0)
                                 Text(
-                                    text = "Frames ${snap.framesReceived} ($receivedKb) · Gaps ${uiState.streamSequenceGaps}\nBuffer underruns ${uiState.streamUnderruns - uiState.outputUnderruns} · Output ${uiState.outputUnderruns}\nLongest packet interval ${uiState.longestPacketGapMs} ms",
+                                    text = "Frames ${snap.framesReceived} ($receivedKb), Gaps ${uiState.streamSequenceGaps}\nBuffer underruns ${uiState.streamUnderruns - uiState.outputUnderruns}, output ${uiState.outputUnderruns}\nLongest packet interval ${uiState.longestPacketGapMs} ms",
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
 
                                 uiState.outputFacts?.let { facts ->
                                     Text(
-                                        text = "Output: ${facts.deviceType.name} · ${facts.mixerBehaviorGranted.name} · ${facts.verification.name}" +
+                                        text = "Output: ${facts.deviceType.name}, ${facts.mixerBehaviorGranted.name}, ${facts.verification.name}" +
                                             (uiState.usbSelectedAltSummary?.let { " ($it)" } ?: ""),
                                         style = MonoSmStyle,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -514,7 +514,7 @@ private fun StreamSendCard(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(if (sending == null) "SEND TRACK" else if (state.senderIdle) "DAC · IDLE" else "SENDING", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
+                    Text(if (sending == null) "SEND TRACK" else if (state.senderIdle) "IDLE" else "SENDING", style = MonoSmStyle, color = MaterialTheme.colorScheme.primary)
                     Text(sending ?: track?.title ?: "Select a local track", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (sending != null) FilledTonalButton(
@@ -599,7 +599,7 @@ private fun StreamSendCard(
                                     !sendUsb(track, device, token, queue) -> hint = "Check the local file."
                                     else -> hint = ""
                                 }
-                            }) { Text("$action · ${dacLabel(device.productName.orEmpty(), "USB device")}") }
+                            }) { Text("$action ${dacLabel(device.productName.orEmpty(), "USB device")}") }
                         }
                         if (hint.isNotBlank()) Text(hint, style = MaterialTheme.typography.bodySmall)
                         FilledTonalButton(onClick = { refresh() }) { Text("Refresh USB") }

@@ -158,7 +158,7 @@ object DiscordSocialRpcBridge {
                 put("name", config.appName.ifBlank { "Dazz It!" })
                 put("type", 2) // 2 = Listening
                 put("details", details)
-                put("state", if (isPlaying) state else "Paused · $state")
+                put("state", if (isPlaying) state else "Paused, $state")
                 if (largeText.isNotBlank() || coverUrl != null) {
                     put(
                         "assets",

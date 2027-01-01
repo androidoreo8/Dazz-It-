@@ -511,7 +511,7 @@ internal fun PlayerControlOptions() {
         for (key in listOf("bottom", "edge")) {
             if (key == "edge" && side == 1) continue
             var margin by remember(key) { mutableIntStateOf(prefs.getInt(key, 0)) }
-            Text("${if (key == "edge") "Side" else "Bottom"} · $margin dp")
+            Text("${if (key == "edge") "Side" else "Bottom"} $margin dp")
             HigSlider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
 
@@ -533,7 +533,7 @@ internal fun PlayerControlOptions() {
         for ((key, label) in listOf("min_bottom" to "Bottom", "min_edge" to "Side")) {
             if (key == "min_edge" && minAnchor == 1) continue
             var margin by remember(key) { mutableIntStateOf(prefs.getInt(key, 0)) }
-            Text("$label · $margin dp")
+            Text("$label $margin dp")
             HigSlider(margin.toFloat(), { margin = it.toInt(); prefs.edit().putInt(key, margin).apply() }, valueRange = 0f..80f)
         }
 
@@ -542,7 +542,7 @@ internal fun PlayerControlOptions() {
             var expanded by remember { mutableStateOf(false) }
             var id by remember { mutableStateOf(prefs.getString("slot$i", "").orEmpty()) }
             Box {
-                OutlinedButton({ expanded = true }) { Text("${i + 1} · ${PlayerDockAction.byId(id)?.label ?: "None"}") }
+                OutlinedButton({ expanded = true }) { Text("${i + 1}. ${PlayerDockAction.byId(id)?.label ?: "None"}") }
                 app.dazzit.player.ui.hig.HigPopoverMenu(expanded, { expanded = false }) {
                     (listOf(null) + PlayerDockAction.entries).forEach { item ->
                         DropdownMenuItem(text = { Text(item?.label ?: "None") }, onClick = {

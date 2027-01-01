@@ -206,7 +206,7 @@ fun OutputCastWidditSheet(
                     )
                     Text(
                         text = if (widditState.active) {
-                            "Widdit Live · Room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1}/${WidditProtocol.MAX_MEMBERS})"
+                            "Widdit room ${widditState.room?.roomCode} (${widditState.room?.memberUids?.size ?: 1} of ${WidditProtocol.MAX_MEMBERS})"
                         } else {
                             "Switch outputs, cast or open Widdit"
                         },
@@ -662,7 +662,7 @@ private fun AudioOutputSection(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${ep.kind.label} · $ratesSummary",
+                                text = "${ep.kind.label}, $ratesSummary",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1087,7 +1087,7 @@ private fun WidditSection(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = "Room ${state.pendingRoomCode} · Your personal queue stays safe until you join.",
+                                text = "Room ${state.pendingRoomCode}. Your personal queue stays safe until you join.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -1274,7 +1274,7 @@ private fun ActiveWidditRoomCard(
 
                 // Connected listeners
                 Text(
-                    text = "Listeners (${room.memberUids.size}/${WidditProtocol.MAX_MEMBERS}): " +
+                    text = "Listeners (${room.memberUids.size} of ${WidditProtocol.MAX_MEMBERS}): " +
                         room.memberUids.joinToString(", ") { uid ->
                             val label = room.memberNames[uid] ?: "Listener"
                             if (uid == room.hostUid) "$label (Host)" else label
@@ -1310,7 +1310,7 @@ private fun ActiveWidditRoomCard(
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Allow Guest Controls", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
-                            text = "Let approved friends play/pause, seek, and edit the shared queue",
+                            text = "Let approved friends play, pause, seek and edit the shared queue",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -1448,7 +1448,7 @@ private fun ActiveWidditRoomCard(
                                     text = buildString {
                                         append(item.artist.ifBlank { "Unknown Artist" })
                                         if (item.addedByName.isNotBlank()) {
-                                            append(" · added by ${item.addedByName}")
+                                            append(", added by ${item.addedByName}")
                                         }
                                     },
                                     style = MaterialTheme.typography.bodySmall,

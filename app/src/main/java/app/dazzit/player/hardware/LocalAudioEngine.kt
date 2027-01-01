@@ -2218,7 +2218,7 @@ class LocalAudioEngine(
         try {
             val dsd = DsdContainerParser.inspectStream { context.contentResolver.openInputStream(uri) }
             if (dsd == null) {
-                onError("Unsupported or corrupted DSF/DFF DSD stream (DST compression is not supported).", true)
+                onError("Unsupported or corrupted DSF or DFF DSD stream (DST compression is not supported).", true)
                 return
             }
             stream = context.contentResolver.openInputStream(uri)

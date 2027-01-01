@@ -29,7 +29,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
             id = "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
             title = dacMetadata(track.title, "Incoming audio"),
             artist = if (track.artist == peerName) dacLabel(peerName, "Sender") else dacMetadata(track.artist, "Remote artist"),
-            album = "${dacMetadata(track.album, "Remote album")} · ${transport.label}",
+            album = "${dacMetadata(track.album, "Remote album")}, ${transport.label}",
             codec = LocalCodec.FLAC,
             format = track.format,
             durationMs = track.durationMs,
@@ -64,7 +64,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                 streamUnderruns = 0,
                 streamSequenceGaps = 0,
                 isMiniplayerVisible = true,
-                statusEvent = playbackNote("Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"} · ${track.format.formatted()}"),
+                statusEvent = playbackNote("Receiving ${if (dacItRx.get() != null) "DACIt" else "BPA1"}, ${track.format.formatted()}"),
             )
         }
 
@@ -105,12 +105,12 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                         now - lastStutter >= 5000 && !before.dacItSending) {
                         val reason = when {
                             underruns > before.streamUnderruns && outputUnderruns > before.outputUnderruns ->
-                                "Widdit · Input and output buffers ran dry"
+                                "Widdit: input and output buffers ran dry"
                             underruns > before.streamUnderruns ->
-                                if (before.dacItStatus == "Widdit · Local") "Widdit · Local audio ran dry"
-                                else "Widdit · Audio arrived late"
-                            outputUnderruns > before.outputUnderruns -> "Widdit · Audio output underrun"
-                            sequenceGaps > before.streamSequenceGaps -> "Widdit · Missing audio packets"
+                                if (before.dacItStatus == "Widdit, Local") "Widdit: local audio ran dry"
+                                else "Widdit: audio arrived late"
+                            outputUnderruns > before.outputUnderruns -> "Widdit: audio output underrun"
+                            sequenceGaps > before.streamSequenceGaps -> "Widdit: missing audio packets"
                             else -> null
                         }
                         if (reason != null) {

@@ -286,11 +286,11 @@ fun AudioAnalysisSheet(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         MetricCell("Balance", data.balanceLabel, Modifier.weight(1f))
                         MetricCell(
-                            label = "Side/Mid",
+                            label = "Side to mid",
                             value = String.format(Locale.US, "%.1f dB", data.sideMidDb),
                             modifier = Modifier.weight(1f),
                             onInfo = {
-                                infoTopic = "Side / Mid" to "Ratio of stereo difference energy to center energy. More negative values mean a tighter center image."
+                                infoTopic = "Side to mid" to "Ratio of stereo difference energy to center energy. More negative values mean a tighter center image."
                             },
                         )
                         Spacer(Modifier.weight(1f))

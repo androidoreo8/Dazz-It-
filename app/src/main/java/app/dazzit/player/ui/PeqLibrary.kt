@@ -207,7 +207,7 @@ private class PeqRouteResolver(context: Context) {
         val identity = "$category:${address ?: product}"
         val key = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
             .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
-        return PeqOutput(key, if (product.isBlank() || product == category) category else "$category · $product")
+        return PeqOutput(key, if (product.isBlank() || product == category) category else "$category, $product")
     }
 
     private fun priority(type: Int) = when (type) {

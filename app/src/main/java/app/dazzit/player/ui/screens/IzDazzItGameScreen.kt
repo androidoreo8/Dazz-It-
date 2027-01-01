@@ -52,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -307,7 +308,6 @@ internal fun IzDazzItGameScreen(
             },
             onPlayStop = {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                vm.sfx.playOrb()
                 if (vm.isPlayingSnippet || vm.isBuffering) {
                     vm.stopSnippet(currentOnStopLibraryPlayback)
                 } else {
@@ -326,7 +326,6 @@ internal fun IzDazzItGameScreen(
             onPlaySegment = { segIdx ->
                 if (segIdx <= vm.stepIndex || vm.revealed) {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    vm.sfx.playOrb()
                     val segStart = if (segIdx == 0) 0L else IZ_SNIPPET_STEPS_MS[segIdx - 1]
                     val segEnd = IZ_SNIPPET_STEPS_MS[segIdx]
                     vm.playCurrentSnippet(
@@ -345,30 +344,33 @@ internal fun IzDazzItGameScreen(
 
     @Composable
     fun revealCardBlock(target: QuizTrack) {
-        AnimatedVisibility(
-            visible = vm.revealed,
-            enter = if (animate) {
-                fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = higSnappySpring())
-            } else {
-                fadeIn(snap())
-            },
-            exit = if (animate) fadeOut(tween(120)) else fadeOut(snap()),
-        ) {
-            IzRevealFeedbackCard(
-                title = target.title,
-                artist = target.artist,
-                album = target.album,
-                artworkUrl = target.artworkUrl,
-                localUri = target.libraryTrack?.uri,
-                won = vm.lastRoundWon,
-                stepLabel = IZ_SNIPPET_LABELS[vm.stepIndex],
-                pointsDelta = vm.lastRoundPoints,
-                currentStreak = vm.session.streak,
-                roundIndex = vm.roundIndex,
-                totalRounds = vm.pool.size,
-                colors = colors,
-                isTiny = isTiny,
-            )
+        // A new round drops the old card at once. Fading it out would show the next answer.
+        key(vm.roundIndex, target.title, target.artist) {
+            AnimatedVisibility(
+                visible = vm.revealed,
+                enter = if (animate) {
+                    fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = higSnappySpring())
+                } else {
+                    fadeIn(snap())
+                },
+                exit = if (animate) fadeOut(tween(120)) else fadeOut(snap()),
+            ) {
+                IzRevealFeedbackCard(
+                    title = target.title,
+                    artist = target.artist,
+                    album = target.album,
+                    artworkUrl = target.artworkUrl,
+                    localUri = target.libraryTrack?.uri,
+                    won = vm.lastRoundWon,
+                    stepLabel = IZ_SNIPPET_LABELS[vm.stepIndex],
+                    pointsDelta = vm.lastRoundPoints,
+                    currentStreak = vm.session.streak,
+                    roundIndex = vm.roundIndex,
+                    totalRounds = vm.pool.size,
+                    colors = colors,
+                    isTiny = isTiny,
+                )
+            }
         }
     }
 
@@ -574,12 +576,12 @@ internal fun IzDazzItGameScreen(
                     Text(
                         text = when {
                             selectedMode == null -> "Guess tracks from 9 clip tiers (0.01s–30s)"
-                            vm.sessionComplete -> if (vm.isDailyMode) "$dailyDateDisplay · Local Library" else "Round summary"
+                            vm.sessionComplete -> if (vm.isDailyMode) dailyDateDisplay else "Round summary"
                             vm.pool.isNotEmpty() -> {
                                 val base = "Round ${vm.roundIndex + 1} of ${vm.pool.size}"
                                 if (vm.isDailyMode) {
                                     val tag = if (vm.dailyIsScoredRun) dailyDateDisplay else "Practice"
-                                    "$tag · $base"
+                                    "$tag, $base"
                                 } else base
                             }
                             else -> "Preparing tracks…"
@@ -726,7 +728,7 @@ internal fun IzDazzItGameScreen(
                 val shareLabel = if (vm.isDailyMode) "Daily Challenge (${vm.activeDayKey})" else modeLabel
                 val unscoredTag = when {
                     vm.isDailyMode && !vm.dailyIsScoredRun && vm.dailyAttemptState == IzDailyAttemptState.FORFEITED ->
-                        "Forfeited · Practice"
+                        "Practice after forfeit"
                     vm.isDailyMode && !vm.dailyIsScoredRun ->
                         "Unscored Practice"
                     else -> null
@@ -765,7 +767,7 @@ internal fun IzDazzItGameScreen(
                         vm.sfx.playTap()
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Iz Dazz It? · $shareLabel")
+                            putExtra(Intent.EXTRA_SUBJECT, "Iz Dazz It? $shareLabel")
                             putExtra(Intent.EXTRA_TEXT, shareText)
                         }
                         runCatching {

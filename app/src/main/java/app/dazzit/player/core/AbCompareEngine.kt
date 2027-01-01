@@ -242,13 +242,13 @@ enum class AbRouteTarget(val label: String) {
     WIRED("Wired"),
     USB_DAC("USB DAC"),
     BLUETOOTH("Bluetooth"),
-    WIFI_CAST("Wi-Fi / Cast"),
+    WIFI_CAST("Wi-Fi"),
 }
 
 enum class AbTestLength(val label: String, val trials: Int) {
-    SHORT("Short · 6", 6),
-    MEDIUM("Medium · 12", 12),
-    LONG("Long · 20", 20),
+    SHORT("Short, 6", 6),
+    MEDIUM("Medium, 12", 12),
+    LONG("Long, 20", 20),
 }
 
 enum class AbDifficulty(
@@ -258,10 +258,10 @@ enum class AbDifficulty(
     val randomSongEnabled: Boolean,
     val description: String,
 ) {
-    EASY("Easy", 0, false, false, "No timer · full playback control"),
-    NORMAL("Normal", 25, false, true, "25s timer · random song"),
-    HARD("Hard", 12, true, true, "12s timer · auto random clip, controls locked"),
-    PRO("Pro", 7, true, true, "7s blitz · auto random clip, random song"),
+    EASY("Easy", 0, false, false, "No timer, full playback control"),
+    NORMAL("Normal", 25, false, true, "25s timer, random song"),
+    HARD("Hard", 12, true, true, "12s timer, auto random clip, controls locked"),
+    PRO("Pro", 7, true, true, "7s blitz, auto random clip, random song"),
 }
 
 enum class AbAutoSwitchInterval(val label: String, val intervalMs: Long) {
@@ -274,7 +274,7 @@ enum class AbAutoSwitchInterval(val label: String, val intervalMs: Long) {
 enum class DualDacMode(val label: String, val subtitle: String) {
     OFF("Single DAC", "Standard single output"),
     AB_SWITCH("Dual-DAC A/B", "Bit-perfect switch between 2 USB DACs"),
-    SIMULTANEOUS("Dual-DAC Mirror", "DAC 1 bit-perfect · DAC 2 clock-locked"),
+    SIMULTANEOUS("Dual-DAC Mirror", "DAC 1 bit-perfect, DAC 2 clock-locked"),
 }
 
 /**
@@ -392,10 +392,10 @@ data class AbCompareState(
     val scoreVerdict: String
         get() = when {
             blindTrials < 4 -> "Keep going (4+ trials for verdict)"
-            guessingPValue < 0.01 -> "Statistically Proven · Golden Ears"
-            guessingPValue < 0.05 -> "Significant (p<0.05) · Real difference heard"
-            accuracyPercent >= 65 -> "Leaning real · Try a longer test"
-            else -> "Coin-flip territory · Hard to tell apart"
+            guessingPValue < 0.01 -> "Statistically proven, golden Ears"
+            guessingPValue < 0.05 -> "Significant (p<0.05), real difference heard"
+            accuracyPercent >= 65 -> "Leaning real, try a longer test"
+            else -> "Coin-flip territory, hard to tell apart"
         }
     /** Honest display label — hides codec/sample-rate specs while Blind Mode is active and unrevealed. */
     fun displayLabelFor(slot: AbSlot): String {

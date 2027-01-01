@@ -260,7 +260,7 @@ fun buildCategoryItems(
                     title = album,
                     subtitle = group.displayArtist,
                     codecLabel = if (group.isCompilation) {
-                        "VA · ${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
+                        "Various artists, ${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
                     } else {
                         "${tracks.size} ${if (tracks.size == 1) "Track" else "Tracks"}"
                     },
@@ -294,7 +294,7 @@ fun buildCategoryItems(
                 LibraryBrowserItem(
                     id = "artist_$artist",
                     title = artist,
-                    subtitle = "${tracks.map { it.album }.distinct().size} Albums · ${tracks.size} Tracks",
+                    subtitle = "${tracks.map { it.album }.distinct().size} Albums, ${tracks.size} Tracks",
                     codecLabel = lead.codec.name,
                     isHiRes = tracks.any { it.codec.isLossless() },
                     durationLabel = formatDurationMs(tracks.sumOf { it.durationMs }),
@@ -408,7 +408,7 @@ fun buildCategoryItems(
                     LibraryBrowserItem(
                         id = "ytm_playlist_${ytPl.id}",
                         title = ytPl.name,
-                        subtitle = "YouTube · ${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
+                        subtitle = "YouTube, ${plTracks.size} ${if (plTracks.size == 1) "Track" else "Tracks"}",
                         codecLabel = "YOUTUBE",
                         isHiRes = false,
                         durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
@@ -442,7 +442,7 @@ fun buildCategoryItems(
                     LibraryBrowserItem(
                         id = "spotify_playlist_${spPl.id}",
                         title = spPl.name,
-                        subtitle = "Spotify · $count ${if (count == 1) "Track" else "Tracks"}",
+                        subtitle = "Spotify, $count ${if (count == 1) "Track" else "Tracks"}",
                         codecLabel = "SPOTIFY",
                         isHiRes = false,
                         durationLabel = formatDurationMs(plTracks.sumOf { it.durationMs }),
@@ -547,7 +547,7 @@ fun buildCategoryItems(
                 LibraryBrowserItem(
                     id = "folder_$fullDir",
                     title = folderName,
-                    subtitle = "$fullDir · ${tracks.size} ${if (tracks.size == 1) "song" else "songs"} · $totalDur",
+                    subtitle = "$fullDir, ${tracks.size} ${if (tracks.size == 1) "song" else "songs"}, $totalDur",
                     codecLabel = lead.codec.name,
                     isHiRes = tracks.any { it.codec.isLossless() },
                     durationLabel = totalDur,

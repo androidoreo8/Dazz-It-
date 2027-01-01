@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class PlayerBarTheme(val label: String) {
     MATCH_SHELL("Match Shell"),
-    OBBY_DAZZLE("Obby · Dazzle"),
+    OBBY_DAZZLE("Obby Dazzle"),
     OLED_MINIMAL("OLED Minimal"),
     ARTWORK_TINT("Artwork Tint"),
     FROSTED_GLASS("Frosted Glass"),
@@ -21,7 +21,7 @@ enum class BottomPlayerBarStyle(val label: String) {
 
 enum class BottomPlayerAction(val label: String) {
     PREV("Previous"),
-    PLAY_PAUSE("Play / Pause"),
+    PLAY_PAUSE("Play or pause"),
     NEXT("Next"),
     SHUFFLE("Shuffle"),
     REPEAT("Repeat"),

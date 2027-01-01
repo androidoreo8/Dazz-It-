@@ -125,7 +125,7 @@ fun TrackActionsSheet(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${track.artist} · ${track.codec.name} ${track.format.formatted()}",
+                        text = "${track.artist}, ${track.codec.name} ${track.format.formatted()}",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

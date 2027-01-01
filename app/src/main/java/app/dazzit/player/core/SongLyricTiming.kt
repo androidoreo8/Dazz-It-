@@ -52,7 +52,7 @@ internal fun applySongTiming(original: TrackLyrics, selected: TrackLyrics, resul
         (selected.lines.size != result.lines.size || result.lines.withIndex().any { it.index != it.value.index })
     ) return original
     if (result.wrongVersion) return original.copy(
-        sourceLabel = original.sourceLabel + " · Possible different version", originalTiming = original,
+        sourceLabel = original.sourceLabel + ", possibly a different version", originalTiming = original,
     )
     val plain = !selected.isSynced
     // Fail closed even if a malformed result requests a change to a supplied clock.
@@ -76,11 +76,11 @@ internal fun applySongTiming(original: TrackLyrics, selected: TrackLyrics, resul
         if (correction) {
             // Manual offset is added to playback position, opposite to a timestamp shift.
             val seconds = result.offsetMs / 1000.0
-            append(if (suggest) " · Suggested offset " else " · Timing corrected ")
+            append(if (suggest) ", suggested offset " else ", timing corrected ")
             append(String.format(Locale.US, "%+.1f s", if (suggest) -seconds else seconds))
-            if (result.driftPpm != 0) append(if (suggest) " · Timing drifts" else " · Drift corrected")
+            if (result.driftPpm != 0) append(if (suggest) ", timing drifts" else ", drift corrected")
         }
-        if (lines.any { it.wordsEstimated }) append(" · Words estimated")
+        if (lines.any { it.wordsEstimated }) append(", words estimated")
     }
     return selected.copy(lines = lines, isSynced = true, sourceLabel = label, originalTiming = original)
 }

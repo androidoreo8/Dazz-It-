@@ -707,7 +707,7 @@ internal fun MusicHomeFeedList(
                                             .padding(10.dp),
                                     ) {
                                         Text(
-                                            text = "${slide.sourceTag.uppercase()} · ${slide.tracks.size}",
+                                            text = "${slide.sourceTag.uppercase()} ${slide.tracks.size}",
                                             style = MonoSmStyle.copy(fontSize = 9.sp),
                                             color = Color.White.copy(alpha = 0.92f),
                                             modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),

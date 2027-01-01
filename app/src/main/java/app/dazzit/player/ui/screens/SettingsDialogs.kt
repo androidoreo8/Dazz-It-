@@ -111,16 +111,16 @@ fun GesturePickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetTitle = when (slot) {
-        GestureSlot.PLAY_UP -> "Play · Up"
-        GestureSlot.PLAY_DOWN -> "Play · Down"
-        GestureSlot.MODE_LEFT -> "Mode · Left"
-        GestureSlot.MODE_RIGHT -> "Mode · Right"
-        GestureSlot.QUEUE_UP -> "Queue · Up"
-        GestureSlot.QUEUE_DOWN -> "Queue · Down"
-        GestureSlot.QUEUE_LEFT -> "Queue · Left"
-        GestureSlot.QUEUE_RIGHT -> "Queue · Right"
-        GestureSlot.SHUFFLE_TAP -> "Shuffle · Tap"
-        GestureSlot.QUEUE_TAP -> "Queue · Tap"
+        GestureSlot.PLAY_UP -> "Play button, swipe up"
+        GestureSlot.PLAY_DOWN -> "Play button, swipe down"
+        GestureSlot.MODE_LEFT -> "Mode button, swipe left"
+        GestureSlot.MODE_RIGHT -> "Mode button, swipe right"
+        GestureSlot.QUEUE_UP -> "Queue button, swipe up"
+        GestureSlot.QUEUE_DOWN -> "Queue button, swipe down"
+        GestureSlot.QUEUE_LEFT -> "Queue button, swipe left"
+        GestureSlot.QUEUE_RIGHT -> "Queue button, swipe right"
+        GestureSlot.SHUFFLE_TAP -> "Shuffle button, tap"
+        GestureSlot.QUEUE_TAP -> "Queue button, tap"
     }
     HigSheet(
         onDismissRequest = onDismiss,
@@ -591,7 +591,7 @@ fun LibraryImportSheet(
                 ImportActionRow(
                     icon = Icons.Outlined.ManageSearch,
                     title = "Import Playlist",
-                    trailing = "M3U · PLS · XSPF · CUE…",
+                    trailing = "M3U, PLS, CUE…",
                     tag = "import_action_playlist_file",
                     onClick = {
                         onDismiss()
@@ -604,7 +604,7 @@ fun LibraryImportSheet(
                 ImportActionRow(
                     icon = Icons.Outlined.ManageSearch,
                     title = "Import from link",
-                    trailing = "Spotify · Deezer · YT Music",
+                    trailing = "Spotify, Deezer, YouTube",
                     tag = "import_action_playlist_link",
                     onClick = {
                         onDismiss()

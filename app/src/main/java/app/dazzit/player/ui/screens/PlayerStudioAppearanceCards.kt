@@ -693,7 +693,7 @@ internal fun DeclarativeThemePackCard(
                 color = colorScheme.onSurface,
             )
             Text(
-                text = "Declarative layout/color presets only — no executable code.",
+                text = "Declarative layout and color presets only — no executable code.",
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant,
             )

@@ -382,7 +382,7 @@ fun PlayerUiStudioScreen(
                                         onClick = { localCanvasLauncher.launch(arrayOf("video/mp4", "image/gif")) },
                                         modifier = Modifier.testTag("local_canvas_pick_button"),
                                     ) {
-                                        Text("Pick .mp4 / .gif")
+                                        Text("Pick a video or GIF")
                                     }
                                     if (activeTrack != null) {
                                         androidx.compose.material3.TextButton(

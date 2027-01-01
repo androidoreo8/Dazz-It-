@@ -176,7 +176,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
     private fun trackRow(track: LibraryTrack, letter: Char?, playlistId: String = "", open: () -> Unit) = WheelRow(
         key = track.id,
         title = track.title,
-        subtitle = if (track.id == ui.activeTrack?.id) "Playing · ${track.artist}" else track.artist,
+        subtitle = if (track.id == ui.activeTrack?.id) "Playing, ${track.artist}" else track.artist,
         track = track,
         letter = letter,
         menu = { trackMenu(track, playlistId = playlistId) },
@@ -279,7 +279,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
             }
         }
         if (ui.activeTrack != null) command("Now Playing", Icons.Outlined.PlayCircle, host.openPlayer)
-        command("Switch Nav / Media", Icons.Outlined.SwapHoriz, host.switchMode)
+        command("Switch key mode", Icons.Outlined.SwapHoriz, host.switchMode)
     }
 
     fun playlists(track: LibraryTrack?): List<WheelRow> = buildList {
@@ -310,7 +310,7 @@ private class RowBuilder(val ui: DazzitUiState, val vm: DazzitViewModel, val hos
         fact("Artist", track.artist)
         fact("Album", track.album)
         fact("Length", formatDurationMs(track.durationMs))
-        fact("Format", "${track.codec.name} · ${track.format.bitDepth} bit · ${track.format.sampleRate} Hz")
+        fact("Format", "${track.codec.name}, ${track.format.bitDepth} bit, ${track.format.sampleRate} Hz")
         fact("Bit rate", if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "")
         fact("Genre", track.genres.joinToString())
         add(link("Edit tags", Icons.Outlined.Edit) { vm.tagEditor.open(listOf(track)) })

@@ -19,10 +19,10 @@ import kotlin.math.sqrt
  */
 enum class AudioQualityTier(val rank: Int, val label: String) {
     LOSSY_LOW(1, "Lossy"),
-    LOSSY_HIGH(2, "High Lossy / Opus"),
+    LOSSY_HIGH(2, "High lossy"),
     CD_LOSSLESS(3, "Lossless"),
     HI_RES_LOSSLESS(4, "Hi-Res"),
-    DSD_DXD(5, "DSD / DXD"),
+    DSD_DXD(5, "DSD or DXD"),
 }
 
 /**

@@ -506,7 +506,7 @@ fun computeDazzWazzItSummary(
         ?: 0
     val peakFormatLabel = if (peakRate > 0 && peakDepth > 0) {
         val kHz = if (peakRate % 1000 == 0) "${peakRate / 1000}" else String.format(java.util.Locale.US, "%.1f", peakRate / 1000f)
-        "$peakDepth-bit / $kHz kHz"
+        "$peakDepth-bit, $kHz kHz"
     } else {
         "—"
     }
@@ -579,7 +579,7 @@ private fun formatPeakHourLabel(hour: Int): String {
         in 17..20 -> "Evening"
         else -> "Late Night"
     }
-    return "$h12 $amPm · $mood"
+    return "$h12 $amPm, $mood"
 }
 
 class ListeningStatsRepository(private val context: Context) {

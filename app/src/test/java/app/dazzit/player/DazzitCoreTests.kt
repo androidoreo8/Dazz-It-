@@ -453,7 +453,7 @@ class DazzitCoreTests {
         assertEquals("Velvet Echoes", summary.topTracks.first().title)
         assertEquals("All Melody", summary.topAlbum)
         assertEquals("FLAC", summary.topCodec)
-        assertEquals("24-bit / 96 kHz", summary.peakFormatLabel)
+        assertEquals("24-bit, 96 kHz", summary.peakFormatLabel)
         assertEquals(23, summary.peakHour)
         assertEquals("Night Owl", summary.listenerPersona)
     }
@@ -1442,9 +1442,9 @@ class DazzitCoreTests {
     @Test
     fun dsdFidelityRulesSettingsAndFormattingMatchTruthModel() {
         val dsd64Fmt = AudioFormat(sampleRate = 2_822_400, bitDepth = 1, channels = 2)
-        assertEquals("DSD64 · 1-bit / 2ch", dsd64Fmt.formatted())
-        assertEquals("DSD128 · 1-bit / 2ch", AudioFormat(5_644_800, 1, 2).formatted())
-        assertEquals("DSD256 · 1-bit / 2ch", AudioFormat(11_289_600, 1, 2).formatted())
+        assertEquals("DSD64, 1-bit, 2ch", dsd64Fmt.formatted())
+        assertEquals("DSD128, 1-bit, 2ch", AudioFormat(5_644_800, 1, 2).formatted())
+        assertEquals("DSD256, 1-bit, 2ch", AudioFormat(11_289_600, 1, 2).formatted())
 
         val defaults = app.dazzit.player.data.UserSettings()
         assertEquals(false, defaults.tierBUsbExclusiveEnabled)

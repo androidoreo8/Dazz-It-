@@ -148,11 +148,11 @@ internal fun DazzitViewModel.startPreparedTrack(
             allowDop = current.allowDopFallback,
             startPaused = shouldGatePlayback,
             onDsdReport = { report ->
-                appendProbeLog("DSD · ${track.title} · $report")
+                appendProbeLog("DSD, ${track.title}, $report")
                 _uiState.update { if (it.activeTrack?.id == track.id) it.copy(dsdReport = report) else it }
             },
             onUsbDsd = { path, rate, bits ->
-                appendProbeLog("$path · ${track.format.sampleRate} Hz source · $rate Hz USB clock · $bits bit")
+                appendProbeLog("$path, ${track.format.sampleRate} Hz source, $rate Hz USB clock, $bits bit")
                 val facts = observedFacts.copy(
                     deviceType = app.dazzit.player.core.OutputDeviceType.USB_DAC,
                     mixerBehaviorGranted = app.dazzit.player.core.MixerBehavior.EXCLUSIVE_DIRECT,
@@ -163,9 +163,9 @@ internal fun DazzitViewModel.startPreparedTrack(
                 )
                 corePlayer.setDsdDecimating(false)
                 corePlayer.reportOutputFacts(facts)
-                _uiState.update { it.copy(directDsdPath = "$path · $rate Hz USB", dsdReport = "Checking USB packets…", usbLockedRateHz = rate,
+                _uiState.update { it.copy(directDsdPath = "$path, $rate Hz USB", dsdReport = "Checking USB packets…", usbLockedRateHz = rate,
                     usbSelectedAltSummary = path, outputFacts = facts, outputStatus = corePlayer.currentStatus(),
-                    statusEvent = playbackNote("$path · $rate Hz")) }
+                    statusEvent = playbackNote("$path, $rate Hz")) }
             },
             fadeInMs = fadeIn,
             tierABitPerfectEncoding = tierA?.androidEncoding,
@@ -202,18 +202,18 @@ internal fun DazzitViewModel.startPreparedTrack(
                             directMain = java.lang.ref.WeakReference(sink)
                             routes.onDirectUsb(sink.deviceId)
                             // Opening and queueing PCM are not proof of delivery.
-                            appendProbeLog("USB PCM · ${usbFormat.formatted()} · alt ${sink.activeAltSetting?.altSetting}")
+                            appendProbeLog("USB PCM, ${usbFormat.formatted()}, alt ${sink.activeAltSetting?.altSetting}")
                             sink
                         }
                         is UsbDirectPcmSink.OpenResult.Unavailable -> {
-                            appendProbeLog("USB open · ${opened.reason}")
+                            appendProbeLog("USB open, ${opened.reason}")
                             if (usbEpoch != usbSession || pcmRequest === generation) {
                                 error("USB unavailable. Check the output and press Play.")
                             }
                             if (tierA == null) {
                                 mainHandler.post {
                                     if (routes !== localEngine.mainRoutes) return@post
-                                    appendProbeLog("Tier B PCM fallback · ${opened.reason}")
+                                    appendProbeLog("Tier B PCM fallback, ${opened.reason}")
                                     _uiState.update {
                                         if (it.activeTrack?.format == usbFormat) {
                                             it.copy(statusEvent = statusMessage("Direct USB unavailable (${opened.reason}) — Android output"))
@@ -233,12 +233,12 @@ internal fun DazzitViewModel.startPreparedTrack(
                     if (generation !== localEngine.playbackThread || localEngine.mainRoutes == null) return@post
                     if (sink == null || !sink.isNativeTransportActive || sink !== directMain?.get()) return@post
                     if (_uiState.value.activeTrack?.id != id || outgoing.get() != null || castActive) return@post
-                    appendProbeLog("USB PCM · ${sink.completedFrames()} frames completed · ${facts.volumeMode} · ${facts.verification}")
+                    appendProbeLog("USB PCM, ${sink.completedFrames()} frames completed, ${facts.volumeMode}, ${facts.verification}")
                     corePlayer.reportOutputFacts(facts)
                     _uiState.update {
                         it.copy(
                             usbLockedRateHz = facts.actualFormat?.sampleRate,
-                            usbSelectedAltSummary = sink.activeAltSetting?.let { "alt ${it.altSetting} · ${it.bitResolution} bit" },
+                            usbSelectedAltSummary = sink.activeAltSetting?.let { "alt ${it.altSetting}, ${it.bitResolution} bit" },
                             outputFacts = facts,
                             outputStatus = corePlayer.currentStatus(),
                         )
@@ -250,7 +250,7 @@ internal fun DazzitViewModel.startPreparedTrack(
                 val generation = Thread.currentThread()
                 mainHandler.post {
                     if (generation !== localEngine.playbackThread || localEngine.mainRoutes == null) return@post
-                    appendProbeLog("Tier B PCM fallback · $reason")
+                    appendProbeLog("Tier B PCM fallback, $reason")
                     // A mix may have moved on from the song that opened the DAC.
                     val playing = _uiState.value.activeTrack ?: return@post
                     val audioFacts = audioProbe.observeActiveOutputFacts(playing.format)
@@ -276,13 +276,13 @@ internal fun DazzitViewModel.startPreparedTrack(
             startPositionMs = track.cueStartMs,
             endPositionMs = track.cueEndMs,
             onOpusDecoded = { rate ->
-                _uiState.update { it.copy(opusReport = "Decoded · $rate Hz") }
+                _uiState.update { it.copy(opusReport = "Decoded, $rate Hz") }
             },
             onDsdPathSelected = { decimating, transportFmt ->
                 val route = if (decimating) "Filtered PCM" else "Android DoP"
-                val details = "$route · ${transportFmt.sampleRate} Hz"
-                appendProbeLog("DSD · ${track.title} · $details · Android output")
-                _uiState.update { it.copy(directDsdPath = details, dsdReport = "Android · USB CRC unavailable",
+                val details = "$route, ${transportFmt.sampleRate} Hz"
+                appendProbeLog("DSD, ${track.title}, $details, Android output")
+                _uiState.update { it.copy(directDsdPath = details, dsdReport = "Android, USB CRC unavailable",
                     usbLockedRateHz = null, usbSelectedAltSummary = null) }
                 corePlayer.setDsdDecimating(decimating)
                 val freshFacts = audioProbe.observeActiveOutputFacts(transportFmt)

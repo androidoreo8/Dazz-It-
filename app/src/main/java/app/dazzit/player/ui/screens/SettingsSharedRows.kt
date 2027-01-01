@@ -735,7 +735,7 @@ internal fun PlayerNavTargetRow(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Home / Nav Button",
+                    text = "Home button",
                     style = HigType.body,
                     color = MaterialTheme.colorScheme.onSurface,
                 )

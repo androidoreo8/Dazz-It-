@@ -54,7 +54,7 @@ internal fun SongVersionSheet(track: LibraryTrack, library: List<LibraryTrack>, 
                 others.forEach { (song, kind) ->
                     HigListRow(
                         kind.label,
-                        subtitle = listOf(song.album, songLength(song.durationMs)).filter { it.isNotBlank() }.joinToString(" · "),
+                        subtitle = listOf(song.album, songLength(song.durationMs)).filter { it.isNotBlank() }.joinToString(", "),
                         onClick = vm?.let { player ->
                             {
                                 player.selectTrackAndPlay(song)

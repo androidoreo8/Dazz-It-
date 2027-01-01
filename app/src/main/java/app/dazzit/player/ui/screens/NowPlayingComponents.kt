@@ -1259,12 +1259,12 @@ fun FileInfoSheet(
                     },
                 ),
             )
-            add(StreamInfoRowItem("Format", track?.let { "${it.codec.name} · ${it.format.formatted()}" } ?: "—"))
+            add(StreamInfoRowItem("Format", track?.let { "${it.codec.name}, ${it.format.formatted()}" } ?: "—"))
             add(StreamInfoRowItem("Bitrate", track?.let { "${it.bitrateKbps} kbps" } ?: "—"))
             add(StreamInfoRowItem("Duration", track?.let { formatDurationMs(it.durationMs) } ?: "—"))
             add(StreamInfoRowItem("Sink", facts?.deviceType?.name ?: "Auto"))
             add(StreamInfoRowItem("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT"))
-            add(StreamInfoRowItem("Buffer", "", liveValue = { "$bufferMs ms · $underruns xrun" }))
+            add(StreamInfoRowItem("Buffer", "", liveValue = { "$bufferMs ms, $underruns xrun" }))
             add(StreamInfoRowItem("EQ", if (uiState.eqEnabled && !uiState.settings.pureMode) "Active" else "Off"))
         }
     }
@@ -1281,7 +1281,7 @@ fun FileInfoSheet(
                 add(StreamInfoRowItem("Density", "$pct% (${flacReport.rawPcmKbps ?: 0} kbps PCM)"))
             }
             if (flacReport.headerSampleRateHz != null && flacReport.headerBitsPerSample != null) {
-                add(StreamInfoRowItem("Header", "${flacReport.headerBitsPerSample}b / ${flacReport.headerSampleRateHz / 1000} kHz"))
+                add(StreamInfoRowItem("Header", "${flacReport.headerBitsPerSample}-bit, ${flacReport.headerSampleRateHz / 1000} kHz"))
             }
             flacReport.details.forEachIndexed { idx, detail ->
                 add(StreamInfoRowItem("Check ${idx + 1}", conciseAnalysisDetail(detail)))
@@ -1434,12 +1434,12 @@ fun FileInfoSheet(
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Dazzer Points · ${dazzerResult.score}/100",
+                            text = "${dazzerResult.score} Dazzer Points",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "${dazzerResult.summary} · Tap for breakdown",
+                            text = "${dazzerResult.summary}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -2015,7 +2015,7 @@ fun SmartDjSheet(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "${track.artist} · ${track.codec.name}",
+                            text = "${track.artist}, ${track.codec.name}",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -2342,7 +2342,7 @@ fun QueueSheet(
                         onClick = {
                             if (unlock != null) unlock()
                             else model.createPlaylist(
-                                "Queue · ${active.title.take(48)}",
+                                "Queue, ${active.title.take(48)}",
                                 app.dazzit.player.data.queueSnapshot(active, upNext),
                             )
                         },
@@ -2557,7 +2557,7 @@ fun QueueSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Outlined.StopCircle,
-                                    contentDescription = if (isStopArmed) "Clear Curtain Call (stop after)" else "Curtain Call · Stop after this",
+                                    contentDescription = if (isStopArmed) "Clear Curtain Call (stop after)" else "Curtain Call, stop after this",
                                     tint = if (isStopArmed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -2807,7 +2807,7 @@ fun AddToPlaylistSheet(
                     )
                     if (track != null) {
                         Text(
-                            text = "${track.title} · ${track.artist}",
+                            text = "${track.title} by ${track.artist}",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,

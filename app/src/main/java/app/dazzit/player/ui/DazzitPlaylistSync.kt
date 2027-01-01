@@ -52,7 +52,7 @@ internal fun DazzitViewModel.syncYoutubeMusicPlaylistsImpl(silent: Boolean) {
             buildString {
                 append("Imported ${imported.size} YTM playlist(s) ($importedTracks tracks)")
                 if (exportReport != null && exportReport.exportedTracks > 0) {
-                    append(" · Exported ${exportReport.exportedTracks}")
+                    append(", Exported ${exportReport.exportedTracks}")
                 }
             }
         }

@@ -13,14 +13,14 @@ internal fun dacPeerLabels(peers: Map<String, String>): Map<String, String> {
     return labels.toSortedMap().mapValues { (_, name) ->
         val n = (seen[name] ?: 0) + 1
         seen[name] = n
-        if (counts[name] == 1) name else "$name · $n"
+        if (counts[name] == 1) name else "$name $n"
     }
 }
 
 internal fun dacStatus(label: String): String = when {
     label.startsWith("Waiting for ") -> if (label == "Waiting for host…") label else "Waiting for sender"
     label.startsWith("Visible as ") -> "Visible as " + dacLabel(label.removePrefix("Visible as "), "receiver")
-    else -> dacLabel(label, "Sender · " + dacLabel(label.substringAfter(" · ", ""), "Audio link"))
+    else -> dacLabel(label, "Sender, " + dacLabel(label.substringAfter(", ", ""), "Audio link"))
 }
 
 // Titles can legitimately contain punctuation, durations and catalog numbers.

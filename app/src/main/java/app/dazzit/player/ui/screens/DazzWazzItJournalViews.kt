@@ -174,7 +174,7 @@ internal fun JournalTimelineView(
                         color = MaterialTheme.colorScheme.primary,
                     )
                     Text(
-                        text = "${entries.size} ${if (entries.size == 1) "play" else "plays"} · ${formatWrappedDuration(totalDayMs)}",
+                        text = "${entries.size} ${if (entries.size == 1) "play" else "plays"}, ${formatWrappedDuration(totalDayMs)}",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -229,7 +229,7 @@ private fun TimelineEntryRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${entry.artist} · ${entry.codecName} · ${formatHourShort(entry.hourOfDay)}",
+                text = "${entry.artist}, ${entry.codecName}, ${formatHourShort(entry.hourOfDay)}",
                 style = MonoSmStyle,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -424,7 +424,7 @@ internal fun JournalHeatmapView(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "24-Hour Rhythm · ${summary.peakHourLabel}",
+                    text = "24-Hour Rhythm, ${summary.peakHourLabel}",
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -536,7 +536,7 @@ internal fun JournalTrendsView(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(bars.firstOrNull()?.label.orEmpty(), style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${playCountLabel(summary.totalPlays)} · ${summary.losslessPercent}% lossless", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${playCountLabel(summary.totalPlays)}, ${summary.losslessPercent}% lossless", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(bars.lastOrNull()?.label.orEmpty(), style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -569,7 +569,7 @@ internal fun JournalTrendsView(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = "${artist.plays}p · ${formatWrappedDuration(artist.listenMs)}",
+                                text = "${artist.plays}p, ${formatWrappedDuration(artist.listenMs)}",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

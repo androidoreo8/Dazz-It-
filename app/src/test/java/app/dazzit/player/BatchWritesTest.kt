@@ -15,9 +15,9 @@ class BatchWritesTest {
         val summary = writes.summary(0)
         assertTrue(summary.contains("track.mp3 — Allow file edits"))
         assertTrue(summary.contains("other.mp3 — Restore the original from /copy.bak"))
-        assertTrue(summary.contains("0 lyrics · 0 covers · 0 tags"))
+        assertTrue(summary.contains("0 lyrics, 0 covers, 0 tags"))
         assertTrue(writes.record("ok", TagWriteResult(true, writtenEmbedded = true, message = ""), true, true))
         assertTrue(writes.record("ok", TagWriteResult(true, writtenSidecarUri = "file:///a.lrc", message = ""), sidecar = true))
-        assertTrue(writes.summary(0).contains("1 lyrics · 1 covers · 1 tags"))
+        assertTrue(writes.summary(0).contains("1 lyrics, 1 covers, 1 tags"))
     }
 }

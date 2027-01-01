@@ -110,11 +110,11 @@ internal fun DiagnosticsOverviewCard(telemetry: TelemetrySnapshot) {
         FactLine("Active Location", telemetry.currentLocation)
         FactLine(
             "Memory Heap",
-            String.format(Locale.US, "%.1f / %.0f MB", telemetry.heapUsedMb, telemetry.heapMaxMb),
+            String.format(Locale.US, "%.1f of %.0f MB", telemetry.heapUsedMb, telemetry.heapMaxMb),
         )
         FactLine(
             "Art Cache",
-            "${telemetry.artHitRatePercent}% (${telemetry.artCacheHits} hits / ${telemetry.artCacheMisses} miss)",
+            "${telemetry.artHitRatePercent}% (${telemetry.artCacheHits} hits, ${telemetry.artCacheMisses} miss)",
         )
         FactLine("Total Frames", "${telemetry.totalFramesRecorded}")
 
@@ -217,7 +217,7 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
             Text(
                 text = String.format(
                     Locale.US,
-                    "Avg %.1f ms · Max %.1f ms",
+                    "Avg %.1f ms, Max %.1f ms",
                     stat.avgFrameMs,
                     stat.maxFrameMs,
                 ),
@@ -227,7 +227,7 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
             Text(
                 text = String.format(
                     Locale.US,
-                    "%s · %s",
+                    "%s, %s",
                     stat.fpsLabel,
                     stat.budgetLabel,
                 ),
@@ -238,7 +238,7 @@ internal fun DiagnosticsLocationCard(stat: LocationPerfStats) {
         Text(
             text = String.format(
                 Locale.US,
-                "Layout %.2f ms · Draw %.2f ms · %d frames (%d over budget / %d over 2×)",
+                "Layout %.2f ms, Draw %.2f ms, %d frames (%d over budget, %d over 2×)",
                 stat.avgLayoutMs,
                 stat.avgDrawMs,
                 stat.frameCount,
@@ -279,7 +279,7 @@ internal fun DiagnosticsOperationsCard(ops: List<FeatureOpStats>) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = String.format(Locale.US, "%.1f ms avg · %.1f max", op.avgMs, op.maxMs),
+                    text = String.format(Locale.US, "%.1f ms avg, %.1f max", op.avgMs, op.maxMs),
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )

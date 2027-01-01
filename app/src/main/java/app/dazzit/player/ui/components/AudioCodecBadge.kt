@@ -138,7 +138,7 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
         val spec = listOfNotNull(
             fmt.bitDepth.takeIf { it > 0 }?.let { "${it}-bit" },
             formatKhzLabel(fmt.sampleRate),
-        ).joinToString(" · ").ifBlank { codec.name }
+        ).joinToString(", ").ifBlank { codec.name }
         return AudioCodecBadgeSpec(
             kind = AudioCodecBadgeKind.HI_RES_GOLD,
             primaryLabel = "Hi-Res",
@@ -150,7 +150,7 @@ fun resolveAudioCodecBadge(track: LibraryTrack?): AudioCodecBadgeSpec? {
     val cdSpec = listOfNotNull(
         fmt.bitDepth.takeIf { it > 0 }?.let { "${it}-bit" },
         formatKhzLabel(fmt.sampleRate),
-    ).joinToString(" · ").takeIf { it.isNotBlank() }
+    ).joinToString(", ").takeIf { it.isNotBlank() }
     val bitrateTag = track.bitrateKbps.takeIf { it > 0 }?.let { "$it kbps" }
 
     return when (codec) {
@@ -257,7 +257,7 @@ fun DazzerPointsBreakdownDialog(
                 }
                 Column {
                     Text(
-                        text = "Dazzer Points · ${result.score}/100",
+                        text = "${result.score} Dazzer Points",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     )
                     Text(
@@ -286,9 +286,9 @@ fun DazzerPointsBreakdownDialog(
             val techLine = buildString {
                 append(if (result.isLossless) "Lossless" else "Lossy")
                 if (result.codecLabel.isNotBlank()) append(" (${result.codecLabel})")
-                result.bitrateKbps?.let { append(" · ${it} kbps") }
+                result.bitrateKbps?.let { append(", ${it} kbps") }
                 result.dynamicRangeDb?.takeIf { it > 0f }?.let {
-                    append(" · DR${String.format(Locale.US, "%.1f", it)} dB")
+                    append(", DR${String.format(Locale.US, "%.1f", it)} dB")
                 }
             }
             Text(
@@ -305,7 +305,7 @@ fun DazzerPointsBreakdownDialog(
                     )
                     result.masteringNotes.forEach { note ->
                         Text(
-                            text = "• $note",
+                            text = note,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -385,7 +385,7 @@ private fun DazzerScoreBar(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = "$score / $maxScore",
+                text = "$score of $maxScore",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
@@ -493,7 +493,7 @@ fun FidelityStatusWithCodecBadge(
                                 text = when (dazzerMode) {
                                     app.dazzit.player.core.DazzerPointsDisplayMode.NUMBER_ONLY -> "${dazzerResult.score}"
                                     app.dazzit.player.core.DazzerPointsDisplayMode.GRADE_ONLY -> dazzerResult.grade
-                                    else -> "${dazzerResult.grade} · ${dazzerResult.score}"
+                                    else -> "${dazzerResult.grade} ${dazzerResult.score}"
                                 },
                                 color = badgeAccent,
                                 fontSize = 10.sp,
@@ -572,13 +572,13 @@ internal fun normalizeCodecDetailSegments(raw: String?): List<String> {
     if (detail.isEmpty()) return emptyList()
     val slashRate = Regex("""^(\d+)\s*/\s*(\d+(?:\.\d+)?)\s*k$""").matchEntire(detail)
     val normalized = when {
-        slashRate != null -> "${slashRate.groupValues[1]}-bit · ${slashRate.groupValues[2]} kHz"
+        slashRate != null -> "${slashRate.groupValues[1]}-bit, ${slashRate.groupValues[2]} kHz"
         else -> {
             val rateOnly = Regex("""^(\d+(?:\.\d+)?)\s*k$""").matchEntire(detail)
             if (rateOnly != null) "${rateOnly.groupValues[1]} kHz" else detail
         }
     }
-    return normalized.split('·').map { it.trim() }.filter { it.isNotEmpty() }
+    return normalized.split(',', '·').map { it.trim() }.filter { it.isNotEmpty() }
 }
 
 internal fun readableBadgeAccent(color: Color, minLuminance: Float = 0.45f): Color {

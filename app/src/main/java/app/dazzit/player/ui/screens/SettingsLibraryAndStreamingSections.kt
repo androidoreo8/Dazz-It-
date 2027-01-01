@@ -39,7 +39,7 @@ internal fun LazyListScope.settingsStreamingSection(
         SettingsGroup("Playback") {
             SettingsSubmenuGroupCard(
                 title = "Streaming quality",
-                valueBadge = "${settings.streamQualityWifi.label} · ${settings.streamQualityCellular.label}",
+                valueBadge = "${settings.streamQualityWifi.label}, ${settings.streamQualityCellular.label}",
                 icon = Icons.Outlined.GraphicEq,
                 expanded = expandedSubmenuId == "stream_quality",
                 tag = "settings_group_stream_quality",
@@ -188,7 +188,7 @@ internal fun LazyListScope.settingsLibraryUiSection(
                 groupRows = true,
                 title = "Library UI Sounds",
                 valueBadge = if (settings.libraryUiSoundsEnabled) {
-                    "${settings.uiSoundPreset.title} · ${settings.libraryUiSoundChannel.badge}"
+                    "${settings.uiSoundPreset.title}, ${settings.libraryUiSoundChannel.badge}"
                 } else {
                     "Off"
                 },

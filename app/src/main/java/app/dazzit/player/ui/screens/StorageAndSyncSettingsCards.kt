@@ -138,44 +138,44 @@ internal fun StorageAndDownloadsSettingsCard(
             ) {
                 StoragePathRow(
                     label = "Cached Songs",
-                    pathText = summary?.cacheDisplayPath ?: "App Data (Hidden) · internal/cache/songs",
+                    pathText = summary?.cacheDisplayPath ?: "Hidden app storage",
                     statText = summary?.let {
-                        "${it.cacheItemCount} · ${StreamDownloadManager.formatByteSize(it.cacheBytes)}"
+                        "${it.cacheItemCount}, ${StreamDownloadManager.formatByteSize(it.cacheBytes)}"
                     } ?: "—",
                     testTag = "settings_cache_location_value",
                 )
                 HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 StoragePathRow(
                     label = "Downloaded Songs",
-                    pathText = summary?.downloadDisplayPath ?: "App Data (Hidden) · internal/downloads",
+                    pathText = summary?.downloadDisplayPath ?: "Hidden app storage",
                     statText = summary?.let {
-                        "${it.downloadItemCount} · ${StreamDownloadManager.formatByteSize(it.downloadBytes)}"
+                        "${it.downloadItemCount}, ${StreamDownloadManager.formatByteSize(it.downloadBytes)}"
                     } ?: "—",
                     testTag = "settings_download_location_value",
                 )
                 HorizontalDivider(thickness = app.dazzit.player.ui.hig.higHairline(), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 StoragePathRow(
                     label = "Cover Cache",
-                    pathText = "App Data (Hidden) · internal/cache/artwork_cache",
+                    pathText = "Hidden app storage",
                     statText = summary?.let { StreamDownloadManager.formatByteSize(it.coverCacheBytes) } ?: "—",
                     testTag = "settings_cover_cache_value",
                 )
                 StoragePathRow(
                     label = "Online Covers",
-                    pathText = "App Data (Hidden) · internal/cache/artwork_auto_online",
+                    pathText = "Hidden app storage",
                     statText = summary?.let { StreamDownloadManager.formatByteSize(it.onlineCoverCacheBytes) } ?: "—",
                     testTag = "settings_online_cover_cache_value",
                 )
                 StoragePathRow(
                     label = "Lyrics Cache",
-                    pathText = "App Data (Hidden) · internal/cache/lyrics_cache",
+                    pathText = "Hidden app storage",
                     statText = summary?.let { StreamDownloadManager.formatByteSize(it.lyricsCacheBytes) } ?: "—",
                     testTag = "settings_lyrics_cache_value",
                 )
                 if ((summary?.artworkVideoCacheBytes ?: 0L) > 0L) {
                     StoragePathRow(
                         label = "Moving Artwork",
-                        pathText = "App Data (Hidden) · internal/cache/artwork_video",
+                        pathText = "Hidden app storage",
                         statText = StreamDownloadManager.formatByteSize(summary?.artworkVideoCacheBytes ?: 0L),
                         testTag = "settings_artwork_video_cache_value",
                     )

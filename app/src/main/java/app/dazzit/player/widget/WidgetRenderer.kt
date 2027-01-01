@@ -197,7 +197,7 @@ private class FacePainter(
             if (config.showTime) timeLeft(state.positionMs, state.durationMs).takeIf { it.isNotBlank() }?.let(::add)
             if (config.showFileType && state.codec.isNotBlank() && state.codec != "UNKNOWN") add(state.codec)
         }
-        if (facts.isNotEmpty()) add(facts.joinToString(" · "))
+        if (facts.isNotEmpty()) add(facts.joinToString(", "))
     }
 
     private fun DrawScope.player(outline: Path, soft: ImageBitmap?) {

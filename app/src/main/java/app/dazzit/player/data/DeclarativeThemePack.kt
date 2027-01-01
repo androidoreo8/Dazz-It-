@@ -40,11 +40,11 @@ data class DeclarativeThemePack(
     fun summary(): String = buildString {
         append(name.trim().ifBlank { "Untitled Theme" })
         if (author.isNotBlank()) append(" by ${author.trim()}")
-        append(" · Player: ${PlayerUiStyle.fromStoredName(playerUiStyle).title}")
-        append(" · Library: ${LibraryTheme.fromStoredName(libraryTheme).title}")
-        append(" · BG: ${PlayerBackgroundStyle.fromStoredName(playerBackgroundStyle).title}")
-        append(" · Controls: ${PlayerElementColorStyle.fromStoredName(playerElementColorStyle).title}")
-        append(" · Dock: ${PlayerDockAction.normalizeDockIds(playerDockActionIds).size} actions")
+        append(", player ${PlayerUiStyle.fromStoredName(playerUiStyle).title}")
+        append(", library ${LibraryTheme.fromStoredName(libraryTheme).title}")
+        append(", background ${PlayerBackgroundStyle.fromStoredName(playerBackgroundStyle).title}")
+        append(", controls ${PlayerElementColorStyle.fromStoredName(playerElementColorStyle).title}")
+        append(", dock ${PlayerDockAction.normalizeDockIds(playerDockActionIds).size} actions")
     }
 
     companion object {

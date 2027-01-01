@@ -16,9 +16,9 @@ import java.net.URL
 import java.net.URLDecoder
 
 enum class NetworkShareProtocol(val label: String, val defaultPort: Int) {
-    SMB("SMB / CIFS", 445),
+    SMB("SMB", 445),
     NFS("NFS", 2049),
-    WEBDAV("WebDAV / NAS HTTP", 5005),
+    WEBDAV("WebDAV", 5005),
 }
 
 @Serializable

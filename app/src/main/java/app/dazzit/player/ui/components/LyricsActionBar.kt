@@ -68,7 +68,7 @@ internal fun LyricsBottomActionBar(
     ) {
         if (!compactPane && track?.needsTagFix == true) {
             Text(
-                "Fix tags · Online lookup skipped",
+                "Fix tags to look up lyrics",
                 Modifier.testTag("lyrics_fix_tags_banner")
                     .higPressable(onClick = { onOpenEditTags?.invoke() }, enabled = onOpenEditTags != null, role = Role.Button)
                     .heightIn(min = HigSpacing.minTouch).wrapContentHeight()
@@ -137,7 +137,7 @@ internal fun LyricsBottomActionBar(
                     HigPopoverMenu(panel == LyricsPanel.Tools, dismiss, alignEnd = true) {
                         extraTools?.invoke()
                         if (compactPane && track?.needsTagFix == true) {
-                            Text("Fix tags · Online lookup skipped", Modifier.padding(12.dp),
+                            Text("Fix tags to look up lyrics", Modifier.padding(12.dp),
                                 style = HigType.footnote, color = colors.primary)
                         }
                         var details by remember(lyrics) { mutableStateOf(false) }
@@ -148,7 +148,7 @@ internal fun LyricsBottomActionBar(
                                 lyrics.isSynced && lyrics.originalTiming?.isSynced != false -> "Synced"
                                 else -> null
                             }
-                            Text(listOfNotNull(lyrics.sourceLabel, timing).joinToString(" · "),
+                            Text(listOfNotNull(lyrics.sourceLabel, timing).joinToString(", "),
                                 Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                 style = HigType.caption1, color = colors.onSurfaceVariant)
                         }
@@ -175,7 +175,7 @@ internal fun LyricsBottomActionBar(
                                 "lyrics_why_these_lyrics_row", {}) { details = !details }
                             if (details) {
                                 Text(lyrics.matchExplanation?.formatSummary()
-                                    ?: "${lyrics.sourceLabel} · ${track?.title.orEmpty()} — ${track?.artist.orEmpty()}",
+                                    ?: "${lyrics.sourceLabel}, ${track?.title.orEmpty()} — ${track?.artist.orEmpty()}",
                                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp).testTag("lyrics_why_these_lyrics_detail"),
                                     style = HigType.footnote, color = colors.onSurfaceVariant)
                             }
@@ -196,7 +196,7 @@ private fun BetterLyricsOffer(track: LibraryTrack?, lyrics: TrackLyrics?) {
     if (track == null || lyrics?.insteadOf == null) return
     var asking by remember(track.id, track.uri, lyrics) { mutableStateOf(false) }
     Text(
-        "Better lyrics found · Replace yours?",
+        "Better lyrics found. Replace yours?",
         Modifier.testTag("lyrics_better_found")
             .higPressable(onClick = { asking = true }, role = Role.Button)
             .heightIn(min = HigSpacing.minTouch).wrapContentHeight(),

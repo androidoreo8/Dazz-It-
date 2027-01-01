@@ -132,7 +132,7 @@ fun EasyEqTab(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "DazzU · Find My Sound",
+                    text = "Find My Sound",
                     style = HigType.headline.copy(fontWeight = FontWeight.Bold),
                     color = colors.label,
                 )
@@ -193,7 +193,7 @@ fun EasyEqTab(
                 title = if (profile.activeCopy == null) "Moods & dynamics" else "Dynamics",
                 subtitle = when {
                     profile.activeCopy != null -> "Select a mood to return to the dial."
-                    profile.enabled -> "Saved tuning · ${profile.presetName.replace('_', ' ')}"
+                    profile.enabled -> "Tuned with ${profile.presetName.replace('_', ' ')}"
                     else -> "Bypassed for ${state.activeRoute.label}"
                 },
                 checked = profile.enabled,

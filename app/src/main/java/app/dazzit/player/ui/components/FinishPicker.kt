@@ -113,7 +113,7 @@ fun FinishPicker(
 
     val summaryLabel = remember(current, wood) {
         if (current == SurfaceFinish.WOOD) {
-            "${current.title} · ${wood.species.title}"
+            "${current.title}, ${wood.species.title}"
         } else {
             current.title
         }
@@ -342,7 +342,7 @@ fun FinishPicker(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     Text(
-                        text = "${wood.species.title} · ${wood.grain.title} · ${wood.tint.title}",
+                        text = "${wood.species.title}, ${wood.grain.title}, ${wood.tint.title}",
                         style = HigType.caption1.copy(fontWeight = FontWeight.SemiBold),
                         color = previewText,
                         maxLines = 1,

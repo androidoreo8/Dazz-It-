@@ -65,7 +65,7 @@ class PlaybackServiceSplitTest {
             assertTrue(notification.flags and Notification.FLAG_ONGOING_EVENT != 0)
             assertEquals(Notification.CATEGORY_TRANSPORT, notification.category)
             assertTrue(notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION))
-            assertEquals("Dazz It · Wi-Fi", notification.extras.getString(Notification.EXTRA_TITLE))
+            assertEquals("Dazz It, Wi-Fi", notification.extras.getString(Notification.EXTRA_TITLE))
             assertEquals("Waiting for playback", notification.extras.getString(Notification.EXTRA_TEXT))
         } finally {
             session.release()

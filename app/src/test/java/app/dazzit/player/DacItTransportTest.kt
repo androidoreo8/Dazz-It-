@@ -46,7 +46,7 @@ class DacItTransportTest {
         assertEquals(0, attempts)
         assertEquals(30000L, retryDelay(50))
         assertEquals("USB DAC", usbType(false, true, false))
-        assertEquals("Android · USB accessory", usbType(true, true, false))
+        assertEquals("Android, USB accessory", usbType(true, true, false))
         assertEquals("USB device", usbType(false, false, false))
     }
 

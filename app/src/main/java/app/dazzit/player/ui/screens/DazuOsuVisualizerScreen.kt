@@ -1451,7 +1451,7 @@ private fun DazuPlayfieldStage(
                             .padding(horizontal = 10.dp, vertical = 3.dp),
                     ) {
                         Text(
-                            text = if (hp <= 0f) "HP 0% • NO FAIL" else "NO FAIL",
+                            text = "NO FAIL",
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall,
                         )

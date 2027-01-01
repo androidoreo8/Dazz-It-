@@ -106,7 +106,7 @@ data class BackupRestoreSummary(
         if (skippedSections.isNotEmpty()) add("Not in file: " + skippedSections.joinToString { it.label })
         if (unusedSections.isNotEmpty()) add("Nothing to import: " + unusedSections.joinToString { it.label })
         if (missingQuickAdd) add("Quick Add unchanged. Playlist missing.")
-        if (missingPlaylistPins > 0) add("Missing pinned playlists · $missingPlaylistPins")
+        if (missingPlaylistPins > 0) add("$missingPlaylistPins pinned playlists missing")
         if (hasServerReferences) add("After changing apps, add server songs again to play them.")
         if (failedSections.isNotEmpty()) add("Failed: " + failedSections.joinToString { it.label })
     }.joinToString("\n")

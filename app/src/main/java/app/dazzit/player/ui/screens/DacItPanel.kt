@@ -128,7 +128,7 @@ internal fun DacItPanel(
                     Text(if (state.dacItSending) "Sending" else "Receiving", Modifier.weight(1f))
                     OutlinedButton(onClick = { command(0) }) { Text("Stop") }
                 }
-                Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip · $it ms" } ?: "Connecting…")
+                Text(status ?: if (state.senderIdle) state.sendingTrack.orEmpty() else state.dacItRtt?.let { "Round trip $it ms" } ?: "Connecting…")
                 if (state.dacItSending) state.wireFormat?.let { Text(it) }
                 if ((state.dacItSending && !state.senderIdle) || (status != null && !status.startsWith("Visible") && !status.endsWith("Connected") && state.activeTrack?.id?.startsWith("peer:") == true)) {
                     Text(state.activeTrack?.title.orEmpty(), maxLines = 1)
@@ -140,7 +140,7 @@ internal fun DacItPanel(
                         val seconds = elapsed.coerceIn(0L, state.durationMs) / 1000L
                         NumericReadout(
                             text = remember(seconds, state.durationMs) {
-                                "${formatDurationMs(seconds * 1000L)} / ${formatDurationMs(state.durationMs)}"
+                                "${formatDurationMs(seconds * 1000L)} of ${formatDurationMs(state.durationMs)}"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -178,7 +178,7 @@ internal fun DacItPanel(
                 }
                 }
                 if (status != null && state.streamBufferMs > 0) {
-                    Text("Buffer ${state.streamBufferMs} ms · Underruns ${state.streamUnderruns}",
+                    Text("Buffer ${state.streamBufferMs} ms, Underruns ${state.streamUnderruns}",
                         style = MaterialTheme.typography.bodySmall)
                 }
                 return@Column
@@ -189,11 +189,11 @@ internal fun DacItPanel(
                 return@Column
             }
             val method = when {
-                pc -> "PC / OBS"
+                pc -> "PC or OBS"
                 pairedMode -> "BPA1"
                 link == DacLink.BLUETOOTH -> "Bluetooth"
                 quick -> "Wi-Fi"
-                legacy -> "DACIt · ${link.name}"
+                legacy -> "DACIt ${link.name}"
                 else -> link.name
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -210,7 +210,7 @@ internal fun DacItPanel(
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(selected = pc, onClick = {
                         pc = true; link = DacLink.TCP; legacy = false; pairedMode = false; sending = false
-                    }, label = { Text("PC / OBS") })
+                    }, label = { Text("PC or OBS") })
                     (DacLink.values().toList() + listOf(null)).forEach { choice ->
                         FilterChip(selected = !pc && (if (pairedMode) choice == null else choice == link),
                             onClick = {
@@ -234,7 +234,7 @@ internal fun DacItPanel(
                         TextButton(onClick = {
                             prefs = prefs.copy(sampleRate = 48000, buffer = BufferMode.LOW, codec = StreamCodec.PCM)
                             prefs.save(context)
-                        }) { Text("OBS preset · 48 kHz") }
+                        }) { Text("OBS preset, 48 kHz") }
                     }
                     LinkSettings(options) { prefs = it; it.save(context) }
                     if (options.session || options.network) Option("Continue queue", queue) { queue = it }
@@ -363,7 +363,7 @@ internal fun DacItPanel(
                     key(version) {
                         if (usb != null) {
                     usb.deviceList.values.forEach { Text(usbLabel(it), style = MaterialTheme.typography.labelMedium) }
-                    if (usb.accessoryList?.any { it.manufacturer == "DapDac" && it.model == "DAC" } == true) Text("Android · USB host")
+                    if (usb.accessoryList?.any { it.manufacturer == "DapDac" && it.model == "DAC" } == true) Text("Android USB host")
                             usb.accessoryList?.singleOrNull()?.let { accessory ->
                                 Button(onClick = {
                                     if (usb.hasPermission(accessory)) startReceive()

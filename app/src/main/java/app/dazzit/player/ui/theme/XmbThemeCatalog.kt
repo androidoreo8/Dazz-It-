@@ -38,7 +38,7 @@ enum class XmbColorTheme(
         isSoftLight = true,
     ),
     GREY_SILVER(
-        title = "Grey / Silver",
+        title = "Silver",
         subtitle = "Brushed titanium",
         swatchColor = Color(0xFF9EA6B0),
         deepTone = Color(0xFF121519),
@@ -47,7 +47,7 @@ enum class XmbColorTheme(
         accentTone = Color(0xFFC5CDD6),
     ),
     YELLOW_DULL(
-        title = "Yellow / Ochre",
+        title = "Ochre",
         subtitle = "Warm muted yellow",
         swatchColor = Color(0xFFC6AE4B),
         deepTone = Color(0xFF1B180B),
@@ -56,7 +56,7 @@ enum class XmbColorTheme(
         accentTone = Color(0xFFE3CC6C),
     ),
     LIME_GREEN(
-        title = "Light / Lime Green",
+        title = "Lime",
         subtitle = "Fresh luminous lime",
         swatchColor = Color(0xFF8CC944),
         deepTone = Color(0xFF0F1B0B),
@@ -83,7 +83,7 @@ enum class XmbColorTheme(
         accentTone = Color(0xFF5DC48C),
     ),
     LIGHT_PURPLE(
-        title = "Blue-Purple / Lilac",
+        title = "Lilac",
         subtitle = "Periwinkle violet",
         swatchColor = Color(0xFF7D82E0),
         deepTone = Color(0xFF101225),
@@ -92,7 +92,7 @@ enum class XmbColorTheme(
         accentTone = Color(0xFFAAB0FF),
     ),
     CYAN_TEAL(
-        title = "Cyan / Teal-Blue",
+        title = "Teal",
         subtitle = "Classic aqua ribbon",
         swatchColor = Color(0xFF2BA8BD),
         deepTone = Color(0xFF071920),
@@ -119,7 +119,7 @@ enum class XmbColorTheme(
         accentTone = Color(0xFFC78BF5),
     ),
     ORANGE_GOLD(
-        title = "Orange / Gold",
+        title = "Gold",
         subtitle = "Amber sunset glow",
         swatchColor = Color(0xFFDB8A2E),
         deepTone = Color(0xFF1E1106),

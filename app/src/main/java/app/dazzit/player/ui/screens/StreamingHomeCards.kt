@@ -369,7 +369,7 @@ internal fun HomeRecommendationCardPage(
 
                 if (pageCount > 1) {
                     Text(
-                        text = "${pageIndex + 1} / $pageCount",
+                        text = "${pageIndex + 1} of $pageCount",
                         style = MonoSmStyle,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

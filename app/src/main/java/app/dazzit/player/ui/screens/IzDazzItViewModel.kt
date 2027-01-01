@@ -251,7 +251,6 @@ internal class IzSfxPlayer(context: Context, initialMuted: Boolean) {
         if (sp != null) {
             val resList = listOf(
                 R.raw.sfx_iz_tap,
-                R.raw.sfx_iz_orb,
                 R.raw.sfx_iz_skip,
                 R.raw.sfx_iz_wrong,
                 R.raw.sfx_iz_win_god,
@@ -284,7 +283,6 @@ internal class IzSfxPlayer(context: Context, initialMuted: Boolean) {
     }
 
     fun playTap() = play(R.raw.sfx_iz_tap, 0.55f)
-    fun playOrb() = play(R.raw.sfx_iz_orb, 0.65f)
     fun playSkip() = play(R.raw.sfx_iz_skip, 0.68f)
     fun playWrong() = play(R.raw.sfx_iz_wrong, 0.78f)
 

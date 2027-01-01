@@ -1509,7 +1509,7 @@ fun VinylEdgeNowPlayingScreen(
                                 .testTag("vinyl_edge_seek_hud"),
                         ) {
                             Text(
-                                text = "${formatDurationMs(previewMs)} / ${formatDurationMs(uiState.durationMs)}",
+                                text = "${formatDurationMs(previewMs)} of ${formatDurationMs(uiState.durationMs)}",
                                 style = MonoSmStyle,
                                 color = Color.White,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),

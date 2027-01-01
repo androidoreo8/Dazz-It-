@@ -18,26 +18,26 @@ internal fun LayoutSharePanel(vm: DazzitViewModel, incoming: LayoutOffer?, close
     var showing by remember(chosen) { mutableStateOf(false) }
     Text(if (incoming == null) "Choose what to share." else "Choose which appearance settings to apply.")
     source.player?.let { style ->
-        HigToggleRow("Player · ${style.title}", chosen.player != null, { chosen = chosen.copy(player = if (it) style else null) })
+        HigToggleRow("Player: ${style.title}", chosen.player != null, { chosen = chosen.copy(player = if (it) style else null) })
     }
     source.library?.let { style ->
-        HigToggleRow("Library · ${style.title}", chosen.library != null, { chosen = chosen.copy(library = if (it) style else null) })
+        HigToggleRow("Library: ${style.title}", chosen.library != null, { chosen = chosen.copy(library = if (it) style else null) })
     }
     source.seekbar?.let { style ->
-        HigToggleRow("Seek bar · ${style.title}", chosen.seekbar != null, { chosen = chosen.copy(seekbar = if (it) style else null) })
+        HigToggleRow("Seek bar: ${style.title}", chosen.seekbar != null, { chosen = chosen.copy(seekbar = if (it) style else null) })
     }
     source.waveform?.let { value ->
-        HigToggleRow("Artwork waveform · ${onOff(value)}", chosen.waveform != null, {
+        HigToggleRow("Artwork waveform: ${onOff(value)}", chosen.waveform != null, {
             chosen = chosen.copy(waveform = if (it) value else null)
         })
     }
     source.captions?.let { value ->
-        HigToggleRow("Lyrics caption · ${onOff(value)}", chosen.captions != null, {
+        HigToggleRow("Lyrics caption: ${onOff(value)}", chosen.captions != null, {
             chosen = chosen.copy(captions = if (it) value else null)
         })
     }
     source.fadeSeekbar?.let { value ->
-        HigToggleRow("Fade seek bar · ${onOff(value)}", chosen.fadeSeekbar != null, {
+        HigToggleRow("Fade seek bar: ${onOff(value)}", chosen.fadeSeekbar != null, {
             chosen = chosen.copy(fadeSeekbar = if (it) value else null)
         })
     }

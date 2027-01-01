@@ -427,7 +427,7 @@ object MetadataAndArtResolver {
                 )
                 DuplicateTrackEntry(
                     track = tr,
-                    codecLabel = "${tr.codec.name} · ${tr.format.formatted()} · ${tr.bitrateKbps} kbps",
+                    codecLabel = "${tr.codec.name}, ${tr.format.formatted()}, ${tr.bitrateKbps} kbps",
                     qualityScore = score,
                     fileLabel = facts?.fileName ?: tr.title,
                     sizeBytes = facts?.fileSizeBytes ?: 0L,

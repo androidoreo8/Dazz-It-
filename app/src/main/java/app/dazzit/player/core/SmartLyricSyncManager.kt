@@ -17,7 +17,7 @@ enum class SmartLyricLanguage(val label: String) {
     ENGLISH("English"),
     JAPANESE("Japanese"),
     KOREAN("Korean"),
-    MANDARIN("Mandarin / Chinese"),
+    MANDARIN("Mandarin Chinese"),
 }
 
 enum class SmartLyricTier(val label: String) {
@@ -519,7 +519,7 @@ class SmartLyricSyncManager(private val context: Context) {
                     installed = true,
                     downloading = false,
                     progress = 1f,
-                    statusText = "Imported · SHA-256 $shortSha…",
+                    statusText = "Imported, SHA-256 $shortSha…",
                     verifiedSha256 = false,
                     sizeBytes = target.length(),
                 )

@@ -260,13 +260,13 @@ fun PeqScreen(
         if (toneActive) add("Tone")
         addAll(otherDspModules)
     }
-    val otherDspSummary = otherDspModules.joinToString(" · ")
+    val otherDspSummary = otherDspModules.joinToString(", ")
     val topBarSubtitle = if (allActiveDspModules.isNotEmpty()) {
-        "Active · ${allActiveDspModules.joinToString(" + ")}"
+        "${allActiveDspModules.joinToString(" + ")}"
     } else if (uiState.settings.pureMode) {
-        "Pure Mode · Effects off"
+        "Pure Mode"
     } else {
-        "${uiState.eqPreset.name} · Bypassed"
+        "${uiState.eqPreset.name}, off"
     }
 
     Scaffold(
@@ -339,12 +339,12 @@ fun PeqScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Auto-EQ · ${uiState.activeOutputDeviceName}",
+                                    text = "Auto-EQ for ${uiState.activeOutputDeviceName}",
                                     style = MaterialTheme.typography.titleSmall,
                                 )
                                 Text(
                                     text = if (linkedProfile != null) {
-                                        "Linked profile \u00b7 $linkedProfile"
+                                        "Linked to $linkedProfile"
                                     } else if (pinnedForDevice != null) {
                                         "${pinnedForDevice.presetName} (${if (pinnedForDevice.enabled) "ON" else "OFF"})"
                                     } else {
@@ -389,7 +389,7 @@ fun PeqScreen(
                 item(key = "earmagination_entry") {
                     val earmag = uiState.earmagination
                     val earmagSubtitle = if (earmag.enabled && earmag.targetModel != null) {
-                        "Active \u00b7 ${earmag.targetModel.displayLabel}"
+                        "${earmag.targetModel.displayLabel}"
                     } else {
                         "Make your IEM or headphone sound like another"
                     }
@@ -491,10 +491,10 @@ fun PeqScreen(
                                 Text("Enable PEQ", style = MaterialTheme.typography.titleMedium)
                                 Text(
                                     text = when {
-                                        peqActive && dualEnabled -> "Active · L ${uiState.eqPreset.bands.size} / R ${uiState.eqPreset.rightBands.size} bands"
-                                        peqActive -> "Active · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands · 1Hz–28kHz"
-                                        otherDspSummary.isNotBlank() -> "PEQ off · Active DSP: $otherDspSummary"
-                                        else -> "Bypassed · ${uiState.eqPreset.bands.size}/${PeqEngine.MAX_BANDS} bands"
+                                        peqActive && dualEnabled -> "L ${uiState.eqPreset.bands.size}, R ${uiState.eqPreset.rightBands.size} bands"
+                                        peqActive -> "${uiState.eqPreset.bands.size} of ${PeqEngine.MAX_BANDS} bands"
+                                        otherDspSummary.isNotBlank() -> "PEQ off, other effects on: $otherDspSummary"
+                                        else -> "Off"
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (peqActive || otherDspSummary.isNotBlank()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -543,9 +543,9 @@ fun PeqScreen(
                         ) {
                             Text(
                                 text = if (dualEnabled) {
-                                    if (editChannel == 1) "Right (R) · ${activeBands.size}/${PeqEngine.MAX_BANDS}" else "Left (L) · ${activeBands.size}/${PeqEngine.MAX_BANDS}"
+                                    if (editChannel == 1) "Right, ${activeBands.size} of ${PeqEngine.MAX_BANDS}" else "Left, ${activeBands.size} of ${PeqEngine.MAX_BANDS}"
                                 } else {
-                                    "Bands · ${activeBands.size}/${PeqEngine.MAX_BANDS}"
+                                    "${activeBands.size} of ${PeqEngine.MAX_BANDS} bands"
                                 },
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -637,7 +637,7 @@ fun PeqScreen(
                                 if (peqActive) add("PEQ")
                                 if (toneActive) add("Tone")
                                 addAll(otherDspModules)
-                            }.joinToString(" · "),
+                            }.joinToString(", "),
                         )
                     }
                 }
@@ -662,7 +662,7 @@ fun PeqScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("Left / Right Balance", style = MaterialTheme.typography.titleSmall)
+                                    Text("Balance", style = MaterialTheme.typography.titleSmall)
                                     if (kotlin.math.abs(bal) > 0.005f) {
                                         TextButton(
                                             onClick = { onChannelBalanceChange(0f) },
@@ -789,7 +789,7 @@ fun PeqScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 candidate?.let { preset ->
-                    Text("${preset.bands.count { it.enabled }} active filters \u00b7 Preamp ${preset.preampDb} dB")
+                    Text("${preset.bands.count { it.enabled }} active filters, Preamp ${preset.preampDb} dB")
                     PeqResponseCurve(preset, sampleRate, true, null)
                 }
                 (readError ?: preview?.exceptionOrNull()?.message)?.let {
@@ -1177,7 +1177,7 @@ private fun PeqBandCard(
             Text(
                 text = String.format(
                     Locale.US,
-                    "Band %d · %s · %d Hz · %+.1f dB · Q %.2f",
+                    "Band %d, %s, %d Hz, %+.1f dB, Q %.2f",
                     index + 1,
                     band.kind.code,
                     band.freqHz.toInt(),

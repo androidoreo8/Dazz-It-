@@ -194,7 +194,7 @@ object XmbAudioPipelineTelemetry {
             val bitLabel = if (track.codec.isDsd()) "1-bit DSD" else "${track.format.bitDepth}-bit"
             val rateLabel = formatKhzSpaced(track.format.sampleRate)
             val chLabel = channelLayoutLabel(track.format.channels)
-            "$codecName · $bitLabel · $rateLabel · $chLabel"
+            "$codecName, $bitLabel, $rateLabel, $chLabel"
         }
         val sourceTone = when {
             track == null -> PipelineStageTone.IDLE_MUTED
@@ -221,7 +221,7 @@ object XmbAudioPipelineTelemetry {
                 facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "USB PCM"
                 else -> null
             }
-            if (engineTag != null) "$outBits · $rateLabel · $engineTag" else "$outBits · $rateLabel"
+            if (engineTag != null) "$outBits, $rateLabel, $engineTag" else "$outBits, $rateLabel"
         }
         val decoderTone = when {
             track == null -> PipelineStageTone.IDLE_MUTED
@@ -261,7 +261,7 @@ object XmbAudioPipelineTelemetry {
             if (uiState.settings.ditherSettings.enabled) add("Dither On")
             if (extras.crossfeed != CrossfeedLevel.OFF) add("Crossfeed ${extras.crossfeed.title}")
             if (extras.impulseActive) add("Correction On")
-        }.joinToString(" · ")
+        }.joinToString(", ")
         val besLoudnessOn = es9018HwVol != null && app.dazzit.player.hardware.DapDirectOutput.isBesLoudnessEnabled()
         val hasHardwareVol = facts?.volumeMode == VolumeMode.HARDWARE || es9018HwVol != null
         val volPct = (uiState.volume * 100f).roundToInt().coerceIn(0, 100)
@@ -271,7 +271,7 @@ object XmbAudioPipelineTelemetry {
                     if (uiState.usbHardwareMuted) " (Muted)" else ""
             // The DAC chip's own number uses the maker's scale, so the volume you set always comes first.
             es9018HwVol != null ->
-                "Volume $volPct% · ES9018 $es9018HwVol" + if (besLoudnessOn) " · BesLoudness ON" else ""
+                "Volume $volPct%, ES9018 $es9018HwVol" + if (besLoudnessOn) ", BesLoudness ON" else ""
             else ->
                 "Volume $volPct%"
         }
@@ -281,7 +281,7 @@ object XmbAudioPipelineTelemetry {
             crossfadeSummary,
             pitchAndEffects,
             volumeSummary,
-        ).joinToString(" · ")
+        ).joinToString(", ")
 
         val unityVolume = hasHardwareVol || volPct >= 100
         val processingTone = when {
@@ -324,9 +324,9 @@ object XmbAudioPipelineTelemetry {
         val outputLine = if (uiState.routePending()) {
             deviceName
         } else if (track == null) {
-            "$transportLabel · $deviceName · standby"
+            "$transportLabel, $deviceName, standby"
         } else {
-            "$transportLabel · $deviceName · $outRateLabel · $outQualification"
+            "$transportLabel, $deviceName, $outRateLabel, $outQualification"
         }
         val outputTone = when {
             track == null -> PipelineStageTone.IDLE_MUTED
@@ -380,13 +380,13 @@ object XmbAudioPipelineTelemetry {
             val decoder = when {
                 isPeer -> "BPA1 Native PCM"
                 track.videoId != null -> "InnerTube (${track.codec.name})"
-                track.codec.isDsd() -> "Direct DSD / DsdFilter"
+                track.codec.isDsd() -> "Direct DSD"
                 uiState.outputFacts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT -> "Direct PCM"
-                else -> "MediaCodec / Symphonia"
+                else -> "Decoder"
             }
             val kbpsText = if (track.bitrateKbps > 0) "${track.bitrateKbps} kbps" else "Variable"
-            val bufText = if (uiState.streamBufferMs > 0) " · ${uiState.streamBufferMs}ms buf" else ""
-            "$decoder · $kbpsText$bufText"
+            val bufText = if (uiState.streamBufferMs > 0) ", ${uiState.streamBufferMs}ms buf" else ""
+            "$decoder, $kbpsText$bufText"
         }
 
         val extras = uiState.dspExtras()
@@ -417,33 +417,33 @@ object XmbAudioPipelineTelemetry {
                     uiState.eqEnabled -> "PEQ: ${uiState.eqPreset.name} (${String.format(Locale.US, "%+.1f", uiState.eqPreset.preampDb)} dB)"
                     dialActive -> "EasyEQ active"
                     dspActive -> "EQ Off (Other DSP active)"
-                    else -> "EQ Flat / Bypassed"
+                    else -> "EQ flat"
                 },
             )
             val rgMode = ReplayGainMode.fromStoredName(uiState.settings.replayGainMode)
             if (rgMode != ReplayGainMode.OFF) {
-                append(" · ReplayGain ${rgMode.name}")
+                append(", ReplayGain ${rgMode.name}")
             }
             if (uiState.settings.toneEnabled) {
-                append(" · Bass ${String.format(Locale.US, "%+.1f", uiState.settings.bassDb)} / Treble ${String.format(Locale.US, "%+.1f", uiState.settings.trebleDb)}")
+                append(", Bass ${String.format(Locale.US, "%+.1f", uiState.settings.bassDb)}, Treble ${String.format(Locale.US, "%+.1f", uiState.settings.trebleDb)}")
             }
             if (uiState.settings.tuning432.enabled) {
-                append(" \u00b7 ${uiState.settings.tuning432.summaryLabel}")
+                append(", ${uiState.settings.tuning432.summaryLabel}")
             }
             if (uiState.settings.tubeAmp.enabled) {
-                append(" · ${uiState.settings.tubeAmp.topology.title}")
+                append(", ${uiState.settings.tubeAmp.topology.title}")
             }
             if (uiState.settings.r2rDac.enabled) {
-                append(" · R2R ${uiState.settings.r2rDac.topology.title}")
+                append(", R2R ${uiState.settings.r2rDac.topology.title}")
             }
             val ditherLabel = if (uiState.settings.ditherSettings.enabled) {
                 "${uiState.settings.ditherSettings.shape.title} ${uiState.settings.ditherSettings.bitDepth.title}"
             } else {
                 "Off"
             }
-            append(" · Dither $ditherLabel")
-            if (extras.crossfeed != CrossfeedLevel.OFF) append(" · Crossfeed ${extras.crossfeed.title}")
-            if (extras.impulseActive) append(" · ${uiState.settings.impulseName}")
+            append(", Dither $ditherLabel")
+            if (extras.crossfeed != CrossfeedLevel.OFF) append(", Crossfeed ${extras.crossfeed.title}")
+            if (extras.impulseActive) append(", ${uiState.settings.impulseName}")
         }
 
         val facts = uiState.outputFacts
@@ -459,11 +459,11 @@ object XmbAudioPipelineTelemetry {
         val routeSecondary = when {
             uiState.routePending() -> "Waiting for a single active output"
             facts?.mixerBehaviorGranted == MixerBehavior.EXCLUSIVE_DIRECT ->
-                "Exclusive USBDEVFS Isochronous · ${uiState.usbSelectedAltSummary ?: "Direct PCM/DSD"}"
+                "Exclusive USBDEVFS Isochronous, ${uiState.usbSelectedAltSummary ?: "Direct PCM or DSD"}"
             facts?.mixerBehaviorGranted == MixerBehavior.BIT_PERFECT ->
                 "Android 14+ Bit-Perfect Mixer Attributes"
             facts != null ->
-                "Managed Mixer (${facts.mixerBehaviorGranted.name}) · Effects: ${if (facts.effectsActive) "On" else "Off"}"
+                "Managed Mixer (${facts.mixerBehaviorGranted.name}), Effects: ${if (facts.effectsActive) "On" else "Off"}"
             else -> "Android Managed AudioTrack"
         }
 
@@ -483,7 +483,7 @@ object XmbAudioPipelineTelemetry {
         }
         val dacSecondary = buildString {
             append(deviceName)
-            append(" · ")
+            append(", ")
             append(volSummary)
         }
 
@@ -917,7 +917,7 @@ fun XmbAudioPipelineSheet(
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             fidelityScore.breakdown.take(4).forEach { point ->
                                 Text(
-                                    text = "• $point",
+                                    text = point,
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )

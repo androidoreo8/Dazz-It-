@@ -311,7 +311,7 @@ internal fun DazzitViewModel.setTierBUsbExclusiveEnabledImpl(enabled: Boolean) {
             restoredCheckpointPendingStartMs = st.positionMs
             selectTrackAndPlay(track, recordInHistory = false, bypassMechanicalGate = true)
         } else if (id != null && !usbProbe.hasPlaybackPermission(id)) {
-            setTransientStatus("Direct USB needs access · ${st.settings.usbPolicy.prompt.label}")
+            setTransientStatus("Direct USB needs access: ${st.settings.usbPolicy.prompt.label}")
         }
     }
 }
@@ -416,7 +416,7 @@ internal fun DazzitViewModel.applyDeviceEqBindingIfPresent(deviceType: OutputDev
             eqPreset = parsed,
             eqError = null,
             settings = nextSettings,
-            statusEvent = playbackNote("Auto-EQ · ${binding.presetName}"),
+            statusEvent = playbackNote("Auto-EQ: ${binding.presetName}"),
         )
     }
     syncDspChain(settings = nextSettings)

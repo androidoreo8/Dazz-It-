@@ -963,9 +963,9 @@ private fun StoryFooter(
 
         Text(
             text = if (isTinyScreen) {
-                "${currentPage + 1} / $pageCount"
+                "${currentPage + 1} of $pageCount"
             } else {
-                "${currentPage + 1} / $pageCount · ${STORY_LABELS[currentPage]}"
+                "${currentPage + 1} of $pageCount, ${STORY_LABELS[currentPage]}"
             },
             style = MonoSmStyle,
             color = secondaryInk,
@@ -1295,10 +1295,10 @@ private fun RecapPreviewAudioPill(
     val isFinished = state is RecapStoryAudioState.Finished
     val isUnavailable = state is RecapStoryAudioState.Unavailable
     val label = when (state) {
-        is RecapStoryAudioState.Playing -> if (isTinyScreen) "Mute #1" else "#1 preview · Mute"
+        is RecapStoryAudioState.Playing -> if (isTinyScreen) "Mute #1" else "Mute #1 preview"
         is RecapStoryAudioState.Paused -> if (isTinyScreen) "Paused" else "Preview paused"
-        is RecapStoryAudioState.Muted -> if (isTinyScreen) "Unmute #1" else "Preview muted · Unmute"
-        is RecapStoryAudioState.Finished -> if (isTinyScreen) "Replay #1" else "Preview ended · Replay"
+        is RecapStoryAudioState.Muted -> if (isTinyScreen) "Unmute #1" else "Unmute #1 preview"
+        is RecapStoryAudioState.Finished -> if (isTinyScreen) "Replay #1" else "Replay #1 preview"
         is RecapStoryAudioState.Unavailable -> state.reason
         RecapStoryAudioState.Idle -> ""
     }

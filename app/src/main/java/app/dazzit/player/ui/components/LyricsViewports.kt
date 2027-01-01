@@ -939,7 +939,7 @@ internal fun LyricsEmptyState(
         Text("No lyrics found", style = HigType.title2, color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center)
         if (track != null && !track.isReferenceTone) {
-            Text(listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(" \u00b7 "),
+            Text(listOf(track.title, track.artist).filter { it.isNotBlank() }.joinToString(", "),
                 style = HigType.subheadline, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(HigSpacing.x1))

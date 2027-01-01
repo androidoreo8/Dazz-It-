@@ -142,7 +142,7 @@ internal fun DevicePairPanel(scanned: String = "", exit: () -> Unit) {
         OutlinedTextField(input, { value ->
             input = value.take(128).filterNot { it.isWhitespace() }.uppercase().take(65)
             message = ""
-        }, label = { Text("Other fingerprint · ${input.length}/64") }, modifier = Modifier.fillMaxWidth())
+        }, label = { Text("Other fingerprint, ${input.length} of 64") }, modifier = Modifier.fillMaxWidth())
         if (pin == own) Text("Use the other device’s fingerprint.")
     } else {
         Text("Saved device", style = MaterialTheme.typography.labelLarge)

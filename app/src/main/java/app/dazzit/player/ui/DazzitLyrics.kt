@@ -217,7 +217,7 @@ internal fun DazzitViewModel.resolveLyricsForTrack(
                     },
                     statusEvent = when {
                         forceOnlineOnly && resolved != null -> StatusEvent("Lyrics refreshed (${resolved.sourceLabel})")
-                        failedRefresh -> StatusEvent("No verified lyrics found · Edit tags to retry")
+                        failedRefresh -> StatusEvent("No verified lyrics found. Edit tags to retry")
                         else -> st.statusEvent
                     },
                 )

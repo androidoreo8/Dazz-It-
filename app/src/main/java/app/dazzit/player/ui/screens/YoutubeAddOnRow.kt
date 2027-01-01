@@ -73,7 +73,7 @@ internal class YoutubeAddOnInstall(private val context: Context, private val sco
             val have = version
             when {
                 found == null -> status = "No add-on in this update channel yet"
-                have != null && GitHubReleaseUpdater.compareSemver(found.version, have) <= 0 -> status = "Up to date · v$have"
+                have != null && GitHubReleaseUpdater.compareSemver(found.version, have) <= 0 -> status = "Up to date, v$have"
                 else -> {
                     apk = InAppApkInstaller.downloadApk(
                         context, found.url, "youtube-${found.version}", found.sha256, expectedPackage = YoutubeAddOn.PACKAGE,
@@ -110,8 +110,8 @@ internal fun YoutubeAddOnRow(repoSlug: String) {
     Column {
         HigListRow(
             "YouTube Add-on",
-            subtitle = trouble ?: install.status ?: version?.let { "Installed · v$it · Tap to update" }
-                ?: "Optional backup for YouTube songs · Tap to install",
+            subtitle = trouble ?: install.status ?: version?.let { "Installed, v$it. Tap to update." }
+                ?: "Optional backup for YouTube songs",
             showDivider = version != null,
             onClick = { trouble = null; install.install() },
             modifier = Modifier.searchTarget("youtube_addon").testTag("youtube_addon"),

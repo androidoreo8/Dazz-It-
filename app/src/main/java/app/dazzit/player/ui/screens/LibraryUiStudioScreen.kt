@@ -509,7 +509,7 @@ private fun LibraryUiLivePreviewCard(
                                         contentAlignment = Alignment.CenterStart,
                                     ) {
                                         Text(
-                                            text = "Track ${(previewIndex + slot + 5) % 5 + 1} · ${style.title}",
+                                            text = "Track ${(previewIndex + slot + 5) % 5 + 1} in ${style.title}",
                                             style = MonoSmStyle,
                                             color = if (focused) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
                                             maxLines = 1,

@@ -101,7 +101,7 @@ object VerificationCatalog {
             id = "p3_rate_change_endurance",
             phase = VerificationPhase.P3_USB_PCM,
             title = "Rate switch & 10m endurance",
-            criteria = "Switch 44.1k to 96k cleanly and run a 10-minute pause/resume session without drift.",
+            criteria = "Switch 44.1k to 96k cleanly and run a 10-minute pause and resume session without drift.",
         ),
         VerificationCheckItem(
             id = "p3_audiotrack_fallback",
@@ -185,12 +185,12 @@ object VerificationCatalog {
             id = "beta_folders_artwork_sdcard",
             phase = VerificationPhase.P4_1_STREAMING,
             title = "Folders, covers & SD recovery",
-            criteria = "Verify hierarchical folder drill-down, missing cover recovery after rescan, and library/playlist survival after card eject.",
+            criteria = "Verify hierarchical folder drill-down, missing cover recovery after rescan, and library and playlist survival after card eject.",
         ),
         VerificationCheckItem(
             id = "beta_lyrics_sync_speed_pitch",
             phase = VerificationPhase.P4_1_STREAMING,
-            title = "Lyrics, Smart Sync & Speed/Pitch",
+            title = "Lyrics, Smart Sync & Speed and Pitch",
             criteria = "Test intro hold guard, Stop Smart Sync button, per-track offset, and Speed & Pitch swipebar control.",
         ),
         VerificationCheckItem(
@@ -257,12 +257,12 @@ object VerificationCatalog {
         appendLine(
             "- **USB DAC:** ${telemetry.usbDacName ?: "None detected"}" +
                 if (telemetry.usbSupportedRatesHz.isNotEmpty()) {
-                    " · rates: ${telemetry.usbSupportedRatesHz.joinToString(", ") { "${it / 1000.0}k" }}"
+                    ", rates: ${telemetry.usbSupportedRatesHz.joinToString(", ") { "${it / 1000.0}k" }}"
                 } else ""
         )
         appendLine("- **Opus Report:** ${telemetry.opusReport}")
-        appendLine("- **OAuth Mode:** ${telemetry.oauthModeLabel} · signedIn=${telemetry.oauthSignedIn} · savedSongs=${telemetry.savedSongCount}")
-        appendLine("- **Summary:** $passedCount passed · $failedCount failed · ${items.size - passedCount - failedCount} pending")
+        appendLine("- **OAuth Mode:** ${telemetry.oauthModeLabel}, signedIn=${telemetry.oauthSignedIn}, savedSongs=${telemetry.savedSongCount}")
+        appendLine("- **Summary:** $passedCount passed, $failedCount failed, ${items.size - passedCount - failedCount} pending")
         appendLine()
         for (phase in VerificationPhase.entries) {
             appendLine("### ${phase.code} — ${phase.title}")

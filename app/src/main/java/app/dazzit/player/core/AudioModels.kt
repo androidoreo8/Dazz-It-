@@ -16,12 +16,12 @@ data class AudioFormat(
                 22_579_200 -> "DSD512"
                 else -> String.format(java.util.Locale.US, "%.2f MHz DSD", sampleRate / 1_000_000.0)
             }
-            "$mult · 1-bit / ${channels}ch"
+            "$mult, 1-bit, ${channels}ch"
         }
-        sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz / $bitDepth-bit / ${channels}ch"
+        sampleRate % 1000 == 0 -> "${sampleRate / 1000} kHz, $bitDepth-bit, ${channels}ch"
         else -> {
             val khz = sampleRate / 1000.0
-            String.format(java.util.Locale.US, "%.1f kHz / %d-bit / %dch", khz, bitDepth, channels)
+            String.format(java.util.Locale.US, "%.1f kHz, %d-bit, %dch", khz, bitDepth, channels)
         }
     }
 }
@@ -158,8 +158,8 @@ sealed interface PlaybackState {
         is Stopped -> "Stopped"
         is Buffering -> "Buffering"
         is RenegotiatingHardware ->
-            "Renegotiating to ${targetFormat.sampleRate} Hz / ${targetFormat.bitDepth} bit"
-        is Playing -> "Playing ${clock(positionMs)} / ${clock(durationMs)}"
+            "Renegotiating to ${targetFormat.sampleRate} Hz, ${targetFormat.bitDepth} bit"
+        is Playing -> "Playing ${clock(positionMs)} of ${clock(durationMs)}"
         is Paused -> "Paused at ${clock(positionMs)}"
     }
 }

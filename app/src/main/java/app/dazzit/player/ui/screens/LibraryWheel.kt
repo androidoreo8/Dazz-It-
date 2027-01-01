@@ -182,7 +182,7 @@ private fun WheelRow(title: String, artist: String, distance: Float, tilted: Boo
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
-            if (compact && artist.isNotBlank()) "$title · $artist" else title,
+            if (compact && artist.isNotBlank()) "$title, $artist" else title,
             fontSize = 16.sp, lineHeight = 20.sp,
             fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1, overflow = TextOverflow.Ellipsis,

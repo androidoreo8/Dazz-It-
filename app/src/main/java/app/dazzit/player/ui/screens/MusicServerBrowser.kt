@@ -167,13 +167,13 @@ internal fun MusicServerBrowser(
                 item { HigListRow("Server settings", showChevron = true, onClick = onEdit) }
             } else {
                 items(result.shelf.artists) { artist ->
-                    HigListRow(artist.name, subtitle = if (artist.albumCount > 0) "Albums · ${artist.albumCount}" else "Artist",
+                    HigListRow(artist.name, subtitle = if (artist.albumCount > 0) "${artist.albumCount} ${if (artist.albumCount == 1) "album" else "albums"}" else "Artist",
                         showChevron = true, onClick = {
                             open(artist.name) { Results(ServerShelf(albums = server.artistAlbums(artist))) }
                         })
                 }
                 items(result.shelf.albums) { album ->
-                    HigListRow(album.title, subtitle = listOfNotNull(album.artist, album.year).joinToString(" · "),
+                    HigListRow(album.title, subtitle = listOfNotNull(album.artist, album.year).joinToString(", "),
                         showChevron = true, onClick = {
                             open(album.title) { Results(ServerShelf(songs = server.albumSongs(album.id))) }
                         })
@@ -194,7 +194,7 @@ internal fun MusicServerBrowser(
                         })
                     }
                     itemsIndexed(tracks) { index, track ->
-                        HigListRow(track.title, subtitle = "${track.artist} · ${track.codec.name}",
+                        HigListRow(track.title, subtitle = "${track.artist}, ${track.codec.name}",
                             onClick = { vm.playTrackList(tracks, index) },
                             trailing = {
                                 IconButton(onClick = { add = track }) {

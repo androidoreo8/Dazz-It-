@@ -80,7 +80,7 @@ internal fun detailLength(durationsMs: List<Long>): String {
     }
 }
 
-internal fun detailMeta(vararg parts: String): String = parts.filter { it.isNotBlank() }.joinToString(" · ")
+internal fun detailMeta(vararg parts: String): String = parts.filter { it.isNotBlank() }.joinToString(", ")
 
 /** The year most songs are tagged with, the earliest on a tie, or blank when none are tagged. */
 internal fun releaseYear(releaseDates: List<String>): String = releaseDates

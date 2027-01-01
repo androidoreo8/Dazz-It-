@@ -90,8 +90,8 @@ internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?) {
             ensureActive()
             if (_uiState.value.activeTrack?.id != track.id) return@launchVisible
             val source = attempt?.clip?.source?.name ?: "COVER"
-            if (previous != null) appendProbeLog("Artwork · $previous → $source")
-            else if (!reported) appendProbeLog("Artwork · $source")
+            if (previous != null) appendProbeLog("Artwork, $previous → $source")
+            else if (!reported) appendProbeLog("Artwork, $source")
             reported = true
             previous = null
             if (attempt == null) return@launchVisible
@@ -117,7 +117,7 @@ internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?) {
             }
             ensureActive()
             if (!playback.retire(attempt, reason)) return@launchVisible
-            previous = "$source · ${reason.name}"
+            previous = "$source, ${reason.name}"
             if (reason == ClipFailure.MALFORMED && attempt.clip.cachedAt != null) {
                 runCatching { ArtworkVideo.discardMalformed(context, track, attempt.clip) }
                 ensureActive()
@@ -197,7 +197,7 @@ internal fun DazzitViewModel.completeSpotifySignInImpl(
         capturedExpiresAtMs = expiresAtMs,
     )
     if (ok) {
-        setTransientStatus("Spotify connected · syncing playlists…")
+        setTransientStatus("Spotify connected, syncing playlists…")
         syncSpotifyAccount(silent = false)
         resolveSpotifyCanvasForTrack(_uiState.value.activeTrack)
     }

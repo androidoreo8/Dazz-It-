@@ -186,15 +186,15 @@ object DazzerPointsEngine {
         }
         val summary = buildString {
             append(if (isLossless) "Lossless" else "Lossy")
-            append(" · ${sr / 1000} kHz / ${bits}-bit")
+            append(", ${sr / 1000} kHz, ${bits}-bit")
             if (dynamicRangeDb != null && dynamicRangeDb > 0f) {
-                append(" · DR${dynamicRangeDb.roundToInt()}")
+                append(", DR${dynamicRangeDb.roundToInt()}")
             }
-            if (hasClipping) append(" · Clipped")
+            if (hasClipping) append(", Clipped")
         }
         val notes = buildList {
             if (isLossless) {
-                add("Lossless container preserves full studio PCM/DSD data without perceptual compression.")
+                add("Lossless container preserves full studio PCM or DSD data without perceptual compression.")
             } else {
                 add(
                     when {
@@ -205,7 +205,7 @@ object DazzerPointsEngine {
                         effectiveKbps >= 256 ->
                             "High-bitrate lossy stream (${rawKbps} kbps) — transparent for most listeners."
                         else ->
-                            "Lossy compression discards high-frequency/quiet detail to reduce file size."
+                            "Lossy compression discards high-frequency and quiet detail to reduce file size."
                     },
                 )
             }
@@ -217,7 +217,7 @@ object DazzerPointsEngine {
                     when {
                         dynamicRangeDb >= 12f -> "Wide dynamic range (DR${dynamicRangeDb.roundToInt()}) — breathable, uncrowded master."
                         dynamicRangeDb >= 8f -> "Balanced dynamic range (DR${dynamicRangeDb.roundToInt()}) — typical modern master."
-                        else -> "Compressed dynamic range (DR${dynamicRangeDb.roundToInt()}) — heavily limited/loud master."
+                        else -> "Compressed dynamic range (DR${dynamicRangeDb.roundToInt()}) — heavily limited and loud master."
                     },
                 )
             } else {

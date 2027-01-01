@@ -114,7 +114,7 @@ object AddonSourceManager {
             val id = java.util.UUID.nameUUIDFromBytes(normalizedUrl.toByteArray())
             return AddonSourceEntry(
                 id = "catalog_$id",
-                name = "$cleanHost · Catalog",
+                name = "$cleanHost",
                 url = normalizedUrl,
                 kind = AddonSourceKind.WEB_API,
                 originHost = originHost,
@@ -248,11 +248,11 @@ object AddonSourceManager {
                     enabled = true,
                     builtIn = false,
                     description = buildString {
-                        append("v${manifest.version} · $parsedOrigin")
+                        append("v${manifest.version}, $parsedOrigin")
                         if (manifest.domains != null) {
-                            append(" · ${manifest.domains.size} declared hosts")
+                            append(", ${manifest.domains.size} declared hosts")
                         } else {
-                            append(" · origin-only default")
+                            append(", origin-only default")
                         }
                     },
                     apiEndpointHint = targetUrl,
@@ -310,7 +310,7 @@ object AddonSourceManager {
             client.newCall(req).execute().use { resp ->
                 if (resp.code == 403) {
                     val code = resp.header("X-Dazzit-Sandbox-Block") ?: "SANDBOX_BLOCKED"
-                    error("Sandbox blocked request ($code · HTTP 403)")
+                    error("Sandbox blocked request ($code, HTTP 403)")
                 }
                 if (!resp.isSuccessful) {
                     error("HTTP ${resp.code}")

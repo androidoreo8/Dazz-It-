@@ -193,7 +193,7 @@ fun ModuleDetailsScreen(
                                 ModuleKeyValueRow("Endpoint", entry.url)
                             }
                             if (allowLocalHttp) {
-                                ModuleKeyValueRow("Local HTTP", "Allowed for private/loopback servers")
+                                ModuleKeyValueRow("Local HTTP", "Allowed for private servers")
                             }
 
                             val resources = securityState?.manifest?.resources
@@ -276,7 +276,7 @@ fun ModuleDetailsScreen(
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    text = "Origin · Allowed",
+                                    text = "Origin allowed",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                 )
@@ -395,7 +395,7 @@ fun ModuleDetailsScreen(
                                 style = MaterialTheme.typography.titleMedium,
                             )
                             Text(
-                                text = "${auditLogs.size} / 100 events logged",
+                                text = "${auditLogs.size} of 100 events logged",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

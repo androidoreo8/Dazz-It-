@@ -116,7 +116,7 @@ internal fun LibraryDrillDownOverlay(
     ) {
         val countLabel = songCount(rows.size)
         val lengthLabel = detailLength(tracks.map { it.durationMs })
-        val dirOrSub = groupItem.subtitle.substringBefore(" · ")
+        val dirOrSub = groupItem.subtitle.replace(countSuffix, "")
         // Long lists trade artwork size for rows once scrolled. Short ones stay put, so the
         // taller list can never make itself unscrollable and flicker.
         val collapsed by remember(drillListState, rows.size) {
@@ -323,7 +323,7 @@ internal fun LibraryDrillDownOverlay(
                             ) {
                                 Text(
                                     listOf(item.ref.issue.ifBlank { "Unavailable" }, item.ref.title)
-                                        .filter { it.isNotBlank() }.joinToString(" · "),
+                                        .filter { it.isNotBlank() }.joinToString(", "),
                                     modifier = Modifier.weight(1f), maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -396,9 +396,9 @@ internal fun LibraryDrillDownOverlay(
                                 )
                                 Text(
                                     text = if (isMissingStream) {
-                                        if (canRetry) "Unavailable · Tap to find a match" else "Unavailable"
+                                        if (canRetry) "Unavailable. Tap to find a match" else "Unavailable"
                                     } else {
-                                        "$sourceLabel${track.artist} · ${track.codec.name} · ${formatDurationMs(track.durationMs)}"
+                                        "$sourceLabel${track.artist}, ${track.codec.name}, ${formatDurationMs(track.durationMs)}"
                                     },
                                     style = MonoSmStyle,
                                     color = if (isMissingStream) Color(0xFFF87171) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -444,18 +444,21 @@ internal fun LibraryDrillDownOverlay(
     }
 }
 
+// Drop only the trailing count: names such as "Tyler, The Creator" keep their comma.
+private val countSuffix = Regex(""", \d+ (?:songs?|tracks?)\b.*$""", RegexOption.IGNORE_CASE)
+
 // A provider URI can represent a cloud item. Never open an unknown provider to test it.
 @Composable
 private fun playlistSourceLabel(track: LibraryTrack): String {
-    if (track.isReferenceTone) return "Test signal · "
+    if (track.isReferenceTone) return "Test signal, "
     if (!track.canPlayOffline()) {
         return if (track.videoId != null || app.dazzit.player.stream.server.ServerLinks.isServerTrack(track.id) ||
-            app.dazzit.player.data.LinkedTracks.isRememberable(track)) "Online only · " else "No local file · "
+            app.dazzit.player.data.LinkedTracks.isRememberable(track)) "Online only, " else "No local file, "
     }
-    val uri = track.uri ?: return "No local file · "
+    val uri = track.uri ?: return "No local file, "
     val resolver = androidx.compose.ui.platform.LocalContext.current.contentResolver
     return androidx.compose.runtime.key(uri) {
-        val status = androidx.compose.runtime.produceState("Indexed · ", uri) {
+        val status = androidx.compose.runtime.produceState("Indexed, ", uri) {
             value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val readable = try {
                     when {
@@ -473,9 +476,9 @@ private fun playlistSourceLabel(track: LibraryTrack): String {
                     false
                 }
                 when (readable) {
-                    true -> "Local file · "
-                    false -> "File unavailable · "
-                    null -> "Access unverified · "
+                    true -> "Local file, "
+                    false -> "File unavailable, "
+                    null -> "Access unverified, "
                 }
             }
         }

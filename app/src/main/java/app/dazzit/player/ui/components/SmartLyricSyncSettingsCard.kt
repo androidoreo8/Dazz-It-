@@ -288,7 +288,7 @@ private fun SmartLyricModelRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Text(
-                            text = "${info.tier.label} · ${info.sizeMb} MB",
+                            text = "${info.tier.label}, ${info.sizeMb} MB",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium,
                         )

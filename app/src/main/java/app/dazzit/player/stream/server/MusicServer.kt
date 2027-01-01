@@ -12,7 +12,7 @@ import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 
 internal enum class ServerKind(val prefix: String, val label: String) {
-    SUBSONIC("subsonic", "Subsonic / Navidrome"),
+    SUBSONIC("subsonic", "Subsonic or Navidrome"),
     JELLYFIN("jellyfin", "Jellyfin"),
 }
 

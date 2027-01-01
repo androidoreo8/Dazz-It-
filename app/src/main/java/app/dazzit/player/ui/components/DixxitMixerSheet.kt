@@ -365,8 +365,8 @@ fun DixxitMixerSheet(
                     },
                 )
                 if (p1 != null || p2 != null) {
-                    val s1Info = p1?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> " · ${k.label}" } ?: ""}" } ?: "analysing…"
-                    val s2Info = p2?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> " · ${k.label}" } ?: ""}" } ?: "analysing…"
+                    val s1Info = p1?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> ", ${k.label}" } ?: ""}" } ?: "analysing…"
+                    val s2Info = p2?.let { "${it.bpm.roundToInt()} BPM${it.key?.let { k -> ", ${k.label}" } ?: ""}" } ?: "analysing…"
                     Text(
                         text = "Detected: $s1Info  →  $s2Info",
                         style = MonoSmStyle,
@@ -390,7 +390,7 @@ fun DixxitMixerSheet(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SONG 1 · OUT",
+                            text = "SONG OUT",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -416,7 +416,7 @@ fun DixxitMixerSheet(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SONG 2 · IN",
+                            text = "SONG IN",
                             style = MonoSmStyle,
                             color = MaterialTheme.colorScheme.tertiary,
                         )

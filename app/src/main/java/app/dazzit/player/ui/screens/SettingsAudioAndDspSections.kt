@@ -125,7 +125,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                 var level by remember(settings.startupVolumePercent) {
                     androidx.compose.runtime.mutableFloatStateOf(settings.startupVolumePercent.toFloat())
                 }
-                Text("Android media · ${level.roundToInt()}% on cold launch only",
+                Text("Android media at ${level.roundToInt()}% on a fresh start",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 16.dp))
                 HigSlider(
                     value = level,
@@ -214,7 +214,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                             if (dapCfg.enabled) {
                                 FactLine(
                                     "DAP Status",
-                                    "${dapReport.deviceLabel} · ${dapReport.androidVersionLabel} · ${dapReport.activeWiredOutput}",
+                                    "${dapReport.deviceLabel}, ${dapReport.androidVersionLabel}, ${dapReport.activeWiredOutput}",
                                 )
                                 FactLine("Output Truth", dapReport.summary)
                                 var draftHint by remember(dapCfg.vendorHint) { mutableStateOf(dapCfg.vendorHint) }
@@ -273,7 +273,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                                     androidx.compose.runtime.mutableFloatStateOf(policy.delaySeconds.toFloat())
                                 }
                                 Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                                    Text("Delay · ${seconds.roundToInt()} s", style = app.dazzit.player.ui.hig.HigType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("Delay ${seconds.roundToInt()} s", style = app.dazzit.player.ui.hig.HigType.body, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     HigSlider(
                                         value = seconds,
                                         onValueChange = { seconds = it },
@@ -323,7 +323,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "PCM → DSD · Saved only, no effect on playback",
+                        text = "PCM to DSD is saved only and has no effect yet",
                         style = app.dazzit.player.ui.hig.HigType.body,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -377,7 +377,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                     FactLine("Mixer", facts?.mixerBehaviorGranted?.name ?: "DEFAULT")
                     FactLine("Format", facts?.actualFormat?.formatted() ?: "—")
                     FactLine("Verification", facts?.verification?.name ?: "ASSUMED")
-                    FactLine("Stream Buffer", "${uiState.streamBufferMs} ms · ${uiState.streamUnderruns} underruns")
+                    FactLine("Stream Buffer", "${uiState.streamBufferMs} ms, ${uiState.streamUnderruns} underruns")
                     uiState.usbSelectedAltSummary?.let { alt ->
                         FactLine("USB Alt Setting", alt)
                     }
@@ -545,7 +545,7 @@ internal fun LazyListScope.settingsDspPeqSection(
         SettingsGroup(null) {
             run {
                 val ditherSummary = if (settings.ditherSettings.enabled) {
-                    "${settings.ditherSettings.shape.title} · ${settings.ditherSettings.bitDepth.title}"
+                    "${settings.ditherSettings.shape.title}, ${settings.ditherSettings.bitDepth.title}"
                 } else {
                     "Off"
                 }
@@ -561,14 +561,14 @@ internal fun LazyListScope.settingsDspPeqSection(
                         if (limiterStatus.enabled) "Limiter" else null,
                         if (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) "Crossfeed" else null,
                         if (settings.impulseEnabled) "Correction" else null,
-                    ).ifEmpty { listOf("Off") }.let { if (settings.pureMode) listOf("Pure Mode") else it }.joinToString(" · "),
+                    ).ifEmpty { listOf("Off") }.let { if (settings.pureMode) listOf("Pure Mode") else it }.joinToString(", "),
                     icon = Icons.Outlined.Tune,
                     expanded = expandedSubmenuId == "dsp_summary",
                     tag = "settings_group_dsp_summary",
                     onClick = { onToggleSubmenu("dsp_summary") },
                 ) {
                     FactLine("10-Band GEQ", if (settings.graphicEqEnabled) "Active" else "Off")
-                    FactLine("Squig / PEQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
+                    FactLine("PEQ", if (uiState.eqEnabled) uiState.eqPreset.name else "Off")
                     FactLine("Tone", if (settings.toneEnabled) "Active" else "Flat")
                     FactLine(
                         "Concert Tuning",

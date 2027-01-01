@@ -701,7 +701,7 @@ fun LibraryScreen(
                                 modifier = Modifier.testTag("drilldown_header_title"),
                             )
                             Text(
-                                text = if (activeDrillDownItem.playlistRows.isNotEmpty()) activeDrillDownItem.subtitle else "${activeDrillDownItem.tracks.size} ${if (activeDrillDownItem.tracks.size == 1) "Track" else "Tracks"} · ${activeDrillDownItem.durationLabel}",
+                                text = if (activeDrillDownItem.playlistRows.isNotEmpty()) activeDrillDownItem.subtitle else "${activeDrillDownItem.tracks.size} ${if (activeDrillDownItem.tracks.size == 1) "Track" else "Tracks"}, ${activeDrillDownItem.durationLabel}",
                                 style = MonoSmStyle,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -837,7 +837,7 @@ fun LibraryScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = "Filtered · ${filteredQueue.size} tracks",
+                                    text = "${filteredQueue.size} tracks match",
                                     style = MonoSmStyle,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     maxLines = 1,
@@ -1401,7 +1401,7 @@ fun LibraryScreen(
                                     ) {
                                         Text("Trip Playlist", style = MaterialTheme.typography.titleMedium)
                                         Text(
-                                            "Enter a route (free OpenStreetMap/OSRM) or set minutes manually.",
+                                            "Enter a route (free OpenStreetMap) or set minutes manually.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
@@ -1468,7 +1468,7 @@ fun LibraryScreen(
                                                         showTripDialog = false
                                                         android.widget.Toast.makeText(
                                                             tripCtx,
-                                                            "Created $label · ${tracks.size} tracks",
+                                                            "Created $label, ${tracks.size} tracks",
                                                             android.widget.Toast.LENGTH_SHORT,
                                                         ).show()
                                                     }

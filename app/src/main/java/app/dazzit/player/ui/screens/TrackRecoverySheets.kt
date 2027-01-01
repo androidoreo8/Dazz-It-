@@ -67,7 +67,7 @@ internal fun TrackRecoverySheets(vm: DazzitViewModel) {
                         onClick = { retry++ })
                 }
                 items(results.orEmpty()) { result ->
-                    HigListRow(result.title, subtitle = "${result.artist} · ${result.album}",
+                    HigListRow(result.title, subtitle = "${result.artist}, ${result.album}",
                         onClick = {
                             vm.saveMatch(track, result, play = !download)
                             if (download) vm.downloadStreamTrack(track)
@@ -134,7 +134,7 @@ internal fun ContentAndBackgroundSettings() {
                                 })
                             }
                             items(failed, key = { it.id }) { track ->
-                                HigListRow(track.title, subtitle = "Choose a match · ${track.artist}", onClick = {
+                                HigListRow(track.title, subtitle = "${track.artist}", onClick = {
                                     showFailures = false
                                     vm.matchTarget.value = track
                                 })

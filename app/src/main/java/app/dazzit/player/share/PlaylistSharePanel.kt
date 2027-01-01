@@ -49,7 +49,7 @@ internal fun PlaylistSharePanel(vm: DazzitViewModel, incoming: PlaylistOffer?, c
         return
     }
     if (incoming != null && !find) {
-        Text("Unverified playlist · ${incoming.count} entries. Matching stays on this device.")
+        Text("Unverified playlist with ${incoming.count} songs. Matching stays on this device.")
         HigButton("Find local matches", { find = true })
         return
     }
@@ -71,8 +71,8 @@ internal fun PlaylistSharePanel(vm: DazzitViewModel, incoming: PlaylistOffer?, c
         if (tracks == null) {
             Text("Checking local tracks…")
         } else {
-            Text("${tracks.size} of ${incoming?.count ?: source!!.trackIds.size} entries · Local only")
-            tracks.forEachIndexed { index, track -> Text("${index + 1}. ${track.title} · ${track.artist}") }
+            Text("${tracks.size} of ${incoming?.count ?: source!!.trackIds.size} songs")
+            tracks.forEachIndexed { index, track -> Text("${index + 1}. ${track.title} by ${track.artist}") }
             if (incoming != null) {
                 if (tracks.isEmpty()) Text("No unique matches.")
                 else {

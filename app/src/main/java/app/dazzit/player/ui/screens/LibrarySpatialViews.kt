@@ -604,7 +604,7 @@ fun ClusterHoneycombStage(
 
     LaunchedEffect(userZoom, visibleCount, safeConfig.zoomEnabled) {
         if (safeConfig.zoomEnabled && abs(userZoom - 1.0f) > 0.03f) {
-            onHeaderReadout(String.format("%.1f× · %d", userZoom, visibleCount))
+            onHeaderReadout(String.format("%.1f×, %d", userZoom, visibleCount))
         } else {
             onHeaderReadout("$visibleCount TRACKS")
         }
@@ -1182,7 +1182,7 @@ fun DoorFlipLibraryStage(
     val numText = (activeIndex + 1).toString().padStart(2, '0')
     val totalText = items.size.toString().padStart(2, '0')
     LaunchedEffect(numText, totalText) {
-        onHeaderReadout("$numText / $totalText")
+        onHeaderReadout("$numText of $totalText")
     }
 
     val doorPos = remember(items.size) { Animatable(activeIndex.toFloat()) }

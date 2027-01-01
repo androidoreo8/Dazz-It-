@@ -36,9 +36,9 @@ private enum class CatalogFilter(val label: String) {
     ALL("All"), IN_EAR("In-ear"), HEADPHONES("Headphones"), EARBUDS("Earbuds"), SAVED("Downloaded");
 
     fun accepts(site: SquigReviewerSite): Boolean = when (this) {
-        IN_EAR -> site.displayName.endsWith(" · IEMs", true)
-        HEADPHONES -> site.displayName.endsWith(" · Headphones", true)
-        EARBUDS -> site.displayName.endsWith(" · Earbuds", true)
+        IN_EAR -> site.displayName.endsWith("IEMs", true)
+        HEADPHONES -> site.displayName.endsWith("Headphones", true)
+        EARBUDS -> site.displayName.endsWith("Earbuds", true)
         else -> true
     }
 }
@@ -203,8 +203,8 @@ internal fun SquigCatalogSheet(
                             Text(entry.displayLabel, style = MaterialTheme.typography.titleMedium,
                                 maxLines = 2, overflow = TextOverflow.Ellipsis)
                             val role = when {
-                                source -> " · Source"
-                                target -> " · Target"
+                                source -> ", source"
+                                target -> ", target"
                                 else -> ""
                             }
                             Text(entry.site.displayName + role, style = MaterialTheme.typography.bodyMedium,

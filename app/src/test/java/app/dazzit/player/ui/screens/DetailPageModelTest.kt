@@ -28,7 +28,7 @@ class DetailPageModelTest {
         assertEquals("1 hr", detailLength(listOf(60 * 60_000L)))
         assertEquals("1 hr 12 min", detailLength(listOf(70 * 60_000L, 2 * 60_000L)))
         assertEquals("1 song", songCount(1))
-        assertEquals("1999 · 2 songs", detailMeta("1999", "2 songs", ""))
+        assertEquals("1999, 2 songs", detailMeta("1999", "2 songs", ""))
         assertEquals("", releaseYear(listOf("", "soon")))
         assertEquals("1999", releaseYear(listOf("2011-03-01", "1999-01-01", "1999")))
         assertEquals("1999", releaseYear(listOf("2011", "1999")))

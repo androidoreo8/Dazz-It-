@@ -92,7 +92,7 @@ class FolderHierarchyAndCodecFormatTest {
         )
         val hiResBadge = resolveAudioCodecBadge(hiRes)
         assertEquals(AudioCodecBadgeKind.HI_RES_GOLD, hiResBadge?.kind)
-        assertEquals("24-bit · 96 kHz", hiResBadge?.secondaryLabel)
+        assertEquals("24-bit, 96 kHz", hiResBadge?.secondaryLabel)
 
         val cdFlac = LibraryTrack(
             id = "cd", title = "CD FLAC", artist = "A", album = "B",
@@ -101,7 +101,7 @@ class FolderHierarchyAndCodecFormatTest {
         )
         val cdBadge = resolveAudioCodecBadge(cdFlac)
         assertEquals(AudioCodecBadgeKind.FLAC, cdBadge?.kind)
-        assertEquals("16-bit · 44.1 kHz", cdBadge?.secondaryLabel)
+        assertEquals("16-bit, 44.1 kHz", cdBadge?.secondaryLabel)
 
         val mp3 = LibraryTrack(
             id = "mp3", title = "MP3", artist = "A", album = "B",
@@ -118,7 +118,7 @@ class FolderHierarchyAndCodecFormatTest {
         assertEquals(listOf("24-bit", "96 kHz"), normalizeCodecDetailSegments("24/96k"))
         assertEquals(listOf("16-bit", "44.1 kHz"), normalizeCodecDetailSegments("16/44.1k"))
         assertEquals(listOf("96 kHz"), normalizeCodecDetailSegments("96k"))
-        assertEquals(listOf("24-bit", "96 kHz"), normalizeCodecDetailSegments("24-bit · 96 kHz"))
+        assertEquals(listOf("24-bit", "96 kHz"), normalizeCodecDetailSegments("24-bit, 96 kHz"))
         assertEquals(listOf("128"), normalizeCodecDetailSegments("128"))
     }
 }

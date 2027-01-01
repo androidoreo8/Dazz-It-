@@ -35,8 +35,8 @@ enum class PreferenceAxis(
 ) {
     SUB_BASS("Sub-Bass Weight", "Deep rumble & sub impact", FilterKind.LOW_SHELF, 48f, 0.71f),
     BASS_PUNCH("Bass Punch", "Kick & bassline tightness", FilterKind.PEAKING, 105f, 1.15f),
-    LOW_MID_WARMTH("Warmth", "Body & fullness on vocals/guitars", FilterKind.PEAKING, 260f, 1.25f),
-    CLARITY("Mud / Clarity", "Cleanliness in lower mids", FilterKind.PEAKING, 550f, 1.35f),
+    LOW_MID_WARMTH("Warmth", "Body & fullness on vocals and guitars", FilterKind.PEAKING, 260f, 1.25f),
+    CLARITY("Clarity", "Cleanliness in lower mids", FilterKind.PEAKING, 550f, 1.35f),
     VOCAL_PRESENCE("Vocal Presence", "Forwardness & intelligibility", FilterKind.PEAKING, 2400f, 1.40f),
     TREBLE_BITE("Detail & Bite", "Crispness & snare snap", FilterKind.PEAKING, 5800f, 1.60f),
     AIR("Air & Brilliance", "Sparkle & sense of space", FilterKind.HIGH_SHELF, 11000f, 0.71f),

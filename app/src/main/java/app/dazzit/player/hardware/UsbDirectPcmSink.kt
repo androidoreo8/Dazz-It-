@@ -259,7 +259,7 @@ internal class UsbDirectPcmSink private constructor(
                 val effChannels = channels.coerceIn(1, 8)
                 val effBits = bitDepth.coerceIn(16, 32)
                 val alt = UsbFormat.selectPcmAlt(info, effBits, effChannels)
-                    ?: return OpenResult.Unavailable("Unsupported $effBits-bit/${effChannels}ch format")
+                    ?: return OpenResult.Unavailable("Unsupported $effBits-bit, ${effChannels}ch format")
 
                 val ifaceIds = setOf(info.audioControlInterface, alt.interfaceNumber)
                 for (id in ifaceIds) {

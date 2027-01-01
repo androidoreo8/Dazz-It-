@@ -331,7 +331,7 @@ enum class PlaySwipeAction(
 ) {
     UNASSIGNED(
         title = "Default",
-        subtitle = "Left/Right skip tracks · Up/Down none",
+        subtitle = "Left and right skip songs",
     ),
     TOGGLE_LYRICS(
         title = "Toggle Lyrics",
@@ -383,7 +383,7 @@ enum class TransportTapAction(
     val title: String,
     val subtitle: String,
 ) {
-    DEFAULT("Default", "Open Queue / Cycle Mode"),
+    DEFAULT("Default", "Opens the queue or changes the mode"),
     OPEN_QUEUE("Open Queue", "Up Next & History"),
     OPEN_HISTORY("Open History", "Recently played"),
     CYCLE_MODE("Cycle Mode", "Shuffle or repeat"),
@@ -457,7 +457,7 @@ enum class ModeSwipeAction(
         subtitle = "Skip ahead",
     ),
     TOGGLE_PLAY_PAUSE(
-        title = "Play / Pause",
+        title = "Play or pause",
         subtitle = "Toggle playback state",
     ),
     TOGGLE_LYRICS(

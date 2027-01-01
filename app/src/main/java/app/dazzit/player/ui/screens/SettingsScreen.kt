@@ -889,70 +889,70 @@ fun SettingsScreen(
                                             ) {
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowUpward,
-                                                    title = "Play · Up",
+                                                    title = "Play button, swipe up",
                                                     value = settings.playSwipeUpAction.title,
                                                     onClick = { editingSlot = GestureSlot.PLAY_UP },
                                                     tag = "settings_play_swipe_up",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowDownward,
-                                                    title = "Play · Down",
+                                                    title = "Play button, swipe down",
                                                     value = settings.playSwipeDownAction.title,
                                                     onClick = { editingSlot = GestureSlot.PLAY_DOWN },
                                                     tag = "settings_play_swipe_down",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                                    title = "Mode · Left",
+                                                    title = "Mode button, swipe left",
                                                     value = settings.modeSwipeLeftAction.title,
                                                     onClick = { editingSlot = GestureSlot.MODE_LEFT },
                                                     tag = "settings_mode_swipe_left",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                                    title = "Mode · Right",
+                                                    title = "Mode button, swipe right",
                                                     value = settings.modeSwipeRightAction.title,
                                                     onClick = { editingSlot = GestureSlot.MODE_RIGHT },
                                                     tag = "settings_mode_swipe_right",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowUpward,
-                                                    title = "Queue · Up",
+                                                    title = "Queue button, swipe up",
                                                     value = settings.queueSwipeUpAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_UP },
                                                     tag = "settings_queue_swipe_up",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.ArrowDownward,
-                                                    title = "Queue · Down",
+                                                    title = "Queue button, swipe down",
                                                     value = settings.queueSwipeDownAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_DOWN },
                                                     tag = "settings_queue_swipe_down",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowBack,
-                                                    title = "Queue · Left",
+                                                    title = "Queue button, swipe left",
                                                     value = settings.queueSwipeLeftAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_LEFT },
                                                     tag = "settings_queue_swipe_left",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                                                    title = "Queue · Right",
+                                                    title = "Queue button, swipe right",
                                                     value = settings.queueSwipeRightAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_RIGHT },
                                                     tag = "settings_queue_swipe_right",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.TouchApp,
-                                                    title = "Shuffle · Tap",
+                                                    title = "Shuffle button, tap",
                                                     value = settings.shuffleTapAction.title,
                                                     onClick = { editingSlot = GestureSlot.SHUFFLE_TAP },
                                                     tag = "settings_shuffle_tap",
                                                 )
                                                 SettingsNavRow(
                                                     icon = Icons.Outlined.TouchApp,
-                                                    title = "Queue · Tap",
+                                                    title = "Queue button, tap",
                                                     value = settings.queueTapAction.title,
                                                     onClick = { editingSlot = GestureSlot.QUEUE_TAP },
                                                     tag = "settings_queue_tap",
@@ -1076,7 +1076,7 @@ fun SettingsScreen(
                                         SettingsGroup("Lyrics") {
                                                             SettingsSubmenuGroupCard(
                                                                 title = "Lyrics & Romanization",
-                                                                valueBadge = "${settings.lyricsWindowStyle.title} · ${if (settings.translateLyrics) settings.lyricLanguage.uppercase() else if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
+                                                                valueBadge = "${settings.lyricsWindowStyle.title}, ${if (settings.translateLyrics) settings.lyricLanguage.uppercase() else if (settings.autoRomanizeLyrics) "Rom" else "Plain"}",
                                                                 icon = Icons.Outlined.Translate,
                                                                 expanded = expandedSubmenuId == "lyrics",
                                                                 tag = "settings_group_lyrics",

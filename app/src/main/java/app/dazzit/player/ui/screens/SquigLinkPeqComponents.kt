@@ -151,7 +151,7 @@ fun SquigFrGraphCard(
                     color = MaterialTheme.colorScheme.primary,
                 )
                 Text(
-                    text = if (fullExtendedRange) "1 Hz – 28 kHz · ±20 dB" else "20 Hz – 20 kHz · ±20 dB",
+                    text = if (fullExtendedRange) "1 Hz – 28 kHz, ±20 dB" else "20 Hz – 20 kHz, ±20 dB",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -306,7 +306,7 @@ fun SquigFrGraphCard(
             }
         }
 
-        Text("%.1f … %.1f dB · %.1f Hz at %.1f dB".format(
+        Text("%.1f … %.1f dB, %.1f Hz at %.1f dB".format(
             view.db + view.center - 20f / view.y, view.db + view.center + 20f / view.y,
             view.hz, view.db), style = MonoSmStyle)
         // Legend row
@@ -428,7 +428,7 @@ fun SquigLinkStudioCard(
                             selected = curve == selectedMeasurement || curve == selectedTarget,
                             onClick = { activate(curve) },
                             modifier = Modifier.weight(1f),
-                            label = { Text("${curve.name} · ${curve.sourceLabel}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            label = { Text("${curve.name}, ${curve.sourceLabel}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                         )
                         if (curve.isModel && curve != selectedMeasurement) {
                             TextButton(
@@ -539,7 +539,7 @@ fun SquigLinkStudioCard(
                             Spacer(Modifier.width(8.dp))
                             Text("Browse IEMs and headphones")
                         }
-                        selectedMeasurement?.let { Text("Source · ${it.name} · ${it.sourceLabel}") }
+                        selectedMeasurement?.let { Text("Source: ${it.name}, ${it.sourceLabel}") }
                     }
 
                     SquigPanelTab.TARGETS -> {
@@ -554,7 +554,7 @@ fun SquigLinkStudioCard(
                             ) { Text("Browse target curves") }
                             selectedTarget?.let { current ->
                                 TextButton(onClick = { remove(current) }) {
-                                    Text("Clear ${current.name} · ${current.sourceLabel}")
+                                    Text("Clear ${current.name}, ${current.sourceLabel}")
                                 }
                             }
                             Text("Built-in targets", style = MaterialTheme.typography.labelLarge)
@@ -633,13 +633,13 @@ fun SquigLinkStudioCard(
                                 }
                             }
 
-                            selectedMeasurement?.let { Text("Source · ${it.name} · ${it.sourceLabel}") }
-                            selectedTarget?.let { Text("Target · ${it.name} · ${it.sourceLabel}") }
+                            selectedMeasurement?.let { Text("Source: ${it.name}, ${it.sourceLabel}") }
+                            selectedTarget?.let { Text("Target: ${it.name}, ${it.sourceLabel}") }
 
                             // Max Bands (default 10, max 64)
                             SquigParamSliderRow(
                                 label = "Filter Bands",
-                                valueText = "${autoEqParams.bandCount} / ${PeqEngine.MAX_BANDS}",
+                                valueText = "${autoEqParams.bandCount} of ${PeqEngine.MAX_BANDS}",
                                 numericText = autoEqParams.bandCount.toString(),
                                 unitLabel = "/ ${PeqEngine.MAX_BANDS}",
                                 isInteger = true,
@@ -729,7 +729,7 @@ fun SquigLinkStudioCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text("Include Low / High Shelves", style = MaterialTheme.typography.bodySmall)
+                                Text("Include shelves", style = MaterialTheme.typography.bodySmall)
                                 app.dazzit.player.ui.hig.HigSwitch(
                                     checked = autoEqParams.useBassShelf || autoEqParams.useTrebleShelf,
                                     onCheckedChange = { enabled ->
@@ -757,7 +757,7 @@ fun SquigLinkStudioCard(
                                         onApplyPreset(solved)
                                         statusMessage = "AutoEQ applied (${solved.bands.size} bands, preamp ${String.format(Locale.US, "%.1f", solved.preampDb)} dB)"
                                     } else {
-                                        statusMessage = "Select a headphone/IEM measurement in Models first."
+                                        statusMessage = "Select a headphone measurement in Models first."
                                     }
                                 },
                                 enabled = selectedMeasurement != null && selectedTarget != null,

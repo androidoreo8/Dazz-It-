@@ -55,14 +55,14 @@ private fun PeqPreset.previewBands(): String = buildString {
     for (channel in 0..if (dualChannel) 1 else 0) {
         if (dualChannel) appendLine(if (channel == 0) "Left" else "Right")
         for (band in bandsForChannel(channel)) {
-            if (!band.enabled) append("Off · ")
-            appendLine("${band.kind.code} · ${band.freqHz} Hz · ${band.gainDb} dB · Q ${band.q}")
+            if (!band.enabled) append("Off, ")
+            appendLine("${band.kind.code}, ${band.freqHz} Hz, ${band.gainDb} dB, Q ${band.q}")
         }
     }
 }.trimEnd()
 
 @Composable
 private fun EqPreview(preset: PeqPreset) {
-    Text("Preamp ${preset.preampDb} dB · Left ${preset.leftTrimDb} dB · Right ${preset.rightTrimDb} dB")
+    Text("Preamp ${preset.preampDb} dB, Left ${preset.leftTrimDb} dB, Right ${preset.rightTrimDb} dB")
     Text(remember(preset) { preset.previewBands() }, style = MaterialTheme.typography.bodySmall)
 }

@@ -364,7 +364,7 @@ internal fun RecapTracks(
             val topAlbum = summary.topAlbum?.takeIf { it.isNotBlank() }
             if (topAlbum != null) {
                 Text(
-                    text = "From your top record · $topAlbum",
+                    text = "From $topAlbum",
                     style = HigType.footnote,
                     color = scheme.onSurfaceVariant,
                     maxLines = 2,
@@ -457,7 +457,7 @@ internal fun RecapTracks(
                     }
                 }
                 RecapPosterStamp(
-                    text = parts.joinToString(" · "),
+                    text = parts.joinToString(", "),
                     primary = scheme.tertiary,
                     tertiary = scheme.primary,
                 )
@@ -676,7 +676,7 @@ private fun SupportingArtistBillRow(
     val meta = buildString {
         if (artist.listenMs > 0L) {
             append(formatWrappedDuration(artist.listenMs))
-            append(" · ")
+            append(", ")
         }
         append("${artist.plays} ${if (artist.plays == 1) "play" else "plays"}")
     }
@@ -806,7 +806,7 @@ private fun LeadTrackVinylHero(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "SIDE A · #1",
+                        text = "SIDE A #1",
                         style = MonoSmStyle.copy(fontWeight = FontWeight.Bold),
                         color = contrastingInk(tertiary),
                     )
@@ -991,10 +991,10 @@ private fun TrackPressingRow(
     val meta = buildString {
         append(stat.artist.ifBlank { "Unknown Artist" })
         if (stat.listenMs > 0L) {
-            append(" · ")
+            append(", ")
             append(formatWrappedDuration(stat.listenMs))
         }
-        append(" · ")
+        append(", ")
         append("${stat.plays}×")
     }
 
@@ -1271,7 +1271,7 @@ private fun buildArtistStamp(summary: DazzWazzItSummary): String = buildList {
     if (summary.totalListeningMs > 0L) {
         add(formatWrappedDuration(summary.totalListeningMs))
     }
-}.joinToString(" · ")
+}.joinToString(", ")
 
 private fun matchTrackInQueue(
     stat: TrackStatSummary,

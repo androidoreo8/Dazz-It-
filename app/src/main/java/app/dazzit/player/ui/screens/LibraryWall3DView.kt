@@ -263,7 +263,7 @@ fun Wall3DLibraryStage(
         } else {
             val item = items[selectedIdx!!]
             val hint = if (firstTapInstaPlay) "PLAY" else "TAP TO PLAY"
-            onHeaderReadout("${item.codecLabel} · $hint")
+            onHeaderReadout("${item.codecLabel}, $hint")
         }
     }
 
@@ -1254,14 +1254,14 @@ private fun Wall3DLeftDetailsPanel(
 
             if (item.tracks.size > 1) {
                 Text(
-                    text = "${item.tracks.size} Tracks · ${item.bitrateLabel}",
+                    text = "${item.tracks.size} Tracks, ${item.bitrateLabel}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                 )
             } else {
                 Text(
-                    text = "${item.primaryTrack.format.formatted()} · ${item.bitrateLabel}",
+                    text = "${item.primaryTrack.format.formatted()}, ${item.bitrateLabel}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

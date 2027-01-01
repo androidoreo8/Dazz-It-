@@ -312,16 +312,16 @@ object DapDirectOutput {
         val summary = buildString {
             append(if (cfg.enabled) "Rate-match routing ON" else "Rate-match routing OFF")
             if (esVol != null) {
-                append(" · ES9018 HW Vol $esVol")
+                append(", ES9018 HW Vol $esVol")
                 if (esGain != null) append(" (gain $esGain)")
-                if (besLoudness) append(" · Note: BesLoudness ON")
+                if (besLoudness) append(", BesLoudness on")
             }
             if (fiio.dsdNativeSupported) {
-                append(" · DSD${fiio.maxDsdRate} Native (fmt ${fiio.dsdAudioTrackFormat})")
+                append(", DSD${fiio.maxDsdRate} Native (fmt ${fiio.dsdAudioTrackFormat})")
             }
-            append(" · ")
+            append(", ")
             append(if (api34) "Android 14+ Bit-Perfect Mixer API available" else "Android ${Build.VERSION.RELEASE} (no mixer bit-perfect API)")
-            append(" · Status stays Unverified unless HAL/USB confirms passthrough.")
+            append(". Stays Unverified until the device confirms passthrough.")
         }
         return DapDirectReport(
             deviceLabel = "${Build.MANUFACTURER} ${Build.MODEL}".trim(),
@@ -398,7 +398,7 @@ fun resolveWiredRouteTruth(
             else -> "System Auto"
         }
         val note = buildString {
-            append("Firmware exposes 1 logical wired port (physical 3.5 mm / 4.4 mm jack cannot be confirmed by Android)")
+            append("Firmware exposes 1 logical wired port (physical 3.5 mm or 4.4 mm jack cannot be confirmed by Android)")
             when {
                 requestedMissing -> append(". Requested port #$requestedPortId is unavailable.")
                 actualRoutedPort != null && actualRoutedPort.id != onlyPort.id ->

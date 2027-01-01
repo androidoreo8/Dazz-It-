@@ -223,7 +223,7 @@ impl DirectDsd {
                 let matched = stats.frames_sent == state.sent
                     && stats.pcm_crc == state.expected.clone().finalize();
                 let summary = format!(
-                    "USB CRC32 {} · {} packet errors · {} underruns",
+                    "USB CRC32 {}, {} packet errors, {} underruns",
                     if matched { "matched" } else { "mismatch" },
                     stats.packet_errors,
                     underruns

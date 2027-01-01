@@ -146,7 +146,7 @@ internal fun DazzitViewModel.scanLibraryImpl(depth: LibraryScanDepth) {
             _uiState.update {
                 it.copy(
                     lastScanEpochMs = now,
-                    statusEvent = statusMessage("Library checked · ${existingTracks.count { t -> !t.isReferenceTone }} tracks"),
+                    statusEvent = statusMessage("Library checked, ${existingTracks.count { t -> !t.isReferenceTone }} tracks"),
                 )
             }
         }
@@ -230,7 +230,7 @@ private fun DazzitViewModel.runManualTracksRefresh(existingTracks: List<Persiste
                         isScanningLibrary = false,
                         scanProgressLabel = null,
                         lastScanEpochMs = now,
-                        statusEvent = statusMessage("Full Rescan complete · ${uiTracks.count { t -> !t.isReferenceTone }} tracks"),
+                        statusEvent = statusMessage("Full Rescan complete, ${uiTracks.count { t -> !t.isReferenceTone }} tracks"),
                     )
                 }
                 triggerAutoMetadataEnrichmentIfEnabled(uiTracks)
@@ -298,8 +298,8 @@ private fun DazzitViewModel.runLibraryScan(
                 val realCount = uiTracks.count { !it.isReferenceTone }
                 val summaryMsg = when {
                     silent -> null
-                    added > 0 -> "$reasonLabel · +$added ($realCount tracks)"
-                    else -> "$reasonLabel · $realCount tracks"
+                    added > 0 -> "$reasonLabel, $added added ($realCount tracks)"
+                    else -> "$reasonLabel, $realCount tracks"
                 }
                 _uiState.update { state ->
                     val active = state.activeTrack

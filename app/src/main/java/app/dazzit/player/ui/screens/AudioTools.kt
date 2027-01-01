@@ -129,7 +129,7 @@ private fun ProfilePicker(vm: DazzitViewModel, current: PeqPreset, enabled: Bool
                     if (assigned == name) add("Linked")
                     add("${profile.bands.count { it.enabled }} filters")
                     add("${profile.preampDb} dB")
-                }.joinToString(" \u00b7 "))
+                }.joinToString(", "))
                 if (!quick && expanded == name) {
                     Column(Modifier.padding(HigSpacing.x1), verticalArrangement = Arrangement.spacedBy(HigSpacing.x1)) {
                         HigButton("Apply", { vm.activateProfile(profile) }, Modifier.fillMaxWidth())

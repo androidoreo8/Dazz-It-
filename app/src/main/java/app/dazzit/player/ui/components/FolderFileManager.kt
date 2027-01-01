@@ -295,7 +295,7 @@ fun FolderFileManagerBrowser(
                         modifier = Modifier.size(13.dp),
                     )
                     Text(
-                        text = "$count ${if (count == 1) "track" else "tracks"} · ${formatTotalDuration(totalMs)}",
+                        text = "$count ${if (count == 1) "track" else "tracks"}, ${formatTotalDuration(totalMs)}",
                         style = MonoMdStyle.copy(fontWeight = FontWeight.SemiBold),
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.86f),
                         maxLines = 1,
@@ -455,7 +455,7 @@ fun FolderFileManagerBrowser(
             ) {
                 Text("Smart Playlist: $folderName", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "${folderTracks.size} tracks · $artistCount artists · $albumCount albums",
+                    text = "${folderTracks.size} tracks, $artistCount artists, $albumCount albums",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -528,8 +528,8 @@ private fun FolderRow(
     val parentLabel = remember(dir.fullPath) { folderParentLabel(dir.fullPath) }
     val meta = buildString {
         append("$trackCount ${if (trackCount == 1) "track" else "tracks"}")
-        append(" · ${formatTotalDuration(totalMs)}")
-        if (losslessCount > 0) append(" · $losslessCount lossless")
+        append(", ${formatTotalDuration(totalMs)}")
+        if (losslessCount > 0) append(", $losslessCount lossless")
     }
 
     Row(
@@ -705,7 +705,7 @@ private fun TrackFileRow(
                 text = listOfNotNull(
                     track.artist.takeIf { it.isNotBlank() },
                     track.album.takeIf { it.isNotBlank() },
-                ).joinToString(" · ").ifBlank { track.codec.name },
+                ).joinToString(", ").ifBlank { track.codec.name },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -713,7 +713,7 @@ private fun TrackFileRow(
             )
         }
         Text(
-            text = "${track.codec.name} · ${formatDurationMs(track.durationMs)}",
+            text = "${track.codec.name}, ${formatDurationMs(track.durationMs)}",
             style = MonoSmStyle.copy(fontWeight = FontWeight.SemiBold),
             color = if (isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
@@ -723,7 +723,7 @@ private fun TrackFileRow(
 
 private fun folderParentLabel(fullPath: List<String>): String {
     val parents = fullPath.dropLast(1)
-    return if (parents.isEmpty()) "Device Storage" else parents.joinToString(" / ")
+    return if (parents.isEmpty()) "Device Storage" else parents.joinToString(" › ")
 }
 
 private fun formatTotalDuration(ms: Long): String {

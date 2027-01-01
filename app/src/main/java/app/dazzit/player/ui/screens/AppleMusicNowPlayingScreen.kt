@@ -584,7 +584,7 @@ fun AppleMusicNowPlayingScreen(
                                     TextAlign.Center else TextAlign.Start)
                             if (isLyricsUnsynced) {
                                 Text(
-                                    text = "UNSYNCED · AUTO-SCROLL",
+                                    text = "AUTO-SCROLL",
                                     style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.6.sp),
                                     color = Color(0xFFFFD166),
                                     modifier = Modifier
@@ -723,7 +723,7 @@ fun AppleMusicNowPlayingScreen(
                     )
                     if (config.showLosslessBadge && track != null && track.codec.isLossless()) {
                         Text(
-                            text = "LOSSLESS · ${track.codec.name}",
+                            text = "LOSSLESS ${track.codec.name}",
                             style = MonoSmStyle.copy(fontSize = 9.sp, letterSpacing = 0.9.sp),
                             color = Color.White.copy(alpha = 0.82f),
                             maxLines = 1,

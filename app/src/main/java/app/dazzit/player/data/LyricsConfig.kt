@@ -86,8 +86,8 @@ enum class MiniLyricLayout(val title: String) {
     NEXT("Next Cue"),
     ROMANIZED_STACK("Romanized Stack"),
     SPOTLIGHT("Mini Spotlight"),
-    MINIMAL_LEFT("Minimal Caption · Left"),
-    MINIMAL_CENTERED("Minimal Caption · Centered");
+    MINIMAL_LEFT("Left caption"),
+    MINIMAL_CENTERED("Centred caption");
 
     val minimal get() = this == MINIMAL_LEFT || this == MINIMAL_CENTERED
 }
@@ -216,7 +216,7 @@ object BuiltInLyricProviders {
         KUGOU -> "Synced KRC/LRC catalog with strong CJK coverage"
         QQ_MUSIC -> "Open CJK & pop synced LRC mirror"
         LYRICS_OVH -> "Plain text lyrics fallback"
-        else -> "Custom HTTP / LRCLIB-compatible endpoint"
+        else -> "Custom LRCLIB server"
     }
 }
 

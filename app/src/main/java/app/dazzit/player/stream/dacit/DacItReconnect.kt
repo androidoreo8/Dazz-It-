@@ -15,9 +15,9 @@ internal fun DacLink.canRestoreStream() = this == DacLink.USB
 internal fun retryDelay(attempt: Int) = minOf(30_000L, 1500L shl attempt.coerceIn(0, 5))
 
 internal fun usbType(accessory: Boolean, audioStreaming: Boolean, androidInterface: Boolean) = when {
-    accessory -> "Android · USB accessory"
+    accessory -> "Android, USB accessory"
     audioStreaming -> "USB DAC"
-    androidInterface -> "Android · Set up USB"
+    androidInterface -> "Android, Set up USB"
     else -> "USB device"
 }
 

@@ -37,7 +37,7 @@ enum class EasyEqPreset(
     WARM_SMOOTH("Warm & Smooth", 0.42f, -0.15f, 0.28f, 0.20f, EasyEqCompressorMode.LIGHT),
     BRIGHT_AIRY("Bright & Airy", 0.05f, 0.70f, 0.40f, 0.15f, EasyEqCompressorMode.OFF),
     LATE_NIGHT("Late Night", 0.25f, 0.10f, 0.20f, 0.78f, EasyEqCompressorMode.NIGHT),
-    PODCAST("Podcast / Clear", 0.0f, 0.65f, 0.0f, 0.55f, EasyEqCompressorMode.LIGHT),
+    PODCAST("Podcast", 0.0f, 0.65f, 0.0f, 0.55f, EasyEqCompressorMode.LIGHT),
 }
 
 @Serializable

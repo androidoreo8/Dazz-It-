@@ -84,7 +84,7 @@ fun SpeakerAutoEqCard(
 
     HigListSection(
         header = "Speaker AutoEQ & Custom Profile",
-        footer = "Uses opt-in microphone measurement (uncalibrated estimate, best for 60–500 Hz room modes). Separate from headphone/IEM presets.",
+        footer = "Uses opt-in microphone measurement (uncalibrated estimate, best for 60–500 Hz room modes). Separate from headphone presets.",
         modifier = modifier,
     ) {
         HigToggleRow(
@@ -158,7 +158,7 @@ fun SpeakerAutoEqCard(
                     Text("20 kHz", style = HigType.caption2, color = colors.secondaryLabel)
                 }
                 Text(
-                    text = "Yellow: 20 Hz–20 kHz measured curve  ·  Accent: conservative EQ (40 Hz–12 kHz)",
+                    text = "Yellow: 20 Hz–20 kHz measured curve. Accent: conservative EQ (40 Hz–12 kHz)",
                     style = HigType.caption2,
                     color = colors.secondaryLabel,
                 )

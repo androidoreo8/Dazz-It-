@@ -278,7 +278,7 @@ internal fun DazzWazzitLeaderboardTab(
                                 }
                             }
                             Text(
-                                text = "${entry.topArtist} · ${entry.topTrack}",
+                                text = "${entry.topArtist}, ${entry.topTrack}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -450,7 +450,7 @@ internal fun DazzWazzitLeaderboardTab(
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 12.dp)) {
                 Text(
-                    text = "Import Group Pack (DAZZC1 / DAZZL1)",
+                    text = "Import group pack",
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )

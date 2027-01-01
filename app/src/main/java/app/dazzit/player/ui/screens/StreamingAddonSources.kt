@@ -152,7 +152,7 @@ internal fun StreamingSettings(
         }
         setting("Mixed Queue", options.mixed) { options.copy(mixed = it) }
         setting("Prefer Local", options.preferLocal) { options.copy(preferLocal = it) }
-        Text("Opus · $report")
+        Text("Opus, $report")
     }
 }
 
@@ -231,7 +231,7 @@ private fun AddonSourcesCard(
                         style = MaterialTheme.typography.titleMedium,
                     )
                     Text(
-                        text = "Off by default · Sandboxed (no local files/tokens · 8 MiB / 12 s limit)",
+                        text = "Off by default. Modules can’t read your files or sign-ins.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -370,7 +370,7 @@ private fun AddonSourcesCard(
                                 )
                             }
                             Text(
-                                text = "${entry.kind.label} · $securityBadge",
+                                text = "${entry.kind.label}, $securityBadge",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 maxLines = 1,
@@ -573,7 +573,7 @@ private fun AddonSourcesCard(
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Text(
-                    text = "Sandbox protections enforced:\n• Cannot read local files or stored tokens/cookies\n• Restricted to declared HTTPS domains only\n• 256 KiB manifest / 8 MiB payload cap & 12 s timeout",
+                    text = "It can’t read your files or sign-ins, and it can only reach the sites it lists.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

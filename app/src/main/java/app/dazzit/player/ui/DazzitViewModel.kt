@@ -349,7 +349,7 @@ class DazzitViewModel internal constructor(
                             usbDacName = deviceName ?: st.usbDacName ?: "USB Audio DAC",
                             usbDacInfo = dacInfo ?: st.usbDacInfo,
                             statusEvent = if (initialUsbScanDone && st.usbDacName == null) {
-                                StatusEvent("USB DAC attached · ${deviceName ?: "UAC2"}")
+                                StatusEvent("USB DAC attached: ${deviceName ?: "UAC2"}")
                             } else {
                                 st.statusEvent
                             },
@@ -612,12 +612,12 @@ class DazzitViewModel internal constructor(
                 }
                 if (autoRules.pauseOnOtherMediaStart && recapPreviewSession != null) {
                     pauseRecapPreview(explicit = true)
-                    setTransientStatus("Paused · Other media active")
+                    setTransientStatus("Paused for other media")
                     return@post
                 }
                 if (autoRules.pauseOnOtherMediaStart && state.isPlaying) {
                     togglePlayPause()
-                    setTransientStatus("Paused · Other media active")
+                    setTransientStatus("Paused for other media")
                 }
             }
         }
@@ -1536,7 +1536,7 @@ class DazzitViewModel internal constructor(
             clearDirectFacts()
         }
         if (state.isPlaying || state.isMechanicalGatePending) pauseMain(track, state)
-        setTransientStatus("Paused · Output disconnected")
+        setTransientStatus("Paused, output disconnected")
     }
 
     fun togglePlayPause(bypassMechanicalGate: Boolean = false) = togglePlayPauseImpl(bypassMechanicalGate)
@@ -1633,7 +1633,7 @@ class DazzitViewModel internal constructor(
             it.copy(
                 playbackMode = PlaybackMode.SMART_SHUFFLE,
                 smartDjActive = false,
-                statusEvent = playbackNote("Smart Shuffle · ${chosen.title}"),
+                statusEvent = playbackNote("Smart Shuffle: ${chosen.title}"),
             )
         }
         selectTrackAndPlay(chosen)

@@ -23,15 +23,15 @@ class DacItDisplayTest {
             "Room 192.0.2.1", "AA:BB:CC:DD:EE:FF", "studio.local", "bpa1://test.invalid/?token=123456")) {
             check(dacLabel(raw) == "Receiver")
             check(dacStatus("Waiting for $raw") == "Waiting for sender")
-            check(dacStatus("$raw · Connected") == "Sender · Connected")
-            check(dacStatus("$raw · Ready") == "Sender · Ready")
+            check(dacStatus("$raw, Connected") == "Sender, Connected")
+            check(dacStatus("$raw, Ready") == "Sender, Ready")
         }
     }
 
     @Test fun safeStatesStayDistinct() {
-        check(dacStatus("192.0.2.1 · 44.1 kHz") == "Sender · 44.1 kHz")
+        check(dacStatus("192.0.2.1, 44.1 kHz") == "Sender, 44.1 kHz")
         check(dacStatus("Visible as Tablet") == "Visible as Tablet")
         check(dacStatus("Ready for PC") == "Ready for PC")
-        check(dacStatus("UDP · 3 packets lost") == "UDP · 3 packets lost")
+        check(dacStatus("UDP, 3 packets lost") == "UDP, 3 packets lost")
     }
 }

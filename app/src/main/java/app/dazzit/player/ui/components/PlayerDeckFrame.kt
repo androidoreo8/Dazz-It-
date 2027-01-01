@@ -275,7 +275,7 @@ private fun FreeformFloatingDeckCanvas(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "${id.label} · ${(fx * 100).toInt()}%,${(fy * 100).toInt()}%",
+                                text = "${id.label}, ${(fx * 100).toInt()}%,${(fy * 100).toInt()}%",
                                 style = HigType.caption2.copy(fontWeight = FontWeight.Bold),
                                 color = accent,
                             )

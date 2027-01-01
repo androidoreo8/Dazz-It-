@@ -472,7 +472,7 @@ private fun RhythmStill(settings: UserSettings) {
                     }
                 }
                 Text(
-                    text = "dazu! · ${if (cfg.interactiveMode) "Playable" else "Visualizer"}",
+                    text = "dazu! ${if (cfg.interactiveMode) "Playable" else "Visualizer"}",
                     style = MonoSmStyle,
                     color = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier
@@ -529,7 +529,7 @@ private fun RhythmStill(settings: UserSettings) {
                     drawCircle(Color.White, radius = 14.dp.toPx(), center = Offset(w * 0.44f, groundY - 46.dp.toPx()), style = Stroke(1.5.dp.toPx()))
                 }
                 Text(
-                    text = "dazhu · ${if (cfg.interactiveMode) "Playable" else "Visualizer"}",
+                    text = "dazhu ${if (cfg.interactiveMode) "Playable" else "Visualizer"}",
                     style = MonoSmStyle,
                     color = Color.White.copy(alpha = 0.85f),
                     modifier = Modifier

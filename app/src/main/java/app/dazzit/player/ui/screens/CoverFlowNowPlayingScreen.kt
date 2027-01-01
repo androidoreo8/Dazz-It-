@@ -1137,7 +1137,7 @@ private fun CoverFlowTrackHeader(
             )
             if (activeTrack != null && !adaptive.isTinyScreen) {
                 Text(
-                    text = "${activeTrack.codec.name} · ${activeTrack.format.formatted()}",
+                    text = "${activeTrack.codec.name}, ${activeTrack.format.formatted()}",
                     style = MonoSmStyle,
                     color = MaterialTheme.colorScheme.primary,
                     maxLines = 1,
