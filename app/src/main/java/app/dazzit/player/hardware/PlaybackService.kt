@@ -40,6 +40,8 @@ interface PlaybackSessionTransport {
     fun onSkipPreviousFromSession()
     fun onSeekToFromSession(positionMs: Long)
     fun onStopFromSession()
+    fun onInterruption() = onPauseFromSession()
+    fun onInterruptionEnded() = onPlayFromSession()
     fun onFocusLost() {}
     fun onFocusGained() {}
     fun onAudioFocusDuck(duck: Boolean)
@@ -60,6 +62,8 @@ data class MediaSessionSnapshot(
     val liked: Boolean = false,
     val playbackMode: String = "",
     val upNext: LibraryTrack? = null,
+    val transportLocked: Boolean = false,
+    val inRoom: Boolean = false,
 ) {
     internal val needsPlaybackWakeLock: Boolean
         get() = track != null && isPlaying && !isPaused && route != "Casting"
@@ -168,6 +172,7 @@ class PlaybackService : Service() {
         override fun onSkipToPrevious() = commandTarget().onSkipPreviousFromSession()
         override fun onSeekTo(pos: Long) = commandTarget().onSeekToFromSession(pos)
         override fun onStop() {
+            if (PlaybackSessionBridge.currentSnapshot().transportLocked) return
             resumeOnFocusGain = false
             releasePlaybackWakeLock()
             try {
@@ -244,7 +249,7 @@ class PlaybackService : Service() {
                 val snap = PlaybackSessionBridge.currentSnapshot()
                 if (resumeOnFocusGain && autoRules.resumeOnOtherMediaStop && snap.track != null && !snap.isPlaying) {
                     resumeOnFocusGain = false
-                    transport.onPlayFromSession()
+                    transport.onInterruptionEnded()
                 } else {
                     resumeOnFocusGain = false
                 }
@@ -257,13 +262,13 @@ class PlaybackService : Service() {
                 if (snap.isPlaying) {
                     PlaybackDiagnosticsLog.record("AUDIOFOCUS_LOSS_TRANSIENT", "Paused temporarily by another app")
                     resumeOnFocusGain = true
-                    transport.onPauseFromSession()
+                    transport.onInterruption()
                 }
             }
             AudioManager.AUDIOFOCUS_LOSS -> {
                 PlaybackDiagnosticsLog.record("AUDIOFOCUS_LOSS", "Permanent audio focus loss")
                 resumeOnFocusGain = false
-                transport.onPauseFromSession()
+                transport.onInterruption()
             }
         }
     }
@@ -425,7 +430,7 @@ class PlaybackService : Service() {
         publishSessionAndNotification(snapshot)
         if (snapshot.isPlaying) {
             if (snapshot.route !in REMOTE_OUTPUTS) {
-                if (waitingForCall()) commandTarget().onPauseFromSession()
+                if (waitingForCall()) commandTarget().onInterruption()
             }
             else if (snapshot.route == "Casting") abandonAudioFocus()
         }
@@ -488,7 +493,7 @@ class PlaybackService : Service() {
             snapshot.buffering -> AndroidPlaybackState.STATE_BUFFERING
             else -> AndroidPlaybackState.STATE_STOPPED
         }
-        val actions = AndroidPlaybackState.ACTION_PLAY or
+        val actions = if (snapshot.transportLocked) 0L else AndroidPlaybackState.ACTION_PLAY or
             AndroidPlaybackState.ACTION_PAUSE or
             AndroidPlaybackState.ACTION_PLAY_PAUSE or
             AndroidPlaybackState.ACTION_SKIP_TO_NEXT or
@@ -497,12 +502,12 @@ class PlaybackService : Service() {
             AndroidPlaybackState.ACTION_STOP
 
         val position = snapshot.positionMs.coerceAtLeast(0L)
-        if (publication.stateChanged(stateCode, track.id, position, snapshot.isPlaying, SystemClock.elapsedRealtime())) mediaSession.setPlaybackState(
+        if (publication.stateChanged(stateCode, track.id, position, snapshot.isPlaying, SystemClock.elapsedRealtime(), snapshot.transportLocked)) mediaSession.setPlaybackState(
             AndroidPlaybackState.Builder()
                 .setActions(actions)
                 .apply {
                     val hasQuickAdd = app.dazzit.player.data.SpeedDial.load(this@PlaybackService).quickAddId != null
-                    PlayerControls.actions(this@PlaybackService).forEach {
+                    PlayerControls.actions(this@PlaybackService).filterNot { snapshot.transportLocked && it.id == "playback_mode" }.forEach {
                         addCustomAction("dock." + it.id, PlaybackShortcutRouter.label(it.id, it.label, hasQuickAdd),
                             PlaybackNotificationFactory.shortcutIcon(it.id))
                     }

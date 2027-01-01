@@ -42,6 +42,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import app.dazzit.player.ui.components.rateSongOnHold
+import app.dazzit.player.ui.components.roomTransport
+import app.dazzit.player.ui.transportLocked
 import app.dazzit.player.dap.dapButton
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -121,12 +123,13 @@ internal fun PlayerTransportBar(
     val latestSwipeDown by rememberUpdatedState(settings.playSwipeDownAction)
     val latestModeSwipeLeft by rememberUpdatedState(settings.modeSwipeLeftAction)
     val latestModeSwipeRight by rememberUpdatedState(settings.modeSwipeRightAction)
-    val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
-    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
-    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
+    val locked = uiState.transportLocked
+    val latestOnTogglePlayPause by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onTogglePlayPause)
+    val latestOnSkipPrevious by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onSkipPrevious)
+    val latestOnSkipNext by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onSkipNext)
     val latestOnToggleLyrics by rememberUpdatedState(onToggleLyrics)
-    val latestOnStopAndReset by rememberUpdatedState(onStopAndReset)
-    val latestOnRestartTrack by rememberUpdatedState(onRestartTrack)
+    val latestOnStopAndReset by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onStopAndReset)
+    val latestOnRestartTrack by rememberUpdatedState<() -> Unit>(if (locked) ({}) else onRestartTrack)
     val latestOnNavigateLibrary by rememberUpdatedState(onNavigateLibrary)
     val latestOnNavigateEq by rememberUpdatedState(onNavigateEq)
     val latestOnNavigateProbe by rememberUpdatedState(onNavigateProbe)
@@ -237,6 +240,7 @@ internal fun PlayerTransportBar(
             Box(
                 modifier = Modifier
                     .size(navBtnSize)
+                    .roomTransport(uiState.widditPlayback.followsHost)
                     .graphicsLayer {
                         if (animateTransport) {
                             translationX = modeOffsetX
@@ -336,6 +340,7 @@ internal fun PlayerTransportBar(
             Box(
                 modifier = Modifier
                     .size(layout.primary)
+                    .roomTransport(locked)
                     .applePressScale(0.92f)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary)

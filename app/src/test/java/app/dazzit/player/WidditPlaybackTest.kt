@@ -78,6 +78,14 @@ class WidditPlaybackTest {
         assertFalse(state.copy(widditPlayback = WidditPlayback.GUEST_CONTROL).selectionLocked)
     }
 
+    @Test fun changingPermissionsRefreshesMediaActionsEvenWhenPaused() {
+        val session = app.dazzit.player.hardware.SessionPublication()
+        assertTrue(session.stateChanged(2, "a", 500L, false, 0L))
+        assertTrue(session.stateChanged(2, "a", 500L, false, 1L, locked = true))
+        assertFalse(session.stateChanged(2, "a", 500L, false, 2L, locked = true))
+        assertTrue(session.stateChanged(2, "a", 500L, false, 3L))
+    }
+
     @Test fun roomClockBypassesSpeedAndPitchWithoutEditingTheProfile() {
         val saved = Tuning432Settings(enabled = true, referenceHz = 415.0, tempo = 1.2f)
         for (policy in WidditPlayback.entries.filter { it.joined }) {

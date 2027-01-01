@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.transportLocked
 import app.dazzit.player.ui.withShownTrack
 import app.dazzit.player.ui.screens.AppleMusicNowPlayingScreen
 import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
@@ -45,6 +46,7 @@ fun NowPlayingDeckHost(
     val style = uiState.settings.playerUiStyle
     val uiState = if (style == PlayerUiStyle.DAZU_OSU || style == PlayerUiStyle.DAZHU_GD) uiState
         else uiState.withShownTrack()
+    val stop: () -> Unit = { if (!vm.uiState.value.transportLocked) vm.stopAndReset() }
     val toggleAutoRomanize: () -> Unit = {
         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
     }
@@ -86,7 +88,7 @@ fun NowPlayingDeckHost(
             onTogglePlayPause = { vm.togglePlayPause() },
             onSkipNext = { vm.skipNext() },
             onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
+            onStopAndReset = stop,
             onRestartTrack = vm::restartTrack,
             onCyclePlaybackMode = vm::cyclePlaybackMode,
             onSeekTo = vm::seekTo,
@@ -130,7 +132,7 @@ fun NowPlayingDeckHost(
             onCancelMechanicalPlayback = vm::cancelMechanicalGate,
             onSkipNext = { vm.skipNext() },
             onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
+            onStopAndReset = stop,
             onRestartTrack = vm::restartTrack,
             onCyclePlaybackMode = vm::cyclePlaybackMode,
             onSeekTo = vm::seekTo,
@@ -176,7 +178,7 @@ fun NowPlayingDeckHost(
             onCancelMechanicalPlayback = vm::cancelMechanicalGate,
             onSkipNext = { vm.skipNext() },
             onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
+            onStopAndReset = stop,
             onRestartTrack = vm::restartTrack,
             onCyclePlaybackMode = vm::cyclePlaybackMode,
             onSeekTo = vm::seekTo,
@@ -249,7 +251,7 @@ fun NowPlayingDeckHost(
             onCancelMechanicalPlayback = vm::cancelMechanicalGate,
             onSkipNext = { vm.skipNext() },
             onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
+            onStopAndReset = stop,
             onRestartTrack = vm::restartTrack,
             onCyclePlaybackMode = vm::cyclePlaybackMode,
             onSeekTo = vm::seekTo,
@@ -293,7 +295,7 @@ fun NowPlayingDeckHost(
             onCancelMechanicalPlayback = vm::cancelMechanicalGate,
             onSkipNext = { vm.skipNext() },
             onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
+            onStopAndReset = stop,
             onRestartTrack = vm::restartTrack,
             onCyclePlaybackMode = vm::cyclePlaybackMode,
             onSeekTo = vm::seekTo,
@@ -335,7 +337,7 @@ fun NowPlayingDeckHost(
             onTogglePlayPause = { vm.togglePlayPause() },
             onSkipNext = { vm.skipNext() },
             onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
+            onStopAndReset = stop,
             onRestartTrack = vm::restartTrack,
             onCyclePlaybackMode = vm::cyclePlaybackMode,
             onSeekTo = vm::seekTo,
@@ -382,7 +384,7 @@ fun NowPlayingDeckHost(
             onTogglePlayPause = { vm.togglePlayPause() },
             onSkipNext = { vm.skipNext() },
             onSkipPrevious = { vm.skipPrevious() },
-            onStopAndReset = vm::stopAndReset,
+            onStopAndReset = stop,
             onRestartTrack = vm::restartTrack,
             onCyclePlaybackMode = vm::cyclePlaybackMode,
             onSeekTo = vm::seekTo,

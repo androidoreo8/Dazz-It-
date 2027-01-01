@@ -508,7 +508,7 @@ class DazzitViewModel internal constructor(
             }
             val rules = PlaybackAutoRulesPrefs.load(getApplication())
             val st = _uiState.value
-            if (!st.isPlaying && st.activeTrack != null && !castActive) {
+            if (!st.widditPlayback.followsHost && !st.isPlaying && st.activeTrack != null && !castActive) {
                 val hasBt = addedDevices.any {
                     it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
                         it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
@@ -602,6 +602,22 @@ class DazzitViewModel internal constructor(
 
         override fun onStopFromSession() {
             mainHandler.post { if (!_uiState.value.transportLocked) stopAndReset() }
+        }
+
+        override fun onInterruption() {
+            mainHandler.post {
+                if (_uiState.value.widditPlayback.followsHost) {
+                    if (_uiState.value.isPlaying) pauseLocallyForFocus()
+                } else onPauseFromSession()
+            }
+        }
+
+        override fun onInterruptionEnded() {
+            mainHandler.post {
+                if (_uiState.value.widditPlayback.onlineGuest) {
+                    widditController.state.value.room?.let { applyWidditRoomSync(it) }
+                } else if (!_uiState.value.widditPlayback.followsHost) onPlayFromSession()
+            }
         }
 
         override fun onFocusLost() {

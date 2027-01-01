@@ -177,9 +177,12 @@ internal fun DazzitViewModel.receiveDacItImpl(options: DacItOptions): Boolean {
     rx.context = getApplication<Application>()
     rx.options = options
     if (options.room != null) {
-        rx.roomState = { mute, allow -> _uiState.update {
-            if (dacItRx.get() === rx) it.copy(offlineRoom = options.room, muteHost = mute, guestControl = allow) else it
-        } }
+        rx.roomState = { mute, allow ->
+            _uiState.update {
+                if (dacItRx.get() === rx) it.copy(offlineRoom = options.room, muteHost = mute, guestControl = allow) else it
+            }
+            mainHandler.post { if (dacItRx.get() === rx) syncMediaSession(force = true) }
+        }
         rx.replica = { epoch, meta, video ->
             WidditReplica(epoch, meta.positionMs) { at, current -> openGuestSong(meta, video, at, current) }
         }

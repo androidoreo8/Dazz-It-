@@ -26,6 +26,7 @@ internal data class WidgetPlayerState(
     val mode: String = "",
     val before: WidgetNeighbour = WidgetNeighbour(),
     val after: WidgetNeighbour = WidgetNeighbour(),
+    val transportLocked: Boolean = false,
 ) {
     val hasTrack: Boolean get() = title.isNotBlank() || uri.isNotBlank()
     val progressPercent: Int
