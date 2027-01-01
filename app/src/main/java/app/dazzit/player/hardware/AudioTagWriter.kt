@@ -449,7 +449,12 @@ object AudioTagWriter {
             (head[1].toInt() and 0x18) != 0x08 && (head[1].toInt() and 6) != 0 &&
             (head[2].toInt() and 0xF0) != 0xF0 && (head[2].toInt() and 12) != 12
 
-    private class Id3Tag(val version: Int = 3, val frames: List<Pair<String, ByteArray>> = emptyList())
+    private class Id3Tag(
+        val version: Int = 3,
+        val frames: List<Pair<String, ByteArray>> = emptyList(),
+        val rawLyrics: Map<ByteArray, ByteArray> = emptyMap(),
+        val tagUnsynced: Boolean = false,
+    )
 
     internal fun readId3Comment(input: InputStream): String =
         plainComment(readId3(input, true).frames)?.second.orEmpty()
@@ -484,7 +489,9 @@ object AudioTagWriter {
                 !(3..9).all { footer[it] == header[it] }) unsafeTags("Damaged ID3 footer")
         }
         val body = if (version == 3 && (flags and 0x80) != 0) undoUnsync(raw) else raw
-        return Id3Tag(version, parseId3v2Frames(body, 0, body.size, version, flags))
+        val rawLyrics = mutableMapOf<ByteArray, ByteArray>()
+        val frames = parseId3v2Frames(body, 0, body.size, version, flags, rawLyrics)
+        return Id3Tag(version, frames, rawLyrics, (flags and 0x80) != 0)
     }
 
     /** Removes the zero byte that unsynchronised tags add after every 0xFF. */
@@ -523,7 +530,10 @@ object AudioTagWriter {
         numbering("TRCK", edit.track, edit.trackTotal)
         numbering("TPOS", edit.disc, edit.discTotal)
         if (edit.lyrics != null) {
-            replaced += listOf("USLT", "SYLT")
+            // The writer targets only English USLT with an empty description.
+            if (existing.count { (id, body) -> id == "USLT" && isDefaultLyric(body) } > 1) {
+                unsafeTags("This song has several matching lyrics")
+            }
             if (edit.lyrics.isNotBlank()) added += "USLT" to encodeId3UsltPayload(edit.lyrics)
         }
         val replacedComment = if (edit.comment != null) plainComment(existing)?.first else null
@@ -535,10 +545,30 @@ object AudioTagWriter {
         if (edit.cover != null) added += "APIC" to encodeId3ApicPayload(edit.cover)
         val kept = existing.filterNot { (id, body) ->
             id in replaced ||
+                (id == "USLT" && edit.lyrics != null && isDefaultLyric(body)) ||
                 (id == "COMM" && body === replacedComment) ||
                 (id == "APIC" && edit.cover != null && isMainId3Picture(body))
         }
-        return buildId3Tag(kept + added, tag.version)
+        // A tag-wide escape scheme cannot be copied into our unescaped header.
+        if (tag.tagUnsynced && kept.any { it.first == "USLT" || it.first == "SYLT" }) {
+            unsafeTags("Can't safely copy these lyrics")
+        }
+        return buildId3Tag(kept + added, tag)
+    }
+
+    private fun isDefaultLyric(body: ByteArray): Boolean {
+        if (body.size < 5 || String(body, 1, 3, Charsets.ISO_8859_1) != "eng") return false
+        return when (body[0].toInt()) {
+            0, 3 -> body[4] == 0.toByte()
+            1, 2 -> {
+                val bom = body.size >= 6 && body[0].toInt() == 1 &&
+                    ((body[4].toInt() == -1 && body[5].toInt() == -2) ||
+                        (body[4].toInt() == -2 && body[5].toInt() == -1))
+                val at = if (bom) 6 else 4
+                body.size >= at + 2 && body[at].toInt() == 0 && body[at + 1].toInt() == 0
+            }
+            else -> false
+        }
     }
 
     private fun isMainId3Picture(body: ByteArray): Boolean {
@@ -562,7 +592,8 @@ object AudioTagWriter {
         start: Int,
         end: Int,
         majorVersion: Int,
-        hasTagFlagsByte: Int = 0,
+        hasTagFlagsByte: Int,
+        rawLyrics: MutableMap<ByteArray, ByteArray>,
     ): List<Pair<String, ByteArray>> {
         if (majorVersion !in 3..4) return emptyList()
         val frames = mutableListOf<Pair<String, ByteArray>>()
@@ -603,15 +634,24 @@ object AudioTagWriter {
                 val utf8Text = decodeTagString(payload, 1, payload.size - 1, Charsets.UTF_8).trimEnd('\u0000')
                 payload = encodeId3TextPayload(utf8Text)
             }
+            if (id == "USLT" || id == "SYLT") {
+                if (flags2 != 0) rawLyrics[payload] = data.copyOfRange(payloadEnd - frameSize - 10, payloadEnd)
+            }
             frames += id to payload
         }
         if ((pos until end).any { data[it] != 0.toByte() }) unsafeTags("Damaged ID3 padding")
         return frames
     }
 
-    private fun buildId3Tag(frames: List<Pair<String, ByteArray>>, version: Int): ByteArray {
+    private fun buildId3Tag(frames: List<Pair<String, ByteArray>>, tag: Id3Tag): ByteArray {
+        val version = tag.version
         val body = ByteArrayOutputStream()
         for ((id, payload) in frames) {
+            val raw = tag.rawLyrics[payload]
+            if (raw != null) {
+                body.write(raw)
+                continue
+            }
             val fixedId = id.padEnd(4, ' ').take(4).toByteArray(Charsets.ISO_8859_1)
             body.write(fixedId)
             body.write(if (version == 4) ByteArray(4).also { writeSyncSafeInt(it, 0, payload.size) } else int32Be(payload.size))
