@@ -208,6 +208,25 @@ class DeckMotionTest {
         assertEquals(listOf(51L), deck.plays)
     }
 
+    @Test fun pauseDuringAHeadsetSkipStopsTheSongThatAlreadyStarted() {
+        var live = DeckPlaybackState(playing = true)
+        val coord = DeckSwapCoordinator(DeckPlayback(
+            read = { live },
+            skip = { _, _ -> },
+            setLoadingResume = {},
+            cancelGate = {},
+            play = { live = live.copy(playing = !live.playing, revision = live.revision + 1) },
+        ))
+        val start = coord.requestSwap(1, true, callSkipCallback = false, fromSwipe = false)
+        assertTrue(coord.handlePlayPress())
+        assertFalse(live.playing)
+        coord.commit(start.generation)
+        assertFalse(live.playing)
+        assertTrue(coord.handlePlayPress())
+        coord.commit(start.generation)
+        assertTrue(live.playing)
+    }
+
     @Test fun playArrowDuringSwapNeverTogglesAPlayRequestOff() {
         val deck = Transport()
         val coord = deck.coordinator
