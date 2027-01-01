@@ -405,7 +405,7 @@ private fun VerticalArcLibraryStage(
                 val targetCardW = arcCardWidthDp(config.cardWidthDp * config.cardScale, config.focusScale, maxWidth.value).dp
                 val focusInsetDp = arcFocusInsetDp(targetCardW.value, config.focusScale, maxWidth.value) *
                     (if (isRightAnchored) 1f else -1f)
-                val targetCardH = (config.cardLengthDp * config.cardScale).dp
+                val targetCardH = arcCardHeightDp(config.cardLengthDp * config.cardScale, config.focusScale, maxHeight.value).dp
 
                 for (virtualSlot in virtualSlots) {
                     key(virtualSlot) {
@@ -1719,6 +1719,10 @@ internal fun wrapIndex(idx: Int, size: Int): Int {
 /** Widest arc card that still fits once the focused card grows. */
 internal fun arcCardWidthDp(wantedDp: Float, focusScale: Float, availableDp: Float): Float =
     wantedDp.coerceAtMost(availableDp / focusScale.coerceAtLeast(1f))
+
+/** Tallest arc card that still fits once the focused card grows, but never too short for its text. */
+internal fun arcCardHeightDp(wantedDp: Float, focusScale: Float, availableDp: Float): Float =
+    wantedDp.coerceAtMost((availableDp / focusScale.coerceAtLeast(1f)).coerceAtLeast(96f))
 
 /**
  * How far the focused card moves toward its anchored edge so its far edge stays on screen.

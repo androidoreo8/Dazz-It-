@@ -27,4 +27,16 @@ class ArcCardFitTest {
         assertEquals(282f, arcCardWidthDp(282f, 1.08f, 328f), 0f)
         assertEquals(0f, arcFocusInsetDp(282f, 1.08f, 328f), 0f)
     }
+
+    @Test
+    fun focusedCardStaysInsideShortScreens() {
+        for (available in listOf(104f, 130f, 400f)) {
+            for (focus in listOf(1f, 1.08f)) {
+                val height = arcCardHeightDp(148f, focus, available)
+                assertTrue("$available $focus", height * focus <= available + 0.01f)
+            }
+        }
+        assertEquals(148f, arcCardHeightDp(148f, 1.08f, 400f), 0f)
+        assertEquals(96f, arcCardHeightDp(148f, 1.08f, 40f), 0f)
+    }
 }
