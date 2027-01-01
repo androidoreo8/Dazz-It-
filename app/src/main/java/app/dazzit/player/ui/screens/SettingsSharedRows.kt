@@ -18,7 +18,9 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
@@ -73,7 +75,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -346,7 +348,7 @@ internal fun SelectableOptionCard(
                 color = borderColor,
                 shape = RoundedCornerShape(HigRadius.group),
             )
-            .clickable(onClick = onClick)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp)
             .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -425,8 +427,7 @@ internal fun FadeTargetChip(
                 color = borderColor,
                 shape = RoundedCornerShape(12.dp),
             )
-            .clickable(onClick = onToggle)
-            .semantics { selected = checked }
+            .toggleable(value = checked, role = Role.Checkbox) { onToggle() }
             .padding(horizontal = if (LocalDazzitAdaptive.current.isShortWindow) 8.dp else 12.dp, vertical = 8.dp)
             .searchTarget(tag).testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
@@ -758,7 +759,8 @@ internal fun PlayerNavTargetRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             PlayerNavButtonTarget.entries.forEach { target ->
@@ -786,7 +788,7 @@ internal fun PlayerNavTargetRow(
                             color = borderColor,
                             shape = RoundedCornerShape(10.dp),
                         )
-                        .clickable { onSelect(target) }
+                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(target) }
                         .padding(horizontal = 12.dp, vertical = 6.dp)
                         .testTag("settings_player_nav_${target.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
@@ -843,7 +845,7 @@ internal fun UiSoundOutputChannelRow(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             UiSoundOutputChannel.entries.forEach { channel ->
@@ -873,7 +875,7 @@ internal fun UiSoundOutputChannelRow(
                             color = borderColor,
                             shape = RoundedCornerShape(10.dp),
                         )
-                        .clickable { onSelect(channel) }
+                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(channel) }
                         .padding(horizontal = 12.dp, vertical = 10.dp)
                         .testTag("${tagPrefix}_${channel.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
@@ -919,14 +921,14 @@ internal fun StartupPageRow(
                 modifier = Modifier.size(22.dp),
             )
             Text(
-                text = "Startup Page",
+                text = "Start page",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
         }
         FlowRow(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -955,7 +957,7 @@ internal fun StartupPageRow(
                             color = borderColor,
                             shape = RoundedCornerShape(10.dp),
                         )
-                        .clickable { onSelect(mode) }
+                        .selectable(selected = isSelected, role = Role.RadioButton) { onSelect(mode) }
                         .padding(horizontal = 12.dp, vertical = 8.dp)
                         .testTag("settings_startup_page_${mode.name.lowercase()}"),
                     contentAlignment = Alignment.Center,
