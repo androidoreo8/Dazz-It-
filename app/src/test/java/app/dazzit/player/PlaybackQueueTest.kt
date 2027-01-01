@@ -58,6 +58,43 @@ class PlaybackQueueTest {
         loading.cancel()
     }
 
+    @Test fun sleepDeadlineStopsAnAutomaticStreamAdvanceEvenBetweenSongs() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(isPlaying = false)
+        val loading = Job()
+        vm.streamJob = loading
+        vm.pauseForSleepTimer()
+        assertTrue(loading.isCancelled)
+        assertFalse(vm.uiState.value.isPlaying)
+    }
+
+    @Test fun sleepDeadlineDuringAFormatChangeLoadsTheNewSongPaused() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(isPlaying = false,
+            playbackState = app.dazzit.player.core.PlaybackState.RenegotiatingHardware(a.format))
+        val loading = Job()
+        vm.renegotiationJob = loading
+        vm.pauseForSleepTimer()
+        assertEquals(a, vm.pendingDeckLoad?.track)
+        assertEquals(false, vm.pendingDeckLoad?.resume)
+        loading.cancel()
+    }
+
+    @Test fun sleepDeadlineLeavesAPendingDeckPausedAndCancelsDelayedPlay() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(isPlaying = false, isMechanicalGatePending = true)
+        val loading = Job()
+        vm.streamJob = loading
+        val load = DeckLoad(b, true)
+        vm.deckLoad = load
+        vm.pauseForSleepTimer()
+        vm.pauseForSleepTimer()
+        assertFalse(load.resume)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+        assertTrue(loading.isActive)
+        loading.cancel()
+    }
+
     @Test fun exclusiveUsbConfirmationKeepsTheLivePausedIntentUntilApprovedOrRefused() {
         val load = DeckLoad(b, false)
         val request = NativeRequest(b, 7, load)

@@ -755,9 +755,26 @@ internal fun DazzitViewModel.setSleepTimerMinutesImpl(minutes: Int?) {
                 }
             }
         }
-        if (_uiState.value.isPlaying) {
-            togglePlayPause(bypassMechanicalGate = true)
-        }
+        pauseForSleepTimer()
         _uiState.update { it.copy(sleepTimerRemainingMinutes = null, statusEvent = statusMessage("Sleep timer paused playback")) }
     }
+}
+
+internal fun DazzitViewModel.pauseForSleepTimer() {
+    // At a track boundary the old song may still be audible, or the next one may be loading silently.
+    transportRevision++
+    cancelMechanicalGate()
+    val state = _uiState.value
+    if (renegotiationJob?.isActive == true && state.playbackState is PlaybackState.RenegotiatingHardware &&
+        pendingDeckLoad == null && state.activeTrack != null
+    ) {
+        // Let the hardware change finish, but load the new song paused even on a non-mechanical player.
+        deckLoad = DeckLoad(state.activeTrack, false)
+    }
+    if (setPendingDeckPlayback(false)) {
+        if (state.isPlaying) state.activeTrack?.let { pauseMain(it, state) }
+        return
+    }
+    streamJob?.cancel()
+    if (_uiState.value.isPlaying) togglePlayPause(bypassMechanicalGate = true)
 }
