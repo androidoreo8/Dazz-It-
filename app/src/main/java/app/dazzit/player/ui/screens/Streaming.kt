@@ -49,7 +49,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import app.dazzit.player.core.AnimatedArtworkResolver
 import app.dazzit.player.ui.components.HomeCompactFourRowShelf
+import app.dazzit.player.ui.components.HomePreviewItem
+import app.dazzit.player.ui.components.HomeVisualPreviewShelf
 import app.dazzit.player.ui.components.HomeFindYourMoodShelf
 import app.dazzit.player.ui.components.HomeQuickNavRows
 import app.dazzit.player.ui.components.HomeSquareCardShelf
@@ -59,6 +62,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -70,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -342,6 +347,31 @@ internal fun MusicHomeFeedList(
         onDisplayedSongsChanged(vibeFilteredSongs)
     }
 
+    // Home visual-preview pilot: only tracks the user explicitly attached a local clip to
+    // (Player UI Studio picker), and only under the existing Track Artwork Video opt-in.
+    // Reading those prefs stays off the composition path; no resolver or network here.
+    val previewAppContext = LocalContext.current.applicationContext
+    val previewCandidates = remember(vibeFilteredSongs, uiState.settings.trackArtworkVideoEnabled) {
+        if (uiState.settings.trackArtworkVideoEnabled) {
+            vibeFilteredSongs.filter { !it.isReferenceTone && it.canPlayOffline() }.take(12)
+        } else {
+            emptyList()
+        }
+    }
+    val previewItems by produceState(emptyList<HomePreviewItem>(), previewCandidates) {
+        value = if (previewCandidates.isEmpty()) {
+            emptyList()
+        } else {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                previewCandidates.mapNotNull { track ->
+                    AnimatedArtworkResolver.getLocalCanvasUri(previewAppContext, track.id)
+                        ?.takeIf { it.scheme == "content" || it.scheme == "file" }
+                        ?.let { HomePreviewItem(track, it.toString()) }
+                }
+            }
+        }
+    }
+
     // A row added above the hero would otherwise sit just off screen.
     LaunchedEffect(feedState, topContent != null) {
         if (feedState.requests.insertedSpeedDial(topContent != null) && homeListState.firstVisibleItemIndex <= 1 &&
@@ -553,6 +583,21 @@ internal fun MusicHomeFeedList(
                         },
                     )
                 }
+            }
+        }
+
+        // Opt-in visual preview pilot: settled centered tile only, silent local clips only.
+        // An expanded-player artwork clip takes precedence and keeps this shelf static.
+        if (feedState.query.isBlank() && previewItems.isNotEmpty()) {
+            item(key = "home_visual_preview") {
+                HomeVisualPreviewShelf(
+                    items = previewItems,
+                    horizontalPadding = horizontalPadding,
+                    expandedPlayerActive = uiState.artworkVideo != null &&
+                        uiState.settings.trackArtworkVideoEnabled,
+                    onSelectTrack = onSelectTrack,
+                    onLongPressTrack = onLongPressTrack,
+                )
             }
         }
 
