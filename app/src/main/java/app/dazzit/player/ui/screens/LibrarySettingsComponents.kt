@@ -2,9 +2,7 @@ package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.hig.cardVeil
 import app.dazzit.player.ui.hig.HigSlider
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -32,8 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.data.ArcLibraryConfig
@@ -51,114 +46,6 @@ import app.dazzit.player.ui.theme.MonoSmStyle
 import app.dazzit.player.ui.theme.applePressScale
 import java.util.Locale
 import kotlin.math.roundToInt
-
-@Composable
-internal fun ExpandableLibraryThemeCard(
-    icon: ImageVector,
-    title: String,
-    badge: String?,
-    selected: Boolean,
-    expanded: Boolean,
-    tag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val motion = LocalDazzitMotion.current
-    val chevronRot by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = motion.springSpec(dampingRatio = 0.88f, baseStiffness = 320f),
-        label = "libThemeChevron_$tag",
-    )
-    val bgColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.surfaceContainerHighest
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        animationSpec = motion.tweenSpec(200),
-        label = "libThemeBg_$tag",
-    )
-    val borderColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary
-        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        animationSpec = motion.tweenSpec(200),
-        label = "libThemeBorder_$tag",
-    )
-
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 52.dp)
-                .applePressScale(0.985f)
-                .clip(RoundedCornerShape(14.dp))
-                .background(bgColor)
-                .border(
-                    width = if (selected) 1.5.dp else 1.dp,
-                    color = borderColor,
-                    shape = RoundedCornerShape(14.dp),
-                )
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 10.dp)
-                .testTag(tag),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                if (badge != null) {
-                    Text(
-                        text = badge.uppercase(),
-                        style = MonoSmStyle,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-            Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
-                contentDescription = if (expanded) "Collapse $title" else "Expand $title",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .size(22.dp)
-                    .rotate(chevronRot),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = expanded,
-            enter = motion.expandVerticalEnter(280),
-            exit = motion.shrinkVerticalExit(220),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 10.dp, end = 2.dp, bottom = 6.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow.cardVeil(0.72f))
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                content()
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

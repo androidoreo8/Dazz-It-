@@ -50,9 +50,6 @@ object VocalStemPreRenderer {
         val samples: FloatArray,
     )
 
-    fun hasCachedOutroStem(context: Context, uri: Uri?): Boolean =
-        uri != null && stemCacheFile(context, uri).let { it.isFile && it.length() > 8L }
-
     /**
      * Loads a previously pre-rendered trailing instrumental `.stem` file from disk cache.
      * Returns null if missing, corrupt, or empty.

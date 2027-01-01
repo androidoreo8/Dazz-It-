@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -34,7 +33,6 @@ import app.dazzit.player.core.AudioUiEnhancementPrefs
 import app.dazzit.player.core.GLASS_VOLUME_HUD_FINISHES
 import app.dazzit.player.core.HeadphoneJackOverride
 import app.dazzit.player.core.resolveVolumeHudFinish
-import app.dazzit.player.stream.QobuzClient
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonSize
 import app.dazzit.player.ui.hig.HigButtonStyle
@@ -46,7 +44,6 @@ import app.dazzit.player.ui.screens.SettingsSwitchRow
 import app.dazzit.player.ui.hig.LocalSurfaceFinish
 import app.dazzit.player.ui.hig.rememberHigColors
 import app.dazzit.player.ui.theme.MonoSmStyle
-import kotlinx.coroutines.launch
 
 /**
  * Displays the active audio path clearly (Direct USB Exclusive / Android 14+ Bit-Perfect Mixer /
@@ -314,207 +311,6 @@ fun DisplayArtworkAndVolumeTogglesCard(
                         )
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-fun QobuzStreamingSettingsCard(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val colors = rememberHigColors()
-    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    var tokenDraft by remember(prefs.qobuzAuthToken) { mutableStateOf(prefs.qobuzAuthToken) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_qobuz_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HigToggleRow(
-            title = "Direct Qobuz Hi-Res",
-            subtitle = "Stream lossless up to 24-bit/192 kHz with your Qobuz auth token.",
-            checked = prefs.qobuzEnabled,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(qobuzEnabled = on) }
-            },
-            modifier = Modifier.testTag("settings_qobuz_toggle"),
-        )
-        if (prefs.qobuzEnabled) {
-            OutlinedTextField(
-                value = tokenDraft,
-                onValueChange = { tokenDraft = it },
-                label = { Text("Qobuz Auth Token") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_qobuz_token_input"),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HigButton(
-                    text = if (checking) "Checking…" else "Save & Verify",
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(qobuzAuthToken = tokenDraft.trim()) }
-                        checking = true
-                        scope.launch {
-                            val res = QobuzClient.verifyAuthToken(tokenDraft)
-                            checking = false
-                            statusText = when {
-                                res.valid -> "Signed in as ${res.displayName} (${res.subscriptionLabel})"
-                                !res.regionNotice.isNullOrBlank() -> res.regionNotice
-                                else -> res.error ?: "Verification failed."
-                            }
-                        }
-                    },
-                )
-            }
-            statusText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
-            }
-        }
-    }
-}
-
-/**
- * Setup card for Serein / Ephemera manifest-driven streaming addons (https://serein.gaury.dev/).
- * Users sign in with Discord on serein.gaury.dev to generate a personal manifest URL, then paste it here.
- */
-@Composable
-fun SereinAddonSetupCard(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val colors = rememberHigColors()
-    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    var urlDraft by remember(prefs.sereinManifestUrl) { mutableStateOf(prefs.sereinManifestUrl) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_serein_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = "Serein Addon Directory (Ephemera)",
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.label,
-        )
-        Text(
-            text = "Sign in with Discord at serein.gaury.dev to get your private manifest URL, then paste it below.",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.secondaryLabel,
-        )
-        OutlinedTextField(
-            value = urlDraft,
-            onValueChange = { urlDraft = it.trim() },
-            label = { Text("Manifest address") },
-            placeholder = { Text("https://serein.gaury.dev/...") },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("settings_serein_url_input"),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            HigButton(
-                text = "Open Serein",
-                style = HigButtonStyle.Gray,
-                size = HigButtonSize.Small,
-                onClick = {
-                    runCatching {
-                        val intent = android.content.Intent(
-                            android.content.Intent.ACTION_VIEW,
-                            android.net.Uri.parse("https://serein.gaury.dev/"),
-                        )
-                        ctx.startActivity(intent)
-                    }
-                },
-            )
-            HigButton(
-                text = "Save URL",
-                style = HigButtonStyle.Filled,
-                size = HigButtonSize.Small,
-                onClick = {
-                    val trimmed = urlDraft.trim()
-                    if (trimmed.isEmpty() || trimmed.startsWith("https://")) {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(sereinManifestUrl = trimmed) }
-                        statusText = if (trimmed.isEmpty()) "Cleared Serein manifest URL." else "Saved Serein manifest URL."
-                    } else {
-                        statusText = "Enter a valid https:// manifest URL."
-                    }
-                },
-            )
-        }
-        statusText?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
-        }
-    }
-}
-
-@Composable
-fun TidalStreamingSettingsCard(modifier: Modifier = Modifier) {
-    val ctx = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val colors = rememberHigColors()
-    remember(ctx) { AudioUiEnhancementPrefs.ensureLoaded(ctx) }
-    val prefs by AudioUiEnhancementPrefs.state.collectAsStateWithLifecycle()
-    var tokenDraft by remember(prefs.tidalAccessToken) { mutableStateOf(prefs.tidalAccessToken) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var checking by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_tidal_card"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        HigToggleRow(
-            title = "Direct TIDAL Hi-Res",
-            subtitle = "Stream Lossless & Hi-Res FLAC with your TIDAL access token.",
-            checked = prefs.tidalEnabled,
-            onCheckedChange = { on ->
-                AudioUiEnhancementPrefs.update(ctx) { it.copy(tidalEnabled = on) }
-            },
-            modifier = Modifier.testTag("settings_tidal_toggle"),
-        )
-        if (prefs.tidalEnabled) {
-            OutlinedTextField(
-                value = tokenDraft,
-                onValueChange = { tokenDraft = it },
-                label = { Text("TIDAL Access Token") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_tidal_token_input"),
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HigButton(
-                    text = if (checking) "Checking…" else "Save & Verify",
-                    style = HigButtonStyle.Filled,
-                    size = HigButtonSize.Small,
-                    onClick = {
-                        AudioUiEnhancementPrefs.update(ctx) { it.copy(tidalAccessToken = tokenDraft.trim()) }
-                        checking = true
-                        scope.launch {
-                            val res = app.dazzit.player.stream.TidalClient.verifyToken(tokenDraft)
-                            checking = false
-                            statusText = if (res.valid) {
-                                "Signed in as ${res.displayName} (${res.countryCode})"
-                            } else {
-                                res.error ?: "Verification failed."
-                            }
-                        }
-                    },
-                )
-            }
-            statusText?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = colors.secondaryLabel)
             }
         }
     }

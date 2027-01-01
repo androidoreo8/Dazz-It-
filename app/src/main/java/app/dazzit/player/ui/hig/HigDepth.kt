@@ -65,13 +65,6 @@ internal fun focusCurve(progress: Float): Float {
 internal fun quantizeBlurStep(progress: Float, steps: Int): Int =
     if (steps <= 0) 0 else (focusCurve(progress) * steps + 0.5f).toInt().coerceIn(0, steps)
 
-internal fun shouldSnapDepth(
-    isRunning: Boolean,
-    current: Float,
-    target: Float,
-    snapThreshold: Float = 0.06f,
-): Boolean = !isRunning && abs(target - current) <= snapThreshold
-
 internal fun sheetExposure(windowHeight: Float, sheetHeight: Float, top: Float): Float {
     val extent = minOf(windowHeight, sheetHeight)
     return if (extent <= 0f) 0f else ((windowHeight - top) / extent).coerceIn(0f, 1f)

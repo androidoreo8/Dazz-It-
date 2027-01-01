@@ -19,7 +19,6 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -251,9 +250,6 @@ data class DazzitMotionConfig(
 }
 
 val LocalDazzitMotion = staticCompositionLocalOf { DazzitMotionConfig() }
-
-@Composable
-fun rememberDazzitMotion(): DazzitMotionConfig = LocalDazzitMotion.current
 
 /**
  * Tactile GPU-composited press feedback calibrated to HIG damped micro-spring (0.92 default for controls).

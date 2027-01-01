@@ -24,7 +24,6 @@ import app.dazzit.player.ui.components.litByVideo
 import app.dazzit.player.ui.theme.InterFontFamily
 import dev.chrisbanes.haze.ExperimentalHazeApi
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
@@ -227,15 +226,6 @@ fun HigMaterial.tintColor(isDark: Boolean, transparency: Float = 1f): Color {
     val baseAlpha = if (isDark) darkAlpha else lightAlpha
     val alpha = if (transparency >= 0.999f) baseAlpha else scaleGlassAlpha(baseAlpha, transparency)
     return base.copy(alpha = alpha)
-}
-
-fun HigMaterial.toHazeStyle(isDark: Boolean, transparency: Float = 1f): HazeStyle {
-    val base = if (isDark) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    return HazeStyle(
-        backgroundColor = base,
-        tint = HazeTint(tintColor(isDark, transparency)),
-        blurRadius = blurRadius,
-    )
 }
 
 /**

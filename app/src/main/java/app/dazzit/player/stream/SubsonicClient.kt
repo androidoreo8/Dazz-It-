@@ -358,25 +358,6 @@ object SubsonicClient {
         }
     }
 
-    suspend fun getRecentAlbums(
-        config: SubsonicServerConfig,
-        type: String = "newest",
-        size: Int = 30,
-    ): Result<List<SubsonicAlbum>> = withContext(Dispatchers.IO) {
-        runCatching {
-            parseAlbumList2Response(getRawJson(buildAlbumList2Url(config, type = type, size = size)))
-        }
-    }
-
-    suspend fun getAlbumTracks(
-        config: SubsonicServerConfig,
-        albumId: String,
-    ): Result<List<SubsonicTrack>> = withContext(Dispatchers.IO) {
-        runCatching {
-            parseAlbumSongsResponse(getRawJson(buildAlbumUrl(config, albumId)))
-        }
-    }
-
     suspend fun getSong(
         config: SubsonicServerConfig,
         songId: String,

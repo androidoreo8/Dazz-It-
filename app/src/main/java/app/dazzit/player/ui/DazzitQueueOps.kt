@@ -9,7 +9,6 @@ import android.provider.OpenableColumns
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.smart.SmartAudioEngine
 import app.dazzit.player.core.smart.SmartDjSet
-import app.dazzit.player.core.smart.SmartPlaylist
 import app.dazzit.player.data.CustomPlaylist
 import app.dazzit.player.data.PlaylistCodec
 import app.dazzit.player.data.PlaylistFormat
@@ -17,28 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-internal fun DazzitViewModel.playPlaylistImpl(playlist: SmartPlaylist) {
-    val tracks = _uiState.value.playableTracks(playlist.tracks)
-    val first = tracks.firstOrNull() ?: return
-    val remaining = tracks.drop(1)
-    upNextEdited = true
-    _uiState.update {
-        it.copy(
-            smartDjActive = false,
-            playOrder = tracks,
-            libraryRun = false,
-            smartDjChapterTitle = playlist.title,
-            smartDjNote = playlist.subtitle,
-            smartDjUpcoming = remaining,
-            upNextQueue = remaining,
-            statusEvent = statusMessage(playlist.title),
-        )
-    }
-    unreadable.reset()
-    startFresh()
-    choose(first, history = false, switching = false)
-}
 
 internal fun DazzitViewModel.playTrackListImpl(tracks: List<LibraryTrack>, startIndex: Int, shuffle: Boolean) {
     if (tracks.isEmpty()) return

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
@@ -623,21 +622,6 @@ fun buildCategoryItems(
     return header to ordered
 }
 
-fun PlayerUiStyle.usesAnalogOverlayLayers(): Boolean = when (this) {
-    PlayerUiStyle.CASSETTE,
-    PlayerUiStyle.VINYL,
-    PlayerUiStyle.CD_PLAYER,
-    PlayerUiStyle.CD_TRAY,
-    -> true
-    PlayerUiStyle.DEFAULT,
-    PlayerUiStyle.COVERFLOW,
-    PlayerUiStyle.DAZU_OSU,
-    PlayerUiStyle.DAZHU_GD,
-    PlayerUiStyle.APPLE_MUSIC,
-    PlayerUiStyle.SPECTRUM,
-    -> false
-}
-
 /**
  * Returns true while the software keyboard (IME) is visible in either portrait or landscape.
  */
@@ -965,15 +949,6 @@ fun rememberScrollChromeCollapseState(): ScrollChromeCollapseState {
  * so dragging when there is nothing left to scroll never moves the miniplayer.
  */
 fun Modifier.observeVerticalScrollForChrome(state: ScrollChromeCollapseState): Modifier = this
-
-/** Shared rounded top shape for the bottom dock deck across Home, Library, and Settings. */
-@Composable
-fun stitchDockDeckShape(): androidx.compose.ui.graphics.Shape =
-    if (LocalAppUiShell.current == AppUiShell.PIXEL) {
-        RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp)
-    } else {
-        RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
-    }
 
 /** Keep the page inset stable while the dock changes height on every spring frame. */
 @Composable

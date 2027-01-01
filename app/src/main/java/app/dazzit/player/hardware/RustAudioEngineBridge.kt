@@ -202,28 +202,6 @@ internal object RustAudioEngineBridge {
 
     fun toRustPeqPreset(preset: PeqPreset?): PlaybackEq? = preset.playbackEq()
 
-    fun syncRustDsp(
-        engine: RustPlaybackEngine,
-        peqPreset: PeqPreset?,
-        crossfeedLevel: Int = 0,
-        loudnessEnabled: Boolean = false,
-        loudnessVolumeDb: Float = 0f,
-        loudnessStrength: Float = 0f,
-        limiterEnabled: Boolean = false,
-        limiterCeilingDb: Float = -1f,
-        replayGainEnabled: Boolean = false,
-        replayGainDb: Float = 0f,
-    ) {
-        syncRustDspDiff(
-            engine,
-            RustDspSnapshot(
-                peqPreset, crossfeedLevel, loudnessEnabled, loudnessVolumeDb, loudnessStrength,
-                limiterEnabled, limiterCeilingDb, replayGainEnabled, replayGainDb,
-            ),
-            previous = null,
-        )
-    }
-
     internal inline fun syncRustDspDiff(
         next: RustDspSnapshot,
         previous: RustDspSnapshot?,

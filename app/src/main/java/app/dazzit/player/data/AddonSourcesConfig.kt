@@ -112,9 +112,6 @@ data class AddonSourcesConfig(
         return AddonSourcesConfig(list)
     }
 
-    fun enabledSourcesInPriorityOrder(): List<AddonSourceEntry> =
-        normalized().sources.filter { it.enabled }
-
     fun isSourceEnabled(id: String): Boolean =
         normalized().sources.firstOrNull { it.id == id }?.enabled ?: false
 
