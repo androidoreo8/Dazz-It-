@@ -115,6 +115,10 @@ abstract class PlayerSettingsModel(application: Application) : AndroidViewModel(
         viewModelScope.launch { settingsRepo.setHudFadeSeconds(seconds) }
     }
 
+    fun setHintHighlights(enabled: Boolean) {
+        viewModelScope.launch { settingsRepo.setHintHighlights(enabled) }
+    }
+
     fun setFadeGhostOpacity(enabled: Boolean) {
         viewModelScope.launch { settingsRepo.setFadeGhostOpacity(enabled) }
     }
