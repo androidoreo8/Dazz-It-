@@ -70,7 +70,7 @@ class PlaybackQueueTest {
 
     @Test fun onlineBurstUsesTheVirtualCursorBeforeTheFirstSongHasLoaded() {
         val tracks = listOf(a, b, c).map { it.copy(videoId = it.id) }
-        val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true))
+        val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true), libraryRun = true)
         val destination = queueDestination(state, manual = true, steps = 2) { _, _, _ -> error("Sequential") }
         assertEquals(tracks.last(), destination?.next?.track)
         assertEquals(tracks.first(), state.activeTrack)
