@@ -31,6 +31,19 @@ class PlaybackQueueTest {
     private val c = a.copy(id = "c")
     private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
 
+    @Test fun matchingTheQueueChangesWhatSmartDjActuallyPlaysAndSkipsStaleResults() {
+        val original = listOf(b, c)
+        val before = initial.copy(playbackMode = PlaybackMode.SMART_DJ, smartDjActive = true,
+            smartDjUpcoming = original, upNextQueue = original)
+        val sorted = before.applyHarmonyOrder(before, listOf(c, b))
+        assertSame(sorted.upNextQueue, sorted.smartDjUpcoming)
+        assertEquals(c, nextTrack(sorted)?.track)
+        val edited = before.copy(upNextQueue = listOf(b))
+        assertSame(edited, edited.applyHarmonyOrder(before, listOf(c, b)))
+        val skipped = before.copy(activeTrack = c)
+        assertSame(skipped, skipped.applyHarmonyOrder(before, listOf(c, b)))
+    }
+
     @Test fun onlineBurstUsesTheVirtualCursorBeforeTheFirstSongHasLoaded() {
         val tracks = listOf(a, b, c).map { it.copy(videoId = it.id) }
         val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true))

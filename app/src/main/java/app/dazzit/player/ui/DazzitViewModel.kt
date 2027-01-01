@@ -1712,15 +1712,11 @@ class DazzitViewModel internal constructor(
     }
 
     fun sortUpNextByAutomixHarmony() {
-        val before = _uiState.value.upNextQueue
-        if (before.size <= 1) return
-        val active = _uiState.value.activeTrack
+        val before = _uiState.value
+        if (before.upNextQueue.size <= 1) return
         viewModelScope.launch {
-            val ordered = withContext(Dispatchers.Default) { harmonyOrder(before, active) }
-            _uiState.update {
-                if (it.upNextQueue !== before) it
-                else it.copy(upNextQueue = ordered, statusEvent = statusMessage("Queue ordered by BPM & Camelot key"))
-            }
+            val ordered = withContext(Dispatchers.Default) { harmonyOrder(before.upNextQueue, before.activeTrack) }
+            _uiState.update { it.applyHarmonyOrder(before, ordered) }
         }
     }
 
