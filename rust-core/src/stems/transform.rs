@@ -60,7 +60,7 @@ pub(super) fn inverse(output: Vec<f32>, n: usize, frames: usize) -> Result<Vec<V
         for (k, bins) in part.chunks_exact(n + 2).enumerate() {
             let center = (k / 2) * (n / 4);
             let c = k % 2;
-            for (i, z) in bins.chunks_exact(2).enumerate() {
+            for (i, z) in bins.as_chunks::<2>().0.iter().enumerate() {
                 buf[i] = Complex32::new(z[0], z[1]);
                 if i > 0 && i < n / 2 {
                     buf[n - i] = buf[i].conj();
@@ -76,7 +76,7 @@ pub(super) fn inverse(output: Vec<f32>, n: usize, frames: usize) -> Result<Vec<V
                 }
             }
         }
-        for (frame, scale) in pcm.chunks_exact_mut(2).zip(norm) {
+        for (frame, scale) in pcm.as_chunks_mut::<2>().0.iter_mut().zip(norm) {
             frame[0] /= scale;
             frame[1] /= scale;
         }

@@ -171,7 +171,7 @@ impl Preparation {
         let parts = transform::inverse(output, r.fft as usize, r.window as usize)?;
         for (i, part) in parts.into_iter().enumerate() {
             let native = convert(part, r.model_rate, l.rate, window);
-            for (sample, value) in joined.chunks_exact_mut(3).zip(native) {
+            for (sample, value) in joined.as_chunks_mut::<3>().0.iter_mut().zip(native) {
                 sample[i] = value;
             }
         }
@@ -194,8 +194,10 @@ impl Preparation {
 fn crossfade(current: &mut [f32], tail: &[f32]) {
     let frames = tail.len() / 6;
     for (i, (new, old)) in current
-        .chunks_exact_mut(6)
-        .zip(tail.chunks_exact(6))
+        .as_chunks_mut::<6>()
+        .0
+        .iter_mut()
+        .zip(tail.as_chunks::<6>().0)
         .enumerate()
     {
         let t = i as f32 / (frames - 1) as f32;
