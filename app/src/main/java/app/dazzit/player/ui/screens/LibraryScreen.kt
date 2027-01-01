@@ -387,8 +387,8 @@ fun LibraryScreen(
         activeDrillDownId?.let { id -> items.firstOrNull { it.id == id } }
     }
 
-    LaunchedEffect(activeDrillDownId, items) {
-        if (activeDrillDownId != null && activeDrillDownItem == null) {
+    LaunchedEffect(activeDrillDownId, items, uiState.isStartupReady) {
+        if (uiState.isStartupReady && activeDrillDownId != null && activeDrillDownItem == null) {
             activeDrillDownId = null
         }
     }
@@ -413,7 +413,8 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(items.size) {
+    LaunchedEffect(items.size, uiState.isStartupReady) {
+        if (!uiState.isStartupReady) return@LaunchedEffect
         if (items.isEmpty()) {
             activeIndex = 0
         } else if (activeIndex !in items.indices) {

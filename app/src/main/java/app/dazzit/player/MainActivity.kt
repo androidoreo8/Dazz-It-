@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
@@ -584,7 +585,8 @@ class MainActivity : ComponentActivity() {
             var returnToPlayerAfterEq by rememberSaveable { mutableStateOf(false) }
             var pendingLibraryJump by remember { mutableStateOf<Pair<LibraryCategory, String>?>(null) }
             // Nothing is shown before the saved settings and library arrive, so the wrong theme never flashes.
-            var contentShown by rememberSaveable { mutableStateOf(savedInstanceState != null) }
+            // Rotation keeps the player; a restored activity after process death has a new one.
+            var contentShown by remember { mutableStateOf(uiState.isStartupReady) }
             LaunchedEffect(uiState.isStartupReady) {
                 if (!uiState.isStartupReady) kotlinx.coroutines.delay(4_500)
                 contentShown = true
@@ -1316,8 +1318,9 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier
                             .fillMaxSize()
                             // Nothing behind an open player may take focus.
-                            .then(if (wheel) Modifier.focusProperties {
-                                onEnter = { if (isPlayerExpanded) cancelFocusChange() }
+                            .then(if (!contentShown) Modifier.clearAndSetSemantics {} else Modifier)
+                            .then(if (wheel || !contentShown) Modifier.focusProperties {
+                                onEnter = { if (isPlayerExpanded || !contentShown) cancelFocusChange() }
                             }.focusGroup() else Modifier)
                             // Only the foreground player moves. Never scale the destination.
                             // A fully open player hides everything here, so the screen behind it costs nothing.
@@ -1393,7 +1396,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     AnimatedVisibility(
-                        visible = isPlayerExpanded,
+                        visible = contentShown && isPlayerExpanded,
                         enter = if (!motion.enabled) EnterTransition.None else fadeIn(motion.microSpringSpec()),
                         exit = if (!motion.enabled) ExitTransition.None else fadeOut(motion.microSpringSpec()),
                         modifier = Modifier.fillMaxSize(),
