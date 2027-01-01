@@ -609,6 +609,15 @@ fun CanvasLyricsStage(
         }
     }
 
+    // A style that owns its layout has no list yet, so stopping would open it at the first line.
+    val lineWhenStopped by rememberUpdatedState(activeLineIdx)
+    LaunchedEffect(lyricsListState, autoScrollLockedOff) {
+        val line = lineWhenStopped
+        if (autoScrollLockedOff && line >= 0 && lyricsListState.layoutInfo.visibleItemsInfo.none { it.index == line }) {
+            lyricsListState.scrollToItem(line)
+        }
+    }
+
     val effectiveScrollLineIdx = remember(
         activeLineIdx,
         lyrics,
@@ -959,6 +968,7 @@ fun CanvasLyricsStage(
                                                             onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                                         },
                                                         onLongPressLine = openStagedPoster,
+                                                        reading = !autoScrollFollowing,
                                                     )
                                                 }
                                             }
@@ -1030,6 +1040,7 @@ fun CanvasLyricsStage(
                                                 onSeekTo((targetMs - combinedOffsetMs).coerceAtLeast(0L))
                                             },
                                             onLongPressLine = openStagedPoster,
+                                            reading = !autoScrollFollowing,
                                         )
                                     }
                                 }

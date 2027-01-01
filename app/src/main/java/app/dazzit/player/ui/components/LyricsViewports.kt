@@ -194,6 +194,7 @@ internal fun MultiLineLyricsListViewport(
     songLanguageContext: CjkLanguageContext,
     onSeekTo: (Long) -> Unit,
     onLongPressLine: ((Int) -> Unit)? = null,
+    reading: Boolean = false,
 ) {
     // Apple Music & Spotify default strongly left-aligned unless user overrides explicitly via centered mode
     val partner = remember(lyrics, windowStyle) {
@@ -330,6 +331,7 @@ internal fun MultiLineLyricsListViewport(
                         swapRomanizationAsMain = swapRomanizationAsMain,
                         isSynced = lyrics.isSynced,
                         hasActiveLock = hasActiveLock,
+                        reading = reading,
                         onClick = {
                             line.timeMs?.let(onSeekTo)
                         },
@@ -360,6 +362,8 @@ private fun StyledLyricRow(
     swapRomanizationAsMain: Boolean = false,
     isSynced: Boolean = true,
     hasActiveLock: Boolean = true,
+    /** The list is being read by hand, so every line has to be legible. */
+    reading: Boolean = false,
     onClick: () -> Unit,
     onLongPress: (() -> Unit)? = null,
 ) {
@@ -415,6 +419,8 @@ private fun StyledLyricRow(
     val animate = motion.enabled && !LocalDeepPerformanceMode.current && windowStyle != LyricsWindowStyle.YOUTUBE_MUSIC
     val progressiveAlpha = if (!hasActiveLock) {
         0.92f
+    } else if (reading) {
+        0.8f
     } else if (behavior.progressiveLineFade || behavior.mode == LyricsBehaviorMode.PROGRESSIVE_FADE) {
         when (distanceFromActive) {
             0 -> 1.0f
@@ -554,6 +560,7 @@ private fun StyledLyricRow(
     val applyBlurDp = if (
         isSynced &&
         hasActiveLock &&
+        !reading &&
         !isActive &&
         distanceFromActive > 0 &&
         !LocalDeepPerformanceMode.current && motion.enabled &&
