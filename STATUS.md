@@ -13,6 +13,16 @@
 - Song menu now lifts the pressed item, keeps grouped actions inside the available screen and supports hold & slide. Placement and hit tests added. Build and device checks pending.
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
 
+### Owner requests, 2027-01-02
+
+- Needle down means the record can't be turned. It gives a little under the finger and springs back while the spin and the song carry on. Verified on the Y700 by measuring frames: Edge Deck and Full Platter keep the same speed through a drag. On the Edge Deck a record swipe no longer changes the song while playing, same as Full Platter.
+- Reading lyrics in the immersive view: scrolling stays there, Back brings the controls back. Verified on the A04 (line by line) and the Y700.
+- Lyrics order: word timing, then line timing, then plain text, whether from the song or online. A better online version takes the place of the song's own lyrics on screen only. "Better lyrics found" offers Replace or Keep mine; files change only after Replace. Timed lyrics are replaced only when the lines match.
+- Swiping the full player's play button right is the next song, left the last one, like the mini player.
+- Library: cards, lists and folders run behind the bottom buttons in every view, no flat cut above them or beside the letter strip. The mini player is as tall as the buttons beside it. The page bar takes the cover colour like the bars around it.
+- Online songs now show their cover on records, tapes, discs, the 3D wall, batch selection and the other places that only looked inside the file.
+- Advert text seen in HUMANLIKE's lyrics is in the owner's own `.lrc` and tag. Left alone as asked.
+
 ### Edge Deck in landscape (`feature/edge-landscape`)
 
 - After all controls fade, main lyrics take the right half. Without lyrics the left-cropped record grows across the split. Tap the arm, press D-pad centre or Enter, or use TalkBack to return.
