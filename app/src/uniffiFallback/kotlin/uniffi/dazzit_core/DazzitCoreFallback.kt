@@ -1160,7 +1160,11 @@ fun rustExportRecapCode(payloadJson: String): String = missingNativeCore()
 
 fun rustDecodeRecapCode(code: String): String = missingNativeCore()
 
-fun rustYtBuildPlayerRequest(videoId: String, client: String): String = missingNativeCore()
+fun rustYtBuildPlayerRequest(videoId: String, client: String, visitorData: String?): String = missingNativeCore()
+
+fun rustYtBuildVisitorRequest(): String = missingNativeCore()
+
+fun rustYtParseVisitor(responseJson: String): String? = missingNativeCore()
 
 fun rustYtParsePlayerStreams(
     responseJson: String,

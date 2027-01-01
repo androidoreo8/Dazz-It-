@@ -19,8 +19,6 @@ internal class AddOnFailure(message: String) : IOException(message)
  */
 internal object YoutubeAddOn {
     const val PACKAGE = "app.dazzit.youtube"
-    /** Shown when a song cannot play without the add-on. It also opens the add-on's setup. */
-    const val NEEDED = "YouTube songs need the YouTube Add-on."
     private val streams = Uri.parse("content://$PACKAGE.streams")
     private val address = Regex("http://127\\.0\\.0\\.1:\\d{1,5}/[0-9a-f-]{36}/[A-Za-z0-9_-]{11}")
     private val offline = setOf(
@@ -36,9 +34,6 @@ internal object YoutubeAddOn {
     val installed: Boolean get() = app?.let {
         it.packageManager.checkSignatures(it.packageName, PACKAGE) == PackageManager.SIGNATURE_MATCH
     } ?: false
-
-    /** The app runs on a phone without the add-on. False in plain tests. */
-    val missing: Boolean get() = app != null && !installed
 
     fun version(context: Context): String? =
         runCatching { context.packageManager.getPackageInfo(PACKAGE, 0).versionName }.getOrNull()

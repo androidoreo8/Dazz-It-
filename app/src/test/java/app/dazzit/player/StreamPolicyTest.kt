@@ -28,15 +28,24 @@ class StreamPolicyTest {
         }
     }
 
-    @Test fun addOnGoesFirstAndItsAnswerWins() {
-        val tried = mutableListOf<Resolver>()
-        assertEquals(Resolver.AddOn, StreamSettings().resolve(addOn = true) { it.also(tried::add) })
-        assertEquals(listOf(Resolver.AddOn), tried)
-        val addOn = AddOnFailure("none")
-        val failure = runCatching {
-            StreamSettings().resolve<String>(addOn = true) { throw if (it == Resolver.AddOn) addOn else IOException("own") }
-        }.exceptionOrNull()
-        assertSame(addOn, failure)
+    @Test fun directGoesFirstThenTheAddOnAndYouTubesAnswerIsFinal() {
+        val first = listOf(Resolver.Direct, Resolver.AddOn)
+        fun run(reply: (Resolver) -> Exception?): Pair<List<Resolver>, Result<Resolver>> {
+            val tried = mutableListOf<Resolver>()
+            return tried to runCatching {
+                StreamSettings().resolve(first) { tried += it; reply(it)?.let { e -> throw e }; it }
+            }
+        }
+        assertEquals(listOf(Resolver.Direct), run { null }.first)
+        val refusal = PlayerRefusal("YouTube player: ERROR")
+        val saved = run { if (it == Resolver.Direct) refusal else null }
+        assertEquals(Resolver.AddOn, saved.second.getOrNull())
+        val refused = run { if (it == Resolver.Direct) refusal else AddOnFailure("none") }
+        assertEquals(first, refused.first)
+        assertSame(refusal, refused.second.exceptionOrNull())
+        for (stop in listOf(java.net.SocketException(), YouTubeAccessDenied(429, false)))
+            assertEquals(listOf(Resolver.Direct), run { stop }.first)
+        assertEquals(first + Resolver.InnerTube, run { if (it in first) IOException("format") else null }.first)
     }
 
     @Test fun onlyTheAddOnsOwnAddressMayBePlain() {

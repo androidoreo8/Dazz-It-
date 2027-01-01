@@ -3273,11 +3273,29 @@ pub fn rust_decode_recap_code(code: String) -> Result<String, PlayerError> {
 pub fn rust_yt_build_player_request(
     video_id: String,
     client: String,
+    visitor_data: Option<String>,
 ) -> Result<String, PlayerError> {
     let parsed_client = crate::yt_resolver::InnerTubeClient::from_str_lossy(&client);
-    let spec = crate::yt_resolver::build_player_request(&video_id, parsed_client, None, None, None)
-        .map_err(|e| PlayerError::Network { msg: e.to_string() })?;
+    let spec = crate::yt_resolver::build_player_request(
+        &video_id,
+        parsed_client,
+        visitor_data.as_deref(),
+        None,
+        None,
+    )
+    .map_err(|e| PlayerError::Network { msg: e.to_string() })?;
     serde_json::to_string(&spec).map_err(|e| PlayerError::Network { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn rust_yt_build_visitor_request() -> Result<String, PlayerError> {
+    serde_json::to_string(&crate::yt_resolver::build_visitor_request())
+        .map_err(|e| PlayerError::Network { msg: e.to_string() })
+}
+
+#[uniffi::export]
+pub fn rust_yt_parse_visitor(response_json: String) -> Option<String> {
+    crate::yt_resolver::parse_visitor(&response_json)
 }
 
 #[uniffi::export]

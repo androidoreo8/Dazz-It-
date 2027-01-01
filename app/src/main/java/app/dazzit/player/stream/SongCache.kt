@@ -96,7 +96,7 @@ class SongCache internal constructor(
         attempt.checkCache()
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         if (runCatching { read(File(root, videoId)) }.isSuccess) return
-        options.resolve(YoutubeAddOn.installed) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
+        options.resolve(Resolver.first) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
     }
 
     internal fun verifiedMatch(
@@ -135,7 +135,7 @@ class SongCache internal constructor(
         if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
         val generation = attempt.cacheGeneration
         try {
-            val stream = options.resolve(YoutubeAddOn.installed) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
+            val stream = options.resolve(Resolver.first) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
             if (bufferIntro && options.mode != CacheMode.FULL) {
                 val bytes = warmIntro(stream, attempt)
                 synchronized(sessionLock) {
@@ -152,9 +152,11 @@ class SongCache internal constructor(
     private fun transfer(url: String, file: File, max: Long, job: CoroutineContext, attempt: StreamAttempt) {
         val c = attempt(url)
         try {
+            // YouTube sends a whole file at about playing speed unless a range is asked for.
+            c.setRequestProperty("Range", "bytes=0-")
             val code = c.responseCode
             if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, usedSavedSession = false)
-            if (code != 200) throw IOException("Stream HTTP $code")
+            if (code != 200 && code != 206) throw IOException("Stream HTTP $code")
             if (c.contentLengthLong > max ||
                 (file.name == "audio" && c.contentType.orEmpty().startsWith("text/"))) throw IOException()
             c.inputStream.use { src ->
@@ -206,7 +208,7 @@ class SongCache internal constructor(
         if (preCue && options.mode == CacheMode.FULL) throw IOException("No cached audio")
         root.mkdirs()
         try {
-            return options.resolve(YoutubeAddOn.installed) { resolver ->
+            return options.resolve(Resolver.first) { resolver ->
             job.ensureActive()
             val stream = resolveStream(id, resolver, session, attempt)
             val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()

@@ -1,13 +1,17 @@
 # Status
 
-## YouTube add-on (`feature/youtube-addon`, on `candidate/nightly-8`)
+## YouTube plays from the app itself, plus an optional add-on (`feature/youtube-addon`, on `candidate/nightly-8`)
 
-- New separate app in `youtube-addon/` (GPL-3.0, own licence, no shared code) built on InnerTubeX. The player asks it for a video ID and reads the sound from an address on the same phone. It never gets the account.
-- The player uses it first whenever it is installed. It downloads at the first start and asks once to install; Android shows its own question. A YouTube song that fails without it asks again. Streaming settings has install, update and test rows.
-- If a stream breaks partway, the add-on looks for the same file from another YouTube client.
+- The Rust core now asks YouTube as a guest Vision Pro with a guest ID and gets direct links. The client values come from YouTube.js (MIT). No JavaScript, no account and no extra download. Tried first for playing, caching, moving artwork and downloads.
+- A robot check gets one more try with a new guest ID. YouTube's other refusals are final, unless the add-on can play the song.
+- Copies with evened-out loudness ("DRC") or another language are skipped. They can have a slightly higher bitrate than the original.
+- Whole-file downloads ask for a range. Without one YouTube sends the file at about playing speed.
+- The Stream Resolver and Auto Fallback settings are gone: the order is now automatic.
+- New separate app in `youtube-addon/` (GPL-3.0, own licence, no shared code) built on InnerTubeX: an optional backup with install, update and test rows in Streaming settings. It never gets the account.
 - Search results show the artist again instead of "Song" or "Video".
-- Verified on the Galaxy S24, signed out, in the add-on's own test page (version 0.1.0): a Creative Commons film started after about 2 seconds, arrived whole, and kept playing after a jump to the middle.
-- Not checked: playing through Dazz It! itself, the setup question, updates, and the swap to another client. Downloads still use the old way and are expected to fail for YouTube.
+- Verified from a PC, signed out: a Creative Commons film and six Kevin MacLeod tracks (CC BY) answered in under 0.2 seconds and arrived whole, Opus at 144 to 206 kbps. Without the guest ID the same request is refused.
+- Verified on the Galaxy S24, signed out, in the add-on's own test page (0.1.0): the film started after about 2 seconds, arrived whole, and kept playing after a jump.
+- Not checked: playing inside Dazz It!, signed-in use, age-restricted songs (expected to fail), long sessions, the swap to the add-on. YouTube can change this at any time.
 
 Built by: Claude Opus 5.6.
 

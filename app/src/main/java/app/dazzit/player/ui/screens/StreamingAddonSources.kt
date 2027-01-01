@@ -57,7 +57,6 @@ import app.dazzit.player.stream.CacheMode
 import app.dazzit.player.stream.MAX_STREAM_BUFFER_SECONDS
 import app.dazzit.player.stream.MIN_STREAM_BUFFER_SECONDS
 import app.dazzit.player.stream.MuzoConnect
-import app.dazzit.player.stream.Resolver
 import app.dazzit.player.stream.StreamSettings
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.localOnly
@@ -144,26 +143,6 @@ internal fun StreamingSettings(
                 }
             }
         }
-        Text("Stream Resolver", style = MaterialTheme.typography.titleMedium)
-        Resolver.CHOICES.forEach { resolver ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { vm.streamOptions(options.copy(preferred = resolver)) },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                app.dazzit.player.ui.hig.HigCheckmark(visible = options.preferred == resolver, size = 18.dp)
-                Column(Modifier.padding(12.dp)) {
-                    Text(resolver.name)
-                    Text(
-                        if (resolver == Resolver.InnerTube) "Uses your YouTube Music session when available"
-                        else "Guest only · Does not use your YouTube Music account",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
         @Composable
         fun setting(label: String, enabled: Boolean, change: (Boolean) -> StreamSettings) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -171,7 +150,6 @@ internal fun StreamingSettings(
                 app.dazzit.player.ui.hig.HigSwitch(enabled, { vm.streamOptions(change(it)) })
             }
         }
-        setting("Auto Fallback", options.fallback) { options.copy(fallback = it) }
         setting("Mixed Queue", options.mixed) { options.copy(mixed = it) }
         setting("Prefer Local", options.preferLocal) { options.copy(preferLocal = it) }
         Text("Opus · $report")

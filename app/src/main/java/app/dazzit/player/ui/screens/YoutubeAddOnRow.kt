@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -19,7 +18,6 @@ import app.dazzit.player.core.GitHubReleaseUpdater
 import app.dazzit.player.core.InAppApkInstaller
 import app.dazzit.player.stream.YoutubeAddOn
 import app.dazzit.player.ui.hig.HigListRow
-import app.dazzit.player.ui.hig.HigSimpleAlertDialog
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -33,8 +31,7 @@ internal class YoutubeAddOnInstall(private val context: Context, private val sco
     var status by mutableStateOf<String?>(null)
         private set
     /** Newer than what is installed, and already on this phone. */
-    var ready by mutableStateOf<GitHubReleaseUpdater.AddOnDownload?>(null)
-        private set
+    private var ready: GitHubReleaseUpdater.AddOnDownload? = null
     private var apk: File? = null
     private var job: Job? = null
     private var waitingForPermission = false
@@ -52,9 +49,6 @@ internal class YoutubeAddOnInstall(private val context: Context, private val sco
         if (waitingForPermission && InAppApkInstaller.canInstallPackages(context)) install()
         waitingForPermission = false
     }
-
-    /** Downloads quietly, so that [install] can open Android's question at once. */
-    fun prepare() { if (job?.isActive != true) job = scope.launch { fetch() } }
 
     fun install() {
         if (!InAppApkInstaller.canInstallPackages(context)) {
@@ -117,7 +111,7 @@ internal fun YoutubeAddOnRow(repoSlug: String) {
         HigListRow(
             "YouTube Add-on",
             subtitle = trouble ?: install.status ?: version?.let { "Installed · v$it · Tap to update" }
-                ?: "Needed to play YouTube songs · Tap to install",
+                ?: "Optional backup for YouTube songs · Tap to install",
             showDivider = version != null,
             onClick = { trouble = null; install.install() },
             modifier = Modifier.searchTarget("youtube_addon").testTag("youtube_addon"),
@@ -136,37 +130,4 @@ internal fun YoutubeAddOnRow(repoSlug: String) {
             )
         }
     }
-}
-
-/**
- * Downloads the add-on at startup and asks once to install it, or to update it. A "Not now" holds until a newer
- * add-on comes out. [needed] is a song that just failed without it, which asks again.
- */
-@Composable
-internal fun YoutubeAddOnSetup(repoSlug: String, clear: Boolean, needed: Any?) {
-    val context = LocalContext.current
-    val install = rememberYoutubeAddOnInstall(repoSlug)
-    val prefs = remember { context.getSharedPreferences("youtube_addon", Context.MODE_PRIVATE) }
-    var refused by remember { mutableStateOf(prefs.getString("refused", null)) }
-    var asked by remember { mutableStateOf(false) }
-    LaunchedEffect(install) { install.prepare() }
-    LaunchedEffect(needed) { if (needed != null) asked = true }
-
-    val installed = install.version != null
-    val offer = install.ready
-    val offered = offer != null && (if (installed) offer.version != refused else refused == null)
-    if (!clear || !(offered || (asked && !installed))) return
-    HigSimpleAlertDialog(
-        title = if (installed) "YouTube update" else "Play YouTube songs",
-        message = install.status ?: if (installed) "A newer YouTube Add-on is ready. Tap Update when Android asks."
-        else "YouTube songs need a small add-on. Tap Install when Android asks.",
-        confirmLabel = if (installed) "Update" else "Install",
-        dismissLabel = "Not now",
-        onConfirm = install::install,
-        onDismissRequest = {
-            asked = false
-            refused = offer?.version ?: refused ?: ""
-            prefs.edit().putString("refused", refused).apply()
-        },
-    )
 }

@@ -6,10 +6,17 @@ import kotlin.coroutines.cancellation.CancellationException
 
 enum class Resolver {
     InnerTube, InnerTubeAlt,
-    /** The separate YouTube add-on app. It goes first whenever it is installed, so it is never a [CHOICES] entry. */
+    /** Asks YouTube as a guest for direct links. Always tried first. */
+    Direct,
+    /** The separate YouTube add-on app, a backup for [Direct] where it is installed. */
     AddOn;
 
-    companion object { val CHOICES = listOf(InnerTube, InnerTubeAlt) }
+    companion object {
+        /** Older ways, tried only when the ones before gave no clear answer. */
+        val CHOICES = listOf(InnerTube, InnerTubeAlt)
+
+        internal val first get() = if (YoutubeAddOn.installed) listOf(Direct, AddOn) else listOf(Direct)
+    }
 }
 
 const val DEFAULT_STREAM_BUFFER_SECONDS = 15
@@ -39,26 +46,25 @@ data class StreamSettings(
         else -> "$limitMb MB"
     }
 
-    fun <T : Any> resolve(addOn: Boolean = false, attempt: (Resolver) -> T): T {
-        if (!addOn) return resolveOwn(attempt)
-        try {
-            return attempt(Resolver.AddOn)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (!fallback || isConnectionTrouble(e)) throw e
+    fun <T : Any> resolve(first: List<Resolver> = emptyList(), attempt: (Resolver) -> T): T {
+        var answer: Exception? = null
+        for (resolver in first) {
             try {
-                return resolveOwn(attempt)
-            } catch (own: CancellationException) {
-                throw own
-            } catch (_: Exception) {
-                // The add-on's answer says more about the song than our own refused request.
+                return attempt(resolver)
+            } catch (e: CancellationException) {
                 throw e
+            } catch (e: Exception) {
+                // No connection, or asked to slow down: asking another way would not help.
+                if (isConnectionTrouble(e) || (e as? YouTubeAccessDenied)?.statusCode == 429) throw e
+                if (answer == null && (e.isTerminalProviderRefusal() || e is AddOnFailure)) answer = e
             }
         }
+        // YouTube said no to this song, and the older ways are refused more often, not less.
+        answer?.let { throw it }
+        return resolveOlder(attempt)
     }
 
-    private fun <T : Any> resolveOwn(attempt: (Resolver) -> T): T {
+    private fun <T : Any> resolveOlder(attempt: (Resolver) -> T): T {
         try {
             return attempt(preferred)
         } catch (e: CancellationException) {

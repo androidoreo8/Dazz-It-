@@ -165,8 +165,6 @@ internal fun playbackFailureMessage(error: Throwable, outcome: PlaybackAuthOutco
     for (cause in generateSequence(error) { it.cause }.take(8)) {
         if (cause is YouTubeAccessDenied && cause.statusCode == 429)
             return "YouTube is limiting requests. Try again later."
-        if (YoutubeAddOn.missing && (cause is YouTubeAccessDenied || cause is PlayerRefusal))
-            return YoutubeAddOn.NEEDED
         if (cause is YouTubeAccessDenied)
             return "YouTube denied playback for this request (${cause.statusCode})."
         if (cause is InnerTubeSessionExpiredException && cause.statusCode == 401)

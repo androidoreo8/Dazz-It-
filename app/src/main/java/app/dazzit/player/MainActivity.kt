@@ -933,14 +933,6 @@ class MainActivity : ComponentActivity() {
                         },
                     )
                 }
-                if (uiState.isStartupReady && !uiState.localOnly) {
-                    app.dazzit.player.ui.screens.YoutubeAddOnSetup(
-                        repoSlug = uiState.settings.githubUpdaterRepoSlug,
-                        clear = !splashOverlayActive && !showFirstLaunchShellPicker && !showFirstLaunchTutorial &&
-                            launchPendingUpdate == null && !uiState.nativePrompt,
-                        needed = uiState.statusEvent?.takeIf { it.text == app.dazzit.player.stream.YoutubeAddOn.NEEDED },
-                    )
-                }
                 AttachFrameMetricsTelemetry(
                     uiState.isStartupReady && uiState.settings.performanceTelemetryEnabled && !uiState.settings.deepPerformanceMode,
                 )

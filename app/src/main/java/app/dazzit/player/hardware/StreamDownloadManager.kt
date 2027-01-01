@@ -17,6 +17,7 @@ import app.dazzit.player.data.StorageVisibilityMode
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.net.useCancellableResponse
 import app.dazzit.player.sandbox.ModuleNetworkInterceptor
+import app.dazzit.player.stream.Resolver
 import app.dazzit.player.stream.StreamAttempt
 import app.dazzit.player.stream.isYouTubeDenial
 import app.dazzit.player.stream.SongCache
@@ -442,7 +443,7 @@ object StreamDownloadManager {
 
         if (!resolvedVideoId.isNullOrBlank()) {
             downloadAttempt {
-                val stream = streamSettings.resolve { resolver ->
+                val stream = streamSettings.resolve(listOf(Resolver.Direct)) { resolver ->
                     ensureActive()
                     resolveStream(resolvedVideoId, resolver, attempt.session, attempt)
                 }
