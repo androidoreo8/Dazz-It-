@@ -259,6 +259,8 @@ private fun VerticalArcLibraryStage(
         if (config.showArcPath) {
             val p1 = remember { Path() }
             val p2 = remember { Path() }
+            val primaryStroke = remember(density) { Stroke(width = with(density) { 1.25.dp.toPx() }) }
+            val secondaryStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
                 val sy = size.height / 760f
@@ -290,8 +292,8 @@ private fun VerticalArcLibraryStage(
                     anchorX2 * sx + ox,
                     780f * sy + oy,
                 )
-                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
-                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
+                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = primaryStroke)
+                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = secondaryStroke)
             }
         }
 
@@ -403,7 +405,7 @@ private fun VerticalArcLibraryStage(
                 val targetCardW = (config.cardWidthDp * config.cardScale).dp.coerceAtMost(maxWidth)
                 val targetCardH = (config.cardLengthDp * config.cardScale).dp
 
-                virtualSlots.forEach { virtualSlot ->
+                for (virtualSlot in virtualSlots) {
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
@@ -560,6 +562,8 @@ private fun HorizontalArcLibraryStage(
         if (config.showArcPath) {
             val p1 = remember { Path() }
             val p2 = remember { Path() }
+            val primaryStroke = remember(density) { Stroke(width = with(density) { 1.25.dp.toPx() }) }
+            val secondaryStroke = remember(density) { Stroke(width = with(density) { 0.75.dp.toPx() }) }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val sx = size.width / 390f
                 val sy = size.height / 760f
@@ -610,8 +614,8 @@ private fun HorizontalArcLibraryStage(
                         457f * sy + oy,
                     )
                 }
-                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.25.dp.toPx()))
-                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = Stroke(width = 0.75.dp.toPx()))
+                drawPath(p1, primaryColor.copy(alpha = 0.30f), style = primaryStroke)
+                drawPath(p2, secondaryColor.copy(alpha = 0.24f), style = secondaryStroke)
             }
         }
 
@@ -730,7 +734,7 @@ private fun HorizontalArcLibraryStage(
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 val origin = if (isBottomAnchored) TransformOrigin(0.5f, 1f) else TransformOrigin(0.5f, 0f)
 
-                virtualSlots.forEach { virtualSlot ->
+                for (virtualSlot in virtualSlots) {
                     key(virtualSlot) {
                         val idx = wrapIndex(virtualSlot, items.size)
                         val item = items[idx]
@@ -1071,10 +1075,15 @@ private fun PovCylinderLibraryStage(
             if (config.showArcPath) {
                 val pFirst = remember { Path() }
                 val pSecond = remember { Path() }
+                val dashedStroke = remember(density) {
+                    with(density) {
+                        val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
+                        Stroke(width = 1.dp.toPx(), pathEffect = dash)
+                    }
+                }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val sx = size.width / 390f
                     val sy = size.height / 760f
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 6.dp.toPx()), 0f)
                     if (!isVertical) {
                         pFirst.rewind()
                         pFirst.moveTo(-30f * sx, 130f * sy)
@@ -1082,8 +1091,8 @@ private fun PovCylinderLibraryStage(
                         pSecond.rewind()
                         pSecond.moveTo(-30f * sx, 560f * sy)
                         pSecond.quadraticTo(195f * sx, 480f * sy, 420f * sx, 560f * sy)
-                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = dashedStroke)
+                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = dashedStroke)
                         drawLine(
                             color = primaryColor.copy(alpha = 0.45f),
                             start = Offset(195f * sx, 80f * sy),
@@ -1097,8 +1106,8 @@ private fun PovCylinderLibraryStage(
                         pSecond.rewind()
                         pSecond.moveTo(335f * sx, 40f * sy)
                         pSecond.quadraticTo(285f * sx, 380f * sy, 335f * sx, 720f * sy)
-                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
-                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = Stroke(width = 1.dp.toPx(), pathEffect = dash))
+                        drawPath(pFirst, primaryColor.copy(alpha = 0.30f), style = dashedStroke)
+                        drawPath(pSecond, secondaryColor.copy(alpha = 0.25f), style = dashedStroke)
                         drawLine(
                             color = primaryColor.copy(alpha = 0.45f),
                             start = Offset(28f * sx, 380f * sy),
@@ -1114,7 +1123,7 @@ private fun PovCylinderLibraryStage(
             val curPos = slotAnim.value
             val virtualSlots = rememberVirtualSlots(curPos, items.size)
 
-            virtualSlots.forEach { virtualSlot ->
+            for (virtualSlot in virtualSlots) {
                 key(virtualSlot) {
                     val idx = wrapIndex(virtualSlot, items.size)
                     val item = items[idx]
@@ -1664,19 +1673,31 @@ internal fun computeReleaseSlot(
     }
 }
 
-private fun rememberVirtualSlots(scrollPos: Float, itemCount: Int): List<Int> {
-    if (itemCount <= 1) return listOf(0)
-    if (itemCount == 2) {
-        val base = floor(scrollPos).toInt()
-        return listOf(base, base + 1)
+@Composable
+private fun rememberVirtualSlots(scrollPos: Float, itemCount: Int): IntRange {
+    // Keep the extra entering card only between slots, including when wrapping backwards.
+    val low: Int
+    val high: Int
+    when {
+        itemCount <= 1 -> {
+            low = 0
+            high = 0
+        }
+        itemCount == 2 -> {
+            low = floor(scrollPos).toInt()
+            high = low + 1
+        }
+        itemCount <= 4 -> {
+            val center = scrollPos.roundToInt()
+            low = center - 1
+            high = center + 1
+        }
+        else -> {
+            low = floor(scrollPos).toInt() - 2
+            high = ceil(scrollPos).toInt() + 2
+        }
     }
-    if (itemCount <= 4) {
-        val center = scrollPos.roundToInt()
-        return listOf(center - 1, center, center + 1)
-    }
-    val low = floor(scrollPos).toInt() - 2
-    val high = ceil(scrollPos).toInt() + 2
-    return (low..high).toList()
+    return remember(low, high) { low..high }
 }
 
 internal fun shortestWrapTarget(currentPos: Float, targetIdx: Int, size: Int): Float {
