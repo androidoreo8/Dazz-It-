@@ -12,12 +12,15 @@ internal fun visibleLibrarySource(mode: HomeFeedMode, saved: LibrarySourceFilter
 internal fun allowsLocalDraw(mode: HomeFeedMode, source: LibrarySourceFilter): Boolean =
     mode == HomeFeedMode.LOCAL && source == LibrarySourceFilter.LOCAL
 
+private fun LibraryTrack.isDeviceSource(): Boolean =
+    !id.startsWith("byos:") && !id.startsWith("yt:") && hasLocalDrawSource()
+
 internal fun drawChoices(
     catalog: List<LibraryTrack>,
     saved: Set<String>?,
     liked: Set<String>?,
 ): List<LibraryTrack> = catalog.filter {
-    !it.id.startsWith("byos:") && !it.id.startsWith("yt:") && it.hasLocalDrawSource() &&
+    it.isDeviceSource() &&
         (liked == null || it.id in liked) &&
         (saved == null || it.drawKey() in saved)
 }
@@ -45,7 +48,7 @@ internal fun localDrawCatalog(
         track.id.isNotBlank() && track.id !in unavailable && track.id !in seen &&
             track.id != activeId && track.id !in inQueue && (allowed == null || track.id in allowed) &&
             track.videoId == null && !track.id.startsWith("sp_") && !isCatalogOnlyTrackId(track.id) &&
-            !track.isReferenceTone && !track.streamUnavailable && track.canPlayOffline()
+            !track.isReferenceTone && !track.streamUnavailable && track.canPlayOffline() && track.isDeviceSource()
     }.distinctBy { it.id }.toList()
 }
 

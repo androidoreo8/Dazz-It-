@@ -22,10 +22,17 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class LibraryDrawTest {
     private val one = LibraryTrack("local1", "Example", "Test", "", LocalCodec.FLAC,
-        AudioFormat(48000, 16, 2), 1000L, 500, Uri.parse("content://fixture/1"))
+        AudioFormat(48000, 16, 2), 1000L, 500, Uri.parse("content://media/external/audio/media/1"))
+
+    @Test fun playlistCatalogRejectsRemoteSourcesBeforeMatchingTags() {
+        val library = listOf(one, one.copy(id = "byos:1"), one.copy(id = "yt:1"),
+            one.copy(id = "cloud", uri = Uri.parse("content://unknown/1")),
+            one.copy(id = "picker", uri = Uri.parse("content://media/picker/0/cloud/media/1")))
+        check(localDrawCatalog(library, library.asSequence(), emptySet()) == listOf(one))
+    }
 
     @Test fun requiresCurrentUniqueAvailableLocalEntry() {
-        val other = one.copy(uri = Uri.parse("content://fixture/2"))
+        val other = one.copy(uri = Uri.parse("content://media/external/audio/media/2"))
         val blocked = listOf(one.copy(id = "tone", isReferenceTone = true),
             one.copy(id = "peer:1"), one.copy(id = "hidden"), one.copy(id = "remote", videoId = "test"),
             one.copy(id = "sp_1"), one.copy(id = "unavailable", streamUnavailable = true))
@@ -103,7 +110,7 @@ class LibraryDrawTest {
 
     @Test fun drawRejectsUnknownProvidersAndDisguisedOnlineEntries() {
         val local = one.copy(uri = Uri.parse("content://com.android.externalstorage.documents/document/1"))
-        val rows = listOf(one, local.copy(id = "yt:1"), local.copy(id = "byos:1"),
+        val rows = listOf(one.copy(uri = Uri.parse("content://fixture/1")), local.copy(id = "yt:1"), local.copy(id = "byos:1"),
             local.copy(uri = Uri.parse("content://media/picker/0/cloud/media/1")),
             local.copy(uri = Uri.parse("https://example.invalid/file")), local)
         check(drawChoices(rows, null, null) == listOf(local))
