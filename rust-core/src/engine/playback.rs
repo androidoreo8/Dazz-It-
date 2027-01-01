@@ -37,12 +37,12 @@ fn lock_unpoison<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn frames_to_ms(frames: u64, sample_rate: u32) -> u64 {
+pub(crate) fn frames_to_ms(frames: u64, sample_rate: u32) -> u64 {
     let sr = u128::from(sample_rate.max(1));
     ((u128::from(frames) * 1_000) / sr) as u64
 }
 
-fn ms_to_frames(ms: u64, sample_rate: u32) -> u64 {
+pub(crate) fn ms_to_frames(ms: u64, sample_rate: u32) -> u64 {
     ((u128::from(ms) * u128::from(sample_rate)) / 1_000) as u64
 }
 
@@ -59,7 +59,7 @@ fn effective_duration_ms(format: DecodedFormat, start_ms: u64, end_ms: Option<u6
     }
 }
 
-fn open_session_with_range(
+pub(crate) fn open_session_with_range(
     session: Result<DecodeSession, PlayerError>,
     start_ms: u64,
     end_ms: u64,
@@ -80,16 +80,16 @@ fn open_session_with_range(
     })
 }
 
-struct TrackSlot {
-    session: DecodeSession,
-    format: DecodedFormat,
-    start_ms: u64,
-    end_ms: Option<u64>,
-    duration_ms: u64,
+pub(crate) struct TrackSlot {
+    pub(crate) session: DecodeSession,
+    pub(crate) format: DecodedFormat,
+    pub(crate) start_ms: u64,
+    pub(crate) end_ms: Option<u64>,
+    pub(crate) duration_ms: u64,
 }
 
 impl TrackSlot {
-    fn seek_absolute(&mut self, target_ms: u64) -> Result<u64, PlayerError> {
+    pub(crate) fn seek_absolute(&mut self, target_ms: u64) -> Result<u64, PlayerError> {
         // A codec seek can land at the preceding packet. Discard its leading
         // frames so seeking to zero never plays the preceding CUE track.
         self.session.set_range_ms(target_ms, self.end_ms)?;
@@ -286,13 +286,13 @@ impl Default for Mailbox {
 /// Android's existing stereo/FFT displays share one tap. Only the polling
 /// thread allocates or waits. A busy display loses a block, never playback.
 #[derive(Default)]
-struct MeterWindow {
+pub(crate) struct MeterWindow {
     watching: AtomicBool,
     samples: Mutex<VecDeque<f32>>,
 }
 
 impl MeterWindow {
-    fn push(&self, block: &[f32], channels: usize) {
+    pub(crate) fn push(&self, block: &[f32], channels: usize) {
         if !self.watching.load(Ordering::Acquire) || !(1..=2).contains(&channels) {
             return;
         }
@@ -309,7 +309,7 @@ impl MeterWindow {
         samples.extend(block.iter().copied());
     }
 
-    fn poll(&self, watching: bool) -> Vec<u8> {
+    pub(crate) fn poll(&self, watching: bool) -> Vec<u8> {
         let mut samples = lock_unpoison(&self.samples);
         if !watching {
             self.watching.store(false, Ordering::Release);

@@ -139,7 +139,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                 val policy = settings.usbPolicy
                 SettingsSubmenuGroupCard(
                     title = "Output & USB",
-                    valueBadge = if (settings.tierBUsbExclusiveEnabled) "Direct USB" else if (settings.tierABitPerfectEnabled) "Bit-Perfect" else "Default",
+                    valueBadge = if (settings.tierBUsbExclusiveEnabled) "Direct USB" else if (settings.tierABitPerfectEnabled) "On" else "Default",
                     icon = Icons.Outlined.Verified,
                     expanded = expandedSubmenuId == "dac_routing",
                     tag = "settings_group_dac_routing",

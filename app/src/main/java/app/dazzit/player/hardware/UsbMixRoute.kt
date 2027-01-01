@@ -20,6 +20,21 @@ internal fun integerPcmBits(encoding: Int) = when (encoding) {
     else -> 0
 }
 
+/** Bits an untouched decoder block carries to the DAC. Float holds a 17 to 32-bit source as 24. */
+internal fun usbRawBits(encoding: Int, sourceBits: Int) =
+    if (encoding == AndroidFormat.ENCODING_PCM_FLOAT) { if (sourceBits > 16) 24 else 0 } else integerPcmBits(encoding)
+
+internal fun pcmBytes(encoding: Int) = when (encoding) {
+    AndroidFormat.ENCODING_PCM_FLOAT, AndroidFormat.ENCODING_PCM_32BIT -> 4
+    AndroidFormat.ENCODING_PCM_24BIT_PACKED -> 3
+    else -> 2
+}
+
+/** Exact for any 24-bit value held in a float. */
+internal fun floatToMsbI32(sample: Float): Int =
+    if (!sample.isFinite()) 0
+    else (sample.toDouble() * 2147483648.0).coerceIn(Int.MIN_VALUE.toDouble(), Int.MAX_VALUE.toDouble()).toInt()
+
 /** Only an actual overlap can carry a different clock beyond the boundary. */
 internal fun keepUsbClock(
     lockedHz: Int,
@@ -109,11 +124,17 @@ internal class UsbMixRoute(
 
     fun writeRaw(id: String, source: AudioFormat, pcm: ByteBuffer, count: Int, encoding: Int): Boolean {
         val usb = sink ?: return false
-        val bits = integerPcmBits(encoding)
+        val bits = usbRawBits(encoding, source.bitDepth)
         if (bits == 0 || !flushConverter(usb) || !usb.writeDecodedPcm(pcm, count, encoding)) return false
-        report(id, source, bits, count / (bits / 8), processed = false)
+        // Nothing shows how a codec filled its floats, so they are never called verified.
+        report(id, source, bits, count / pcmBytes(encoding), processed = false,
+            proven = encoding != AndroidFormat.ENCODING_PCM_FLOAT)
         return true
     }
+
+    /** Frames Rust decoded at the source's own depth and queued untouched apart from app volume. */
+    fun reportNative(id: String, source: AudioFormat, frames: Int) =
+        report(id, source, source.bitDepth, frames * source.channels, processed = false)
 
     fun writeMix(id: String, source: AudioFormat, rate: Int, channels: Int, samples: FloatArray): Boolean {
         val usb = sink ?: return false
@@ -134,7 +155,9 @@ internal class UsbMixRoute(
     private fun writeConverted(usb: UsbDirectStreamSink, bytes: ByteArray) =
         bytes.isEmpty() || usb.writeDecodedPcm(ByteBuffer.wrap(bytes), bytes.size, AndroidFormat.ENCODING_PCM_32BIT)
 
-    private fun report(id: String, source: AudioFormat, bits: Int, samples: Int, processed: Boolean) {
+    private fun report(
+        id: String, source: AudioFormat, bits: Int, samples: Int, processed: Boolean, proven: Boolean = true,
+    ) {
         val usb = sink as? UsbDirectPcmSink ?: return
         val alt = usb.activeAltSetting ?: return
         delivery.accepted(id, samples / alt.channels, processed || usb.usesAppVolume)
@@ -144,7 +167,7 @@ internal class UsbMixRoute(
             usb.deviceId, OutputDeviceType.USB_DAC, MixerBehavior.EXCLUSIVE_DIRECT, actual,
             effectsActive = processed || usb.usesAppVolume || delivery.processing(completed),
             volumeMode = if (usb.usesAppVolume) VolumeMode.SOFTWARE else VolumeMode.HARDWARE,
-            verification = if (source.bitDepth in 16..32 && source == actual && !processed && !usb.usesAppVolume && delivery.delivered(completed)) {
+            verification = if (proven && source.bitDepth in 16..32 && source == actual && !processed && !usb.usesAppVolume && delivery.delivered(completed)) {
                 Verification.VERIFIED
             } else Verification.ASSUMED,
         )

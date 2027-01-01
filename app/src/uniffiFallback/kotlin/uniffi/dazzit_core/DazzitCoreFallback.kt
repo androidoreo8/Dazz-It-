@@ -173,6 +173,30 @@ fun startUsbPcmStream(
     useFeedback: Boolean,
 ): UsbPcmStream = missingNativeCore()
 
+data class UsbFeedStep(
+    var frames: UInt,
+    var ended: Boolean,
+    var transitions: ULong,
+    var positionMs: ULong,
+    var durationMs: ULong,
+)
+
+class UsbDecodeFeed private constructor() : AutoCloseable {
+    companion object {
+        fun openFd(inputFd: Int, startMs: ULong, endMs: ULong, dacBits: UByte): UsbDecodeFeed = missingNativeCore()
+    }
+
+    fun format(): DecodedTrackFormat = missingNativeCore()
+    fun queueNextFd(inputFd: Int, startMs: ULong, endMs: ULong): Boolean = missingNativeCore()
+    fun dropNext(): Boolean = false
+    fun pump(stream: UsbPcmStream, gain: Float?): UsbFeedStep = missingNativeCore()
+    fun seekMs(stream: UsbPcmStream, positionMs: ULong): UsbFeedStep = missingNativeCore()
+    fun rewind(): Unit = missingNativeCore()
+    fun handbackMs(): ULong? = null
+    fun pollMeterPcm(watching: Boolean): ByteArray = ByteArray(0)
+    override fun close() = Unit
+}
+
 data class UsbPcmLevel(val range: VolumeRange, val currentRaw: Short, val fraction: Float, val muted: Boolean)
 fun usbPcmLevel(fd: Int, raw: ByteArray, `interface`: UByte, alternate: UByte, fraction: Float, raiseFrom: Short?): UsbPcmLevel? = missingNativeCore()
 
