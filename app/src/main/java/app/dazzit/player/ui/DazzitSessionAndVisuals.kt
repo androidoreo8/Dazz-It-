@@ -141,7 +141,11 @@ internal fun DazzitViewModel.togglePlayPauseImpl(bypassMechanicalGate: Boolean) 
     }
 }
 
-internal fun DazzitViewModel.skipNextImpl(bypassMechanicalGate: Boolean) {
+internal fun DazzitViewModel.skipNextImpl(
+    bypassMechanicalGate: Boolean,
+    steps: Int = 1,
+    deckResume: Boolean? = null,
+) {
     unreadable.reset()
     if (dacItRx.get() != null) return controlDacIt(CMD_NEXT)
     val state = _uiState.value
@@ -158,28 +162,26 @@ internal fun DazzitViewModel.skipNextImpl(bypassMechanicalGate: Boolean) {
         val next = gaplessBridge.peekNextCandidate(active.id)
         if (next != null && localEngine.requestManualMix(active.id, next.trackId)) return
     }
-    advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate)
+    advancePlayback(manual = true, bypassMechanicalGate = bypassMechanicalGate, steps = steps, deckResume = deckResume)
 }
 
-internal fun DazzitViewModel.skipPreviousImpl(bypassMechanicalGate: Boolean) {
+internal fun DazzitViewModel.skipPreviousImpl(
+    bypassMechanicalGate: Boolean,
+    steps: Int = 1,
+    deckResume: Boolean? = null,
+) {
     if (dacItRx.get() != null) return controlDacIt(CMD_PREV)
     val state = _uiState.value
-    if (state.positionMs > 3000L) {
-        seekTo(0L)
-        return
-    }
-    if (!state.localOnly && state.activeTrack?.videoId != null && !state.streaming.mixed && playHistory.isEmpty()) return
-    val target = DazzitViewModel.resolvePreviousTrack(
-        activeTrack = state.activeTrack,
-        queue = state.playableLibrary(),
-        playbackMode = state.playbackMode,
-        history = playHistory,
-        memory = smartMemory,
-    )
+    val loading = if (deckResume != null) pendingDeckLoad?.track else null
+    val restart = loading == null && state.positionMs > 3000L
+    val remaining = if (restart) steps - 1 else steps
+    val target = previousDestination(state, loading ?: state.activeTrack, remaining, playHistory, smartMemory)
     if (target != null) {
         emitTrackTransition(direction = -1, reason = TrackTransitionReason.MANUAL_SKIP)
-        selectTrackAndPlay(target, recordInHistory = false, bypassMechanicalGate = bypassMechanicalGate)
-    } else {
+        unreadable.reset()
+        choose(target, history = false, switching = false, bypassMechanicalGate = bypassMechanicalGate,
+            deckLoad = deckResume?.let { DeckLoad(target, it) })
+    } else if (restart || state.localOnly || state.activeTrack?.videoId == null || state.streaming.mixed) {
         seekTo(0L)
     }
 }

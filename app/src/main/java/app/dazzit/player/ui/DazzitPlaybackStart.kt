@@ -64,8 +64,12 @@ internal fun DazzitViewModel.startPreparedTrack(
     }
 
     val currentSettings = _uiState.value.settings
-    val shouldGatePlayback = deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
-    val allocatedGateToken = if (shouldGatePlayback) nextMechanicalGateToken++ else 0L
+    // A paused skip must load silently even if preparation outlives the deck or the screen.
+    val keepPaused = deckLoad?.resume == false
+    deckLoad = null
+    val requestPlay = !keepPaused && deckCanAnimate(currentSettings.playerUiStyle, bypassMechanicalGate, track.isReferenceTone)
+    val shouldGatePlayback = keepPaused || requestPlay
+    val allocatedGateToken = if (requestPlay) nextMechanicalGateToken++ else 0L
 
     _uiState.update {
         it.copy(
@@ -75,9 +79,9 @@ internal fun DazzitViewModel.startPreparedTrack(
             outputFacts = observedFacts,
             outputStatus = corePlayer.currentStatus(),
             isMiniplayerVisible = true,
-            mechanicalGateToken = if (shouldGatePlayback) allocatedGateToken else it.mechanicalGateToken,
-            mechanicalGateKind = if (shouldGatePlayback) MechanicalGateKind.TRACK_LOAD else MechanicalGateKind.NONE,
-            isMechanicalGatePending = shouldGatePlayback,
+            mechanicalGateToken = if (requestPlay) allocatedGateToken else it.mechanicalGateToken,
+            mechanicalGateKind = if (requestPlay) MechanicalGateKind.TRACK_LOAD else MechanicalGateKind.NONE,
+            isMechanicalGatePending = requestPlay,
         )
     }
 
@@ -376,7 +380,7 @@ internal fun DazzitViewModel.startPreparedTrack(
         syncMediaSession(force = true)
         persistPlaybackCheckpoint(force = true)
     }
-    if (shouldGatePlayback && !isPlayerScreenExpanded) {
+    if (requestPlay && !isPlayerScreenExpanded) {
         scheduleMiniplayerMechanicalGate(
             token = allocatedGateToken,
             style = currentSettings.playerUiStyle,

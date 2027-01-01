@@ -122,6 +122,7 @@ internal fun PortableWalkmanCassetteDeck(
     onToggleLyrics: () -> Unit,
     onMinimize: () -> Unit,
     modifier: Modifier = Modifier,
+    playRequested: Boolean = uiState.isPlaying,
 ) {
     val emitSfx = LocalPlayerUiSfx.current
     val colorScheme = MaterialTheme.colorScheme
@@ -145,7 +146,7 @@ internal fun PortableWalkmanCassetteDeck(
     val deepPerf = app.dazzit.player.ui.components.LocalDeepPerformanceMode.current
     val animateMotion = motion.enabled && !deepPerf
     val playGlowAlpha by animateFloatAsState(
-        targetValue = if (uiState.isPlaying) 0.92f else 0.35f,
+        targetValue = if (playRequested) 0.92f else 0.35f,
         animationSpec = if (animateMotion) motion.microSpringSpec() else androidx.compose.animation.core.snap(),
         label = "walkmanPlayGlow",
     )
@@ -932,6 +933,9 @@ internal fun PortableWalkmanCassetteDeck(
                                 testTag = "walkman_btn_stop",
                                 onClick = {
                                     emitSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
+                                    ejectGen.value += 1L
+                                    ejectJob?.cancel()
+                                    scope.launch { ejectProgress.snapTo(0f) }
                                     onStopAndReset()
                                 },
                                 modifier = Modifier.weight(1f),
@@ -939,7 +943,7 @@ internal fun PortableWalkmanCassetteDeck(
                             // Signature Glowing Translucent Amber-Orange Play Key
                             WalkmanTactileButton(
                                 icon = Icons.Filled.PlayArrow,
-                                contentDescription = if (uiState.isPlaying) "Pause" else "Play",
+                                contentDescription = if (playRequested) "Pause" else "Play",
                                 testTag = "walkman_btn_play",
                                 isAmberPlayKey = true,
                                 amberGlowAlpha = playGlowAlpha,

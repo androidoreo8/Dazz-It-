@@ -200,9 +200,12 @@ fun CassetteNowPlayingScreen(
     var engagePlayJob by remember { mutableStateOf<Job?>(null) }
     var stopFlashJob by remember { mutableStateOf<Job?>(null) }
     var seatJob by remember { mutableStateOf<Job?>(null) }
-    val swapCoord = remember { DeckSwapCoordinator() }
-    var swapJob by remember { mutableStateOf<Job?>(null) }
     val doorCoord = remember { DeckDoorCoordinator(initialOpen = false) }
+    val swapCoord = rememberDeckSwapCoordinator(
+        uiState, onSkipNext, onSkipPrevious, onTogglePlayPause, onCommitMechanicalPlayback, onCancelMechanicalPlayback,
+        playOnDetach = { isEngagingPlay || doorCoord.resumeOnClose },
+    )
+    var swapJob by remember { mutableStateOf<Job?>(null) }
     var doorJob by remember { mutableStateOf<Job?>(null) }
     var isSwapping by remember { mutableStateOf(false) }
     var isStopFlashing by remember { mutableStateOf(false) }
@@ -212,6 +215,7 @@ fun CassetteNowPlayingScreen(
     var lastManualScrubMs by remember { mutableLongStateOf(-1L) }
     var isRepeatRewinding by remember { mutableStateOf(false) }
     var isSimulationRewinding by remember { mutableStateOf(false) }
+    var rewindJob by remember { mutableStateOf<Job?>(null) }
     var prevObservedPositionMs by remember { mutableLongStateOf(uiState.positionMs) }
     var localSimulationPositions by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
     var lastSimTrackId by remember { mutableStateOf(uiState.activeTrack?.id) }
@@ -350,6 +354,7 @@ fun CassetteNowPlayingScreen(
                 pausedForRewind = true
                 onTogglePlayPause()
             }
+            rewindJob = coroutineContext[Job]
             isSimulationRewinding = true
             try {
                 if (!motion.enabled) {
@@ -382,6 +387,7 @@ fun CassetteNowPlayingScreen(
                 onClearSimulationPosition(newId)
                 lastSimTrackPosMs = 0L
             } finally {
+                rewindJob = null
                 isSimulationRewinding = false
             }
             if (cassetteCfg.simulationAutoPlayAfterRewind && !isDoorOpen && !isSwapping && !isClosingDoor) {
@@ -555,14 +561,16 @@ fun CassetteNowPlayingScreen(
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
     val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
-    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
-    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
+
+    fun signalPlaybackStart() {
+        suppressNextMotorSfx = true
+        emitPlayerSfx(PlayerUiSfx.MOTOR_RESUME)
+    }
 
     fun commitCassettePlay(gateToken: Long? = null, respectGateCancellation: Boolean = false) {
         if (respectGateCancellation && !latestIsGatePending) return
-        suppressNextMotorSfx = true
-        emitPlayerSfx(PlayerUiSfx.MOTOR_RESUME)
+        signalPlaybackStart()
         val resolvedToken = gateToken ?: if (latestIsGatePending) latestGateToken else null
         if (resolvedToken != null) {
             latestOnCommitMechanical(resolvedToken)
@@ -612,11 +620,11 @@ fun CassetteNowPlayingScreen(
         }
     }
 
-    fun cancelEngagingOrDoorClose() {
+    fun cancelEngagingOrDoorClose(cancelGate: Boolean = true) {
         engagePlayJob?.cancel()
         engagePlayJob = null
         isEngagingPlay = false
-        if (latestIsGatePending) {
+        if (cancelGate && latestIsGatePending) {
             latestOnCancelMechanical()
         }
     }
@@ -727,7 +735,7 @@ fun CassetteNowPlayingScreen(
                 isClosingDoor = false
                 if (doorCoord.resumeOnClose) {
                     while (latestIsSimRewinding) delay(40L)
-                    if (doorCoord.isCurrent(myGen) && !isDoorOpen && !swapCoord.isSwapping && !latestIsPlaying) {
+                    if (doorCoord.isCurrent(myGen) && doorCoord.resumeOnClose && !isDoorOpen && !swapCoord.isSwapping && !latestIsPlaying) {
                         commitCassettePlay(gateToken, respectGateCancellation = shouldCommitGate)
                     }
                 }
@@ -741,11 +749,26 @@ fun CassetteNowPlayingScreen(
         }
     }
 
+    fun stopDeck() {
+        rewindJob?.cancel()
+        cancelSwapReturnToRest()
+        doorCoord.cancel(isDoorOpen)
+        doorJob?.cancel()
+        isClosingDoor = false
+        doorDetentAngleDeg = null
+        isDoorLatchHighlight = false
+        cancelEngagingOrDoorClose()
+        onStopAndReset()
+    }
+
     fun togglePlaybackWithDeck() {
         if (swapCoord.isSwapping) {
-            val nextResume = !swapCoord.resumeAfterSwap
-            swapCoord.setResumeAfterSwap(nextResume)
-            if (!nextResume && latestIsGatePending) latestOnCancelMechanical()
+            swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
+            return
+        }
+        if (doorCoord.resumeOnClose) {
+            doorCoord.cancelPlay()
+            latestOnCancelMechanical()
             return
         }
         if (isEngagingPlay) {
@@ -769,7 +792,13 @@ fun CassetteNowPlayingScreen(
 
     // Complete externally staged mechanical gate (Home/Library/Miniplayer/Queue) only after door latch + sim rewind.
     // Never auto-commit on Open Reel — Open Reel owns its own mount -> thread -> engage -> play sequence.
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+        // The automatic swap owns this gate, including when motion finishes synchronously.
+        if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
+            uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE &&
+            cassetteCfg.deckLayout != CassetteDeckLayout.PORTABLE_WALKMAN
+        ) return@LaunchedEffect
         if (cassetteCfg.deckLayout != CassetteDeckLayout.OPEN_REEL &&
             uiState.isMechanicalGatePending &&
             !uiState.isPlaying &&
@@ -787,9 +816,9 @@ fun CassetteNowPlayingScreen(
     }
 
     fun swapCassette(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
-        cancelEngagingOrDoorClose()
+        val playRequested = isEngagingPlay || !callSkipCallback || doorCoord.resumeOnClose
+        cancelEngagingOrDoorClose(cancelGate = false)
         doorJob?.cancel()
-        val wasAboutToPlay = doorCoord.resumeOnClose
         doorCoord.cancel(isDoorOpen)
         doorDetentAngleDeg = null
         isDoorLatchHighlight = false
@@ -797,10 +826,10 @@ fun CassetteNowPlayingScreen(
         val start = swapCoord.requestSwap(
             dir = dir,
             currentlyPlaying = latestIsPlaying,
+            playRequested = playRequested,
             callSkipCallback = callSkipCallback,
             fromSwipe = fromSwipe,
         )
-        if (wasAboutToPlay) swapCoord.setResumeAfterSwap(true)
         swapJob?.cancel()
         isSwapping = true
         isShellHeld = false
@@ -818,23 +847,15 @@ fun CassetteNowPlayingScreen(
                         isDoorOpen = true
                     }
                     emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SLIDE)
-                    val skips = swapCoord.consumePendingSkips(start.generation) ?: 0
-                    applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                    swapCoord.applyPendingSkips(start.generation)
                     emitPlayerSfx(PlayerUiSfx.CASSETTE_TAPE_SEAT)
                 }
                 if (!(fromSwipe && !swapCoord.resumeAfterSwap)) {
                     emitPlayerSfx(PlayerUiSfx.CASSETTE_DOOR_LATCH)
                     isDoorOpen = false
                     if (swapCoord.resumeAfterSwap && !latestIsSimRewinding) {
-                        commitCassettePlay(
-                            gateToken = if (latestIsGatePending) latestGateToken else null,
-                            respectGateCancellation = latestIsGatePending,
-                        )
-                    } else if (!swapCoord.resumeAfterSwap && latestIsGatePending) {
-                        latestOnCancelMechanical()
+                        swapCoord.commit(start.generation, ::signalPlaybackStart)
                     }
-                } else if (latestIsGatePending) {
-                    latestOnCancelMechanical()
                 }
             } finally {
                 if (swapCoord.finish(start.generation)) {
@@ -872,14 +893,9 @@ fun CassetteNowPlayingScreen(
                             isDoorLatchHighlight = false
                         }
                         while (latestIsSimRewinding) delay(40L)
-                        if (swapCoord.isCurrent(start.generation) && !latestIsPlaying && !isDoorOpen) {
-                            commitCassettePlay(
-                                gateToken = if (latestIsGatePending) latestGateToken else null,
-                                respectGateCancellation = latestIsGatePending,
-                            )
+                        if (swapCoord.isCurrent(start.generation) && !isDoorOpen) {
+                            swapCoord.commit(start.generation, ::signalPlaybackStart)
                         }
-                    } else if (latestIsGatePending) {
-                        latestOnCancelMechanical()
                     }
                     return@launch
                 }
@@ -922,8 +938,8 @@ fun CassetteNowPlayingScreen(
                 alphaOutJob.join()
                 tiltOutJob.join()
 
-                val skips = swapCoord.consumePendingSkips(start.generation) ?: return@launch
-                applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                if (!swapCoord.isCurrent(start.generation)) return@launch
+                swapCoord.applyPendingSkips(start.generation)
                 swapSlideRatio.snapTo(if (start.dir > 0) 1.22f else -1.22f)
                 swapTiltDeg.snapTo(if (start.dir > 0) 2.4f else -2.4f)
                 swapAlpha.snapTo(0f)
@@ -954,7 +970,6 @@ fun CassetteNowPlayingScreen(
                 isSeatingResist = false
 
                 if (fromSwipe && !swapCoord.resumeAfterSwap) {
-                    if (latestIsGatePending) latestOnCancelMechanical()
                     return@launch
                 }
 
@@ -972,14 +987,9 @@ fun CassetteNowPlayingScreen(
 
                 if (swapCoord.resumeAfterSwap) {
                     while (latestIsSimRewinding) delay(40L)
-                    if (swapCoord.isCurrent(start.generation) && !latestIsPlaying && !isDoorOpen) {
-                        commitCassettePlay(
-                            gateToken = if (latestIsGatePending) latestGateToken else null,
-                            respectGateCancellation = latestIsGatePending,
-                        )
+                    if (swapCoord.isCurrent(start.generation) && !isDoorOpen) {
+                        swapCoord.commit(start.generation, ::signalPlaybackStart)
                     }
-                } else if (latestIsGatePending) {
-                    latestOnCancelMechanical()
                 }
             } finally {
                 if (swapCoord.finish(start.generation)) {
@@ -1021,13 +1031,15 @@ fun CassetteNowPlayingScreen(
     }
 
     val isOpenReel = cassetteCfg.deckLayout == CassetteDeckLayout.OPEN_REEL
-    var openReelSwapToken by remember { mutableStateOf(0L) }
-    var openReelSwapDir by remember { mutableStateOf(1) }
     var openReelSwipeReady by remember { mutableStateOf(false) }
     var openReelPlayRequestToken by remember { mutableStateOf(0L) }
     var openReelReady by remember { mutableStateOf(true) }
 
-    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
+    fun skipReel(dir: Int, swipe: Boolean) {
+        cancelEngagingOrDoorClose(cancelGate = false)
+        swapCoord.skipReel(dir, swipe, latestOnTogglePlayPause)
+    }
+
     LaunchedEffect(uiState.trackTransitionEvent.eventId, cassetteCfg.deckLayout) {
         val ev = uiState.trackTransitionEvent
         if (ev.eventId != lastObservedTransitionId) {
@@ -1050,6 +1062,7 @@ fun CassetteNowPlayingScreen(
             (uiState.positionMs.toFloat() / uiState.durationMs.toFloat()).coerceIn(0f, 1f)
         } else 0f
         PortableWalkmanCassetteDeck(
+            playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || doorCoord.resumeOnClose),
             uiState = uiState,
             cassetteCfg = cassetteCfg,
             leftReelDeg = { leftReelAccumDeg + motorKickDeg.value },
@@ -1057,7 +1070,7 @@ fun CassetteNowPlayingScreen(
             progress = fullProgress,
             isFullscreenLandscape = true,
             onTogglePlayPause = { togglePlaybackWithDeck() },
-            onStopAndReset = onStopAndReset,
+            onStopAndReset = ::stopDeck,
             onSkipPrevious = { swapCassette(-1, fromSwipe = false) },
             onSkipNext = { swapCassette(1, fromSwipe = false) },
             onSeekTo = onSeekTo,
@@ -1075,6 +1088,8 @@ fun CassetteNowPlayingScreen(
         LocalStageHorizontalSwipeGate provides (!isOpenReel || openReelSwipeReady),
     ) {
     AnalogNowPlayingShell(
+        onStageSwipe = if (isOpenReel) { dir -> skipReel(dir, true) } else null,
+        playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || doorCoord.resumeOnClose),
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
         onMinimize = onMinimize,
@@ -1084,7 +1099,7 @@ fun CassetteNowPlayingScreen(
         onNavigateProbe = onNavigateProbe,
         onNavigateSettings = onNavigateSettings,
         onTogglePlayPause = {
-            if (isOpenReel && !uiState.isPlaying && !openReelReady) {
+            if (isOpenReel && !swapCoord.isSwapping && !uiState.isPlaying && !openReelReady) {
                 openReelPlayRequestToken += 1L
             } else {
                 togglePlaybackWithDeck()
@@ -1092,23 +1107,19 @@ fun CassetteNowPlayingScreen(
         },
         onSkipNext = {
             if (isOpenReel) {
-                openReelSwapDir = 1
-                openReelSwapToken += 1L
-                onSkipNext()
+                skipReel(1, false)
             } else {
                 swapCassette(1, fromSwipe = false)
             }
         },
         onSkipPrevious = {
             if (isOpenReel) {
-                openReelSwapDir = -1
-                openReelSwapToken += 1L
-                onSkipPrevious()
+                skipReel(-1, false)
             } else {
                 swapCassette(-1, fromSwipe = false)
             }
         },
-        onStopAndReset = onStopAndReset,
+        onStopAndReset = ::stopDeck,
         onRestartTrack = onRestartTrack,
         onCyclePlaybackMode = onCyclePlaybackMode,
         onSeekTo = onSeekTo,
@@ -1215,18 +1226,8 @@ fun CassetteNowPlayingScreen(
                 strainOffsetX = with(density) { strainJitterXDp.toPx() },
                 strainOffsetY = with(density) { strainJitterYDp.toPx() },
                 strainRotDeg = strainJitterRotDeg,
-                onSkipPrevious = {
-                    openReelSwapDir = -1
-                    openReelSwapToken += 1L
-                    onSkipPrevious()
-                },
-                onSkipNext = {
-                    openReelSwapDir = 1
-                    openReelSwapToken += 1L
-                    onSkipNext()
-                },
-                onSwapTriggerToken = openReelSwapToken,
-                onSwapDirection = openReelSwapDir,
+                swapCoord = swapCoord,
+                onSwipe = { skipReel(it, true) },
                 onTapStageForInfo = onTapStage,
                 onSwipeReadyChanged = { ready -> openReelSwipeReady = ready },
                 playRequestToken = openReelPlayRequestToken,
@@ -1238,7 +1239,6 @@ fun CassetteNowPlayingScreen(
                         togglePlaybackWithDeck()
                     }
                 },
-                onPauseForSwap = { if (uiState.isPlaying) onTogglePlayPause() },
                 modifier = Modifier.fillMaxSize(),
             )
             return@AnalogNowPlayingShell
@@ -1246,6 +1246,7 @@ fun CassetteNowPlayingScreen(
 
         if (cassetteCfg.deckLayout == CassetteDeckLayout.PORTABLE_WALKMAN) {
             PortableWalkmanCassetteDeck(
+                playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay || doorCoord.resumeOnClose),
                 uiState = uiState,
                 cassetteCfg = cassetteCfg,
                 leftReelDeg = { leftReelAccumDeg + motorKickDeg.value },
@@ -1253,7 +1254,7 @@ fun CassetteNowPlayingScreen(
                 progress = progress,
                 isFullscreenLandscape = false,
                 onTogglePlayPause = { togglePlaybackWithDeck() },
-                onStopAndReset = onStopAndReset,
+                onStopAndReset = ::stopDeck,
                 onSkipPrevious = { swapCassette(-1, fromSwipe = false) },
                 onSkipNext = { swapCassette(1, fromSwipe = false) },
                 onSeekTo = onSeekTo,
@@ -1326,12 +1327,14 @@ fun CassetteNowPlayingScreen(
                         WalkmanTapPianoKey(
                             icon = Icons.Filled.PlayArrow,
                             contentDesc = "Play",
-                            depressed = (uiState.isPlaying || isEngagingPlay) && !isDoorOpen && !isSwapping,
+                            depressed = swapCoord.intendedPlaying((uiState.isPlaying || isEngagingPlay) && !isDoorOpen),
                             activeTint = accent,
                             visualHeight = 24.dp,
                             tag = "cassette_key_play",
                             onClick = {
-                                if ((!uiState.isPlaying && !isEngagingPlay) || isDoorOpen) {
+                                if (swapCoord.isSwapping) {
+                                    swapCoord.setResumeAfterSwap(true)
+                                } else if (!doorCoord.resumeOnClose && ((!uiState.isPlaying && !isEngagingPlay) || isDoorOpen)) {
                                     togglePlaybackWithDeck()
                                 }
                             },
@@ -1362,12 +1365,9 @@ fun CassetteNowPlayingScreen(
                             visualHeight = 22.dp,
                             tag = "cassette_key_stop",
                             onClick = {
-                                if (uiState.isPlaying || isEngagingPlay) {
-                                    togglePlaybackWithDeck()
-                                } else {
-                                    emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
-                                    scheduleStopFlash()
-                                }
+                                emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_STOP)
+                                scheduleStopFlash()
+                                stopDeck()
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -1380,7 +1380,7 @@ fun CassetteNowPlayingScreen(
                             tag = "cassette_key_eject",
                             onClick = {
                                 emitPlayerSfx(PlayerUiSfx.CASSETTE_KEY_EJECT)
-                                val wantClose = isDoorOpen || (doorCoord.isMoving && doorCoord.targetOpen)
+                                val wantClose = doorCoord.shouldClose(isDoorOpen)
                                 if (wantClose) {
                                     closeDoor(resumeAfter = false)
                                 } else {
@@ -2224,7 +2224,7 @@ fun CassetteNowPlayingScreen(
                                 contentDescription = if (isDoorOpen) "Close cassette door" else "Open cassette door"
                                 stateDescription = if (isDoorOpen) "Open" else "Latched"
                                 onClick {
-                                    val wantClose = isDoorOpen || (doorCoord.isMoving && doorCoord.targetOpen)
+                                    val wantClose = doorCoord.shouldClose(isDoorOpen)
                                     if (wantClose) closeDoor(resumeAfter = false) else openDoor()
                                     true
                                 }

@@ -334,7 +334,10 @@ fun VinylEdgeNowPlayingScreen(
     var isSwapping by remember { mutableStateOf(false) }
     var isEngagingPlay by remember { mutableStateOf(false) }
     var engageJob by remember { mutableStateOf<Job?>(null) }
-    val swapCoord = remember { DeckSwapCoordinator() }
+    val swapCoord = rememberDeckSwapCoordinator(
+        uiState, onSkipNext, onSkipPrevious, onTogglePlayPause, onCommitMechanicalPlayback, onCancelMechanicalPlayback,
+        playOnDetach = { isEngagingPlay },
+    )
     var swapJob by remember { mutableStateOf<Job?>(null) }
     var isTonearmLifted by remember { mutableStateOf(false) }
     var isScrubbingBar by remember { mutableStateOf(false) }
@@ -363,8 +366,6 @@ fun VinylEdgeNowPlayingScreen(
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
     val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
-    val latestOnSkipNext by rememberUpdatedState(onSkipNext)
-    val latestOnSkipPrevious by rememberUpdatedState(onSkipPrevious)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     LaunchedEffect(uiState.isPlaying) {
@@ -388,6 +389,15 @@ fun VinylEdgeNowPlayingScreen(
         }
     }
 
+    suspend fun dropCue() {
+        isTonearmLifted = true
+        emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
+        delay(motion.duration(130).toLong())
+        isTonearmLifted = false
+        emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
+        delay(motion.duration(140).toLong())
+    }
+
     fun startPlayWithCue(gateToken: Long? = null) {
         if (isEngagingPlay || latestIsPlaying) return
         if (swapCoord.isSwapping) {
@@ -404,12 +414,7 @@ fun VinylEdgeNowPlayingScreen(
         isEngagingPlay = true
         engageJob = scope.launch {
             try {
-                isTonearmLifted = true
-                emitPlayerSfx(PlayerUiSfx.VINYL_ARM_LIFT)
-                delay(motion.duration(130).toLong())
-                isTonearmLifted = false
-                emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
-                delay(motion.duration(140).toLong())
+                dropCue()
                 val resolved = gateToken ?: if (latestIsGatePending) latestGateToken else null
                 if (resolved != null) latestOnCommitMechanical(resolved) else latestOnTogglePlayPause()
             } finally {
@@ -419,17 +424,35 @@ fun VinylEdgeNowPlayingScreen(
         }
     }
 
+    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.mechanicalGateToken, uiState.isMechanicalGatePending) {
+        // The automatic swap owns this gate, including when motion finishes synchronously.
+        if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
+            uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
+        ) return@LaunchedEffect
         if (uiState.isMechanicalGatePending && !uiState.isPlaying && !swapCoord.isSwapping && !isEngagingPlay) {
             startPlayWithCue(uiState.mechanicalGateToken)
         }
     }
 
+    fun stopDeck() {
+        if (swapCoord.cancel()) {
+            swapJob?.cancel()
+            isSwapping = false
+            scope.launch {
+                swapSlideRatio.snapTo(0f)
+                swapAlpha.snapTo(1f)
+            }
+        }
+        engageJob?.cancel()
+        isEngagingPlay = false
+        isTonearmLifted = false
+        onStopAndReset()
+    }
+
     fun togglePlaybackWithCue() {
         if (swapCoord.isSwapping) {
-            val nextResume = !swapCoord.resumeAfterSwap
-            swapCoord.setResumeAfterSwap(nextResume)
-            if (!nextResume && latestIsGatePending) latestOnCancelMechanical()
+            swapCoord.setResumeAfterSwap(!swapCoord.resumeAfterSwap)
             return
         }
         if (isEngagingPlay) {
@@ -447,12 +470,29 @@ fun VinylEdgeNowPlayingScreen(
         }
     }
 
+    suspend fun cueAfterSwap(gen: Long) {
+        if (!swapCoord.isCurrent(gen) || !swapCoord.resumeAfterSwap) return
+        isEngagingPlay = true
+        try {
+            dropCue()
+            swapCoord.commit(gen)
+        } finally {
+            if (swapCoord.isCurrent(gen)) {
+                isEngagingPlay = false
+                isTonearmLifted = false
+            }
+        }
+    }
+
     fun swapRecord(dir: Int, callSkipCallback: Boolean = true) {
+        val playRequested = isEngagingPlay || !callSkipCallback
         engageJob?.cancel()
         isEngagingPlay = false
+        isTonearmLifted = false
         val start = swapCoord.requestSwap(
             dir = dir,
             currentlyPlaying = latestIsPlaying,
+            playRequested = playRequested,
             callSkipCallback = callSkipCallback,
             fromSwipe = false,
         )
@@ -465,16 +505,12 @@ fun VinylEdgeNowPlayingScreen(
             try {
                 if (!start.cancelOnly) {
                     emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SLIDE)
-                    val skips = swapCoord.consumePendingSkips(start.generation) ?: 0
-                    applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                    swapCoord.applyPendingSkips(start.generation)
                     emitPlayerSfx(PlayerUiSfx.VINYL_DISC_SEAT)
                 }
                 if (swapCoord.resumeAfterSwap) {
                     emitPlayerSfx(PlayerUiSfx.VINYL_ARM_DROP)
-                    val resolved = if (latestIsGatePending) latestGateToken else null
-                    if (resolved != null) latestOnCommitMechanical(resolved) else latestOnTogglePlayPause()
-                } else if (latestIsGatePending) {
-                    latestOnCancelMechanical()
+                    swapCoord.commit(start.generation)
                 }
             } finally {
                 if (swapCoord.finish(start.generation)) {
@@ -494,12 +530,7 @@ fun VinylEdgeNowPlayingScreen(
                     val rAlpha = launch { swapAlpha.animateTo(1f, motion.microSpringSpec()) }
                     rSlide.join()
                     rAlpha.join()
-                    val resume = swapCoord.resumeAfterSwap
-                    // The swap has to be over first, or the cue would only be noted for a swap that never lands.
-                    if (swapCoord.finish(start.generation)) {
-                        isSwapping = false
-                        if (resume) startPlayWithCue(if (latestIsGatePending) latestGateToken else null)
-                    }
+                    cueAfterSwap(start.generation)
                     return@launch
                 }
                 if (!start.wasAlreadySwapping) {
@@ -512,8 +543,8 @@ fun VinylEdgeNowPlayingScreen(
                 exitSlide.join()
                 exitAlpha.join()
 
-                val skips = swapCoord.consumePendingSkips(start.generation) ?: return@launch
-                applyNetSkips(skips, latestOnSkipNext, latestOnSkipPrevious)
+                if (!swapCoord.isCurrent(start.generation)) return@launch
+                swapCoord.applyPendingSkips(start.generation)
                 swapSlideRatio.snapTo(if (start.dir > 0) 0.95f else -0.95f)
                 delay(24L)
 
@@ -523,15 +554,7 @@ fun VinylEdgeNowPlayingScreen(
                 enterSlide.join()
                 enterAlpha.join()
 
-                val shouldResume = swapCoord.resumeAfterSwap
-                if (swapCoord.finish(start.generation)) {
-                    swapSlideRatio.snapTo(0f)
-                    swapAlpha.snapTo(1f)
-                    isSwapping = false
-                    if (shouldResume) {
-                        startPlayWithCue(if (latestIsGatePending) latestGateToken else null)
-                    }
-                }
+                cueAfterSwap(start.generation)
             } finally {
                 if (swapCoord.finish(start.generation)) {
                     swapSlideRatio.snapTo(0f)
@@ -547,7 +570,6 @@ fun VinylEdgeNowPlayingScreen(
     } else 0f
 
     val effectiveProgress = if (isScrubbingBar) scrubPreviewProgress else liveProgress
-    var lastObservedTransitionId by remember { mutableStateOf(uiState.trackTransitionEvent.eventId) }
     LaunchedEffect(uiState.trackTransitionEvent.eventId) {
         val ev = uiState.trackTransitionEvent
         if (ev.eventId != lastObservedTransitionId) {
@@ -589,6 +611,7 @@ fun VinylEdgeNowPlayingScreen(
     )
 
     AnalogNowPlayingShell(
+        playRequested = swapCoord.intendedPlaying(uiState.isPlaying || isEngagingPlay),
         uiState = uiState,
         onOpenAudioFile = onOpenAudioFile,
         onMinimize = onMinimize,
@@ -600,7 +623,7 @@ fun VinylEdgeNowPlayingScreen(
         onTogglePlayPause = ::togglePlaybackWithCue,
         onSkipNext = { swapRecord(1) },
         onSkipPrevious = { swapRecord(-1) },
-        onStopAndReset = onStopAndReset,
+        onStopAndReset = ::stopDeck,
         onRestartTrack = onRestartTrack,
         onCyclePlaybackMode = onCyclePlaybackMode,
         onSeekTo = onSeekTo,
