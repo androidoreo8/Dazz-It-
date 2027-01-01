@@ -45,6 +45,8 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 internal const val SPECTRUM_BAND_COUNT = 32
+/** The bars fill the width with what can be heard, whatever the song's sample rate. */
+internal const val SPECTRUM_TOP_HZ = 20_000f
 private const val PEAK_HOLD_SECONDS = 0.35f
 private const val BAR_RELEASE_PER_SEC = 5.5f
 private const val PEAK_FALL_PER_SEC = 0.58f
@@ -82,13 +84,13 @@ internal fun SpectrumStage(uiState: DazzitUiState, modifier: Modifier = Modifier
         FloatArray(SPECTRUM_BAND_COUNT)
     }
     var liveMinFreqHz by remember { mutableFloatStateOf(LiveAudioTelemetrySnapshot.MIN_FREQ_HZ) }
-    var liveMaxFreqHz by remember { mutableFloatStateOf(24_000f) }
+    var liveMaxFreqHz by remember { mutableFloatStateOf(SPECTRUM_TOP_HZ) }
     var frameRevision by remember { mutableIntStateOf(0) }
 
     // Single static snapshot in frozen mode; null (flat quiet baseline) when paused/stopped.
     val frozenSnapshot = remember(visible, freezeMotion, isLivePlaying, uiState.activeTrack?.id) {
         if (visible && freezeMotion && isLivePlaying) {
-            LiveAudioTelemetryBus.computeSnapshot(binCount = SPECTRUM_BAND_COUNT)
+            LiveAudioTelemetryBus.computeSnapshot(binCount = SPECTRUM_BAND_COUNT, topHz = SPECTRUM_TOP_HZ)
                 .takeIf { it.isActive }
         } else {
             null
@@ -99,7 +101,7 @@ internal fun SpectrumStage(uiState: DazzitUiState, modifier: Modifier = Modifier
     LaunchedEffect(isLivePlaying, freezeMotion, uiState.activeTrack?.id, visible) {
         if (!visible || !isLivePlaying || freezeMotion) return@LaunchedEffect
         var lastNanos = 0L
-        val display = LiveAudioTelemetryBus.Display(SPECTRUM_BAND_COUNT)
+        val display = LiveAudioTelemetryBus.Display(SPECTRUM_BAND_COUNT, SPECTRUM_TOP_HZ)
         runVisualizerFrames { nowNanos ->
             val dtSec = if (lastNanos == 0L) {
                 1f / 60f
@@ -128,7 +130,7 @@ internal fun SpectrumStage(uiState: DazzitUiState, modifier: Modifier = Modifier
         liveMinFreqHz
     }
     val activeMaxFreqHz = if (freezeMotion || !isLivePlaying) {
-        frozenSnapshot?.maxFreqHz ?: 24_000f
+        frozenSnapshot?.maxFreqHz ?: SPECTRUM_TOP_HZ
     } else {
         liveMaxFreqHz
     }

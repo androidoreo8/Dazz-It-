@@ -159,9 +159,14 @@ sealed interface PlaybackState {
         is Buffering -> "Buffering"
         is RenegotiatingHardware ->
             "Renegotiating to ${targetFormat.sampleRate} Hz / ${targetFormat.bitDepth} bit"
-        is Playing -> "Playing $positionMs/$durationMs ms"
-        is Paused -> "Paused at $positionMs ms"
+        is Playing -> "Playing ${clock(positionMs)} / ${clock(durationMs)}"
+        is Paused -> "Paused at ${clock(positionMs)}"
     }
+}
+
+private fun clock(ms: Long): String {
+    val seconds = (ms / 1000).coerceAtLeast(0)
+    return "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
 }
 
 enum class FilterKind(val code: String, val displayName: String) {

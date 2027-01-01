@@ -81,6 +81,23 @@ class OverhaulDeliverablesTest {
     }
 
     @Test
+    fun audibleSpectrumFillsItsWidthAndKeepsBassBarsSeparateOnHiResSongs() {
+        LiveAudioTelemetryBus.resetAll()
+        val rate = 192_000
+        val frames = 16_384
+        val pcm = FloatArray(frames) { (sin(2.0 * PI * 60.0 * it / rate) * 0.5 + sin(2.0 * PI * 18_500.0 * it / rate) * 0.25).toFloat() }
+        LiveAudioTelemetryBus.pushInterleavedFloat(pcm, frames, channels = 1, sampleRateHz = rate)
+        val snap = LiveAudioTelemetryBus.computeSnapshot(binCount = 32, topHz = 20_000f)
+        assertEquals(20_000f, snap.maxFreqHz, 1f)
+        val bins = snap.spectrumBinsDb
+        assertTrue("Top bar should show the 18.5 kHz tone, got ${bins[31]}", bins[31] > -24f)
+        assertTrue("60 Hz should stand above 250 Hz, got $bins", bins[5] > bins[12] + 12f)
+        // The full-range view of the same song still reaches its real limit.
+        assertEquals(96_000f, LiveAudioTelemetryBus.computeSnapshot(binCount = 32).maxFreqHz, 1f)
+        LiveAudioTelemetryBus.resetAll()
+    }
+
+    @Test
     fun liveAudioTelemetryBusComputesStereoDbfsClippingAndFftSpectrum() {
         LiveAudioTelemetryBus.resetAll()
 
