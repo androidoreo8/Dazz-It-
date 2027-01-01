@@ -440,6 +440,43 @@ class StreamRefusalPathTest {
         }
     }
 
+    @Test fun deckSkipsCountFromTheSongTheAdvanceIsWaitingFor() {
+        val second = track.copy(id = "yt:bbbbbbbbbbb", title = "Second", videoId = "bbbbbbbbbbb")
+        for (next in listOf(true, false)) {
+            val started = CountDownLatch(1)
+            val finish = CountDownLatch(1)
+            val http = Replies {
+                started.countDown()
+                check(finish.await(10, TimeUnit.SECONDS))
+                403 to ""
+            }
+            val vm = player(http)
+            vm._uiState.update {
+                it.copy(settings = it.settings.copy(playerUiStyle = PlayerUiStyle.VINYL),
+                    upNextQueue = listOf(track, second), smartDjUpcoming = listOf(track, second))
+            }
+            try {
+                vm.prefetchUpcomingStreamTrack()
+                await { started.count == 0L }
+                vm.advancePlayback(manual = false)
+                await { vm.waitingAdvance != null }
+                assertEquals(track.id, vm.pendingDeckLoad?.track?.id)
+                vm.skipFromDeck(if (next) 1 else -1, resume = false)
+                if (next) {
+                    assertEquals(second.id, vm.pendingDeckLoad?.track?.id)
+                    assertEquals(emptyList<LibraryTrack>(), vm.uiState.value.upNextQueue)
+                } else {
+                    await { vm.streamJob?.isCompleted == true }
+                    assertNull(vm.pendingDeckLoad)
+                    assertEquals(listOf(track, second), vm.uiState.value.upNextQueue)
+                    assertEquals("current", vm.uiState.value.activeTrack?.id)
+                }
+            } finally {
+                finish.countDown()
+            }
+        }
+    }
+
     @Test fun rateLimitEndsARangeReadButServerTroubleDoesNotBecomeARefusal() {
         val stream = Stream("https://media.googlevideo.com/file", LocalCodec.AAC, 128, 44100)
         for (code in listOf(429, 503)) {

@@ -156,7 +156,8 @@ internal fun DazzitViewModel.skipNextImpl(
     deckResume: Boolean? = null,
 ) {
     transportRevision++
-    waitingAdvance?.cancel()
+    // A deck already shows the loading song, so a skip counts from it. Cancelling first would hide it.
+    if (pendingDeckLoad == null) waitingAdvance?.cancel()
     unreadable.reset()
     if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_NEXT) }
     val state = _uiState.value
@@ -182,7 +183,7 @@ internal fun DazzitViewModel.skipPreviousImpl(
     deckResume: Boolean? = null,
 ) {
     transportRevision++
-    waitingAdvance?.cancel()
+    if (pendingDeckLoad == null) waitingAdvance?.cancel()
     if (dacItRx.get() != null) return repeat(steps) { controlDacIt(CMD_PREV) }
     val state = _uiState.value
     val loading = pendingDeckLoad
