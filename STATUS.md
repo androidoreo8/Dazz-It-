@@ -1,5 +1,13 @@
 # Status
 
+## USB Direct decodes in Rust for local lossless songs (`feature/rust-usb-path`, not built)
+
+- Local FLAC, WAV and ALAC, 16 to 24 bits, on Exclusive USB are now decoded by Rust and queued to the USB driver inside Rust. No sample passes through Kotlin or MediaCodec. Gapless, seek, CUE ranges, app volume (now applied in Rust on this path) and the visualizer follow.
+- Everything else keeps the Android decoder on the same open DAC: effects, ReplayGain, MixxIt!, 432 Hz, streams, lossy files, 32-bit and float files, and any format Rust reads differently from what the app read. Turning an effect on mid-song hands over at the same position. AIFF is not included: the app does not yet recognise it as lossless.
+- The Android decoder is now asked for float on sources over 16 bits (not for raw WAV, Tier A or PCM sending). Float output reaches the DAC as 24 bits and is never called verified. Tier A asks for what it did before.
+- The Settings badge says "On", not "Bit-Perfect", when the mixer switch is on.
+- Assumed, not verified: nothing was compiled, formatted or run, and no DAC was used. Check on a DAC: 24-bit FLAC shows Bit-Perfect at hardware volume; pause, resume, seek, CUE, gapless, unplug; lossless into a lossy next song (the only join where a short gap is possible); turning EQ on mid-song.
+
 ## Home keeps its place, and the pages opened from it (`feature/home-pages`, on `candidate/nightly-8`, not built)
 
 - Home no longer reloads after you play a song, open a page and come back, or when the account profile refreshes. Only a refresh, a changed account or a changed source reloads it. A mood card opens its station without also searching Home.

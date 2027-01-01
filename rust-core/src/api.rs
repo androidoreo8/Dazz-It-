@@ -688,15 +688,7 @@ impl UsbPcmStream {
     }
 
     pub fn push_pcm_i32(&self, interleaved_msb_i32: Vec<i32>) -> u32 {
-        #[cfg(any(target_os = "linux", target_os = "android"))]
-        {
-            if let Some(h) = self.inner.lock().unwrap().as_ref() {
-                return h.push_pcm_i32(&interleaved_msb_i32) as u32;
-            }
-        }
-        #[cfg(not(any(target_os = "linux", target_os = "android")))]
-        let _ = interleaved_msb_i32;
-        0
+        self.push_slice(&interleaved_msb_i32) as u32
     }
 
     pub fn mark_eof(&self) {
@@ -758,6 +750,135 @@ impl UsbPcmStream {
         }
         #[cfg(not(any(target_os = "linux", target_os = "android")))]
         Ok(UsbStreamStats::default())
+    }
+}
+
+impl UsbPcmStream {
+    /// Returns the number of samples the ring accepted.
+    fn push_slice(&self, samples: &[i32]) -> usize {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        {
+            if let Some(h) = self.inner.lock().unwrap().as_ref() {
+                return h.push_pcm_i32(samples);
+            }
+        }
+        #[cfg(not(any(target_os = "linux", target_os = "android")))]
+        let _ = samples;
+        0
+    }
+}
+
+/// Where a Rust-fed USB stream stands. `transitions` counts gapless songs the DAC has reached.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct UsbFeedStep {
+    pub frames: u32,
+    pub ended: bool,
+    pub transitions: u64,
+    pub position_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// Lossless local PCM decoded and handed to the USB stream without leaving Rust.
+#[derive(uniffi::Object)]
+pub struct UsbDecodeFeed {
+    inner: Mutex<crate::usb::feed::UsbFeed>,
+}
+
+impl UsbDecodeFeed {
+    fn feed(&self) -> std::sync::MutexGuard<'_, crate::usb::feed::UsbFeed> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn open_slot(
+        input_fd: i32,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Result<crate::engine::playback::TrackSlot, PlayerError> {
+        crate::engine::playback::open_session_with_range(
+            crate::decode::DecodeSession::open_fd(input_fd, None),
+            start_ms,
+            end_ms,
+        )
+    }
+}
+
+#[uniffi::export]
+impl UsbDecodeFeed {
+    /// Takes ownership of `input_fd`. Fails for anything but 16 to 24-bit lossless PCM.
+    #[uniffi::constructor]
+    pub fn open_fd(
+        input_fd: i32,
+        start_ms: u64,
+        end_ms: u64,
+        dac_bits: u8,
+    ) -> Result<Self, PlayerError> {
+        let slot = Self::open_slot(input_fd, start_ms, end_ms)?;
+        Ok(Self {
+            inner: Mutex::new(crate::usb::feed::UsbFeed::new(slot, dac_bits)?),
+        })
+    }
+
+    pub fn format(&self) -> DecodedTrackFormat {
+        let (format, duration_ms) = self.feed().format();
+        DecodedTrackFormat {
+            sample_rate: format.sample_rate,
+            channels: format.channels,
+            bit_depth: format.bit_depth,
+            duration_ms,
+        }
+    }
+
+    /// False when the next song can't follow on this stream exactly.
+    pub fn queue_next_fd(
+        &self,
+        input_fd: i32,
+        start_ms: u64,
+        end_ms: u64,
+    ) -> Result<bool, PlayerError> {
+        let slot = Self::open_slot(input_fd, start_ms, end_ms)?;
+        Ok(self.feed().queue_next(slot))
+    }
+
+    pub fn drop_next(&self) -> bool {
+        self.feed().drop_next()
+    }
+
+    /// Decodes if needed and queues what the ring will take. `gain` is None at unity.
+    pub fn pump(
+        &self,
+        stream: std::sync::Arc<UsbPcmStream>,
+        gain: Option<f32>,
+    ) -> Result<UsbFeedStep, PlayerError> {
+        let mut feed = self.feed();
+        feed.heard(stream.completed_frames());
+        let frames = feed.pump(gain, |words| stream.push_slice(words))?;
+        feed.heard(stream.completed_frames());
+        Ok(feed.step(frames))
+    }
+
+    pub fn seek_ms(
+        &self,
+        stream: std::sync::Arc<UsbPcmStream>,
+        position_ms: u64,
+    ) -> Result<UsbFeedStep, PlayerError> {
+        let mut feed = self.feed();
+        feed.heard(stream.completed_frames());
+        feed.seek(position_ms)?;
+        Ok(feed.step(0))
+    }
+
+    /// The USB stream was replaced, so queued audio is gone. Decode again from what was heard.
+    pub fn rewind(&self) -> Result<(), PlayerError> {
+        self.feed().rewind()
+    }
+
+    /// Where another decoder should carry on, once the queued audio is all one song.
+    pub fn handback_ms(&self) -> Option<u64> {
+        self.feed().handback_ms()
+    }
+
+    pub fn poll_meter_pcm(&self, watching: bool) -> Vec<u8> {
+        self.feed().meter.poll(watching)
     }
 }
 

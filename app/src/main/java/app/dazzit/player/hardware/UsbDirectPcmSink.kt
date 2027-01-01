@@ -11,6 +11,8 @@ import app.dazzit.player.core.UsbAudioAltSetting
 import app.dazzit.player.core.usb.PcmPacker
 import app.dazzit.player.core.usb.UsbDescriptors
 import app.dazzit.player.core.usb.UsbFormat
+import uniffi.dazzit_core.UsbDecodeFeed
+import uniffi.dazzit_core.UsbFeedStep
 import uniffi.dazzit_core.UsbPcmLevel
 import uniffi.dazzit_core.usbPcmLevel
 import app.dazzit.player.core.usb.UsbDirectStreamSink
@@ -67,6 +69,16 @@ internal class UsbDirectPcmSink private constructor(
     @Volatile
     private var transportHealthy = true
 
+    /** Decodes and queues the next block inside Rust. No sample passes through Kotlin. */
+    fun pump(feed: UsbDecodeFeed): UsbFeedStep {
+        check(isNativeTransportActive) { "Direct USB stopped. Check output and press Play." }
+        val gain = volume?.let { current -> current.gain().takeIf { current.scaled } }
+        return feed.pump(stream, gain)
+    }
+
+    fun seek(feed: UsbDecodeFeed, positionMs: Long): UsbFeedStep =
+        feed.seekMs(stream, positionMs.coerceAtLeast(0L).toULong())
+
     override val isNativeTransportActive: Boolean
         get() = !closed.get() && transportHealthy
 
@@ -75,6 +87,14 @@ internal class UsbDirectPcmSink private constructor(
         val dup = buffer.duplicate()
         val base = dup.position()
         val ints: IntArray = when (pcmEncoding) {
+            AndroidFormat.ENCODING_PCM_FLOAT -> {
+                IntArray(byteCount / 4) { i ->
+                    val idx = base + i * 4
+                    val bits = (dup.get(idx).toInt() and 0xFF) or ((dup.get(idx + 1).toInt() and 0xFF) shl 8) or
+                        ((dup.get(idx + 2).toInt() and 0xFF) shl 16) or (dup.get(idx + 3).toInt() shl 24)
+                    floatToMsbI32(Float.fromBits(bits))
+                }
+            }
             AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
                 val count = byteCount / 3
                 IntArray(count) { i ->

@@ -32,6 +32,12 @@ internal class UsbPlaybackVolume(
     }
 
     fun apply(samples: IntArray) {
+        val gain = gain()
+        if (scaled) software.apply(samples, gain)
+    }
+
+    /** Settles hardware volume and returns the software share. [scaled] says whether to apply it. */
+    fun gain(): Float {
         val next = pending.get()
         val level = next.fraction.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
         if (next !== applied) {
@@ -63,7 +69,7 @@ internal class UsbPlaybackVolume(
             else -> attenuation
         }
         scaled = unavailable || gain != 1f
-        if (scaled) software.apply(samples, gain)
+        return gain
     }
 }
 
