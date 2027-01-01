@@ -584,6 +584,7 @@ fun BatchActionPopupHost(
                                     } else {
                                         StitchTrackArtwork(
                                             uri = track.uri,
+                                            coverUrl = track.coverUrl,
                                             contentDescription = track.title,
                                             maxDimPx = 336,
                                             modifier = Modifier.fillMaxSize(),

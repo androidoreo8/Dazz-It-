@@ -908,6 +908,7 @@ fun Wall3DLibraryStage(
                                 ) {
                                     StitchTrackArtwork(
                                         uri = item.primaryTrack.uri,
+                                        coverUrl = item.primaryTrack.coverUrl,
                                         contentDescription = null,
                                         maxDimPx = if (pixels in 1..144) pixels else 144,
                                         modifier = Modifier.fillMaxSize(),
@@ -1153,6 +1154,7 @@ private fun Wall3DLeftDetailsPanel(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     StitchTrackArtwork(
                         uri = item.primaryTrack.uri,
+                        coverUrl = item.primaryTrack.coverUrl,
                         contentDescription = "${item.title} detail artwork",
                         maxDimPx = artResolutionPx,
                         modifier = Modifier
@@ -1176,6 +1178,7 @@ private fun Wall3DLeftDetailsPanel(
                     ) {
                         StitchTrackArtwork(
                             uri = item.primaryTrack.uri,
+                            coverUrl = item.primaryTrack.coverUrl,
                             contentDescription = null,
                             maxDimPx = 140,
                             modifier = Modifier.fillMaxSize(),

@@ -675,6 +675,7 @@ private fun FolderRow(
             if (artTrack != null) {
                 StitchTrackArtwork(
                     uri = artTrack.uri,
+                    coverUrl = artTrack.coverUrl,
                     contentDescription = null,
                     maxDimPx = 160,
                     modifier = Modifier
@@ -794,6 +795,7 @@ private fun TrackFileRow(
     ) {
         StitchTrackArtwork(
             uri = track.uri,
+            coverUrl = track.coverUrl,
             contentDescription = track.title,
             maxDimPx = 120,
             modifier = Modifier

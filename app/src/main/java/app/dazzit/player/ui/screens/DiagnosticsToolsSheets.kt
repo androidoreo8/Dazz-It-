@@ -328,6 +328,7 @@ private fun ConflictComparisonCard(
         ) {
             StitchTrackArtwork(
                 uri = track?.uri,
+                coverUrl = track?.coverUrl.orEmpty(),
                 contentDescription = "Current cover",
                 modifier = Modifier
                     .size(52.dp)
@@ -634,6 +635,7 @@ fun PotentialDuplicatesSheet(
                                     ) {
                                         StitchTrackArtwork(
                                             uri = entry.track.uri,
+                                            coverUrl = entry.track.coverUrl,
                                             contentDescription = entry.track.title,
                                             modifier = Modifier
                                                 .size(40.dp)

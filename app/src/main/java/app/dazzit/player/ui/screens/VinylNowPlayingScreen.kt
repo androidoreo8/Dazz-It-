@@ -1125,6 +1125,7 @@ fun VinylNowPlayingScreen(
                             ) {
                                 StitchTrackArtwork(
                                     uri = track?.uri,
+                                    coverUrl = track?.coverUrl.orEmpty(),
                                     contentDescription = track?.title ?: "Full-disc vinyl artwork",
                                     maxDimPx = 640,
                                     modifier = Modifier
@@ -1276,6 +1277,7 @@ fun VinylNowPlayingScreen(
                             ) {
                                 StitchTrackArtwork(
                                     uri = track?.uri,
+                                    coverUrl = track?.coverUrl.orEmpty(),
                                     contentDescription = track?.title ?: "Vinyl record center label",
                                     maxDimPx = 420,
                                     modifier = Modifier

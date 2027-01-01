@@ -1,6 +1,8 @@
 package app.dazzit.player
 
 import app.dazzit.player.core.AppPowerPolicy
+import app.dazzit.player.ui.keepOwnLyrics
+import app.dazzit.player.ui.replaceOwnLyrics
 import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.applyStartupMediaVolume
 import android.Manifest

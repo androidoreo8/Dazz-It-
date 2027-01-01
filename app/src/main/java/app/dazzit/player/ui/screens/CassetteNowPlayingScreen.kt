@@ -1718,6 +1718,7 @@ fun CassetteNowPlayingScreen(
                             if (cassetteCfg.albumCoverMode == app.dazzit.player.data.TapeAlbumCoverMode.FULL_COVER) {
                                 StitchTrackArtwork(
                                     uri = track?.uri,
+                                    coverUrl = track?.coverUrl.orEmpty(),
                                     contentDescription = null,
                                     maxDimPx = 380,
                                     modifier = Modifier
@@ -1863,6 +1864,7 @@ fun CassetteNowPlayingScreen(
                                         ) {
                                             StitchTrackArtwork(
                                                 uri = track?.uri,
+                                                coverUrl = track?.coverUrl.orEmpty(),
                                                 contentDescription = null,
                                                 maxDimPx = 320,
                                                 modifier = Modifier.fillMaxSize(),

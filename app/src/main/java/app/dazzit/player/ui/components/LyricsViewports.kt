@@ -158,6 +158,7 @@ internal fun LyricsStyleBackdrop(
         if (showArtwork) {
             StitchTrackArtwork(
                 uri = track?.uri,
+                coverUrl = track?.coverUrl.orEmpty(),
                 contentDescription = null,
                 maxDimPx = 420,
                 modifier = Modifier.fillMaxSize().then(artworkMotion)

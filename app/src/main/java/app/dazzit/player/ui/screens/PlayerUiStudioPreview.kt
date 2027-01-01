@@ -172,6 +172,7 @@ internal fun PlayerUiLivePreviewCard(
                             ) {
                                 StitchTrackArtwork(
                                     uri = track?.uri,
+                                    coverUrl = track?.coverUrl.orEmpty(),
                                     contentDescription = "Default player preview",
                                     maxDimPx = 280,
                                     modifier = Modifier.fillMaxSize(),
@@ -239,6 +240,7 @@ internal fun PlayerUiLivePreviewCard(
                                         ) {
                                             StitchTrackArtwork(
                                                 uri = track?.uri,
+                                                coverUrl = track?.coverUrl.orEmpty(),
                                                 contentDescription = "Flow preview tile",
                                                 maxDimPx = 220,
                                                 modifier = Modifier.fillMaxSize(),
@@ -341,6 +343,7 @@ internal fun PlayerUiLivePreviewCard(
                                         if (cfg.windowArtOpacity > 0.01f) {
                                             StitchTrackArtwork(
                                                 uri = track?.uri,
+                                                coverUrl = track?.coverUrl.orEmpty(),
                                                 contentDescription = null,
                                                 maxDimPx = 220,
                                                 modifier = Modifier
@@ -508,6 +511,7 @@ internal fun PlayerUiLivePreviewCard(
                                     if (cfg.fullDiscArtwork) {
                                         StitchTrackArtwork(
                                             uri = track?.uri,
+                                            coverUrl = track?.coverUrl.orEmpty(),
                                             contentDescription = "Full-disc vinyl preview",
                                             maxDimPx = 300,
                                             modifier = Modifier
@@ -539,6 +543,7 @@ internal fun PlayerUiLivePreviewCard(
                                         ) {
                                             StitchTrackArtwork(
                                                 uri = track?.uri,
+                                                coverUrl = track?.coverUrl.orEmpty(),
                                                 contentDescription = "Vinyl label preview",
                                                 maxDimPx = 180,
                                                 modifier = Modifier
@@ -614,6 +619,7 @@ internal fun PlayerUiLivePreviewCard(
                         ) {
                             StitchTrackArtwork(
                                 uri = track?.uri,
+                                coverUrl = track?.coverUrl.orEmpty(),
                                 contentDescription = "Dazzle style preview",
                                 maxDimPx = 320,
                                 modifier = Modifier

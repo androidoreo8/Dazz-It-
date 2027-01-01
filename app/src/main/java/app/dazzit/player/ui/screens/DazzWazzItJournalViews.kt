@@ -219,6 +219,7 @@ private fun TimelineEntryRow(
     ) {
         StitchTrackArtwork(
             uri = matchingTrack?.uri,
+            coverUrl = matchingTrack?.coverUrl.orEmpty(),
             contentDescription = "${entry.title} artwork",
             maxDimPx = 336,
             modifier = Modifier

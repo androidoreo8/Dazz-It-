@@ -990,6 +990,7 @@ fun CanvasLyricsStage(
                                                     ) {
                                                         StitchTrackArtwork(
                                                             uri = track?.uri,
+                                                            coverUrl = track?.coverUrl.orEmpty(),
                                                             contentDescription = track?.title ?: "Track artwork",
                                                             maxDimPx = 640,
                                                             modifier = Modifier

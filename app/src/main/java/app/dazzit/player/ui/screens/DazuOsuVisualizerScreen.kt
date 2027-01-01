@@ -313,6 +313,7 @@ internal fun VisualizerAlbumArtBackdrop(
     Box(modifier = modifier.fillMaxSize()) {
         StitchTrackArtwork(
             uri = track?.uri,
+            coverUrl = track?.coverUrl.orEmpty(),
             contentDescription = track?.title ?: "Visualizer backdrop",
             maxDimPx = 640,
             modifier = Modifier

@@ -342,6 +342,7 @@ fun CoverFlowCarousel(
                         if (safeConfig.gradientStyle == CardGradientStyle.DEFAULT) {
                             StitchTrackArtwork(
                                 uri = item.primaryTrack.uri,
+                                coverUrl = item.primaryTrack.coverUrl,
                                 contentDescription = "${item.title} artwork",
                                 maxDimPx = safeConfig.artResolution.maxDimPx,
                                 modifier = Modifier.fillMaxSize(),
@@ -381,6 +382,7 @@ fun CoverFlowCarousel(
                             ) {
                                 StitchTrackArtwork(
                                     uri = item.primaryTrack.uri,
+                                    coverUrl = item.primaryTrack.coverUrl,
                                     contentDescription = null,
                                     maxDimPx = min(180, if (safeConfig.artResolution.maxDimPx == 0) 180 else safeConfig.artResolution.maxDimPx),
                                     modifier = Modifier.fillMaxSize(),

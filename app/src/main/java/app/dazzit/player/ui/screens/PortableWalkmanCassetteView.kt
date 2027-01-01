@@ -442,6 +442,7 @@ internal fun PortableWalkmanCassetteDeck(
                             ) {
                                 StitchTrackArtwork(
                                     uri = track?.uri,
+                                    coverUrl = track?.coverUrl.orEmpty(),
                                     contentDescription = null,
                                     maxDimPx = 420,
                                     modifier = Modifier

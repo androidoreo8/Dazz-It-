@@ -1276,6 +1276,7 @@ fun VinylEdgeNowPlayingScreen(
                     ) {
                         StitchTrackArtwork(
                             uri = uiState.activeTrack?.uri,
+                            coverUrl = uiState.activeTrack?.coverUrl.orEmpty(),
                             contentDescription = uiState.activeTrack?.title ?: "Vinyl label artwork",
                             modifier = Modifier.fillMaxSize(),
                         )

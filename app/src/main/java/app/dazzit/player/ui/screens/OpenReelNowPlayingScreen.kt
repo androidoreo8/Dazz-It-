@@ -765,6 +765,7 @@ internal fun OpenReelDeckStage(
                     } else {
                         StitchTrackArtwork(
                             uri = track?.uri,
+                            coverUrl = track?.coverUrl.orEmpty(),
                             contentDescription = track?.title ?: "Reel center artwork",
                             modifier = Modifier.fillMaxSize(),
                         )

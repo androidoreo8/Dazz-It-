@@ -1589,6 +1589,7 @@ internal fun CompactDiscSurfaceContent(
                 ) {
                     StitchTrackArtwork(
                         uri = track?.uri,
+                        coverUrl = track?.coverUrl.orEmpty(),
                         contentDescription = track?.title ?: "Full-disc CD artwork",
                         maxDimPx = 640,
                         modifier = Modifier
@@ -1647,6 +1648,7 @@ internal fun CompactDiscSurfaceContent(
                     ) {
                         StitchTrackArtwork(
                             uri = track?.uri,
+                            coverUrl = track?.coverUrl.orEmpty(),
                             contentDescription = track?.title ?: "CD center label artwork",
                             maxDimPx = 420,
                             modifier = Modifier
