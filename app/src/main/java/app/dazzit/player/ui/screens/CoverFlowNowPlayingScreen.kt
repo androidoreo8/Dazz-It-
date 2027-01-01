@@ -311,7 +311,9 @@ fun CoverFlowNowPlayingScreen(
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
     val readingLyrics = uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
     androidx.compose.runtime.SideEffect { interaction.reading = readingLyrics }
-    androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
+    if (LocalStudioPreview.current == null) {
+        androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
+    }
 
     Box(
         modifier = Modifier

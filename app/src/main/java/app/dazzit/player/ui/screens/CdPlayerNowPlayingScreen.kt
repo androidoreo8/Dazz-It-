@@ -177,7 +177,7 @@ fun CdPlayerNowPlayingScreen(
     val cdCfg = uiState.settings.cdPlayerConfig
 
     // Discman mechanical state
-    var isLidOpen by remember { mutableStateOf(false) }
+    var isLidOpen by rememberDeckDoorOpen()
     var isLidLatchHighlight by remember { mutableStateOf(false) }
     var isSwapping by remember { mutableStateOf(false) }
     var isStopFlashing by remember { mutableStateOf(false) }

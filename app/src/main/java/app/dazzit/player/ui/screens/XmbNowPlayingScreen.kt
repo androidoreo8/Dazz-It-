@@ -184,12 +184,14 @@ fun XmbNowPlayingScreen(
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
-    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
-    val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
-    app.dazzit.player.core.KeepScreenOnEffect(
-        enabled = ksoRules.preventSleepInPlayer ||
-            (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
-    )
+    if (LocalStudioPreview.current == null) {
+        val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+        val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
+        app.dazzit.player.core.KeepScreenOnEffect(
+            enabled = ksoRules.preventSleepInPlayer ||
+                (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
+        )
+    }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showAbCompareSheet by remember { mutableStateOf(false) }
@@ -303,7 +305,9 @@ fun XmbNowPlayingScreen(
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
     val readingLyrics = uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
     androidx.compose.runtime.SideEffect { interaction.reading = readingLyrics }
-    androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
+    if (LocalStudioPreview.current == null) {
+        androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
+    }
     val artworkScale by animateFloatAsState(
         targetValue = if (uiState.isPlaying || !heroRevealStarted || isSharedTransitionActive) 1.0f else 0.85f,
         animationSpec = motion.smoothSpringSpec(),

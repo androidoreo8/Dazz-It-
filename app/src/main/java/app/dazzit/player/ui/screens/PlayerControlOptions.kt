@@ -471,8 +471,19 @@ internal fun Modifier.scrollOnly() = pointerInput(Unit) {
     }
 }
 
+internal data class StudioPreview(val mechanismOpen: Boolean)
+internal val LocalStudioPreview = compositionLocalOf<StudioPreview?> { null }
+
+// The normal deck owns its door. Only Studio can supply an external position.
+@Composable
+internal fun rememberDeckDoorOpen(): MutableState<Boolean> {
+    val preview = LocalStudioPreview.current
+    return remember(preview) { mutableStateOf(preview?.mechanismOpen == true) }
+}
+
 @Composable
 internal fun HandleDockCommand(action: (String) -> Unit) {
+    if (LocalStudioPreview.current != null) return
     val current by rememberUpdatedState(action)
     LaunchedEffect(Unit) {
         PlayerControls.pending.collect { id ->

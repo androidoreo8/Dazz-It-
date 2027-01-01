@@ -2,6 +2,7 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- Player UI Studio now scales the real music players with saved layouts, artwork and lyrics. Preview controls are silent, rhythm previews stay still. Build and device checks pending.
 - Changing the play order keeps the current song and the listener's queue. Smart DJ lines up its picks behind them.
 - A skip with nowhere to go (first song, a single song with no queue, Repeat One, Repeat All around one song) stays on the song: no random pick and no deck animation. In Repeat One it starts the song again. Tests added; build and device checks pending.
 - Dazz Draw opens by holding the Player tab (the current tab) in every app look, from Home, Library or Settings. The Library button is gone. It draws from every song on the device instead of the Library view. Build and device checks pending.

@@ -226,12 +226,14 @@ internal fun AnalogNowPlayingShell(
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
-    val ksoCtx = androidx.compose.ui.platform.LocalContext.current
-    val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
-    app.dazzit.player.core.KeepScreenOnEffect(
-        enabled = ksoRules.preventSleepInPlayer ||
-            (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
-    )
+    if (LocalStudioPreview.current == null) {
+        val ksoCtx = androidx.compose.ui.platform.LocalContext.current
+        val ksoRules = remember(ksoCtx) { app.dazzit.player.core.KeepScreenOnPrefs.load(ksoCtx) }
+        app.dazzit.player.core.KeepScreenOnEffect(
+            enabled = ksoRules.preventSleepInPlayer ||
+                (uiState.showLyrics && ksoRules.preventSleepInLyricsFullscreen),
+        )
+    }
     var showInfoSheet by remember { mutableStateOf(false) }
     var showPipelineSheet by remember { mutableStateOf(false) }
     var showAbCompareSheet by remember { mutableStateOf(false) }
@@ -414,8 +416,10 @@ internal fun AnalogNowPlayingShell(
         !controlsVisible && uiState.isPlaying && (uiState.showLyrics || sideLyrics || lowerLyrics),
     )
     // Back first returns the controls, then closes the player.
-    androidx.activity.compose.BackHandler(enabled = immersive || readingLyrics) {
-        if (immersive) wakeFromImmersive() else interactionEpoch++
+    if (LocalStudioPreview.current == null) {
+        androidx.activity.compose.BackHandler(enabled = immersive || readingLyrics) {
+            if (immersive) wakeFromImmersive() else interactionEpoch++
+        }
     }
 
     CompositionLocalProvider(LocalImmersiveStage provides immersiveStage.takeIf { immersiveDeck }) {
