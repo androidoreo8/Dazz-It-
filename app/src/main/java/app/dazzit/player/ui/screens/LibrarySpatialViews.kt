@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import android.os.Build
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -1087,6 +1088,7 @@ fun ClusterHoneycombStage(
                                     Modifier.border(1.5.dp, MaterialTheme.colorScheme.primary, CircleShape)
                                 } else Modifier,
                             )
+                            .spotlightAnchorBounds(item.primaryTrack.id)
                             .combinedClickable(
                                 onClick = {
                                     if (firstTapInstaPlay || isCentered) {
@@ -1691,6 +1693,7 @@ private fun DeckRichCard(
                 color = borderColor,
                 shape = shape,
             )
+            .spotlightAnchorBounds(item.primaryTrack.id)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,

@@ -202,6 +202,7 @@ fun Modifier.dragSlideBatchSelection(
 ): Modifier = composed {
     val latestTracks by rememberUpdatedState(orderedTracks)
     val latestKeyMapper by rememberUpdatedState(keyToTrackId)
+    val spotlight = LocalSpotlightAnchorRegistry.current
     val latestSingleLongPress by rememberUpdatedState(onSingleLongPress)
     val latestTick by rememberUpdatedState(onSelectionTick)
 
@@ -271,6 +272,8 @@ fun Modifier.dragSlideBatchSelection(
                 // Track pointer until lift to distinguish single long-press from drag-slide sweep
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Main)
+                    // A row opened Spotlight during the hold. Its host now owns slide and release.
+                    if (spotlight?.menuOpen == true) return@awaitEachGesture
                     val change = event.changes.firstOrNull { it.id == activePointerId } ?: break
                     if (!change.pressed) {
                         change.consume()

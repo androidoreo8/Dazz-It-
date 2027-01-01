@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -245,7 +246,6 @@ fun AlbumDetailScreen(
                     }
                 },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
@@ -256,6 +256,7 @@ fun AlbumDetailScreen(
     }
 
     SpotlightContextMenuHost(
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
@@ -310,6 +311,7 @@ fun AlbumDetailScreen(
                                     description = albumTitle,
                                     maxDimPx = 512,
                                     modifier = art
+                                        .spotlightAnchorBounds(lead.id)
                                         .combinedClickable(
                                             onClickLabel = "Play album",
                                             onLongClickLabel = "More actions",

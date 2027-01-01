@@ -1,45 +1,43 @@
 package app.dazzit.player.ui.components
 
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import app.dazzit.player.dap.dapFocusBoundary
-import app.dazzit.player.dap.dapScroll
-import app.dazzit.player.dap.usingDapKeys
-import app.dazzit.player.ui.hig.cardVeil
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.outlined.PlaylistPlay
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Album
-import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Radio
@@ -53,44 +51,73 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dazzit.player.dap.dapFocusBoundary
+import app.dazzit.player.dap.dapScroll
+import app.dazzit.player.dap.usingDapKeys
 import app.dazzit.player.data.PinKind
 import app.dazzit.player.data.SpeedDialPin
 import app.dazzit.player.data.StarRatingsStore
+import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.hig.ContinuousRoundedShape
+import app.dazzit.player.ui.hig.HigRadius
+import app.dazzit.player.ui.hig.cardVeil
+import app.dazzit.player.ui.hig.higHairline
+import app.dazzit.player.ui.hig.higPressable
+import app.dazzit.player.ui.hig.higSmoothSpring
+import app.dazzit.player.ui.theme.LocalDazzitMotion
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
-import app.dazzit.player.stream.upgradeYouTubeArtworkUrl
-import app.dazzit.player.ui.LibraryTrack
-import app.dazzit.player.ui.theme.LocalDazzitMotion
-import app.dazzit.player.ui.theme.MonoSmStyle
-import coil.compose.AsyncImage
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 data class SpotlightMenuAction(
     val id: String,
@@ -109,29 +136,17 @@ data class SpotlightMenuTarget(
     val anchorBounds: Rect? = null,
 )
 
-enum class AnchoredMenuPlacement {
-    ABOVE,
-    BELOW,
-    CLAMPED_SHIFT,
-}
+enum class AnchoredMenuPlacement { ABOVE, BELOW, CLAMPED_SHIFT }
 
 data class AnchoredMenuLayout(
     val placement: AnchoredMenuPlacement,
     val itemTopPx: Float,
     val menuTopPx: Float,
     val itemHeightPx: Float,
+    val menuHeightPx: Float,
 )
 
-/**
- * Pure placement solver for Apple-style anchored long-press preview + popup menu.
- *
- * Rules:
- * - If item sits in the lower half of the safe viewport and menu fits above -> open ABOVE in place.
- * - If item sits in the upper half and menu fits below -> open BELOW in place.
- * - If preferred side doesn't fit, try the opposite side in place.
- * - If neither side fits in place, smoothly translate the item to the nearest safe-area position
- *   where both the item and menu fit together.
- */
+/** Reserve the preview and gap before measuring the scroll viewport. */
 fun computeAnchoredMenuPlacement(
     anchorTopPx: Float,
     anchorHeightPx: Float,
@@ -141,112 +156,94 @@ fun computeAnchoredMenuPlacement(
     bottomInsetPx: Float,
     gapPx: Float,
 ): AnchoredMenuLayout {
-    val safeTop = topInsetPx.coerceAtLeast(0f)
-    val safeBottom = (viewportHeightPx - bottomInsetPx).coerceAtLeast(safeTop + anchorHeightPx + 1f)
-    val safeMidY = (safeTop + safeBottom) * 0.5f
-    val anchorCenterY = anchorTopPx + anchorHeightPx * 0.5f
-
-    val spaceAbove = (anchorTopPx - gapPx) - safeTop
-    val spaceBelow = safeBottom - (anchorTopPx + anchorHeightPx + gapPx)
-    val fitsAbove = spaceAbove >= menuHeightPx
-    val fitsBelow = spaceBelow >= menuHeightPx
-    val preferAbove = anchorCenterY >= safeMidY
-
-    if (preferAbove && fitsAbove) {
-        return AnchoredMenuLayout(
-            placement = AnchoredMenuPlacement.ABOVE,
-            itemTopPx = anchorTopPx,
-            menuTopPx = anchorTopPx - gapPx - menuHeightPx,
-            itemHeightPx = anchorHeightPx,
-        )
-    }
-    if (!preferAbove && fitsBelow) {
-        return AnchoredMenuLayout(
-            placement = AnchoredMenuPlacement.BELOW,
-            itemTopPx = anchorTopPx,
-            menuTopPx = anchorTopPx + anchorHeightPx + gapPx,
-            itemHeightPx = anchorHeightPx,
-        )
-    }
-    if (fitsAbove) {
-        return AnchoredMenuLayout(
-            placement = AnchoredMenuPlacement.ABOVE,
-            itemTopPx = anchorTopPx,
-            menuTopPx = anchorTopPx - gapPx - menuHeightPx,
-            itemHeightPx = anchorHeightPx,
-        )
-    }
-    if (fitsBelow) {
-        return AnchoredMenuLayout(
-            placement = AnchoredMenuPlacement.BELOW,
-            itemTopPx = anchorTopPx,
-            menuTopPx = anchorTopPx + anchorHeightPx + gapPx,
-            itemHeightPx = anchorHeightPx,
-        )
-    }
-
-    // Neither side fits cleanly without moving the popped item -> shift minimally to nearest safe position.
-    val totalHeight = anchorHeightPx + gapPx + menuHeightPx
-    val maxGroupTop = (safeBottom - totalHeight).coerceAtLeast(safeTop)
-    val itemAboveCandidateTop = anchorTopPx.coerceIn(safeTop, maxGroupTop)
-    val itemBelowCandidateTop = (anchorTopPx - menuHeightPx - gapPx).coerceIn(safeTop, maxGroupTop)
-
-    val distIfMenuBelow = abs(itemAboveCandidateTop - anchorTopPx)
-    val distIfMenuAbove = abs((itemBelowCandidateTop + menuHeightPx + gapPx) - anchorTopPx)
-
-    return if (distIfMenuAbove <= distIfMenuBelow) {
-        AnchoredMenuLayout(
-            placement = AnchoredMenuPlacement.CLAMPED_SHIFT,
-            itemTopPx = (itemBelowCandidateTop + menuHeightPx + gapPx).coerceAtMost(safeBottom - anchorHeightPx),
-            menuTopPx = itemBelowCandidateTop,
-            itemHeightPx = anchorHeightPx,
-        )
-    } else {
-        AnchoredMenuLayout(
-            placement = AnchoredMenuPlacement.CLAMPED_SHIFT,
-            itemTopPx = itemAboveCandidateTop,
-            menuTopPx = (itemAboveCandidateTop + anchorHeightPx + gapPx).coerceAtMost(safeBottom - menuHeightPx).coerceAtLeast(safeTop),
-            itemHeightPx = anchorHeightPx,
-        )
-    }
+    val top = topInsetPx
+    val bottom = (viewportHeightPx - bottomInsetPx).coerceAtLeast(top)
+    val height = anchorHeightPx.coerceIn(0f, bottom - top)
+    val gap = gapPx.coerceIn(0f, (bottom - top - height).coerceAtLeast(0f))
+    val menu = menuHeightPx.coerceIn(0f, (bottom - top - height - gap).coerceAtLeast(0f))
+    val above = anchorTopPx - top > bottom - anchorTopPx - height
+    val low = top + if (above) menu + gap else 0f
+    val high = bottom - height - if (above) 0f else menu + gap
+    val y = anchorTopPx.coerceIn(low, high.coerceAtLeast(low))
+    return AnchoredMenuLayout(
+        when {
+            y != anchorTopPx -> AnchoredMenuPlacement.CLAMPED_SHIFT
+            above -> AnchoredMenuPlacement.ABOVE
+            else -> AnchoredMenuPlacement.BELOW
+        },
+        y, if (above) y - gap - menu else y + height + gap, height, menu,
+    )
 }
 
-/**
- * Lightweight registry mapping track IDs to their latest window-space bounds so long-pressed
- * rows automatically lift straight from their exact on-screen coordinates.
- */
-class SpotlightAnchorRegistry {
-    private val boundsMap = HashMap<String, Rect>()
+internal data class SpotlightPlacement(
+    val item: Rect, val menu: Rect, val above: Boolean, val right: Boolean,
+)
 
-    fun put(trackId: String, rect: Rect) {
-        if (rect.width > 0f && rect.height > 0f) {
-            boundsMap[trackId] = rect
-        }
-    }
-
-    fun get(trackId: String): Rect? = boundsMap[trackId]
-
-    fun remove(trackId: String) {
-        boundsMap.remove(trackId)
-    }
+internal fun spotlightPlacement(
+    safe: Rect, source: Rect, fingerX: Float, width: Float, height: Float, gap: Float, row: Float,
+): SpotlightPlacement {
+    // Even a full-height cover leaves a usable scroll viewport on a short display.
+    val maxItem = (safe.height - gap - minOf(row * 2, safe.height * 0.4f)).coerceAtLeast(1f)
+    val scale = minOf(1.035f, safe.width / source.width, maxItem / source.height)
+    val w = minOf(safe.width, source.width * scale)
+    val h = minOf(safe.height, source.height * scale)
+    val x = (source.center.x - w / 2).coerceIn(safe.left, maxOf(safe.left, safe.right - w))
+    val layout = computeAnchoredMenuPlacement(
+        source.center.y - h / 2, h, height, safe.bottom, safe.top, 0f, gap,
+    )
+    val item = Rect(x, layout.itemTopPx, x + w, layout.itemTopPx + h)
+    val right = fingerX > source.center.x
+    val menuWidth = minOf(width, safe.width)
+    val left = (if (right) item.right - menuWidth else item.left)
+        .coerceIn(safe.left, maxOf(safe.left, safe.right - menuWidth))
+    val menu = Rect(left, layout.menuTopPx, left + menuWidth, layout.menuTopPx + layout.menuHeightPx)
+    return SpotlightPlacement(item, menu, menu.top < item.top, right)
 }
 
-val LocalSpotlightAnchorRegistry = compositionLocalOf<SpotlightAnchorRegistry?> { null }
+/** Window coordinates already include the live layer transform and scroll clipping. */
+internal fun spotlightHit(point: Offset, viewport: Rect, targets: Map<String, Rect>): String? {
+    if (!viewport.contains(point)) return null
+    return targets.entries.firstOrNull { it.value.contains(point) }?.key
+}
 
-/**
- * Reports a track row's exact window bounds to the enclosing [SpotlightContextMenuHost]
- * so the long-press popup lifts and pops from that exact position.
- */
+// Keep separate occurrences of a song on different shelves and follow the chosen one through reflow.
+internal class SpotlightAnchors {
+    val rows = mutableStateMapOf<Any, Pair<String, Rect>>()
+    var origin by mutableStateOf(Offset.Zero)
+    var down: Offset? = null
+    var menuOpen = false
+    var hovered by mutableStateOf<String?>(null)
+    val buttons = mutableMapOf<String, LayoutCoordinates>()
+    var viewport: LayoutCoordinates? = null
+    var sliding by mutableStateOf(false)
+    var pointer = Offset.Zero
+    var select: (String) -> Unit = {}
+
+    fun hit(): String? {
+        val clip = viewport?.takeIf { it.isAttached }?.boundsInWindow() ?: return null
+        return spotlightHit(pointer, clip, buttons.filterValues { it.isAttached }.mapValues { it.value.boundsInWindow() })
+    }
+
+    fun find(id: String) = rows.entries.filter { it.value.first == id }
+        .minByOrNull { (_, entry) ->
+            val rect = entry.second
+            val touch = down ?: return@minByOrNull 0f
+            if (rect.contains(touch)) 0f else (rect.center - touch).getDistance()
+        }?.key
+}
+
+internal val LocalSpotlightAnchorRegistry = compositionLocalOf<SpotlightAnchors?> { null }
+
 @Composable
 fun Modifier.spotlightAnchorBounds(trackId: String): Modifier {
-    val registry = LocalSpotlightAnchorRegistry.current ?: return this
-    DisposableEffect(registry, trackId) {
-        onDispose { registry.remove(trackId) }
+    val anchors = LocalSpotlightAnchorRegistry.current ?: return this
+    val token = remember(trackId) { Any() }
+    DisposableEffect(anchors, token) {
+        onDispose { anchors.rows.remove(token) }
     }
-    return this.onGloballyPositioned { coords ->
-        if (coords.isAttached) {
-            registry.put(trackId, coords.boundsInWindow())
-        }
+    return onGloballyPositioned { coords ->
+        val rect = coords.boundsInWindow()
+        if (rect.isEmpty) anchors.rows.remove(token) else anchors.rows[token] = trackId to rect
     }
 }
 
@@ -324,7 +321,9 @@ fun buildStandardTrackSpotlightActions(
             ),
         )
     }
-    if (onOpenAlbum != null && track.album.isNotBlank()) {
+    if (onOpenAlbum != null && track.album.isNotBlank() &&
+        track.album.trim().lowercase() !in setOf("unknown", "unknown album", "<unknown>", "local storage")
+    ) {
         add(
             SpotlightMenuAction(
                 id = "go_to_album",
@@ -385,57 +384,25 @@ fun buildStandardTrackSpotlightActions(
     }
 }
 
-/**
- * Apple Music-style anchored long-press spotlight context menu host.
- *
- * When a track is long-pressed:
- * - Underlying screen smoothly blurs while a sharp, slightly scaled copy lifts right from its exact coordinates.
- * - The popup menu attaches directly above (lower on screen), below (higher on screen), or shifts the item
- *   smoothly to the nearest safe-area position where both fit.
- * - One synchronized damped Apple-smooth spring drives blur, pop scale, item translation, and menu reveal.
- */
 @Composable
 fun SpotlightContextMenuHost(
     target: SpotlightMenuTarget?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    dockHeightPx: Int = 0,
+    selection: BatchTrackSelectionState? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val motion = LocalDazzitMotion.current
-    val density = LocalDensity.current
-    val anchorRegistry = remember { SpotlightAnchorRegistry() }
-
-    // Keep last target alive briefly during reverse dismiss spring so both item and menu settle back smoothly.
-    var retainedTarget by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
-    var visibleState by remember { mutableStateOf(false) }
-
-    LaunchedEffect(target) {
-        if (target != null) {
-            retainedTarget = target
-            visibleState = true
-        } else {
-            visibleState = false
-        }
+    val anchors = remember { SpotlightAnchors() }
+    var retained by remember { mutableStateOf<SpotlightMenuTarget?>(null) }
+    val retainedTarget = target ?: retained
+    SideEffect {
+        anchors.menuOpen = target != null
+        if (target != null) retained = target
     }
-
-    val springSpec = if (motion.enabled) {
-        spring<Float>(dampingRatio = 0.78f, stiffness = 360f)
-    } else {
-        spring<Float>(dampingRatio = 1f, stiffness = 10_000f)
-    }
-    val progress by animateFloatAsState(
-        targetValue = if (visibleState) 1f else 0f,
-        animationSpec = springSpec,
-        finishedListener = { finalValue ->
-            if (finalValue <= 0.01f && !visibleState) {
-                retainedTarget = null
-            }
-        },
-        label = "appleSpotlightProgress",
-    )
 
     val recovery = app.dazzit.player.ui.screens.LocalAudioTools.current
-    val menuContext = androidx.compose.ui.platform.LocalContext.current
+    val menuContext = LocalContext.current
     val pinnedTarget = retainedTarget?.let { menu ->
         // Menus for playlists, albums and artists bring their own pin actions.
         val track = menu.track
@@ -456,7 +423,7 @@ fun SpotlightContextMenuHost(
         else if (recovery.uiState.value.settings.homeFeedMode == app.dazzit.player.data.HomeFeedMode.LOCAL) {
             menu.copy(actions = menu.actions.filterNot { it.id == "start_radio" || it.id == "download_stream" })
         } else menu.copy(actions = buildList {
-            if (track.videoId != null || app.dazzit.player.stream.isCatalogOnlyTrackId(track.id)) {
+            if (track.videoId.isNullOrBlank() && app.dazzit.player.stream.isCatalogOnlyTrackId(track.id)) {
                 add(SpotlightMenuAction("match", "Find YouTube Music match", Icons.AutoMirrored.Outlined.QueueMusic) {
                     recovery.matchTarget.value = track
                 })
@@ -466,7 +433,7 @@ fun SpotlightContextMenuHost(
                     recovery.spotifyTarget.value = track
                 })
             }
-            if (track.videoId != null && track.artist.isNotBlank()) {
+            if (track.artist.isNotBlank() && !app.dazzit.player.stream.DiscoveryFilter.visible(track)) {
                 add(SpotlightMenuAction("allow_artist", "Not AI · Allow artist", Icons.AutoMirrored.Outlined.PlaylistAdd) {
                     app.dazzit.player.stream.DiscoveryFilter.allow(track.artist)
                     recovery.setTransientStatus("Allowed ${track.artist}")
@@ -475,314 +442,307 @@ fun SpotlightContextMenuHost(
             addAll(menu.actions)
         })
     }
-    val showOverlay = activeTarget != null && (visibleState || progress > 0.01f)
-    val starRatings by StarRatingsStore.ratings.collectAsStateWithLifecycle()
-    LaunchedEffect(menuContext, showOverlay) {
-        if (showOverlay) {
-            withContext(Dispatchers.IO) { StarRatingsStore.ensureLoaded(menuContext) }
+    // Replay the exact clipped row or cover above the dimmer, without a bitmap or second composition.
+    val layer = rememberGraphicsLayer()
+    val haptic = LocalHapticFeedback.current
+    val open by rememberUpdatedState(target != null)
+    val dismiss by rememberUpdatedState(onDismiss)
+    fun updateHover() {
+        val hit = anchors.hit()
+        if (hit != anchors.hovered) {
+            anchors.hovered = hit
+            if (hit != null) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
     }
-    val blurDp = (22f * progress.coerceIn(0f, 1f)).dp
-    val keysActive = usingDapKeys()
-    val firstActionFocus = remember { FocusRequester() }
-    LaunchedEffect(target, showOverlay, keysActive) {
-        if (target != null && showOverlay && keysActive) {
-            runCatching { firstActionFocus.requestFocus() }
-        }
+    // The menu can glide under a stationary fingertip between pointer events.
+    LaunchedEffect(anchors.sliding, open) {
+        while (anchors.sliding && open) withFrameNanos { updateHover() }
     }
-
-    var hostHeightPx by remember { mutableIntStateOf(0) }
-    var hostWidthPx by remember { mutableIntStateOf(0) }
-    var measuredItemHeightPx by remember { mutableIntStateOf(0) }
-    var measuredMenuHeightPx by remember { mutableIntStateOf(0) }
-
     BackHandler(enabled = target != null, onBack = onDismiss)
-
-    CompositionLocalProvider(LocalSpotlightAnchorRegistry provides anchorRegistry) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .onSizeChanged {
-                    hostWidthPx = it.width
-                    hostHeightPx = it.height
-                },
-        ) {
+    CompositionLocalProvider(LocalSpotlightAnchorRegistry provides anchors) {
+        Box(modifier.fillMaxSize().onGloballyPositioned { anchors.origin = it.positionInWindow() }
+            .pointerInput(anchors) {
+                // The original row owns this pointer until up. Observe it above both siblings.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if (open) return@awaitEachGesture
+                    anchors.down = down.position + anchors.origin
+                    try {
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                .firstOrNull { it.id == down.id } ?: break
+                            if (open) {
+                                change.consume()
+                                if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                    anchors.sliding = true
+                                }
+                                if (anchors.sliding) {
+                                    anchors.pointer = change.position + anchors.origin
+                                    updateHover()
+                                    if (!change.pressed) {
+                                        val hit = anchors.hovered
+                                        if (hit == null) dismiss() else anchors.select(hit)
+                                    }
+                                }
+                            }
+                            if (!change.pressed) break
+                        }
+                    } finally {
+                        anchors.hovered = null
+                        anchors.sliding = false
+                    }
+                }
+            }) {
             Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        if (blurDp > 0.4.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                            Modifier.blur(blurDp)
-                        } else {
-                            Modifier
-                        },
-                    ),
+                Modifier.fillMaxSize().drawWithContent {
+                    if (activeTarget == null) drawContent() else {
+                        layer.record { this@drawWithContent.drawContent() }
+                        drawLayer(layer)
+                    }
+                }.then(if (activeTarget != null) Modifier.clearAndSetSemantics {} else Modifier),
                 content = content,
             )
+            if (activeTarget != null) {
+                SpotlightOverlay(activeTarget, target != null, anchors, layer, dockHeightPx, selection,
+                    onDismiss = onDismiss, onClosed = { retained = null })
+            }
+        }
+    }
+}
 
-            if (showOverlay && activeTarget != null) {
-                val topInsetPx = WindowInsets.statusBars.getTop(density).toFloat() + with(density) { 12.dp.toPx() }
-                val bottomInsetPx = WindowInsets.navigationBars.getBottom(density).toFloat() + with(density) { 14.dp.toPx() }
-                val gapPx = with(density) { 10.dp.toPx() }
-                val sidePadPx = with(density) { 20.dp.toPx() }
+@Composable
+private fun SpotlightOverlay(
+    menu: SpotlightMenuTarget,
+    open: Boolean,
+    anchors: SpotlightAnchors,
+    layer: GraphicsLayer,
+    dockHeightPx: Int,
+    selection: BatchTrackSelectionState?,
+    onDismiss: () -> Unit,
+    onClosed: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val window = LocalWindowInfo.current.containerSize
+    val insets = WindowInsets.safeDrawing
+    val view = LocalView.current
+    val corner = if (Build.VERSION.SDK_INT >= 31) {
+        // A quarter circle needs r * (1 - 1/sqrt(2)) clearance along both axes.
+        (0..3).maxOf { view.rootWindowInsets?.getRoundedCorner(it)?.radius ?: 0 } * 0.3f
+    } else 0f
+    val animate = LocalDazzitMotion.current.enabled && !LocalDeepPerformanceMode.current
+    val spec = higSmoothSpring<Float>()
+    val id = menu.track.id
+    val token = remember(id) { anchors.find(id) }
+    val finger = remember(id) { anchors.down }
+    DisposableEffect(id) { onDispose { anchors.down = null } }
+    val origin = anchors.origin
+    val bounds = menu.anchorBounds
+        ?: token?.let { anchors.rows[it]?.second }
+        ?: anchors.find(id)?.let { anchors.rows[it]?.second }
+    val shape = remember { ContinuousRoundedShape(HigRadius.menu) }
+    var more by remember(id) { mutableStateOf(false) }
+    BackHandler(enabled = open && more) { more = false }
+    var contentHeight by remember(id) { mutableIntStateOf(0) }
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(open, contentHeight) {
+        if (open && contentHeight > 0) started = true
+        if (!open && !started) onClosed()
+    }
+    val visible = open && started
+    val progress by animateFloatAsState(
+        if (visible) 1f else 0f, if (animate) spec else tween(110),
+        finishedListener = { if (!open && it == 0f) onClosed() }, label = "spotlightLift",
+    )
+    val p = progress.coerceIn(0f, 1f)
+    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.64f * p))
+        .clickable(remember { MutableInteractionSource() }, indication = null,
+            onClickLabel = "Dismiss menu", onClick = onDismiss)
+        .testTag("spotlight_context_menu_overlay"))
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = AbsoluteAlignment.TopLeft) {
+        val w = constraints.maxWidth.toFloat()
+        val h = constraints.maxHeight.toFloat()
+        val pad = with(density) { 12.dp.toPx() }
+        val gap = with(density) { 6.dp.toPx() }
+        val row = with(density) { 44.dp.toPx() }
+        val left = maxOf(0f, maxOf(corner, insets.getLeft(density, direction).toFloat()) - origin.x) + pad
+        val top = maxOf(0f, maxOf(corner, insets.getTop(density).toFloat()) - origin.y) + pad
+        val rightInset = maxOf(corner, insets.getRight(density, direction).toFloat())
+        val right = minOf(w, window.width - origin.x - rightInset) - pad
+        val bottomInset = maxOf(corner, insets.getBottom(density).toFloat())
+        val bottom = minOf(h - dockHeightPx, window.height - origin.y - bottomInset) - pad
+        val safe = Rect(left, top, maxOf(left + 1, right), maxOf(top + 1, bottom))
+        val source = bounds?.translate(-origin) ?: Rect(safe.left, safe.center.y, safe.right, safe.center.y + row)
+        val fingerX = finger?.x?.minus(origin.x) ?: source.center.x
+        val goal = spotlightPlacement(safe, source, fingerX, with(density) { 252.dp.toPx() },
+            contentHeight.toFloat(), gap, row)
+        val destination = if (visible || !animate) goal.item else source
+        // Retarget live coordinates, including when More, rotation or the keyboard changes the fit.
+        val x by animateFloatAsState(destination.left, spec, label = "spotlightX")
+        val y by animateFloatAsState(destination.top, spec, label = "spotlightY")
+        val width by animateFloatAsState(destination.width, spec, label = "spotlightWidth")
+        val height by animateFloatAsState(destination.height, spec, label = "spotlightHeight")
+        val item = if (animate) Rect(x, y, x + width, y + height) else destination
+        if (bounds != null) {
+            Box(Modifier.size(with(density) { source.width.toDp() }, with(density) { source.height.toDp() })
+                .graphicsLayer {
+                    translationX = item.left
+                    translationY = item.top
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = item.width / size.width.coerceAtLeast(1f)
+                    scaleY = item.height / size.height.coerceAtLeast(1f)
+                    alpha = if (animate) 1f else p
+                    shadowElevation = 14.dp.toPx() * p
+                    this.shape = shape
+                    clip = true
+                }.drawBehind {
+                    translate(-source.left, -source.top) { drawLayer(layer) }
+                }.testTag("spotlight_preview_card"))
+        }
+        val menuHeight by animateFloatAsState(goal.menu.height, spec, label = "spotlightMenuHeight")
+        val available = if (goal.above) item.top - gap - safe.top else safe.bottom - item.bottom - gap
+        val limit = minOf(if (animate) menuHeight else goal.menu.height, available).coerceAtLeast(1f)
+        val reveal = if (animate) ((p - 0.12f) / 0.88f).coerceIn(0f, 1f) else 1f
+        Surface(
+            shape = shape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.96f),
+            tonalElevation = 12.dp,
+            shadowElevation = (22f * p).dp,
+            modifier = Modifier.width(with(density) { goal.menu.width.toDp() })
+                .heightIn(max = with(density) { limit.toDp() })
+                .graphicsLayer {
+                    val aligned = if (goal.right) item.right - size.width else item.left
+                    translationX = aligned.coerceIn(safe.left, maxOf(safe.left, safe.right - size.width))
+                    translationY = if (goal.above) item.top - gap - size.height else item.bottom + gap
+                    transformOrigin = TransformOrigin(if (goal.right) 1f else 0f, if (goal.above) 1f else 0f)
+                    scaleX = 0.35f + 0.65f * reveal
+                    scaleY = scaleX
+                    alpha = if (available < 1f) 0f else p * reveal
+                }
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f), shape)
+                .onGloballyPositioned { anchors.viewport = it }
+                .dapFocusBoundary().semantics { paneTitle = menu.title }
+                .testTag("spotlight_actions_card"),
+        ) {
+            SpotlightActions(menu, anchors, selection, more, open, { more = it }, onDismiss) {
+                contentHeight = it
+            }
+        }
+    }
+}
 
-                val anchorRect = activeTarget.anchorBounds ?: anchorRegistry.get(activeTarget.track.id)
-                val fallbackItemH = with(density) { 86.dp.toPx() }
-                val fallbackMenuH = with(density) { (activeTarget.actions.size.coerceAtMost(8) * 50).dp.toPx() }
-                val itemH = if (measuredItemHeightPx > 0) measuredItemHeightPx.toFloat() else (anchorRect?.height ?: fallbackItemH)
-                val menuH = if (measuredMenuHeightPx > 0) measuredMenuHeightPx.toFloat() else fallbackMenuH
-                val vpH = if (hostHeightPx > 0) hostHeightPx.toFloat() else 2000f
+private val shortcuts = listOf("play_next", "add_to_queue", "add_to_playlist")
+private val links = listOf("go_to_artist", "go_to_album", "start_radio")
+private val sharing = listOf("download_stream", "share")
 
-                val anchorStartTop = anchorRect?.top ?: ((vpH - itemH) * 0.46f)
-                val layout = computeAnchoredMenuPlacement(
-                    anchorTopPx = anchorStartTop,
-                    anchorHeightPx = itemH,
-                    menuHeightPx = menuH,
-                    viewportHeightPx = vpH,
-                    topInsetPx = topInsetPx,
-                    bottomInsetPx = bottomInsetPx,
-                    gapPx = gapPx,
-                )
-
-                val p = progress.coerceIn(0f, 1.08f)
-                val clampedP = p.coerceIn(0f, 1f)
-                val currentItemTopPx = anchorStartTop + (layout.itemTopPx - anchorStartTop) * clampedP
-                val itemScale = 1f + 0.045f * p
-                val menuOpensAbove = layout.menuTopPx < layout.itemTopPx
-                val menuOriginY = if (menuOpensAbove) 1f else 0f
-                val menuScale = 0.84f + 0.16f * p
-                val menuSlideOffsetPx = (if (menuOpensAbove) 18f else -18f) * (1f - clampedP) * with(density) { 1.dp.toPx() }
-
-                val horizontalPaddingDp = with(density) { sidePadPx.toDp() }
-                val cardMaxWidthDp = 360.dp
-                val overlayWidthPx = (hostWidthPx - sidePadPx * 2f).coerceAtLeast(100f)
-                val desiredWidthPx = minOf(overlayWidthPx, with(density) { cardMaxWidthDp.toPx() })
-                val itemStartX = if (anchorRect != null && anchorRect.width > 120f) {
-                    anchorRect.left.coerceIn(sidePadPx, (hostWidthPx - desiredWidthPx - sidePadPx).coerceAtLeast(sidePadPx))
+@Composable
+private fun SpotlightActions(
+    menu: SpotlightMenuTarget,
+    anchors: SpotlightAnchors,
+    selection: BatchTrackSelectionState?,
+    more: Boolean,
+    open: Boolean,
+    changePage: (Boolean) -> Unit,
+    dismiss: () -> Unit,
+    measured: (Int) -> Unit,
+) {
+    val track = menu.track
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val ratings by StarRatingsStore.ratings.collectAsStateWithLifecycle()
+    val ratingKey = if (track.isReferenceTone) "" else StarRatingsStore.trackKey(track)
+    LaunchedEffect(context, more) {
+        if (more && ratingKey.isNotEmpty()) withContext(Dispatchers.IO) { StarRatingsStore.ensureLoaded(context) }
+    }
+    val actions = menu.actions.associateBy { it.id }
+    val extra = buildList<SpotlightMenuAction> {
+        addAll(menu.actions.filterNot { it.id in shortcuts || it.id in links || it.id in sharing })
+        if (selection != null) add(SpotlightMenuAction("select", "Select", Icons.Outlined.CheckCircle) {
+            selection.toggle(track.id)
+        })
+    }.sortedBy { it.isDestructive }
+    val groups = if (more) {
+        listOf(listOf(SpotlightMenuAction("back", "Back", Icons.AutoMirrored.Outlined.ArrowBack) {
+            changePage(false)
+        }), extra)
+    } else {
+        val last = sharing.mapNotNull(actions::get).toMutableList()
+        if (extra.isNotEmpty() || ratingKey.isNotEmpty()) {
+            last.add(SpotlightMenuAction("more", "More", Icons.Outlined.MoreHoriz) { changePage(true) })
+        }
+        listOf(shortcuts.mapNotNull(actions::get), links.mapNotNull(actions::get), last)
+    }
+    val page = groups.flatten()
+    val first = remember { FocusRequester() }
+    val keys = usingDapKeys()
+    LaunchedEffect(keys, more, open) {
+        if (keys && open && page.isNotEmpty()) first.requestFocus()
+    }
+    SideEffect {
+        anchors.select = { id ->
+            val action = page.firstOrNull { it.id == id }
+            if (open && action != null) {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                if (id != "more" && id != "back") dismiss()
+                action.onClick()
+            }
+        }
+    }
+    DisposableEffect(anchors) { onDispose { anchors.select = {} } }
+    val accent = MaterialTheme.colorScheme.primary
+    val divider = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+    @Composable
+    fun button(action: SpotlightMenuAction): Modifier {
+        val id = action.id
+        DisposableEffect(id) { onDispose { anchors.buttons.remove(id) } }
+        return Modifier.defaultMinSize(minHeight = 44.dp)
+            .then(if (action === page.first()) Modifier.focusRequester(first) else Modifier)
+            .onGloballyPositioned { anchors.buttons[id] = it }
+            .background(if (anchors.hovered == id) accent.copy(alpha = 0.18f) else Color.Transparent)
+            .higPressable(onClick = { anchors.select(id) }, enabled = open, role = Role.Button)
+            .testTag("spotlight_action_$id")
+    }
+    key(more) {
+        val scroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
+            .onSizeChanged { measured(it.height) }) {
+            groups.forEachIndexed { index, group ->
+                if (group.isEmpty()) return@forEachIndexed
+                if (groups.take(index).any { it.isNotEmpty() }) {
+                    HorizontalDivider(color = divider, thickness = higHairline())
+                }
+                if (!more && index == 0) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        group.forEach { action ->
+                            Column(Modifier.weight(1f).then(button(action)).padding(vertical = 10.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(action.icon, null, Modifier.size(22.dp), tint = accent)
+                                Text(when (action.id) {
+                                    "add_to_queue" -> "Queue"
+                                    "add_to_playlist" -> "Playlist"
+                                    else -> "Play Next"
+                                }, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+                            }
+                        }
+                    }
                 } else {
-                    ((hostWidthPx - desiredWidthPx) * 0.5f).coerceAtLeast(sidePadPx)
-                }
-
-                // Full-screen blurred-background scrim tap target to dismiss
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(
-                            Color.Black.copy(
-                                alpha = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.42f else 0.70f) * clampedP,
-                            ),
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = onDismiss,
-                        )
-                        .testTag("spotlight_context_menu_overlay"),
-                )
-
-                // Sharp, popped preview copy of the exact long-pressed track item
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 10.dp,
-                    shadowElevation = (20f * clampedP).dp,
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = itemStartX.roundToInt(),
-                                y = currentItemTopPx.roundToInt(),
-                            )
-                        }
-                        .widthIn(max = cardMaxWidthDp)
-                        .fillMaxWidth()
-                        .padding(end = if (anchorRect == null) horizontalPaddingDp * 2 else 0.dp)
-                        .onSizeChanged { measuredItemHeightPx = it.height }
-                        .graphicsLayer {
-                            scaleX = itemScale
-                            scaleY = itemScale
-                            transformOrigin = TransformOrigin(0.5f, 0.5f)
-                        }
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f * clampedP),
-                            RoundedCornerShape(18.dp),
-                        )
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClick = {},
-                        )
-                        .testTag("spotlight_preview_card"),
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(60.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceContainer),
-                            ) {
-                                if (activeTarget.track.coverUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = upgradeYouTubeArtworkUrl(activeTarget.track.coverUrl),
-                                        contentDescription = activeTarget.title,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    StitchTrackArtwork(
-                                        uri = activeTarget.track.uri,
-                                        contentDescription = activeTarget.title,
-                                        maxDimPx = 336,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(3.dp),
-                            ) {
-                                Text(
-                                    text = activeTarget.title,
-                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (activeTarget.subtitle.isNotBlank()) {
-                                    Text(
-                                        text = activeTarget.subtitle,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                                if (!activeTarget.badge.isNullOrBlank()) {
-                                    Text(
-                                        text = activeTarget.badge,
-                                        style = MonoSmStyle,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                    )
-                                }
-                            }
-                        }
-                        if (!activeTarget.track.isReferenceTone) {
-                            val ratingKey = StarRatingsStore.trackKey(activeTarget.track)
-                            if (ratingKey.isNotEmpty()) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.25f),
-                                    thickness = app.dazzit.player.ui.hig.higHairline(),
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 10.dp, vertical = 2.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    StarRatingRow(
-                                        rating = starRatings[ratingKey] ?: 0,
-                                        onRatingChange = { stars ->
-                                            StarRatingsStore.setRating(menuContext, ratingKey, stars)
-                                        },
-                                        modifier = Modifier.testTag("spotlight_star_rating_row"),
-                                    )
-                                }
-                            }
+                    group.forEach { action ->
+                        val tint = if (action.isDestructive) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface
+                        Row(Modifier.fillMaxWidth().then(button(action)).padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (action.id == "download_stream") "Download" else action.label,
+                                Modifier.weight(1f), color = tint, style = MaterialTheme.typography.titleSmall)
+                            Icon(action.icon, null, Modifier.size(20.dp), tint = if (action.isDestructive) tint else accent)
                         }
                     }
                 }
-
-                // Attached Apple-smooth popup menu emerging from the shared edge
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.96f),
-                    tonalElevation = 12.dp,
-                    shadowElevation = (22f * clampedP).dp,
-                    modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                x = itemStartX.roundToInt(),
-                                y = (layout.menuTopPx + menuSlideOffsetPx).roundToInt(),
-                            )
-                        }
-                        .widthIn(max = cardMaxWidthDp)
-                        .fillMaxWidth()
-                        .padding(end = if (anchorRect == null) horizontalPaddingDp * 2 else 0.dp)
-                        .onSizeChanged { measuredMenuHeightPx = it.height }
-                        .graphicsLayer {
-                            alpha = clampedP
-                            scaleX = menuScale
-                            scaleY = menuScale
-                            transformOrigin = TransformOrigin(0.5f, menuOriginY)
-                        }
-                        .border(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
-                            RoundedCornerShape(18.dp),
-                        )
-                        .dapFocusBoundary()
-                        .testTag("spotlight_actions_card"),
-                ) {
-                    val menuScroll = rememberScrollState()
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .dapScroll(menuScroll)
-                            .verticalScroll(menuScroll),
-                    ) {
-                        activeTarget.actions.forEachIndexed { idx, action ->
-                            val tint = if (action.isDestructive) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.onSurface
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .then(if (idx == 0) Modifier.focusRequester(firstActionFocus) else Modifier)
-                                    .clickable {
-                                        onDismiss()
-                                        action.onClick()
-                                    }
-                                    .padding(horizontal = 18.dp, vertical = 12.dp)
-                                    .testTag("spotlight_action_${action.id}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = action.label,
-                                    style = MaterialTheme.typography.titleSmall.copy(
-                                        fontWeight = if (idx < 2) FontWeight.SemiBold else FontWeight.Medium,
-                                    ),
-                                    color = tint,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Icon(
-                                    imageVector = action.icon,
-                                    contentDescription = action.label,
-                                    tint = if (action.isDestructive) tint else MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            if (idx < activeTarget.actions.lastIndex) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.30f),
-                                    thickness = app.dazzit.player.ui.hig.higHairline(),
-                                )
-                            }
-                        }
-                    }
-                }
+            }
+            if (more && ratingKey.isNotEmpty()) {
+                HorizontalDivider(color = divider, thickness = higHairline())
+                StarRatingRow(ratings[ratingKey] ?: 0, { StarRatingsStore.setRating(context, ratingKey, it) },
+                    Modifier.align(Alignment.CenterHorizontally).testTag("spotlight_star_rating_row"))
             }
         }
     }

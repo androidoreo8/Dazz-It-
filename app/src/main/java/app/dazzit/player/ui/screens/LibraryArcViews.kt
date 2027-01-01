@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
@@ -1249,6 +1250,7 @@ private fun ArcTrackCard(
                 },
             )
             .clip(shape)
+            .spotlightAnchorBounds(item.primaryTrack.id)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,

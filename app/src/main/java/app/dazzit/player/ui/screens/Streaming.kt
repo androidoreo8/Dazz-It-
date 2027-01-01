@@ -661,6 +661,7 @@ internal fun MusicHomeFeedList(
                                     .border(0.85.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f), MixCardShape)
                                     .applePressScale(0.96f)
                                     .clip(MixCardShape)
+                                    .spotlightAnchorBounds(lead?.id.orEmpty())
                                     .combinedClickable(
                                         onClick = {
                                             if (slide.tracks.isNotEmpty()) {
@@ -872,6 +873,7 @@ internal fun MusicHomeFeedList(
                                 modifier = Modifier
                                     .width(110.dp)
                                     .applePressScale(0.95f)
+                                    .spotlightAnchorBounds(track.id)
                                     .combinedClickable(
                                         onClick = { onSelectTrack(track) },
                                         onLongClick = { onLongPressTrack(track) },

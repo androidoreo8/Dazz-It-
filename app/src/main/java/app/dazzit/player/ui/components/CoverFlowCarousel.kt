@@ -332,6 +332,7 @@ fun CoverFlowCarousel(
                                 },
                                 shape = shape,
                             )
+                            .spotlightAnchorBounds(item.primaryTrack.id)
                             .combinedClickable(
                                 onClick = { onItemClick(idx, item) },
                                 onLongClick = onItemLongPress?.let { cb -> { cb(idx, item) } },

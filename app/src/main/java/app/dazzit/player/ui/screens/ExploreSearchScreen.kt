@@ -307,7 +307,6 @@ fun ExploreSearchScreen(
                     }
                 },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
@@ -318,6 +317,7 @@ fun ExploreSearchScreen(
     }
 
     SpotlightContextMenuHost(
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),

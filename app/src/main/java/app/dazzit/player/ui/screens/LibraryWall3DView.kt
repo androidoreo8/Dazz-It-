@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -837,6 +838,7 @@ fun Wall3DLibraryStage(
                                         },
                                         shape = RoundedCornerShape(6.dp),
                                     )
+                                    .spotlightAnchorBounds(item.primaryTrack.id)
                                     .combinedClickable(
                                         enabled = !isPickedOverlay,
                                         onClickLabel = if (latestFirstTapInstaPlay || isSelected) {
@@ -1018,6 +1020,7 @@ fun Wall3DLibraryStage(
                             color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f + 0.55f * lift),
                             shape = RoundedCornerShape(8.dp),
                         )
+                        .spotlightAnchorBounds(overlayItem.primaryTrack.id)
                         .combinedClickable(
                             onClick = {
                                 emitUiTick()

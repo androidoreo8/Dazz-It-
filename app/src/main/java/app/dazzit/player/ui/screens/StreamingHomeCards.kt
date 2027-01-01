@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import app.dazzit.player.ui.components.spotlightAnchorBounds
 import app.dazzit.player.ui.hig.cardVeil
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -98,6 +99,7 @@ internal fun RabbitHoleCard(
             )
             .applePressScale(0.96f)
             .clip(MixCardShape)
+            .spotlightAnchorBounds(track.id)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag(tag),
     ) {

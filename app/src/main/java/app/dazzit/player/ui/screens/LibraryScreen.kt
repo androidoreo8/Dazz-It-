@@ -536,7 +536,7 @@ fun LibraryScreen(
                 onAddToQueue = onEnqueueTrack,
                 onAddToPlaylist = { t -> playlistPickerTrack = t },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
+                onPlayNow = if (isSingleTrackCategory || activeDrillDownItem != null) null else onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = extraActions.onOpenArtist,
                 onOpenAlbum = extraActions.onOpenAlbum,
@@ -578,7 +578,9 @@ fun LibraryScreen(
         }
     }
 
+    val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
     SpotlightContextMenuHost(
+        dockHeightPx = measuredDockHeight.intValue,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),
@@ -597,7 +599,6 @@ fun LibraryScreen(
         }
 
         val density = LocalDensity.current
-        val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
         // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.

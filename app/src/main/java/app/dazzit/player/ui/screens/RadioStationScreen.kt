@@ -124,7 +124,6 @@ fun RadioStationScreen(
                     }
                 },
                 onPlayNext = onPlayNext,
-                onPlayNow = onSelectTrack,
                 onStartRadio = extraActions.onStartTrackRadio,
                 onOpenArtist = onOpenArtist,
                 onOpenAlbum = onOpenAlbum,
@@ -148,6 +147,7 @@ fun RadioStationScreen(
     }
 
     SpotlightContextMenuHost(
+        selection = batchSelection,
         target = spotlightTarget,
         onDismiss = { spotlightTarget = null },
         modifier = Modifier.fillMaxSize(),

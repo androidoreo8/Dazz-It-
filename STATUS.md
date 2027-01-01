@@ -2,6 +2,7 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- Song menu now lifts the pressed item, keeps grouped actions inside the available screen and supports hold & slide. Placement and hit tests added. Build and device checks pending.
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
 - Still to do, asked by the owner: the same for the Edge Deck in landscape. It has no immersive view there yet and needs its own layout, because the shared one would centre the record instead of cutting it off at the edge.
 

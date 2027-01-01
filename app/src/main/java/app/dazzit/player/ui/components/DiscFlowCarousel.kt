@@ -266,6 +266,7 @@ internal fun DiscFlowCarousel(
                                     cameraDistance = 14f * this.density
                                 }
                                 .clip(CircleShape)
+                                .spotlightAnchorBounds(item.primaryTrack.id)
                                 .combinedClickable(
                                     onClick = { onItemClick(index, item) },
                                     onLongClick = onItemLongPress?.let { open -> { open(index, item) } },
