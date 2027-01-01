@@ -569,6 +569,7 @@ fun CdPlayerNowPlayingScreen(
     }
 
     fun swapCdDisc(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
+        if (callSkipCallback && swapCoord.staysPut(dir)) return
         val playRequested = isEngagingPlay || !callSkipCallback || lidCoord.resumeOnClose
         cancelEngagingPlay(cancelGate = false)
         lidJob?.cancel()

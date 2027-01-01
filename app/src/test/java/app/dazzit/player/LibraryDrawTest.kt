@@ -7,7 +7,6 @@ import app.dazzit.player.data.HomeFeedMode
 import app.dazzit.player.data.LibrarySourceFilter
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.screens.DrawTint
-import app.dazzit.player.ui.screens.allowsLocalDraw
 import app.dazzit.player.ui.screens.canAcceptDraw
 import app.dazzit.player.ui.screens.drawChoices
 import app.dazzit.player.ui.screens.drawKey
@@ -98,18 +97,9 @@ class LibraryDrawTest {
     @Test fun hiddenChipCannotOverrideLocalMode() {
         for (saved in LibrarySourceFilter.entries) {
             val local = visibleLibrarySource(HomeFeedMode.LOCAL, saved)
-            check(local == LibrarySourceFilter.LOCAL && allowsLocalDraw(local))
+            check(local == LibrarySourceFilter.LOCAL)
             check(visibleLibrarySource(HomeFeedMode.MIXED, saved) == saved)
         }
-    }
-
-    @Test fun anyHomeModeCanDrawFromAViewWithLocalSongs() {
-        for (mode in HomeFeedMode.entries) {
-            check(allowsLocalDraw(visibleLibrarySource(mode, LibrarySourceFilter.LOCAL)))
-            check(allowsLocalDraw(visibleLibrarySource(mode, LibrarySourceFilter.ALL)))
-        }
-        check(!allowsLocalDraw(LibrarySourceFilter.YOUTUBE))
-        check(!allowsLocalDraw(LibrarySourceFilter.SPOTIFY))
     }
 
     @Test fun bookmarksFollowTheFileAndCueAcrossViews() {

@@ -17,9 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +32,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -52,14 +51,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.core.UnavailableTracksStore
 import app.dazzit.player.dap.BindDapWindow
 import app.dazzit.player.dap.dapScroll
-import app.dazzit.player.data.HomeFeedMode
-import app.dazzit.player.data.LibrarySourceFilter
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
-import app.dazzit.player.ui.components.LibraryBrowserItem
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
-import app.dazzit.player.ui.hig.HigSheet
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.HigToggleRow
 import app.dazzit.player.ui.hig.HigType
@@ -74,61 +69,33 @@ import kotlinx.coroutines.withContext
 import uniffi.dazzit_core.PersonalSongPreview
 import uniffi.dazzit_core.revealPersonalSong
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** Opened by holding the Player tab, in every app look. */
+internal class DazzDraw {
+    var open by mutableStateOf(false)
+}
+
+internal val LocalDazzDraw = staticCompositionLocalOf<DazzDraw?> { null }
+
+/** Draws from every song on this device, whichever screen it was opened over. */
 @Composable
-internal fun LibraryDrawButton(
-    items: List<LibraryBrowserItem>,
-    filteredQueue: List<LibraryTrack>,
-    library: List<LibraryTrack>,
-    activeId: String?,
-    queued: List<LibraryTrack>,
-    vm: DazzitViewModel,
-    mode: HomeFeedMode,
-    source: LibrarySourceFilter,
-    onEnqueue: (LibraryTrack) -> Unit,
-) {
-    var open by remember { mutableStateOf(false) }
-    IconButton(
-        onClick = { open = true },
-        modifier = Modifier.size(HigSpacing.minTouch).applePressScale().testTag("library_dazz_draw"),
-    ) {
-        Icon(Icons.Outlined.AutoAwesome, "Dazz Draw", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (!open) return
-    if (!allowsLocalDraw(source)) {
-        HigSheet(onDismissRequest = { open = false }) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(HigSpacing.x2),
-                verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
-            ) {
-                Text("Dazz Draw", style = MaterialTheme.typography.titleLarge)
-                Text("Dazz Draw uses songs on this device.")
-                HigButton("Show Local songs", { vm.setLibrarySourceFilter(LibrarySourceFilter.LOCAL) },
-                    Modifier.fillMaxWidth().testTag("dazz_draw_show_local"))
-                HigButton("Close", { open = false }, Modifier.fillMaxWidth(), HigButtonStyle.Plain)
-            }
-        }
-        return
-    }
+internal fun DazzDrawHost(draw: DazzDraw, vm: DazzitViewModel, library: List<LibraryTrack>) {
+    if (!draw.open) return
     val unavailable by UnavailableTracksStore.ids.collectAsStateWithLifecycle()
-    // Replace the entire preview if the query, permission facts or selection change.
-    val session = remember(items, filteredQueue, library, mode, source, unavailable) { Any() }
+    // Replace the entire preview if the library or permission facts change.
+    val session = remember(library, unavailable) { Any() }
     key(session) {
         LibraryDrawSheet(
             vm = vm,
             catalog = { seen ->
-                localDrawCatalog(library, items.asSequence().flatMap { it.tracks }, unavailable,
-                    activeId, queued, filteredQueue, seen)
+                val live = vm.uiState.value
+                localDrawCatalog(library, library.asSequence(), unavailable, live.activeTrack?.id, live.upNextQueue, seen = seen)
             },
             stillAllowed = { track ->
                 val live = vm.uiState.value
-                val settings = live.settings
-                settings.homeFeedMode == mode &&
-                    visibleLibrarySource(mode, settings.librarySourceFilter) == source &&
-                    canAcceptDraw(track, live.queue, live.activeTrack?.id, live.upNextQueue, UnavailableTracksStore.ids.value)
+                canAcceptDraw(track, live.queue, live.activeTrack?.id, live.upNextQueue, UnavailableTracksStore.ids.value)
             },
-            onEnqueue = onEnqueue,
-            dismiss = { open = false },
+            onEnqueue = vm::enqueueTrack,
+            dismiss = { draw.open = false },
         )
     }
 }
@@ -203,7 +170,7 @@ private fun LibraryDrawSheet(
         val tracks = withContext(Dispatchers.Default) { drawChoices(catalog(previous), selected, filter) }
         hasMore = tracks.size > 1
         if (tracks.isEmpty()) {
-            error = "No more unqueued local songs in this view."
+            error = "No more local songs to draw."
         } else {
             // The dialog can close while the native preview is returning to the UI thread.
             var pending: DrawResult? = null
@@ -250,7 +217,7 @@ private fun LibraryDrawSheet(
                 HigToggleRow("Saved picks only", savedOnly, { savedOnly = it },
                     enabled = !revealing && saved != null)
                 HigToggleRow("Liked only", likedOnly, { likedOnly = it }, enabled = !revealing, showDivider = false)
-                Text("Draw from local songs in this view, skipping the current song and queue.",
+                Text("Draw from songs on this device, skipping the current song and queue.",
                     style = HigType.footnote, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             else -> {

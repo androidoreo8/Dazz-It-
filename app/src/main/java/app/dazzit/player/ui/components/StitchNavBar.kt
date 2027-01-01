@@ -7,7 +7,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.Indication
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -65,6 +66,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -72,6 +74,7 @@ import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.liquidSurfaceActive
 import androidx.compose.ui.unit.lerp
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.screens.LocalDazzDraw
 import app.dazzit.player.ui.theme.LocalDazzitAdaptive
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
@@ -226,6 +229,7 @@ fun StitchPrimaryNavBar(
         resolveCollapsedLeftNavTab(activeTab, previousTab)
     }
 
+    val draw = openDazzDraw()
     val navShape = primaryNavShape()
     val pillState = rememberNavPill(activeTab.ordinal)
     app.dazzit.player.ui.hig.NavigationGlass(
@@ -321,12 +325,11 @@ fun StitchPrimaryNavBar(
                                     }
                                 }
                                 .then(if (clickableEnabled) Modifier.applePressScale(0.97f) else Modifier)
-                                .selectable(
+                                .navTab(
                                     selected = selected,
                                     enabled = clickableEnabled,
                                     interactionSource = interactionSource,
-                                    indication = null,
-                                    role = Role.Tab,
+                                    hold = draw.takeIf { selected || disablePlayerTrigger },
                                     onClick = {
                                         if (disablePlayerTrigger && isCollapsedAnchor) {
                                             onSelectTab(collapsedLeftTab)
@@ -435,6 +438,7 @@ fun StitchPrimaryNavRail(
 ) {
     val motion = LocalDazzitMotion.current
     val landscape = LocalDazzitAdaptive.current.isLandscape
+    val draw = openDazzDraw()
     val pillState = rememberNavPill(activeTab.ordinal)
     // Measured from the first tab, so the pill fits the labels at any text size.
     var tabTop by remember { mutableFloatStateOf(0f) }
@@ -489,11 +493,10 @@ fun StitchPrimaryNavRail(
                     })
                     .clip(if (landscape) CircleShape else RoundedCornerShape(14.dp))
                     .applePressScale(0.97f)
-                    .selectable(
+                    .navTab(
                         selected = selected,
                         interactionSource = interactionSource,
-                        indication = null,
-                        role = Role.Tab,
+                        hold = draw.takeIf { selected },
                         onClick = { if (selected) onOpenNowPlaying() else onSelectTab(tab) },
                     )
                     .semantics {
@@ -526,6 +529,31 @@ fun StitchPrimaryNavRail(
     }
     }
 }
+
+/** Holding the Player tab pulls a song from the library. */
+@Composable
+internal fun openDazzDraw(): (() -> Unit)? {
+    val draw = LocalDazzDraw.current ?: return null
+    return { draw.open = true }
+}
+
+/** One tab of any navigation bar. [hold] also answers a long press of a wheel player's centre button. */
+internal fun Modifier.navTab(
+    selected: Boolean,
+    enabled: Boolean = true,
+    interactionSource: MutableInteractionSource?,
+    indication: Indication? = null,
+    hold: (() -> Unit)?,
+    onClick: () -> Unit,
+): Modifier = semantics { this.selected = selected }.combinedClickable(
+    interactionSource = interactionSource,
+    indication = indication,
+    enabled = enabled,
+    role = Role.Tab,
+    onLongClickLabel = "Dazz Draw".takeIf { hold != null },
+    onLongClick = hold,
+    onClick = onClick,
+)
 
 @Composable
 fun StitchPrimaryNavIcon(

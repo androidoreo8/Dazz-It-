@@ -2,6 +2,10 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- Changing the play order keeps the current song and the listener's queue. Smart DJ lines up its picks behind them.
+- A skip with nowhere to go (first song, a single song with no queue, Repeat One, Repeat All around one song) stays on the song: no random pick and no deck animation. In Repeat One it starts the song again. Tests added; build and device checks pending.
+- Dazz Draw opens by holding the Player tab (the current tab) in every app look, from Home, Library or Settings. The Library button is gone. It draws from every song on the device instead of the Library view. Build and device checks pending.
+- The function audit's fixes for Widdit follow, player shortcuts, Pidazz It!, the MixxIt! pair editor and smart queue order are merged. Not device tested.
 - Reviewed all 11 player layouts and corrected cover, deck and inset alignment. Enlarged navigation, chapter and layout editor targets and let tutorial buttons grow with text. Build, tests and compact device checks pending.
 - Offline analysis moved to Rust with Android decoding and cache v3 retained. Verified by source and signature review only. Numerical parity, memory use and cancellation remain assumptions pending CI and device checks.
 - UI source review only. Home account controls and Pixel tabs reserve more touch space. Settings, navigation, Output, Widdit, DACIt, Library, search, recap and Dazz Off! expose clearer names or selection states. Build, TalkBack, wheel and compact screen checks pending.

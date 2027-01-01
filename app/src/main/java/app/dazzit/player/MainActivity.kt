@@ -1293,6 +1293,7 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
+                    val dazzDraw = remember { app.dazzit.player.ui.screens.DazzDraw() }
                     CompositionLocalProvider(
                         LocalWheelHost provides wheelHost,
                         app.dazzit.player.ui.components.LocalClusterLaunch provides remember(clusterLaunch) { clusterLaunch::record },
@@ -1301,6 +1302,7 @@ class MainActivity : ComponentActivity() {
                         app.dazzit.player.ui.components.LocalPlayerCovers provides playerCovers,
                         app.dazzit.player.ui.components.LocalSongPosition provides songPosition,
                         LocalPlayerExtraActions provides playerExtraActions,
+                        app.dazzit.player.ui.screens.LocalDazzDraw provides dazzDraw,
                         app.dazzit.player.ui.components.LocalNavPill provides app.dazzit.player.ui.components.rememberSharedNavPill(activeTopTab),
                         app.dazzit.player.ui.hig.LocalCoverTint provides app.dazzit.player.ui.components.rememberCoverTint(
                             uri = uiState.activeTrack?.uri,
@@ -1324,6 +1326,7 @@ class MainActivity : ComponentActivity() {
                             },
                         ),
                     ) {
+                    app.dazzit.player.ui.screens.DazzDrawHost(dazzDraw, vm, uiState.queue)
                     val deckFocus = remember { androidx.compose.ui.focus.FocusRequester() }
                     val wheel = dapKeys.value
                     app.dazzit.player.dap.DapPlace(backStackEntry?.id to isPlayerExpanded, restore = !isPlayerExpanded)

@@ -36,7 +36,7 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
     if (match.id != cur.activeTrack?.id) {
         // A selection may load asynchronously. Seeking or toggling here could affect the previous song.
         unreadable.reset()
-        _uiState.update { if (it.playOrder.isEmpty()) it else it.copy(playOrder = emptyList()) }
+        _uiState.update { if (it.playOrder.isEmpty() && !it.libraryRun) it else it.copy(playOrder = emptyList(), libraryRun = false) }
         choose(match, history = true, switching = false, bypassMechanicalGate = true,
             deckLoad = DeckLoad(match, room.playing, startPositionMs = targetPos))
         return

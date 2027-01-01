@@ -548,6 +548,7 @@ fun CdTrayNowPlayingScreen(
     }
 
     fun swapTrayDisc(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
+        if (callSkipCallback && swapCoord.staysPut(dir)) return
         val playRequested = isEngagingPlay || !callSkipCallback || trayCoord.resumeOnClose
         cancelEngagingPlay(cancelGate = false)
         trayJob?.cancel()

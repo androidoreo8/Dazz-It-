@@ -49,10 +49,6 @@ internal fun drawTier(
 internal fun visibleLibrarySource(mode: HomeFeedMode, saved: LibrarySourceFilter): LibrarySourceFilter =
     if (mode == HomeFeedMode.LOCAL) LibrarySourceFilter.LOCAL else saved
 
-/** Draw keeps only songs on this device, so every view that can show them may open it. */
-internal fun allowsLocalDraw(source: LibrarySourceFilter): Boolean =
-    source == LibrarySourceFilter.LOCAL || source == LibrarySourceFilter.ALL
-
 private fun LibraryTrack.isDeviceSource(): Boolean =
     !id.startsWith("byos:") && !id.startsWith("yt:") && hasLocalDrawSource()
 
@@ -66,7 +62,7 @@ internal fun drawChoices(
         (saved == null || it.drawKey() in saved)
 }
 
-/** Resolve only indexed files in the current view. A playlist entry alone cannot grant access. */
+/** Resolve only indexed files among the given rows. A playlist entry alone cannot grant access. */
 internal fun localDrawCatalog(
     library: List<LibraryTrack>,
     visible: Sequence<LibraryTrack>,

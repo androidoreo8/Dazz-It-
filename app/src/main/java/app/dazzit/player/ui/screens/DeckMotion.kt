@@ -25,6 +25,8 @@ internal class DeckPlayback(
     val setLoadingResume: (Boolean) -> Unit,
     val cancelGate: () -> Unit,
     val play: (Long?) -> Unit,
+    val canSkip: (Int) -> Boolean = { true },
+    val stay: (Int) -> Unit = {},
 )
 
 @Composable
@@ -61,6 +63,8 @@ internal fun rememberDeckSwapCoordinator(
             setLoadingResume = { vm?.pendingDeckLoad?.resume = it },
             cancelGate = { cancel() },
             play = { token -> if (token != null) commit(token) else toggle() },
+            canSkip = { dir -> vm?.canSkip(dir) ?: true },
+            stay = { dir -> if (dir > 0) next() else previous() },
         ))
     }
     DisposableEffect(coordinator) {
@@ -206,8 +210,17 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
         )
     }
 
+    /** True when a skip has nowhere to go: the song stays or starts again, and nothing on the deck moves. */
+    fun staysPut(dir: Int): Boolean {
+        val transport = playback ?: return false
+        if (pendingSkips * dir < 0 || transport.canSkip(dir)) return false
+        transport.stay(dir)
+        return true
+    }
+
     /** The reel deck changes tracks immediately. A bare-reel swipe explicitly overrides Play. */
     fun skipReel(dir: Int, unmountedSwipe: Boolean, pause: () -> Unit) {
+        if (staysPut(dir)) return
         val start = requestSwap(dir, currentlyPlaying = false, callSkipCallback = true,
             fromSwipe = unmountedSwipe, unmountedSwipe = unmountedSwipe)
         if (start.shouldPauseAudioNow) pauseForSwap(pause)

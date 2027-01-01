@@ -133,6 +133,7 @@ fun ObbyFloatingIconNavBar(
     hideStatusBar: Boolean = false,
 ) {
     val haptic = LocalHapticFeedback.current
+    val draw = openDazzDraw()
     val motion = LocalDazzitMotion.current
     val pillShape = CircleShape
     val (batteryState, showBatteryBar) = rememberNavBatteryState(batteryBarEnabled, hideStatusBar)
@@ -243,6 +244,8 @@ fun ObbyFloatingIconNavBar(
                                 role = Role.Tab,
                                 pressedScale = 0.97f,
                                 interactionSource = interactionSource,
+                                onLongClickLabel = "Dazz Draw",
+                                onLongClick = draw.takeIf { isSelected },
                             )
                             .testTag("obby_nav_${label.lowercase()}"),
                         contentAlignment = Alignment.Center,

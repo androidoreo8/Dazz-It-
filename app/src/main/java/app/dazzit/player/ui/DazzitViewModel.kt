@@ -1413,12 +1413,14 @@ class DazzitViewModel internal constructor(
         if (dacItRx.get() != null) return true
         val state = _uiState.value
         if (direction > 0) {
-            return state.canStartNextDjSet(manual = true) || nextTrack(state, manual = true) {
-                state.queue.firstOrNull { it.id != state.activeTrack?.id }
+            val from = pendingDeckLoad?.track ?: state.activeTrack
+            return state.canStartNextDjSet(manual = true) || nextTrack(state.copy(activeTrack = from), manual = true) {
+                state.queue.firstOrNull { it.id != from?.id }
             } != null
         }
         val loading = pendingDeckLoad
         if (loading?.forward == true && state.activeTrack != null) return true
+        if (loading == null && state.positionMs > 3000L) return false // Previous only starts this song again.
         return previousDestination(state, loading?.track ?: state.activeTrack, 1, playHistory.toMutableList(), smartMemory) != null
     }
 

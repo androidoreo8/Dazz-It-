@@ -596,6 +596,7 @@ fun VinylEdgeNowPlayingScreen(
     }
 
     fun swapRecord(dir: Int, callSkipCallback: Boolean = true) {
+        if (callSkipCallback && swapCoord.staysPut(dir)) return
         val playRequested = isEngagingPlay || !callSkipCallback
         engageJob?.cancel()
         isEngagingPlay = false

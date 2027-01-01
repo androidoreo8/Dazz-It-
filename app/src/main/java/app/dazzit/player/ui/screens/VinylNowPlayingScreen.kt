@@ -592,6 +592,7 @@ fun VinylNowPlayingScreen(
         needsSpindleTug: Boolean = !fromSwipe,
         callSkipCallback: Boolean = true,
     ) {
+        if (callSkipCallback && swapCoord.staysPut(dir)) return
         val playRequested = isEngagingPlay || !callSkipCallback
         cancelEngagingPlay(cancelGate = false)
         cueJob?.cancel()

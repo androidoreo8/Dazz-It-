@@ -154,6 +154,24 @@ class DeckMotionTest {
         }
     }
 
+    @Test fun aSkipWithNowhereToGoLeavesTheDeckStill() {
+        var open = false
+        val stayed = mutableListOf<Int>()
+        val coord = DeckSwapCoordinator(DeckPlayback(
+            read = { DeckPlaybackState(playing = true) }, skip = { _, _ -> }, setLoadingResume = {},
+            cancelGate = {}, play = {}, canSkip = { open }, stay = { stayed.add(it) },
+        ))
+        assertTrue(coord.staysPut(1))
+        coord.skipReel(-1, unmountedSwipe = true) { throw AssertionError("the song must keep playing") }
+        assertEquals(listOf(1, -1), stayed)
+        assertFalse(coord.isSwapping)
+        open = true
+        assertFalse(coord.staysPut(1))
+        coord.requestSwap(1, true, true, false)
+        open = false
+        assertFalse(coord.staysPut(-1)) // Takes back the skip that is still moving.
+    }
+
     @Test fun aGateIsAnsweredOnceEvenWhileTheScreenStillShowsIt() {
         val deck = Transport()
         val coord = deck.coordinator

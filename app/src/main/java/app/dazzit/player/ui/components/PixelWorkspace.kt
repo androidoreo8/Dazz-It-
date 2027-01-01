@@ -2,7 +2,7 @@ package app.dazzit.player.ui.components
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -67,6 +67,7 @@ internal fun PixelWorkspace(page: Float, content: @Composable () -> Unit) {
 
 @Composable
 internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit, modifier: Modifier, batteryBarEnabled: Boolean, hideStatusBar: Boolean) {
+    val draw = openDazzDraw()
     val (battery, showBattery) = rememberNavBatteryState(batteryBarEnabled, hideStatusBar)
     val colors = MaterialTheme.colorScheme
     val adaptive = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current
@@ -111,7 +112,7 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
                         else (adaptive.navBarMinHeight - 8.dp).coerceAtLeast(HigSpacing.minTouch),
                     )
                         .then(key)
-                        .selectable(selected, role = Role.Tab) { select(tab) }
+                        .navTab(selected, interactionSource = null, indication = LocalIndication.current, hold = draw.takeIf { selected }) { select(tab) }
                         .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
                 ) {

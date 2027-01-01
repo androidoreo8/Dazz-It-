@@ -801,17 +801,6 @@ fun LibraryScreen(
                                 .weight(1f)
                                 .testTag("library_header_count"),
                         )
-                        if (selectedCategory != LibraryCategory.FOLDERS && activeDrillDownItem == null) LibraryDrawButton(
-                            items = items,
-                            filteredQueue = filteredQueue,
-                            library = uiState.queue,
-                            activeId = uiState.activeTrack?.id,
-                            queued = uiState.upNextQueue,
-                            vm = vm,
-                            mode = uiState.settings.homeFeedMode,
-                            source = visibleSource,
-                            onEnqueue = onEnqueueTrack,
-                        )
                         IconButton(
                             onClick = { showFilterSheet = true },
                             modifier = Modifier

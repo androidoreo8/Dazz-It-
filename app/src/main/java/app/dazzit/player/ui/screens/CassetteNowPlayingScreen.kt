@@ -848,6 +848,7 @@ fun CassetteNowPlayingScreen(
     }
 
     fun swapCassette(dir: Int, fromSwipe: Boolean = false, callSkipCallback: Boolean = true) {
+        if (callSkipCallback && swapCoord.staysPut(dir)) return
         val playRequested = isEngagingPlay || !callSkipCallback || doorCoord.resumeOnClose
         cancelEngagingOrDoorClose(cancelGate = false)
         doorJob?.cancel()
