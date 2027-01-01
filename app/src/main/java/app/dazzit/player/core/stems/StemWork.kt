@@ -11,6 +11,7 @@ import android.os.PowerManager
 import app.dazzit.player.core.AppPowerPolicy
 import app.dazzit.player.core.LocalOnnxRuntime
 import app.dazzit.player.core.QuietWork
+import app.dazzit.player.hardware.transferToRust
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -87,7 +88,7 @@ internal class StemWork(
                 val request = request(song, key, model)
                 awaitPower()
                 val fd = checkNotNull(context.contentResolver.openFileDescriptor(song.uri, "r"))
-                StemPreparation(fd.detachFd(), request).use { prep ->
+                fd.use { it.transferToRust { raw -> StemPreparation(raw, request) } }.use { prep ->
                     val playing = playingId()?.let { StemLibrary.lookup(context, it) }.orEmpty()
                     prep.reserve(1_000_000_000uL, stemRoot(context).usableSpace.toULong(), playing)
                     StemLibrary.remember(context, song.id, key, StemLibrary.levelsFor(context, key))
