@@ -1274,3 +1274,7 @@ class DualDazzProbe(wiredId: Int, bluetoothId: Int) : AutoCloseable {
     fun sample(): DualDazzResult = DualDazzResult.UNAVAILABLE
     override fun close() = Unit
 }
+
+fun syncMerge(local: String, incoming: String): String? = null
+fun syncAppend(profile: String, device: String, edits: String): String? = null
+fun syncView(profile: String, library: String): String? = null

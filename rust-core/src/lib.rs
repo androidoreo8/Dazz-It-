@@ -37,6 +37,7 @@ pub mod rhythm_engine;
 pub mod servers;
 pub mod social_recap;
 pub mod stream;
+mod sync;
 pub mod telemetry;
 pub mod usb;
 mod visual_scan;

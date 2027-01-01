@@ -3862,3 +3862,19 @@ mod personal_draw_tests {
         assert_eq!(preview.accept(9), None);
     }
 }
+
+/// Profile journals and local library facts contain no paths or account data.
+#[uniffi::export]
+pub fn sync_merge(local: String, incoming: String) -> Option<String> {
+    crate::sync::merge(&local, &incoming)
+}
+
+#[uniffi::export]
+pub fn sync_append(profile: String, device: String, edits: String) -> Option<String> {
+    crate::sync::append(&profile, &device, &edits)
+}
+
+#[uniffi::export]
+pub fn sync_view(profile: String, library: String) -> Option<String> {
+    crate::sync::view(&profile, &library)
+}
