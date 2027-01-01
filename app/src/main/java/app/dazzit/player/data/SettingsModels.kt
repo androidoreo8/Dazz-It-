@@ -754,6 +754,7 @@ data class UserSettings(
     val lyricsCenterAligned: Boolean = true,
     val customLrcUris: Map<String, String> = emptyMap(),
     val autoSwitchEqByDevice: Boolean = false,
+    val stemAnyTime: Boolean = false,
     val deviceEqBindings: Map<String, DeviceEqBinding> = emptyMap(),
     val tierABitPerfectEnabled: Boolean = true,
     val usbPolicy: UsbPolicy = UsbPolicy(),

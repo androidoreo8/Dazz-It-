@@ -75,6 +75,17 @@ internal fun LazyListScope.settingsAudioDacSection(
             )
         }
     }
+    if (app.dazzit.player.core.stems.approvedStemModels.isNotEmpty()) {
+        item(key = "stem_any_time") {
+            val vm = LocalAudioTools.current
+            if (vm != null) SettingsGroup("Mixxit+") {
+                app.dazzit.player.ui.hig.HigToggleRow(
+                    "Prepare on battery", settings.stemAnyTime, vm::setStemAnyTime,
+                    subtitle = "On slower devices this may slow other apps and drain the battery.",
+                )
+            }
+        }
+    }
     item(key = "g_playback") {
         SettingsGroup("Playback") {
             SettingsSubmenuGroupCard(
