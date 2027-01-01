@@ -14,6 +14,34 @@
 - Song menu now lifts the pressed item, keeps grouped actions inside the available screen and supports hold & slide. Placement and hit tests added. Build and device checks pending.
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
 
+### Pre-beta function audit, 2027-01-02
+
+Source review on `audit-function` from `dd0bfab6`. Steps below describe the failures before the fixes. Locations refer to the reviewed branch. Added regression cases for queue order, MixxIt!, sleep, lyrics, backups and Widdit. No build, test run or device use in this review.
+
+| Priority | Steps to reproduce | Fix and source |
+|---|---|---|
+| High | Open “Better lyrics found” on line-timed lyrics, wait for word timing to arrive, then tap Replace. The file could receive a different version from the one offered. | `c10fdabc` ties both decisions to the visible song and original lyrics, including while scrolling. `LyricsComponents.kt:479`, `DazzitLyrics.kt:55` |
+| High | Set Sleep and let it expire while a stream is loading, the deck is starting or the DAC is changing rates. Playback could start after expiry. | `aa060b43` cancels delayed play or finishes loading paused. `DazzitSessionAndVisuals.kt:757` |
+| High | Open Output → Widdit → Online → Custom server, enter `ws://`, then start a party. Building the request threw an exception. | `50282854` validates the full address before host or join. `WidditWebSocketRelay.kt:16` |
+| High | Request a room, edit Up Next while waiting, get declined or cancel, then join and leave another room. Old songs could replace the edited queue. | `e5c325c8` saves the queue at entry and ignores late relay messages. `WidditSessionController.kt:490,569` |
+| High | Join a playing Widdit room from a paused song. A change could pause the new song, or seek the old one if the song was missing. | `9b8d1ee6` binds position and play intent to the match. `DazzitCast.kt:22` |
+| High | Swipe for Pidazz It! and immediately skip or pause during the search. A late match could start the old song again. | `80442cae` checks the playback request and corrects the local search description. `DazzitSessionAndVisuals.kt:476` |
+| Medium | In Live MixxIt!, turn on Smart queue order with analyzed songs. Nothing sorted. In Smart DJ, tap Queue → Match, then Next. Playback could ignore the sorted list. | `a1bd57de`, `6b46fde4` use the same order for display and playback. Automatic matching runs on enable and song changes. `DazzitStartupInit.kt:48`, `PlaybackQueue.kt:30` |
+| Medium | Play the second of three songs in Sequential with Auto Continue on and Up Next empty. Open MixxIt! and save. The player paired song two with itself. | `1e77acf6` follows the playback preview and blocks saving placeholder pairs. `PlaybackQueue.kt:180`, `DixxitMixerSheet.kt:99` |
+| Medium | Select Dazzle and tap Queue, Lyrics or Output on a widget, or assign Sleep to a notification shortcut and tap it. The player opened without the action. | `510a79ce` routes the shortcut to the existing controls. `AppleMusicNowPlayingScreen.kt:308`, `PlayerShortcuts.kt:44` |
+| Medium | On Default, Cover Flow or a mechanical player, tap More → Rive. Nothing opened. | `296f091e` opens Library → Playlists like the Rive widget. `XmbNowPlayingScreen.kt:279`, `CoverFlowNowPlayingScreen.kt:266`, `AnalogPlayerChrome.kt:378` |
+| Medium | Change notification shortcuts and button positions, export Settings, change them again, then restore. The later values remained. | `d00d3634` restores the saved shortcuts and positions. `BackupActions.kt:58,228` |
+| Medium | Check for Nightly updates on a slow connection, switch to Stable before the result arrives. A nightly could still be offered. | `6cc2ad1c` drops stale results at startup and in Settings. `StartupUpdateCheck.kt:59`, `SettingsAdvancedAndDiagnosticsSections.kt:384` |
+| Medium | Select a PCM → DSD ratio or enable Direct Source Stream and play another song. Neither choice changes playback. | `7adf116a`, `80442cae` clarify the saved-only settings. Processing and automatic source selection remain unimplemented. `SettingsAudioAndDspSections.kt:322`, `BackupAndUpdaterCards.kt:88` |
+
+**Open before beta**
+
+- High. Host an online Widdit party and use the ordinary player to pause, seek or skip. No caller sends those actions through `WidditSessionController.kt:351`. Shared queue selections have their own path. Sending live changes needs a two-phone check for messages echoing back.
+- High. Join a cloud room, tap Cancel Request and look at the host's pending list. `WidditSessionController.kt:232` stops watching locally and leaves the request on the server. Host approval writes membership before the approval result in `WidditRepository.kt:167`. Cancellation and approval need one consistent server operation.
+- Medium. Export Settings with a custom update channel and MixxIt! switches, change both and import. Those separate stores remain outside Settings backup (`GitHubReleaseUpdater.kt:77`, `DixxitMixStore.kt:432`, `BackupActions.kt:156`). Portability of release channels and automatic playback choices needs a product decision.
+
+Device checks in order — validate lyric file contents after rapid skips and upgrades, test sleep during buffering and DAC relock, check two-phone Widdit and Cast, then verify MixxIt!, updater, backup, shortcuts, rotation and process restart across phone, tablet and wheel. Check lossless → YouTube → mixed output with a DAC. No new false Bit-Perfect path was confirmed in the inspected code.
+
 ### Owner requests, 2027-01-02
 
 - Library Folders is one flat list again: every folder that holds songs is an equal entry, however deep it sits, with its own songs only and its location underneath. Going back returns to the same row. Tests added; device check pending.
