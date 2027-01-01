@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,12 +38,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -823,6 +826,7 @@ fun VinylNowPlayingScreen(
         onSeekScrubEnd = {
             isGrooveSeeking = false
         },
+        immersiveDeck = true,
     ) { track, progress, onTapStage ->
         val artSharedMod = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
             sharedCtx = sharedCtx,
@@ -908,10 +912,13 @@ fun VinylNowPlayingScreen(
             app.dazzit.player.ui.theme.rememberArtworkPalette(track?.uri, track?.coverUrl, track?.id).vibrant
         } else Color.White
         val density = LocalDensity.current
+        val stage = LocalImmersiveStage.current
+        var deckCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
 
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { deckCoords = it }
                 .testTag("vinyl_turntable_stage"),
         ) {
             val stageW = constraints.maxWidth.toFloat()
@@ -960,6 +967,30 @@ fun VinylNowPlayingScreen(
                 platterRadiusPx = platterRadiusPx,
                 armAngleDeg = effectiveArmAngle,
             )
+
+            SideEffect {
+                val coords = deckCoords
+                if (stage != null && coords != null) {
+                    stage.register(
+                        ImmersiveTarget(
+                            coords = coords,
+                            outline = { vinylArmOutline(pivot, platterRadiusPx, effectiveArmAngle) },
+                            hits = { at ->
+                                val tip = vinylStylusPositionOffset(pivot, platterRadiusPx, latestArmAngle)
+                                with(density) {
+                                    hypot(at.x - tip.x, at.y - tip.y) <= 56.dp.toPx() ||
+                                        hypot(at.x - pivot.x, at.y - pivot.y) <= 38.dp.toPx() ||
+                                        distancePointToSegment(at, pivot, tip) <= 34.dp.toPx()
+                                }
+                            },
+                            // The record is what gets placed; the arm's base hangs a little below it.
+                            lyricsTop = maxOf(platterCenter.y + platterRadiusPx, pivot.y + 30f * scale) +
+                                with(density) { 8.dp.toPx() },
+                            machine = Rect(platterCenter, platterRadiusPx),
+                        ),
+                    )
+                }
+            }
 
             val discFollowTxPx by animateFloatAsState(
                 targetValue = if (isDiscSwiping && !uiState.isPlaying) discTargetTxPx else 0f,
@@ -1169,6 +1200,14 @@ fun VinylNowPlayingScreen(
                                 }
                             }
 
+                            if (!isPictureDisc) {
+                                drawCircle(
+                                    color = Color.Black.copy(alpha = 0.24f),
+                                    radius = labelR + 1.5.dp.toPx(),
+                                    center = c,
+                                    style = Stroke(width = 3.dp.toPx()),
+                                )
+                            }
                             if (deckLight != null && !translucent) pressedSurface(Pressing.VINYL, c, deadwaxR, r * 0.965f, if (isPictureDisc) 0.35f else 1f, sheenGain, deckLight)
                             // Outer raised vinyl lip, mid-track band divider & deadwax groove ring
                             drawCircle(
@@ -1703,6 +1742,31 @@ fun VinylNowPlayingScreen(
             )
         }
     }
+}
+
+/** The turned arm from counterweight to headshell, following [drawTonearmGeometry]. */
+private fun vinylArmOutline(pivot: Offset, platterRadiusPx: Float, angleDeg: Float): FloatArray {
+    val s = platterRadiusPx / 200f
+    val rad = angleDeg * PI.toFloat() / 180f
+    val cosA = cos(rad)
+    val sinA = sin(rad)
+    // x, y and radius in platter units, before the arm turns.
+    val joints = floatArrayOf(
+        0f, -40f, 14f,
+        0f, 0f, 19f,
+        0f, 74f, 8f,
+        -8f, 154f, 8f,
+        10f, 190f, 9f,
+        STYLUS_LOCAL_REF_X, STYLUS_LOCAL_REF_Y, 11f,
+    )
+    for (i in joints.indices step 3) {
+        val x = joints[i] * s
+        val y = joints[i + 1] * s
+        joints[i] = pivot.x + x * cosA - y * sinA
+        joints[i + 1] = pivot.y + x * sinA + y * cosA
+        joints[i + 2] *= s
+    }
+    return capsuleOutline(joints)
 }
 
 internal fun DrawScope.drawTonearmGeometry(
