@@ -1,5 +1,26 @@
 # Status
 
+## Home keeps its place, and the pages opened from it (`feature/home-pages`, on `candidate/nightly-8`, not built)
+
+- Home no longer reloads after you play a song, open a page and come back, or when the account profile refreshes. Only a refresh, a changed account or a changed source reloads it. A mood card opens its station without also searching Home.
+- Explore keeps its search, filter and sort on Back and rotation.
+- Artist, album and station pages share one layout: collapsing artwork header, Play and Shuffle, one More menu, tidy rows, loading placeholders, and offline/error messages with Retry. Their online results stay with the page.
+- The Library drill-down (playlists, and the other groups opened there) has artwork, Play and Shuffle, and one More menu for download, export and sorting.
+- Removed from those pages: "Sonic DNA" pills, "After This Album", "Start Here", "Similar" (random library artists), codec badges and the bit/kHz strip.
+- Not shown because the data is missing: disc headings and track numbers from tags, artist biography, playlist owner.
+
+Verified by reading only: nothing was compiled, tested or run. Assumed: CI compiles and passes the new tests; layouts fit.
+
+Phone checks:
+1. Home: search, scroll the list and a shelf, play a result, go back (same place, no reload). Repeat via a result's artist, album, a feed card, radio, the open player and the system Back, then rotate.
+2. Home: tap a mood card, go back; Home is unchanged.
+3. Explore: search, pick a filter and sort, open a result, go back.
+4. Artist, album and station pages: scroll to collapse the title, Play, Shuffle, More, long-press selection, light and dark, landscape, largest text.
+5. Same pages offline and in local-only mode; Retry after reconnecting.
+6. A playlist with more than 10 songs and one with 2: scroll, drag to reorder, sort, export, download, fast-scroll rail.
+
+Built by: Claude Sonnet 5.6.
+
 ## Gold intro line, custom accent, Open Reel preview (`feature/accent-preview-gold`, on `candidate/nightly-8`, not built)
 
 - The Mythic "Dazz It!" intro line is gold again in the lyric styles and mini lyrics; darker gold on paper and light surfaces. The unused views in `ui/components/lyrics/` were left alone.
