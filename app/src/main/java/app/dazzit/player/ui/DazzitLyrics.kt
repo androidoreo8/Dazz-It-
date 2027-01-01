@@ -52,19 +52,21 @@ internal object OwnLyrics {
     }
 }
 
-internal fun DazzitViewModel.keepOwnLyrics() {
-    val track = _uiState.value.activeTrack ?: return
+internal fun DazzitUiState.matchesLyricsOffer(track: LibraryTrack, source: TrackLyrics): Boolean =
+    source.insteadOf != null && activeTrack?.id == track.id && activeTrack.uri == track.uri &&
+        (activeLyrics?.originalTiming ?: activeLyrics) == source
+
+internal fun DazzitViewModel.keepOwnLyrics(track: LibraryTrack, source: TrackLyrics) {
+    if (!_uiState.value.matchesLyricsOffer(track, source)) return
     OwnLyrics.keep(getApplication(), track.id, true)
     resolveLyricsForTrack(track)
 }
 
 /** Saves the lyrics on screen for this song, in the place chosen in Settings. */
-internal fun DazzitViewModel.replaceOwnLyrics() {
+internal fun DazzitViewModel.replaceOwnLyrics(track: LibraryTrack, source: TrackLyrics) {
     val st = _uiState.value
-    val track = st.activeTrack ?: return
+    if (!st.matchesLyricsOffer(track, source)) return
     val uri = track.uri ?: return
-    val source = st.activeLyrics?.let { it.originalTiming ?: it } ?: return
-    if (source.insteadOf == null) return
     val embed = st.settings.lyricsSaveDestination == app.dazzit.player.data.LyricsSaveDestination.EMBEDDED_TAG
     viewModelScope.launch {
         val text = LyricsResolver.formatTrackLyricsAsLrc(source)
@@ -82,7 +84,7 @@ internal fun DazzitViewModel.replaceOwnLyrics() {
             now.copy(
                 statusEvent = StatusEvent(if (result.succeeded) "Lyrics replaced" else result.message.ifBlank { "Couldn’t save the lyrics" }),
                 activeLyrics = if (result.succeeded && sameSong(now.activeTrack, track) && shown != null &&
-                    (shown.originalTiming ?: shown) === source
+                    (shown.originalTiming ?: shown) == source
                 ) {
                     source.copy(insteadOf = null)
                 } else {

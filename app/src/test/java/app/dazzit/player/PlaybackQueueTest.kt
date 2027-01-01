@@ -58,6 +58,16 @@ class PlaybackQueueTest {
         assertNull(initial.widditTrack(room.copy(trackId = "")))
     }
 
+    @Test fun lyricsConfirmationAppliesOnlyToTheDisplayedOfferAndSong() {
+        val own = app.dazzit.player.hardware.TrackLyrics(emptyList(), false, "Embedded")
+        val offered = own.copy(isSynced = true, insteadOf = own)
+        val shown = initial.copy(activeLyrics = offered.copy(originalTiming = offered))
+        assertTrue(shown.matchesLyricsOffer(a, offered))
+        assertFalse(shown.matchesLyricsOffer(b, offered))
+        assertFalse(shown.matchesLyricsOffer(a, own))
+        assertFalse(shown.copy(activeLyrics = offered.copy(isWordSynced = true)).matchesLyricsOffer(a, offered))
+    }
+
     @Test fun onlineBurstUsesTheVirtualCursorBeforeTheFirstSongHasLoaded() {
         val tracks = listOf(a, b, c).map { it.copy(videoId = it.id) }
         val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true))
