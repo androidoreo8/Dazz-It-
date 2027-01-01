@@ -495,6 +495,9 @@ data class Stream(
     override fun toString() = "Stream(codec=$codec, kbps=$kbps, rate=$rate)"
 }
 
+// Round up for selection so a stream just above a whole-kbps limit cannot slip under it.
+private fun cappedKbps(bps: Int) = ((bps.coerceAtLeast(0) + 999L) / 1000L).toInt()
+
 internal object InnerTubeMedia {
     private val CLIENTS = listOf("ANDROID_MUSIC", "IOS_MUSIC", "WEB_REMIX")
     private const val GUEST_MS = 6 * 60 * 60 * 1000L
@@ -589,7 +592,10 @@ internal object InnerTubeMedia {
         return null
     }
 
-    fun formats(id: String, preferOpus: Boolean, open: StreamConnection = ::connect, direct: Boolean = false): List<Stream> {
+    fun formats(
+        id: String, preferOpus: Boolean, open: StreamConnection = ::connect,
+        direct: Boolean = false, maxKbps: Int = 0,
+    ): List<Stream> {
         var lastErr: Exception? = null
         for (client in if (direct) listOf("VISIONOS") else CLIENTS) {
             try {
@@ -597,7 +603,7 @@ internal object InnerTubeMedia {
                 // A playability refusal is terminal across clients; this
                 // resolver sends no saved session, so it is a guest refusal.
                 playerPlayabilityError(providerResponse(raw), false)?.let { throw it }
-                val parsed = providerResponse(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, 0u))
+                val parsed = providerResponse(uniffi.dazzit_core.rustYtParsePlayerStreams(raw, preferOpus, maxKbps.toUInt() * 1000u))
                 val arr = parsed.optJSONArray("streams") ?: continue
                 val out = mutableListOf<Stream>()
                 for (i in 0 until arr.length()) {
@@ -616,7 +622,7 @@ internal object InnerTubeMedia {
                         itag = s.optInt("itag"),
                         length = s.optLong("content_length"),
                         codec = codec,
-                        kbps = s.optInt("bitrate_bps") / 1000,
+                        kbps = cappedKbps(s.optInt("bitrate_bps")),
                         rate = rate.takeIf { it > 0 } ?: if (codec == LocalCodec.OPUS) 48000 else 44100,
                     )
                 }
@@ -738,6 +744,7 @@ internal fun resolveStream(
     resolver: Resolver,
     session: InnerTubeSession? = null,
     open: StreamConnection = ::connect,
+    maxKbps: Int = 0,
     nowMs: () -> Long = System::currentTimeMillis,
 ): Stream {
     require(id.matches(Regex("[A-Za-z0-9_-]{11}")))
@@ -745,7 +752,7 @@ internal fun resolveStream(
     if (resolver == Resolver.AddOn) return YoutubeAddOn.open(id)
     val cache = resolvedStreamCache
     (open as? StreamAttempt)?.checkCache()
-    val cacheKey = "$id:${resolver.name}"
+    val cacheKey = "$id:${resolver.name}:$maxKbps"
     val scope = session?.playbackScope
     val now = nowMs()
     cache[cacheKey]?.let { cached ->
@@ -754,7 +761,7 @@ internal fun resolveStream(
     }
     var sawCipherOnly = false
     val formats = if (resolver == Resolver.InnerTubeAlt || resolver == Resolver.Direct) {
-        InnerTubeMedia.formats(id, deviceSupportsOpus, open, direct = resolver == Resolver.Direct)
+        InnerTubeMedia.formats(id, deviceSupportsOpus, open, direct = resolver == Resolver.Direct, maxKbps = maxKbps)
     } else {
         val response = request("player", JSONObject().put("videoId", id), session, open)
         val streamingData = response.optJSONObject("streamingData")
@@ -780,23 +787,28 @@ internal fun resolveStream(
                 itag = f.optInt("itag"),
                 length = f.optLong("contentLength"),
                 codec = codec,
-                kbps = f.optInt("bitrate") / 1000,
+                kbps = cappedKbps(f.optInt("bitrate")),
                 rate = f.optInt("audioSampleRate", if (codec == LocalCodec.OPUS) 48000 else 44100),
             )
         }
     }
     val opus = deviceSupportsOpus
     val resolvedAt = nowMs()
-    val selected = formats.mapNotNull { stream ->
+    val eligible = formats.mapNotNull { stream ->
         if (!opus && stream.codec == LocalCodec.OPUS) return@mapNotNull null
         val link = stream.url.toHttpUrlOrNull() ?: return@mapNotNull null
         if (!link.isHttps || !link.host.endsWith(".googlevideo.com")) return@mapNotNull null
         val expires = minOf(link.linkExpiryMs(), resolvedAt + STREAM_URL_CACHE_TTL_MS)
         if (expires <= resolvedAt) return@mapNotNull null
         CachedResolvedStream(scope, stream, expires)
-    }.maxByOrNull { it.stream.kbps } ?: throw IOException(
-        if (sawCipherOnly) "No playable stream (cipher-protected formats only)" else "No playable stream",
-    )
+    }
+    // As in Rust, use the lowest available bitrate when none fits the requested limit.
+    val selected = eligible.filter { maxKbps <= 0 || it.stream.kbps in 1..maxKbps }
+        .maxByOrNull { it.stream.kbps }
+        ?: eligible.minByOrNull { it.stream.kbps.takeIf { rate -> rate > 0 } ?: Int.MAX_VALUE }
+        ?: throw IOException(
+            if (sawCipherOnly) "No playable stream (cipher-protected formats only)" else "No playable stream",
+        )
     if (cache.size > 48) {
         cache.entries.removeIf { it.value.expiresAtMs <= now }
     }

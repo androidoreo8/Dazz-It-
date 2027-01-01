@@ -144,6 +144,22 @@ class StreamRefusalPathTest {
         }
     }
 
+    @Test fun qualityLimitsSelectDifferentFormatsAndKeepSeparateCachedLinks() {
+        val formats = listOf(48_000, 64_001, 96_000, 192_000).joinToString(",") {
+            """{"mimeType":"audio/mp4","url":"https://media.googlevideo.com/file","bitrate":$it}"""
+        }
+        val http = Replies { 200 to """{"streamingData":{"adaptiveFormats":[$formats]}}""" }
+        fun resolve(limit: Int) = resolveStream(id, Resolver.InnerTube, open = http, maxKbps = limit)
+        val low = resolve(64)
+        assertEquals(48, low.kbps)
+        assertEquals(192, resolve(256).kbps)
+        assertEquals(96, resolve(128).kbps)
+        assertEquals(48, resolve(32).kbps)
+        assertEquals(192, resolve(0).kbps)
+        assertSame(low, resolve(64))
+        assertEquals(5, http.authorized.size)
+    }
+
     @Test fun linkExpiresAtProviderDeadlineAndRefreshUsesTheSameSession() {
         var now = 100_000L
         val http = Replies { 200 to playable(if (it == 1) 101L else 200L) }

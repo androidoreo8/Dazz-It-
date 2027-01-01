@@ -649,7 +649,14 @@ class DazzitViewModel internal constructor(
         onPlaybackSessionChanged = ::resetStreamSession
     }
     internal val muzoConnect = app.dazzit.player.stream.MuzoConnect(application, onlineScope)
-    val songs: SongCache = SongCache(application, openStreamConnection) { refreshSavedSongCount() }
+    private fun playbackLimitKbps(): Int {
+        val settings = _uiState.value.settings
+        val network = app.dazzit.player.hardware.ArtworkVideo.network(getApplication())
+        return if (network == app.dazzit.player.hardware.VideoNetwork.MOBILE) settings.streamQualityCellular.maxBitrateKbps
+        else settings.streamQualityWifi.maxBitrateKbps
+    }
+
+    val songs: SongCache = SongCache(application, openStreamConnection, ::playbackLimitKbps) { refreshSavedSongCount() }
     internal val exploreSearchController = ExploreSearchSessionController()
     val exploreSearchState: StateFlow<ExploreSearchSessionState> = exploreSearchController.state
     internal var exploreSearchJob: Job? = null

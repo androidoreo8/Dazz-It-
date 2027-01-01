@@ -18,9 +18,10 @@ import kotlin.coroutines.CoroutineContext
 class SongCache internal constructor(
     context: Context,
     internal val openConnection: StreamConnection,
+    private val playbackLimitKbps: () -> Int = { 0 },
     private val onCacheUpdated: () -> Unit,
 ) {
-    constructor(context: Context, onCacheUpdated: () -> Unit = {}) : this(context, ::connect, onCacheUpdated)
+    constructor(context: Context, onCacheUpdated: () -> Unit = {}) : this(context, ::connect, onCacheUpdated = onCacheUpdated)
 
     private val root = File(context.cacheDir, "songs")
     private val prefs = context.getSharedPreferences("stream", Context.MODE_PRIVATE)
@@ -96,7 +97,7 @@ class SongCache internal constructor(
         attempt.checkCache()
         require(videoId.matches(Regex("[A-Za-z0-9_-]{11}")))
         if (runCatching { read(File(root, videoId)) }.isSuccess) return
-        options.resolve(Resolver.first) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
+        options.resolve(Resolver.first) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt, playbackLimitKbps()) }
     }
 
     internal fun verifiedMatch(
@@ -135,7 +136,7 @@ class SongCache internal constructor(
         if (runCatching { read(File(root, videoId)) }.getOrNull() != null) return
         var resolved: Stream? = null
         try {
-            val stream = options.resolve(Resolver.first) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt) }
+            val stream = options.resolve(Resolver.first) { resolver -> resolveStream(videoId, resolver, attempt.session, attempt, playbackLimitKbps()) }
             resolved = stream
             if (bufferIntro && options.mode != CacheMode.FULL) {
                 val bytes = warmIntro(stream, attempt)
@@ -177,11 +178,12 @@ class SongCache internal constructor(
         }
         if (preCue && options.mode == CacheMode.FULL) throw IOException("No cached audio")
         root.mkdirs()
+        val limit = playbackLimitKbps()
         var resolved: Stream? = null
         try {
             return options.resolve(Resolver.first) { resolver ->
             job.ensureActive()
-            var stream = resolveStream(id, resolver, session, attempt)
+            var stream = resolveStream(id, resolver, session, attempt, limit)
             resolved = stream
             val temp = java.nio.file.Files.createTempDirectory(root.toPath(), ".part-$id.").toFile()
             var reader: ReadAhead? = null
@@ -193,7 +195,7 @@ class SongCache internal constructor(
                         ?.second?.also { intro = null }
                 }
                 val renew = {
-                    attempt.renewStream(id, resolver)
+                    attempt.renewStream(id, resolver, limit)
                 }
                 reader = openReader(id, stream, options, temp, warm, renew, onRefusal)
                 attempt.checkCache()

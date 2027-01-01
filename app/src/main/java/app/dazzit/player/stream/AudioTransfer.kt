@@ -5,10 +5,10 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 
-internal fun StreamAttempt.renewStream(id: String, resolver: Resolver): Stream {
+internal fun StreamAttempt.renewStream(id: String, resolver: Resolver, maxKbps: Int = 0): Stream {
     checkCache()
     InnerTubeMedia.forgetGuest()
-    return resolveStream(id, resolver, session, this)
+    return resolveStream(id, resolver, session, this, maxKbps)
 }
 
 private const val PART_BYTES = 1_048_576L
