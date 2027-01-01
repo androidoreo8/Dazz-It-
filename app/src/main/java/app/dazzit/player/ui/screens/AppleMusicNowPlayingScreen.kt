@@ -774,8 +774,8 @@ fun AppleMusicNowPlayingScreen(
                 val dockIcon = Modifier.size(PlayerDockSizing(LocalPlayerDockScale.current).action)
                 val openOutput = LocalPlayerExtraActions.current.onOpenOutputHub
                 Row(
-                    // On a narrow player the minimize button sits in the corner of this row.
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (small && !split) 44.dp else 0.dp),
+                    // The minimize button sits in the corner of this row.
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (split) 0.dp else if (small) 44.dp else 36.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

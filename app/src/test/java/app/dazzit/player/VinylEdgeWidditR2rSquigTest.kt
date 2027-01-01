@@ -200,11 +200,11 @@ class VinylEdgeWidditR2rSquigTest {
     @Test
     fun vinylEdgePortraitAndLandscapeGeometryKeepStylusOnGrooves() {
         val ref = computeEdgeTonearmGeometry(widthPx = 1428f, heightPx = 2000f)
-        assertEquals(0f, ref.discCenter.y - ref.discRadiusPx, 1f)
-        assertEquals(0.835f, (ref.discCenter.y + ref.discRadiusPx) / 2000f, 0.01f)
-        assertEquals(0.76f, (ref.discCenter.x + ref.discRadiusPx) / 1428f, 0.005f)
+        assertEquals(-0.236f, (ref.discCenter.y - ref.discRadiusPx) / ref.discRadiusPx, 0.001f)
+        assertEquals(0.811f, (ref.discCenter.y + ref.discRadiusPx) / 2000f, 0.01f)
+        assertEquals(0.809f, (ref.discCenter.x + ref.discRadiusPx) / 1428f, 0.005f)
         val refLeftCrop = -(ref.discCenter.x - ref.discRadiusPx) / (ref.discRadiusPx * 2f)
-        assertEquals(0.35f, refLeftCrop, 0.02f)
+        assertEquals(0.38f, refLeftCrop, 0.02f)
 
         val viewports = listOf(
             1428f to 2000f, // reference portrait
@@ -221,8 +221,8 @@ class VinylEdgeWidditR2rSquigTest {
             assertTrue(g.pivot.y <= h * 0.82f && g.pivot.y >= g.discCenter.y + 0.7f * g.discRadiusPx)
             val isLand = w > h * 1.1f
             if (!isLand) {
-                assertEquals("Top edge on ${w}x$h", 0f, g.discCenter.y - g.discRadiusPx, 1f)
-                assertEquals("Right rim on ${w}x$h", 0.76f, (g.discCenter.x + g.discRadiusPx) / w, 0.005f)
+                assertEquals("Runs off the top on ${w}x$h", -0.236f, (g.discCenter.y - g.discRadiusPx) / g.discRadiusPx, 0.01f)
+                assertEquals("Right rim on ${w}x$h", 0.809f, (g.discCenter.x + g.discRadiusPx) / w, 0.005f)
                 assertTrue("Spindle stays on-screen on ${w}x$h", g.discCenter.x > 0f)
                 assertTrue("Pivot stays right of vinyl rim on ${w}x$h", g.pivot.x > g.discCenter.x + g.discRadiusPx)
             }

@@ -204,15 +204,17 @@ internal fun computeEdgeTonearmGeometry(
         if (isLandscape) {
             hPx * 0.44f
         } else {
-            min(hPx * 0.42f, wPx * 0.585f)
+            min(hPx * 0.46f, wPx * 0.663f)
         }
         ).coerceAtLeast(1f)
     val discCenter = Offset(
         // In landscape, anchor the cropped vinyl firmly to the LEFT edge leaving room on the right for title/lyrics/controls.
-        x = if (isLandscape) discRadiusPx * 0.42f else wPx * 0.76f - discRadiusPx,
-        y = if (isLandscape) hPx * 0.05f + discRadiusPx else discRadiusPx,
+        x = if (isLandscape) discRadiusPx * 0.42f else wPx * 0.809f - discRadiusPx,
+        // Portrait follows the golden ratio: the spindle sits 0.146 in, the rim at 0.809, 0.236 of the radius runs
+        // off the top and the label is 0.382 of the record.
+        y = if (isLandscape) hPx * 0.05f + discRadiusPx else discRadiusPx * 0.764f,
     )
-    val labelRadiusPx = discRadiusPx * 0.42f
+    val labelRadiusPx = discRadiusPx * if (isLandscape) 0.42f else 0.382f
     val rOuterGroove = discRadiusPx * 0.96f // Lead-in just inside the pressed rim
     val rInnerGroove = (labelRadiusPx * 1.12f).coerceAtLeast(discRadiusPx * 0.48f)
     // Bottom-right gimbal mount sweeping up-left across outer -> inner grooves
@@ -220,12 +222,12 @@ internal fun computeEdgeTonearmGeometry(
         x = if (isLandscape) {
             (discCenter.x + discRadiusPx * 1.24f).coerceAtMost(wPx * 0.56f)
         } else {
-            (discCenter.x + discRadiusPx * 1.18f).coerceAtMost(wPx * 0.89f)
+            (discCenter.x + discRadiusPx * 1.14f).coerceAtMost(wPx * 0.89f)
         },
         y = if (isLandscape) {
             hPx * 0.81f
         } else {
-            (discCenter.y + discRadiusPx * 1.04f).coerceAtMost(hPx * 0.81f)
+            (discCenter.y + discRadiusPx).coerceAtMost(hPx * 0.81f)
         },
     )
     val d = hypot(discCenter.x - pivot.x, discCenter.y - pivot.y)

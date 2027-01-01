@@ -1,5 +1,6 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,7 +43,10 @@ internal fun LyricsTransportSlot(
                 alpha = 1f - swap.value
                 compositingStrategy = CompositingStrategy.ModulateAlpha
             })
-            if (lowerLyrics || mounted) lyrics(Modifier.matchParentSize().graphicsLayer { alpha = swap.value })
+            if (lowerLyrics || mounted) lyrics(
+                // Once the controls are waking they take touches again, even while the lyrics still fade.
+                Modifier.matchParentSize().zIndex(if (lowerLyrics) 1f else -1f).graphicsLayer { alpha = swap.value },
+            )
         }
         return
     }

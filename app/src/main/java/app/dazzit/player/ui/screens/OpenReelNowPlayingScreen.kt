@@ -174,6 +174,7 @@ internal fun OpenReelDeckStage(
 
     var leftReelMounted by remember { mutableStateOf(true) }
     var rightReelMounted by remember { mutableStateOf(true) }
+    var reelTouches by remember { mutableIntStateOf(0) }
     var tapeThreaded by remember { mutableStateOf(true) }
     var transportPhase by remember { mutableStateOf(OpenReelTransportPhase.READY) }
     var isPreparingPlay by remember { mutableStateOf(false) }
@@ -388,13 +389,15 @@ internal fun OpenReelDeckStage(
     }
 
     // Play pressed on a headset or the lock screen starts the song without asking the deck, so the reels follow.
-    LaunchedEffect(uiState.isPlaying, readyToPlay, swapCoord.isSwapping, isPreparingPlay) {
+    // Every touch of a reel starts the wait again, so the deck never pulls one out of the hand.
+    LaunchedEffect(uiState.isPlaying, readyToPlay, swapCoord.isSwapping, isPreparingPlay, reelTouches) {
         if (!uiState.isPlaying || readyToPlay || swapCoord.isSwapping || isPreparingPlay) return@LaunchedEffect
-        delay(600L)
+        delay(1_500L)
         leftReelMounted = true
         rightReelMounted = true
         playSfx(PlayerUiSfx.REEL_MOUNT)
         if (animateMotion) delay(380L)
+        if (!leftReelMounted || !rightReelMounted) return@LaunchedEffect
         tapeThreaded = true
         playSfx(PlayerUiSfx.REEL_THREAD)
     }
@@ -411,8 +414,10 @@ internal fun OpenReelDeckStage(
     )
     // A held reel is never perfectly still.
     var heldSeconds by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(leftReelMounted && rightReelMounted, animateMotion) {
-        if ((leftReelMounted && rightReelMounted) || !animateMotion) return@LaunchedEffect
+    val handsSeen = app.dazzit.player.ui.components.visualizerVisible() &&
+        !app.dazzit.player.ui.components.LocalDeckUnderArtwork.current
+    LaunchedEffect(leftReelMounted && rightReelMounted, animateMotion, handsSeen) {
+        if ((leftReelMounted && rightReelMounted) || !animateMotion || !handsSeen) return@LaunchedEffect
         var lastNs = 0L
         while (true) withFrameNanos { ns ->
             if (lastNs != 0L) heldSeconds += ((ns - lastNs) / 1_000_000_000f).coerceIn(0f, 0.05f)
@@ -574,6 +579,7 @@ internal fun OpenReelDeckStage(
                             } else {
                                 cancelPreparePlay()
                                 leftReelMounted = !leftReelMounted
+                                reelTouches++
                                 playSfx(PlayerUiSfx.REEL_MOUNT)
                             }
                         } else if (onRightReel) {
@@ -584,6 +590,7 @@ internal fun OpenReelDeckStage(
                             } else {
                                 cancelPreparePlay()
                                 rightReelMounted = !rightReelMounted
+                                reelTouches++
                                 playSfx(PlayerUiSfx.REEL_MOUNT)
                             }
                         }

@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.screens
 
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.material.icons.rounded.Fullscreen
 import app.dazzit.player.ui.components.rememberDeckLight
 import app.dazzit.player.ui.components.deckGrain
 import androidx.compose.animation.core.Animatable
@@ -842,6 +844,17 @@ internal fun PortableWalkmanCassetteDeck(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            // Sideways the deck fills the screen and has no dock to hold this button.
+                            val artwork = app.dazzit.player.ui.components.LocalArtworkEntry.current
+                            if (isFullscreenLandscape && artwork != null) {
+                                WalkmanTactileButton(
+                                    icon = Icons.Rounded.Fullscreen,
+                                    contentDescription = "Fullscreen artwork and lyrics",
+                                    testTag = "artwork_fullscreen",
+                                    onClick = artwork.open,
+                                    modifier = Modifier.focusRequester(artwork.focus).weight(1f),
+                                )
+                            }
                             WalkmanTactileButton(
                                 icon = Icons.Filled.Settings,
                                 contentDescription = "Settings",
