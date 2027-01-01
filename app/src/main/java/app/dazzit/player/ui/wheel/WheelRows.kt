@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.dazzit.player.AlbumDetailRoute
 import app.dazzit.player.ArtistDetailRoute
 import app.dazzit.player.DazzWazzItRoute
@@ -84,10 +85,11 @@ private fun libraryItems(
     page: WheelPage, category: LibraryCategory, query: String, ui: DazzitUiState,
 ): List<LibraryBrowserItem>? {
     val settings = ui.settings
+    val mediaPaths by app.dazzit.player.hardware.MediaFolders.paths.collectAsStateWithLifecycle()
     val items by produceState(
         page.items, category, query, ui.queue, ui.customPlaylists, ui.spotifyPlaylists,
         ui.youtubeMusicPlaylists, ui.savedTracks, ui.youtubeLikedTracks, ui.linkedTracks,
-        settings.likedTrackIds, settings.homeFeedMode, settings.librarySourceFilter,
+        settings.likedTrackIds, settings.homeFeedMode, settings.librarySourceFilter, mediaPaths,
     ) {
         value = withContext(Dispatchers.Default) {
             val online = ui.youtubeLikedTracks + ui.spotifyLikedTracks

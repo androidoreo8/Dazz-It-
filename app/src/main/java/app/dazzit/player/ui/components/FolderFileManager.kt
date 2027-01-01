@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.dazzit.player.hardware.MediaFolders
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoMdStyle
@@ -101,12 +103,13 @@ internal fun List<LibraryTrack>.playFileAt(
 fun extractTrackFolderSegments(track: LibraryTrack): List<String> {
     if (track.isReferenceTone) return listOf("Core Test Signals")
     val uri = track.uri ?: return listOf("Local Library")
+    if (MediaFolders.isMedia(uri)) return MediaFolders.of(uri) ?: listOf("Device Storage")
     val decodedLast = runCatching { Uri.decode(uri.lastPathSegment.orEmpty()) }.getOrDefault(uri.lastPathSegment.orEmpty())
     val decodedPath = runCatching { Uri.decode(uri.path.orEmpty()) }.getOrDefault(uri.path.orEmpty())
     val candidate = when {
         decodedLast.contains('/') || decodedLast.contains(':') -> decodedLast
         decodedPath.contains(':') -> decodedPath.substringAfterLast("/document/", decodedPath)
-        decodedPath.count { it == '/' } >= 2 && !decodedPath.startsWith("/external/audio/media/") -> decodedPath
+        decodedPath.count { it == '/' } >= 2 -> decodedPath
         else -> ""
     }
     val cleanedPath = candidate
@@ -178,7 +181,8 @@ fun FolderFileManagerBrowser(
     var openKey by rememberSaveable { mutableStateOf("") }
     var smartPlaylistDialogFolder by remember { mutableStateOf<Pair<String, List<LibraryTrack>>?>(null) }
 
-    val folders = remember(tracks, searchQuery) { buildFolderList(tracks, searchQuery) }
+    val mediaPaths by MediaFolders.paths.collectAsStateWithLifecycle()
+    val folders = remember(tracks, searchQuery, mediaPaths) { buildFolderList(tracks, searchQuery) }
     val allSongs = remember(folders) { folders.flatMap { it.files } }
     val foldersByKey = remember(folders) { folders.associateBy { it.key } }
     // Kept outside the transition so leaving a folder returns to the same row.

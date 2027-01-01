@@ -249,7 +249,8 @@ fun LibraryScreen(
             StarRatingsStore.ensureLoaded(filterContext)
         }
     }
-    val filteredQueue = remember(uiState.queue, activeFilterQuery, starRatings, uiState.settings.likedTrackIds) {
+    val mediaPaths by app.dazzit.player.hardware.MediaFolders.paths.collectAsStateWithLifecycle()
+    val filteredQueue = remember(uiState.queue, activeFilterQuery, starRatings, mediaPaths.takeIf { activeFilterQuery.folderContains.isNotBlank() }, uiState.settings.likedTrackIds) {
         if (!isFilterActive) uiState.queue
         else filterTracks(uiState.queue, activeFilterQuery, starRatings, uiState.settings.likedTrackIds)
     }
@@ -341,6 +342,7 @@ fun LibraryScreen(
         selectedCategory,
         sortDescending,
         localSortBy,
+        mediaPaths.takeIf { selectedCategory == LibraryCategory.FOLDERS },
     ) {
         // Capture the category and sort before handing the immutable inputs to a worker.
         val category = selectedCategory

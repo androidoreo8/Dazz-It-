@@ -30,6 +30,12 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
     viewModelScope.launch(Dispatchers.IO) {
         runCatching { app.dazzit.player.hardware.JapaneseDictionary.init(application) }
     }
+    viewModelScope.launch {
+        _uiState.map { it.queue }.distinctUntilChanged { old, new -> old === new }.collectLatest { songs ->
+            delay(250)
+            app.dazzit.player.hardware.MediaFolders.refresh(application, songs)
+        }
+    }
     runCatching { corePlayer.setObserver(observer) }
     runCatching { UiSoundEngine.init(application) }
     viewModelScope.launch(Dispatchers.IO) {
