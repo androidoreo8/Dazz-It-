@@ -4,21 +4,26 @@ import androidx.compose.runtime.compositionLocalOf
 import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.ui.screens.RhythmGrid
 import kotlin.math.exp
+import kotlin.math.pow
 
 /** True while a song plays and the listener wants the background waves to follow it. */
 internal val LocalWavesFollowMusic = compositionLocalOf { false }
 
 /**
- * Lets the music breathe through the silk. It listens to the app's own output level, so streams work too and no
- * song needs preparing first. An unclear beat fades back to the calm drift instead of pulsing at the wrong time.
+ * Lets the music breathe through the silk. It follows the bass of the app's own output, so every swell starts on a
+ * hit that can be heard, streams work too and no song needs preparing first. Music without hits keeps the calm drift.
  */
 internal class WaveBeat {
+    private val display = LiveAudioTelemetryBus.Display(8, 20_000f)
     private val grid = RhythmGrid()
     private var clockMs = 0.0
-    private var beats = 0.0
+    private var usual = 0f
+    private var sinceHit = 1f
+    private val lives = FloatArray(4) { 1f }
+    private val sizes = FloatArray(4)
 
-    /** How sure the beat is, 0 to 1. Everything that pulses is scaled by this. */
-    var trust = 0f
+    /** Light on the crests: up on a hit, gone soon after. */
+    var glow = 0f
         private set
 
     /** How full the music is, 0 to 1. Changes over a second or two. */
@@ -29,45 +34,58 @@ internal class WaveBeat {
     var flow = 1f
         private set
 
-    /** Light on the crests: up on the beat, gone before the next one. */
-    val glow: Float
-        get() = trust * beatGlow((beats % 1.0).toFloat())
+    fun step(seconds: Float, following: Boolean) {
+        if (!following) return step(seconds, 0f, 0f, false)
+        val frame = LiveAudioTelemetryBus.readFrame(display)
+        // The two lowest bands end near 110 Hz, where kicks and bass notes live.
+        val bass = if (frame.isActive) amplitude(display.bins[0]) + amplitude(display.bins[1]) else 0f
+        step(seconds, LiveAudioTelemetryBus.currentRmsLevel(), bass, true)
+    }
 
-    fun step(seconds: Float, following: Boolean) =
-        step(seconds, if (following) LiveAudioTelemetryBus.currentRmsLevel() else 0f, following)
-
-    internal fun step(seconds: Float, level: Float, following: Boolean) {
+    internal fun step(seconds: Float, level: Float, bass: Float, following: Boolean) {
         val dt = seconds.coerceIn(0f, 0.1f)
         if (dt == 0f) return
+        for (i in lives.indices) lives[i] = (lives[i] + dt / SWELL_SECONDS).coerceAtMost(1f)
+        sinceHit += dt
+        glow *= exp(-dt / 0.19f)
+        val punch = if (bass > 0.004f) ((bass / usual.coerceAtLeast(0.002f) - 1.2f) / 0.8f).coerceIn(0f, 1f) else 0f
+        if (punch > 0.12f && sinceHit > 0.24f) {
+            sinceHit = 0f
+            var oldest = 0
+            for (i in lives.indices) if (lives[i] > lives[oldest]) oldest = i
+            lives[oldest] = 0f
+            sizes[oldest] = 0.45f + 0.55f * punch
+        }
+        if (sinceHit < 0.12f) glow = maxOf(glow, 0.45f + 0.55f * punch)
+        usual = usual.toward(bass, dt, 0.35f)
         if (following) {
             clockMs += dt * 1000.0
-            beats = (grid.advance(clockMs.toLong(), level) / 500.0).coerceAtLeast(beats)
-        } else {
-            beats += dt * 1000.0 / grid.period
+            grid.advance(clockMs.toLong(), bass.coerceIn(0f, 1f))
         }
-        val sure = if (following && level > 0f) ((grid.onsetConfidence - 0.35f) / 0.25f).coerceIn(0f, 1f) else 0f
-        val full = if (following) (grid.energyEnvelope / 0.28f).coerceIn(0f, 1f) else 0f
-        trust = trust.toward(sure, dt, 0.7f)
-        fullness = fullness.toward(full, dt, 1.4f)
+        val sure = if (following && level > 0f) ((grid.onsetConfidence - 0.3f) / 0.3f).coerceIn(0f, 1f) else 0f
+        fullness = fullness.toward(if (following) (level / 0.28f).coerceIn(0f, 1f) else 0f, dt, 1.4f)
         val tempo = (grid.currentBpm / 105f).coerceIn(0.7f, 1.6f)
-        flow = flow.toward(1f + (tempo - 1f) * trust, dt, 2f)
+        flow = flow.toward(1f + (tempo - 1f) * sure, dt, 2f)
     }
 
-    /** Height of the swell crossing the screen at [x] (0 to 1). One sets off on every beat and takes two to cross. */
+    /** Height of the swells crossing the screen at [x] (0 to 1). One sets off on every hit. */
     fun swell(x: Float): Float {
-        if (trust < 0.01f) return 0f
-        val now = (beats % 1.0).toFloat()
-        return trust * (swellAt(x, now / 2f) + swellAt(x, (now + 1f) / 2f))
+        var height = 0f
+        for (i in lives.indices) if (lives[i] < 1f) height += sizes[i] * swellAt(x, lives[i])
+        return height
     }
+
+    private fun amplitude(db: Float) = if (db <= -71f) 0f else 10f.pow(db / 20f)
 
     private fun Float.toward(target: Float, dt: Float, seconds: Float) = this + (target - this) * (1f - exp(-dt / seconds))
+
+    private companion object {
+        const val SWELL_SECONDS = 1.1f
+    }
 }
 
-/** Quick to rise, slow to fade, and dark again at both ends of the beat. */
-internal fun beatGlow(phase: Float): Float = (phase / 0.1f).coerceIn(0f, 1f) * exp(-3.6f * phase) * (1f - phase)
-
-/** A soft bump whose centre moves from edge to edge as [life] goes from 0 to 1, rising and sinking on the way. */
+/** A soft bump whose centre moves from edge to edge as [life] goes from 0 to 1, quick to rise and slow to sink. */
 internal fun swellAt(x: Float, life: Float): Float {
-    val away = (x - (life * 1.3f - 0.15f)) / 0.16f
-    return exp(-away * away) * 4f * life * (1f - life)
+    val away = (x - (life * 1.15f - 0.05f)) / 0.16f
+    return exp(-away * away) * (life / 0.12f).coerceIn(0f, 1f) * (1f - life)
 }

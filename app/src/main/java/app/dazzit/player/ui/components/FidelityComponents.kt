@@ -605,8 +605,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
     val depths = scratch.depths
     val tint = spec.tint
     // A full chorus lifts the silk higher, and each beat sends one swell along it.
-    val rise = 1f + 0.35f * beat.fullness
-    val swellPx = spec.span * (0.014f + 0.022f * beat.fullness)
+    val rise = 1f + 0.35f * beat.fullness + 0.12f * beat.glow
+    val swellPx = spec.span * (0.018f + 0.024f * beat.fullness)
     val glow = beat.glow
     // Hardware canvases draw shaded meshes from Android 10. Older phones get a few flat layers instead.
     val meshes = android.os.Build.VERSION.SDK_INT >= 29
@@ -688,7 +688,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawXmbTwistingSilk
         if (glow > 0.02f) {
             drawPath(
                 path = crestPath,
-                color = tint.copy(alpha = (ribbon.crestAlpha * spec.opacityMul * glow * 0.9f).coerceIn(0f, 1f)),
+                color = tint.copy(alpha = (ribbon.crestAlpha * spec.opacityMul * glow).coerceIn(0f, 1f)),
                 style = spec.glowStroke,
                 blendMode = BlendMode.Screen,
             )
