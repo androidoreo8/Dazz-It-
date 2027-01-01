@@ -248,11 +248,12 @@ class DazzitViewModel internal constructor(
                 st.upNextQueue to idx
             },
             restorePersonalQueue = { savedQueue, savedIdx ->
-                if (savedQueue.isNotEmpty()) {
-                    _uiState.update { it.copy(upNextQueue = savedQueue) }
-                    if (savedIdx in savedQueue.indices) {
-                        setTransientStatus("Restored your personal queue (${savedQueue.size} tracks)")
-                    }
+                _uiState.update { state ->
+                    val queue = state.playableTracks(savedQueue)
+                    state.copy(upNextQueue = queue, smartDjUpcoming = queue)
+                }
+                if (savedIdx in savedQueue.indices) {
+                    setTransientStatus("Restored your personal queue (${savedQueue.size} tracks)")
                 }
             },
             applyRemoteSync = { room ->

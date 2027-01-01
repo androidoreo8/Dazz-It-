@@ -53,12 +53,14 @@ class WidditSessionController(
     private var requestsJob: Job? = null
     private var joinWatchJob: Job? = null
 
-    private var savedPersonalQueue: List<LibraryTrack> = emptyList()
-    private var savedPersonalQueueIndex: Int = -1
+    private var savedPersonalQueue: Pair<List<LibraryTrack>, Int>? = null
     private var lastSyncedSignature: String = ""
+    private var relayVersion = 0L
 
     fun selectTransport(transport: WidditSyncTransport) {
-        if (_state.value.active) {
+        val current = _state.value
+        if (current.transport == transport || current.busy) return
+        if (current.role != WidditRoomRole.NONE || current.pendingRoomCode != null) {
             leaveOrEndRoom()
         }
         _state.update { it.copy(transport = transport, errorMessage = null, statusMessage = null) }
@@ -74,8 +76,6 @@ class WidditSessionController(
         val track = getCurrentTrack()
         val playing = getIsPlaying()
         val posMs = getPositionMs()
-
-        capturePersonalQueueIfNeeded()
 
         if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
             val request = widditRelayRequest(st.customServerUrl)
@@ -106,6 +106,8 @@ class WidditSessionController(
                 playbackEpochMs = System.currentTimeMillis(),
                 sharedQueue = emptyList(),
             )
+            capturePersonalQueueIfNeeded()
+            val version = ++relayVersion
             _state.update {
                 it.copy(
                     room = initialRoom,
@@ -120,11 +122,8 @@ class WidditSessionController(
                 userId = uid,
                 displayName = name,
                 asHost = true,
-                onRoomSync = { synced ->
-                    _state.update { cur -> cur.copy(room = synced) }
-                    applyRemoteSyncIfNew(synced)
-                },
-                onStatus = { msg -> _state.update { cur -> cur.copy(statusMessage = msg) } },
+                onRoomSync = { receiveRelayRoom(version, code, it) },
+                onStatus = { relayStatus(version, it) },
             )
             return
         }
@@ -175,8 +174,6 @@ class WidditSessionController(
         val st = _state.value
         if (st.busy) return
 
-        capturePersonalQueueIfNeeded()
-
         if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
             val request = widditRelayRequest(st.customServerUrl)
             if (request == null) {
@@ -185,6 +182,7 @@ class WidditSessionController(
             }
             val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_guest"
             val name = resolvedDisplayName("Guest")
+            val version = ++relayVersion
             _state.update {
                 it.copy(
                     role = WidditRoomRole.GUEST,
@@ -199,11 +197,8 @@ class WidditSessionController(
                 userId = uid,
                 displayName = name,
                 asHost = false,
-                onRoomSync = { synced ->
-                    _state.update { cur -> cur.copy(room = synced, role = WidditRoomRole.GUEST) }
-                    applyRemoteSyncIfNew(synced)
-                },
-                onStatus = { msg -> _state.update { cur -> cur.copy(statusMessage = msg) } },
+                onRoomSync = { receiveRelayRoom(version, code, it) },
+                onStatus = { relayStatus(version, it) },
             )
             return
         }
@@ -492,6 +487,7 @@ class WidditSessionController(
                         }
                         return@collectLatest
                     }
+                    capturePersonalQueueIfNeeded()
                     _state.update { it.copy(room = room, role = role, errorMessage = null) }
                     applyRemoteSyncIfNew(room)
                 }
@@ -550,7 +546,6 @@ class WidditSessionController(
                         }
                         "declined" -> {
                             joinWatchJob?.cancel()
-                            restorePersonalQueueIfCaptured()
                             _state.update {
                                 it.copy(
                                     pendingRoomCode = null,
@@ -570,6 +565,22 @@ class WidditSessionController(
         }
     }
 
+    // OkHttp callbacks may arrive after disconnect. Apply them on the player's scope only for this room.
+    private fun receiveRelayRoom(version: Long, code: String, room: WidditRoom) {
+        scope.launch {
+            if (version != relayVersion || room.roomCode != code) return@launch
+            capturePersonalQueueIfNeeded()
+            _state.update { it.copy(room = room) }
+            applyRemoteSyncIfNew(room)
+        }
+    }
+
+    private fun relayStatus(version: Long, message: String) {
+        scope.launch {
+            if (version == relayVersion) _state.update { it.copy(statusMessage = message) }
+        }
+    }
+
     private fun applyRemoteSyncIfNew(room: WidditRoom) {
         val sig = "${room.trackId}|${room.playing}|${room.positionMs / 1000L}"
         if (sig == lastSyncedSignature) return
@@ -578,21 +589,21 @@ class WidditSessionController(
     }
 
     private fun capturePersonalQueueIfNeeded() {
-        if (savedPersonalQueue.isNotEmpty()) return
-        val (queue, idx) = snapshotPersonalQueue()
-        savedPersonalQueue = queue
-        savedPersonalQueueIndex = idx
-        _state.update { it.copy(personalQueuePreservedCount = queue.size) }
+        if (savedPersonalQueue != null) return
+        val snapshot = snapshotPersonalQueue()
+        savedPersonalQueue = snapshot
+        _state.update { it.copy(personalQueuePreservedCount = snapshot.first.size) }
     }
 
     private fun restorePersonalQueueIfCaptured() {
-        if (savedPersonalQueue.isEmpty()) return
-        restorePersonalQueue(savedPersonalQueue, savedPersonalQueueIndex)
-        savedPersonalQueue = emptyList()
-        savedPersonalQueueIndex = -1
+        val (tracks, index) = savedPersonalQueue ?: return
+        savedPersonalQueue = null
+        restorePersonalQueue(tracks, index)
     }
 
     private fun detachAllListeners() {
+        relayVersion++
+        lastSyncedSignature = ""
         roomJob?.cancel()
         roomJob = null
         requestsJob?.cancel()
