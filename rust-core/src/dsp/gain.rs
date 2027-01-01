@@ -104,110 +104,76 @@ pub fn resolve_gain_db(
     total_db
 }
 
-/// Zero-allocation ReplayGain gain stage with optional zipper-free exponential glide.
-///
-/// Uses `f64` gain state internally so glides never stall on `f32` rounding noise.
+/// ReplayGainEngine.kt advances once per interleaved sample, even in stereo.
 pub struct ReplayGainProcessor {
-    channels: usize,
-    enabled: bool,
-    target: f64,
-    current: f64,
-    jump: bool,
-    glide_coeff: f64,
+    target: f32,
+    current: f32,
 }
 
 impl ReplayGainProcessor {
-    pub fn new(sample_rate: u32, channels: usize) -> Self {
-        let rate = sample_rate.max(1) as f64;
-        // ~100 ms time constant -> settles within ~0.5 s regardless of sample rate.
-        let glide_coeff = 1.0 - (-1.0 / (0.10 * rate)).exp();
+    pub fn new(_sample_rate: u32, _channels: usize) -> Self {
         Self {
-            channels: channels.max(1),
-            enabled: false,
             target: 1.0,
             current: 1.0,
-            jump: true,
-            glide_coeff,
         }
     }
 
     /// Configure ReplayGain state. When `glide` is false, level changes take effect immediately.
     pub fn configure(&mut self, enabled: bool, gain_db: f32, glide: bool) {
         let next = if enabled && gain_db.is_finite() {
-            10.0f64.powf(f64::from(gain_db) / 20.0)
+            10.0f64.powf(f64::from(gain_db) / 20.0) as f32
         } else {
             1.0
         };
-        if !glide {
+        if !glide && next != self.target {
             self.current = next;
-            self.jump = true;
         }
         self.target = next;
-        self.enabled = enabled && (next != 1.0 || self.current != 1.0);
     }
 
     /// True whenever applying this stage would alter samples.
     #[inline]
     pub fn is_active(&self) -> bool {
-        (self.current - 1.0).abs() > 0.0 || (self.target - 1.0).abs() > 0.0
+        self.current != 1.0 || self.target != 1.0
     }
 
     pub fn current_gain(&self) -> f32 {
-        self.current as f32
+        self.current
     }
 
     pub fn reset(&mut self) {
         self.current = self.target;
-        self.jump = false;
     }
 
-    /// Process interleaved samples in place, preserving headroom for a downstream limiter.
-    /// Exact no-op when gain is unity and not gliding.
+    /// Clamp at this stage, before crossfeed and compression. At unity leave
+    /// even over-range floats untouched, including after a mid-block glide.
     pub fn process_in_place(&mut self, samples: &mut [f32]) {
         if !self.is_active() {
             return;
         }
-        if self.jump {
-            self.jump = false;
-            self.current = self.target;
-        }
-        if self.current == 1.0 && self.target == 1.0 {
-            return;
-        }
         let target = self.target;
-        let coeff = self.glide_coeff;
         let mut g = self.current;
-        for frame in samples.chunks_exact_mut(self.channels) {
+        for sample in samples {
             if g != target {
-                g += (target - g) * coeff;
-                if (target - g).abs() <= 1e-6 * target.abs().max(1.0) {
+                g += (target - g) * 0.00005;
+                if (target - g).abs() < 0.0015 * g.max(1.0) {
                     g = target;
                 }
+            } else if g == 1.0 {
+                break;
             }
-            for sample in frame.iter_mut() {
-                let x = if sample.is_finite() {
-                    f64::from(*sample)
-                } else {
-                    0.0
-                };
-                *sample = (x * g) as f32;
-            }
+            *sample = if sample.is_finite() {
+                (*sample * g).clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
         }
         self.current = g;
-        if self.current == 1.0 && self.target == 1.0 {
-            self.enabled = false;
-        }
     }
 
     /// Process interleaved samples in place and clamp output to `[-1.0, 1.0]` for standalone use.
     pub fn process_clamped(&mut self, samples: &mut [f32]) {
-        if !self.is_active() {
-            return;
-        }
         self.process_in_place(samples);
-        for s in samples.iter_mut() {
-            *s = s.clamp(-1.0, 1.0);
-        }
     }
 }
 

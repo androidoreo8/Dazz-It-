@@ -99,10 +99,14 @@ impl R2rDacProcessor {
     }
 
     pub fn process_interleaved(&mut self, samples: &mut [f32]) {
+        self.process_channels(samples, 2);
+    }
+
+    pub(super) fn process_channels(&mut self, samples: &mut [f32], channels: usize) {
         if !self.settings.is_active() {
             return;
         }
-        for frame in samples.as_chunks_mut::<2>().0 {
+        for frame in samples.chunks_exact_mut(channels) {
             for (ch, sample) in frame.iter_mut().enumerate() {
                 let input = if sample.is_finite() { *sample } else { 0.0 };
                 let shaped = self.shape(input);
