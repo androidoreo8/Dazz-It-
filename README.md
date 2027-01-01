@@ -108,6 +108,7 @@ Earlier releases (through `v1.0.17-nightly.3`) remain under the MIT License for 
 
 ## Docs, Credits & Contact
 
+- [Inspirations, credits & provenance](docs/INSPIRATIONS.md): design references, feature ideas and actual code reuse.
 - Contributing & AI Credits: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Status & changelog: [STATUS.md](STATUS.md)
 - Privacy Policy: [PRIVACY.md](PRIVACY.md)
