@@ -79,7 +79,8 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
     val frame = if (liquid) Modifier else Modifier.border(higHairline(), colors.onSurface.copy(alpha = 0.45f), shape)
     val pill = rememberNavPill(active.ordinal)
     val keyCorner = if (liquid) null else 2.dp
-    NavigationGlass(modifier.fillMaxWidth().selectableGroup(), shape) {
+    NavigationGlass(modifier.fillMaxWidth().selectableGroup(), shape, coverTinted = true) {
+        val pillTint = LocalCoverTint.current?.pill
         if (showBattery) NavBatteryFadeLight(battery.percent, Modifier.matchParentSize())
         Row(
             Modifier.fillMaxWidth().then(frame).padding(if (adaptive.isShortWindow) 2.dp else 4.dp).navPill(
@@ -87,6 +88,7 @@ internal fun PixelTaskbar(active: PrimaryNavTab, select: (PrimaryNavTab) -> Unit
                 color = if (liquid) navSelectionColor() else colors.primary.copy(alpha = if (solidSurface) 1f else 0.86f),
                 corner = keyCorner,
                 rim = liquid,
+                tint = pillTint,
             ) { row ->
                 val gap = 4.dp.toPx()
                 val keys = PrimaryNavTab.entries.size

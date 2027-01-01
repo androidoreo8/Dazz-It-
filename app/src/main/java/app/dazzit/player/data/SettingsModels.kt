@@ -833,6 +833,7 @@ data class UserSettings(
     val woodSpecies: WoodSpecies = WoodSpecies.WALNUT,
     val woodGrain: WoodGrain = WoodGrain.MEDIUM,
     val woodTint: WoodTint = WoodTint.NATURAL,
+    val coverColoursEnabled: Boolean = true,
     val liquidGlassEnabled: Boolean = false,
     val glassTransparency: Float = 0.7f,
     val cardTransparency: Float = app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY,

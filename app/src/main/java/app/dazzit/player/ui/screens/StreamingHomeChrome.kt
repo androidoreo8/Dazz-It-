@@ -382,6 +382,7 @@ internal fun MusicHomeBottomThumbDock(
                 .width(width).height(diameter),
             shape = CircleShape,
             contentAlignment = Alignment.CenterStart,
+            coverTinted = true,
         ) {
             if (!expanded) {
                 IconButton(

@@ -2171,6 +2171,7 @@ class DazzitViewModel internal constructor(
 
     fun setWoodTint(tint: app.dazzit.player.data.WoodTint) = setWoodTintImpl(tint)
 
+    fun setCoverColoursEnabled(enabled: Boolean) = setCoverColoursEnabledImpl(enabled)
     fun setLiquidGlassEnabled(enabled: Boolean) = setLiquidGlassEnabledImpl(enabled)
 
     fun setCardTransparency(value: Float) = setCardTransparencyImpl(value)

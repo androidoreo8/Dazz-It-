@@ -75,6 +75,7 @@ internal fun LazyListScope.settingsAdvancedSection(
     onSelectAppUiShell: (AppUiShell) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectXmbColorTheme: (XmbColorTheme) -> Unit,
+    onSetCoverColoursEnabled: (Boolean) -> Unit,
     onSelectXmbGradientVariant: (XmbGradientVariant) -> Unit,
     onSetSurfaceFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit,
     onSetWoodSpecies: (app.dazzit.player.data.WoodSpecies) -> Unit,
@@ -111,6 +112,15 @@ internal fun LazyListScope.settingsAdvancedSection(
                     checked = settings.darkTheme,
                     tag = "settings_dark_theme_toggle",
                     onToggle = onToggleDarkTheme,
+                )
+
+                SettingsSwitchRow(
+                    icon = Icons.Outlined.DarkMode,
+                    title = "Cover Colours",
+                    subtitle = "Tint the bars with the album cover",
+                    checked = settings.coverColoursEnabled,
+                    tag = "settings_cover_colours_toggle",
+                    onToggle = onSetCoverColoursEnabled,
                 )
 
                 // Theme palette

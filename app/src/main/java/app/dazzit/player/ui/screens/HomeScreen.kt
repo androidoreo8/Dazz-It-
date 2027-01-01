@@ -401,6 +401,7 @@ fun HomeScreen(
                                     NavigationGlass(
                                         shape = CircleShape,
                                         hazeState = dockBackdrop,
+                                        coverTinted = true,
                                         modifier = Modifier
                                             .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                                             .size(diameter),

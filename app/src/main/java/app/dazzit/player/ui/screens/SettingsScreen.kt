@@ -307,6 +307,7 @@ fun SettingsScreen(
     onSetTubeAmp: (TubeAmpSettings) -> Unit = {},
     onSetR2rDac: (R2rDacSettings) -> Unit = {},
     onSelectXmbColorTheme: (XmbColorTheme) -> Unit = {},
+    onSetCoverColoursEnabled: (Boolean) -> Unit = {},
     onSelectXmbGradientVariant: (XmbGradientVariant) -> Unit = {},
     onSelectAppUiShell: (AppUiShell) -> Unit = {},
     onSetTierABitPerfectEnabled: (Boolean) -> Unit = {},
@@ -1329,6 +1330,7 @@ fun SettingsScreen(
                                         onSelectAppUiShell = onSelectAppUiShell,
                                         onToggleDarkTheme = onToggleDarkTheme,
                                         onSelectXmbColorTheme = onSelectXmbColorTheme,
+                                        onSetCoverColoursEnabled = onSetCoverColoursEnabled,
                                         onSelectXmbGradientVariant = onSelectXmbGradientVariant,
                                         onSetSurfaceFinish = onSetSurfaceFinish,
                                         onSetWoodSpecies = onSetWoodSpecies,
@@ -1416,6 +1418,7 @@ fun SettingsScreen(
                 NavigationGlass(
                     shape = CircleShape,
                     hazeState = dockBackdrop,
+                    coverTinted = true,
                     modifier = placement
                         .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                         .testTag("settings_bottom_search_dock"),

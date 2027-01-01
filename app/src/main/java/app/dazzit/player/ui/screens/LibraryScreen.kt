@@ -1329,6 +1329,7 @@ fun LibraryScreen(
                 NavigationGlass(
                     shape = CircleShape,
                     hazeState = dockBackdrop,
+                    coverTinted = true,
                     modifier = placement
                         .navMorphElement(NavMorphKeys.BOTTOM_ACTION_PILL)
                         .testTag("library_bottom_action_dock"),

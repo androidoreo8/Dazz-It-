@@ -232,7 +232,9 @@ fun StitchPrimaryNavBar(
             .fillMaxWidth()
             .padding(top = if (adaptive.isShortWindow) 0.dp else if (adaptive.isTinyScreen) 2.dp else 4.dp),
         shape = navShape,
+        coverTinted = true,
     ) {
+        val pillTint = app.dazzit.player.ui.hig.LocalCoverTint.current?.pill
         if (showBatteryBar && effectiveCollapse <= 0.01f) {
             NavBatteryFadeLight(
                 percent = batteryState.percent,
@@ -262,7 +264,7 @@ fun StitchPrimaryNavBar(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = adaptive.navBarMinHeight)
                     .height(IntrinsicSize.Min)
-                    .navPill(pillState, navSelectionColor(indicatorAlpha)) { row ->
+                    .navPill(pillState, navSelectionColor(indicatorAlpha), tint = pillTint) { row ->
                         primaryNavTrack(row.width / tabCount, adaptive.navBarMinHeight)
                     },
                 verticalAlignment = Alignment.CenterVertically,
@@ -450,10 +452,12 @@ fun StitchPrimaryNavRail(
         shape = railShape,
         hazeState = LocalRailBackdrop.current,
         contentAlignment = Alignment.Center,
+        coverTinted = true,
     ) {
+    val pillTint = app.dazzit.player.ui.hig.LocalCoverTint.current?.pill
     Column(
         modifier = Modifier.padding(if (landscape) HigSpacing.half else HigSpacing.x1)
-            .navPill(pillState, navSelectionColor(), corner = if (landscape) null else 14.dp, vertical = true) { bar ->
+            .navPill(pillState, navSelectionColor(), corner = if (landscape) null else 14.dp, vertical = true, tint = pillTint) { bar ->
                 NavTrack(tabHeight + tabGap.toPx(), bar.width, tabHeight, tabTop)
             },
         horizontalAlignment = Alignment.CenterHorizontally,

@@ -287,6 +287,7 @@ fun StitchMiniplayerCard(
                 .testTag("miniplayer_card"),
             shape = cardShape,
             style = LiquidGlassStyle.MiniPlayer,
+            coverTinted = true,
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = pillHeight).height(IntrinsicSize.Min),

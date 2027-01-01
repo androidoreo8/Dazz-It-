@@ -295,6 +295,7 @@ class SettingsRepository(private val context: Context) {
         val WOOD_GRAIN = stringPreferencesKey("wood_grain")
         val WOOD_TINT = stringPreferencesKey("wood_tint")
         val LIQUID_GLASS_ENABLED = booleanPreferencesKey("liquid_glass_enabled")
+        val COVER_COLOURS_ENABLED = booleanPreferencesKey("cover_colours_enabled")
         val GLASS_TRANSPARENCY = floatPreferencesKey("glass_transparency")
         val CARD_TRANSPARENCY = floatPreferencesKey("card_transparency")
         val SEAMLESS_QUALITY_UPGRADE_ENABLED = booleanPreferencesKey("seamless_quality_upgrade_enabled")
@@ -624,6 +625,7 @@ class SettingsRepository(private val context: Context) {
             woodGrain = WoodGrain.fromName(prefs[Keys.WOOD_GRAIN]),
             woodTint = WoodTint.fromName(prefs[Keys.WOOD_TINT]),
             liquidGlassEnabled = prefs[Keys.LIQUID_GLASS_ENABLED] ?: false,
+            coverColoursEnabled = prefs[Keys.COVER_COLOURS_ENABLED] ?: true,
             glassTransparency = (prefs[Keys.GLASS_TRANSPARENCY] ?: 0.7f).coerceIn(0.2f, 1.0f),
             cardTransparency = (prefs[Keys.CARD_TRANSPARENCY] ?: app.dazzit.player.ui.hig.DEFAULT_CARD_TRANSPARENCY)
                 .coerceIn(0f, app.dazzit.player.ui.hig.MAX_CARD_TRANSPARENCY),
@@ -1592,6 +1594,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setWoodTint(tint: WoodTint) {
         save(Keys.WOOD_TINT, tint.name)
+    }
+
+    suspend fun setCoverColoursEnabled(enabled: Boolean) {
+        save(Keys.COVER_COLOURS_ENABLED, enabled)
     }
 
     suspend fun setLiquidGlassEnabled(enabled: Boolean) {
