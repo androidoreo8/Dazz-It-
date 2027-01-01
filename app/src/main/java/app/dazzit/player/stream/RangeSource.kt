@@ -44,6 +44,36 @@ private fun range(stream: Stream, start: Long, count: Int, open: StreamConnectio
     } finally { c.disconnect() }
 }
 
+/**
+ * A song link that can go dead in the middle of a song: YouTube answers 403 although the song is still
+ * allowed. One new link is asked for, and it has to work before another may be asked for. A new link that is
+ * refused too, or a refusal from the new request itself, stays final.
+ */
+internal class RenewingLink(first: Stream, private val renew: (() -> Stream)?) {
+    private var stream = first
+    private var fresh = false
+
+    fun <T> use(block: (Stream) -> T): T {
+        val failure = try {
+            return block(stream).also { fresh = false }
+        } catch (e: ExpiredStreamLink) {
+            e
+        } catch (e: YouTubeAccessDenied) {
+            if (e.statusCode != 403) throw e
+            e
+        }
+        if (renew == null || fresh) throw failure
+        stream = try {
+            renew.invoke()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // The account changed or the cache was cleared; this reader is on its way out.
+            throw failure
+        }
+        fresh = true
+        return block(stream).also { fresh = false }
+    }
+}
+
 internal fun streamCueDue(positionMs: Long, durationMs: Long): Boolean =
     durationMs > 0 && positionMs in 1L until durationMs &&
         durationMs - positionMs <= maxOf(35_000L, durationMs / 4)
@@ -64,6 +94,7 @@ internal fun openRanges(
     targetBufferSeconds: Int = DEFAULT_STREAM_BUFFER_SECONDS,
     intro: StreamIntro? = null,
     open: StreamConnection = ::connect,
+    renew: (() -> Stream)? = null,
     nowMs: () -> Long = System::currentTimeMillis,
 ): ReadAhead? {
     if (mode == CacheMode.FULL) return null
@@ -72,8 +103,10 @@ internal fun openRanges(
     val (length, first) = warm?.let { it.length to it.bytes } ?: range(stream, 0, BLOCK, open, nowMs()) ?: return null
     val window = BufferWindow(mode, stream.kbps, targetBufferSeconds)
     if (warm == null) window.sample(first.size, (System.nanoTime() - before) / 1_000_000)
+    val link = RenewingLink(stream, renew)
     return ReadAhead(File(temp, "audio"), length, window, first, { start, count ->
-        val response = range(stream, start, count, open, nowMs())
+        val response = link.use { range(it, start, count, open, nowMs()) }
+        // A new link must lead to the very same file, or the song would break at the seam.
         if (response == null || response.first != length) throw IOException("Range unavailable")
         response.second
     }, { temp.deleteRecursively() }).also { it.introCueMs = warm?.cueMs ?: 0L }

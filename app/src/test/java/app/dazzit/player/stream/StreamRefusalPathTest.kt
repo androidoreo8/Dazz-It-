@@ -522,7 +522,7 @@ class StreamRefusalPathTest {
             val temp = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "claim").toFile()
             val stream = Stream("https://media.googlevideo.com/file", LocalCodec.AAC, 128, 44100)
             val reader = requireNotNull(vm.songs.openReader(id, stream, StreamSettings(), temp,
-                StreamIntro(stream.url, 3L, byteArrayOf(1, 2, 3), 0L), vm.readerRefusal(vm.streamPreloads, id)))
+                StreamIntro(stream.url, 3L, byteArrayOf(1, 2, 3), 0L), onRefusal = vm.readerRefusal(vm.streamPreloads, id)))
             val prepared = track.copy(uri = Uri.fromFile(File(temp, "audio")))
             vm.streamDeck.set(StreamDeck("current", prepared, reader, vm.streamPreloads.scope))
             val candidate = requireNotNull(vm.gaplessBridge.peekNextCandidate("current"))
@@ -581,6 +581,27 @@ class StreamRefusalPathTest {
         vm.musicLogin.signOut(clearWebViewCookies = false)
         assertTrue(first !== resolveStream(id, Resolver.InnerTube, open = http))
         assertEquals(listOf(false, false), http.authorized)
+    }
+
+    @Test fun aLinkThatDiesMidSongIsRenewedOnceAndThenHasToWork() {
+        fun link(name: String) = Stream("https://media.example/$name", app.dazzit.player.core.LocalCodec.OPUS, 128, 48_000)
+        val denied = YouTubeAccessDenied(403, usedSavedSession = false)
+        var asked = 0
+        val renewing = RenewingLink(link("old")) { asked++; link("new$asked") }
+        fun fetch(dead: Set<String>) = renewing.use {
+            it.url.substringAfterLast('/').also { name -> if (name in dead) throw denied }
+        }
+        assertEquals("old", fetch(emptySet()))
+        assertEquals("new1", fetch(setOf("old")))
+        assertEquals("new1", fetch(setOf("old")))
+        assertEquals("new2", fetch(setOf("old", "new1")))
+        assertEquals(2, asked)
+        // The new link is refused as well: final, without asking a third time in a row.
+        assertThrows(YouTubeAccessDenied::class.java) { fetch(setOf("new2", "new3")) }
+        assertEquals(3, asked)
+        val limited = RenewingLink(link("old")) { error("must not ask") }
+        assertThrows(YouTubeAccessDenied::class.java) { limited.use { throw YouTubeAccessDenied(429, usedSavedSession = false) } }
+        assertThrows(YouTubeAccessDenied::class.java) { RenewingLink(link("old"), null).use { throw denied } }
     }
 
     @Test fun retainedReaderDoesNotSendAnExpiredLink() {

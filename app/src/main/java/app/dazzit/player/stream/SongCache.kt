@@ -180,9 +180,10 @@ class SongCache internal constructor(
 
     internal fun openReader(
         id: String, stream: Stream, options: StreamSettings, temp: File, warm: StreamIntro?,
+        renew: (() -> Stream)? = null,
         onRefusal: (Exception) -> Unit,
     ): ReadAhead? {
-        val reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm, openConnection)
+        val reader = openRanges(stream, options.mode, temp, options.clampedBufferSeconds(), warm, openConnection, renew)
         reader?.onRefusal { failure ->
             invalidateResolvedStreamCache(id, stream)
             onRefusal(failure)
@@ -220,7 +221,11 @@ class SongCache internal constructor(
                     intro?.takeIf { it.first === session?.playbackScope && it.second.url == stream.url }
                         ?.second?.also { intro = null }
                 }
-                reader = openReader(id, stream, options, temp, warm, onRefusal)
+                reader = openReader(id, stream, options, temp, warm, renew = {
+                    attempt.checkCache()
+                    invalidateResolvedStreamCache(id)
+                    resolveStream(id, resolver, session, attempt)
+                }, onRefusal = onRefusal)
                 attempt.checkCache()
                 if (preCue && reader == null) throw IOException("Progressive buffering unavailable")
                 if (reader == null) transfer(stream.url, File(temp, "audio"), 256_000_000, job, attempt)
