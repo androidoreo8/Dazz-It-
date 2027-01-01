@@ -40,7 +40,7 @@ internal fun DazzitUiState.applyHarmonyOrder(
 }
 
 internal fun DazzitUiState.canStartNextDjSet(manual: Boolean) =
-    playbackMode == PlaybackMode.SMART_DJ && (manual || smartDjActive && settings.queueAutoContinueEnabled) &&
+    !widditPlayback.followsHost && playbackMode == PlaybackMode.SMART_DJ && (manual || smartDjActive && settings.queueAutoContinueEnabled) &&
         (localOnly || activeTrack?.videoId == null || streaming.mixed) && playableLibrary().isNotEmpty()
 
 /** Changing the order decides what comes next. The song being heard and the listener's own queue stay. */
@@ -80,6 +80,7 @@ internal fun nextTrack(
     recovery: Boolean = false,
     shuffle: ((Float?) -> LibraryTrack?)? = null,
 ): NextTrack? {
+    if (state.widditPlayback.followsHost && (!manual || recovery || state.widditPlayback != WidditPlayback.GUEST_CONTROL)) return null
     val active = state.activeTrack?.takeIf { it.id == currentId }
     // A skip only goes to a song the listener lined up. Escaping a broken file may look further.
     val skip = manual && !recovery
@@ -209,6 +210,7 @@ internal class TransitionPreview {
 
     @Synchronized
     fun peek(state: DazzitUiState, current: String, memory: SmartSessionMemory): LibraryTrack? {
+        if (state.widditPlayback == WidditPlayback.HOST_SHARED) return state.widditNext?.track
         return nextTrack(state, current) { temperature ->
             if (from == current && mode == state.playbackMode) {
                 state.queue.firstOrNull { it.id == reserved && (state.allowsPlayback(it)) }?.let { return@nextTrack it }

@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
+import app.dazzit.player.core.dsp.HeadphoneRooms
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import okio.buffer
@@ -188,6 +189,7 @@ class SettingsRepository(private val context: Context) {
         val LYRICS_FONT_SCALE = floatPreferencesKey("lyrics_font_scale")
         val LYRICS_CENTER_ALIGNED = booleanPreferencesKey("lyrics_center_aligned")
         val CUSTOM_LRC_URIS_JSON = stringPreferencesKey("custom_lrc_uris_json")
+        val STEM_ANY_TIME = booleanPreferencesKey("stem_any_time")
         val AUTO_SWITCH_EQ_BY_DEVICE = booleanPreferencesKey("auto_switch_eq_by_device")
         val DEVICE_EQ_BINDINGS_JSON = stringPreferencesKey("device_eq_bindings_json")
         val TIER_A_BIT_PERFECT_ENABLED = booleanPreferencesKey("tier_a_bit_perfect_enabled")
@@ -205,6 +207,7 @@ class SettingsRepository(private val context: Context) {
         val TREBLE_DB = floatPreferencesKey("treble_db")
         val CHANNEL_BALANCE = floatPreferencesKey("channel_balance")
         val PURE_MODE = booleanPreferencesKey("pure_mode")
+        val HEADPHONE_ROOMS = stringPreferencesKey("dazzmosphere_json")
         val CROSSFEED = stringPreferencesKey("crossfeed")
         val IMPULSE_ENABLED = booleanPreferencesKey("impulse_enabled")
         val IMPULSE_NAME = stringPreferencesKey("impulse_name")
@@ -520,6 +523,7 @@ class SettingsRepository(private val context: Context) {
             lyricsFontScale = (prefs[Keys.LYRICS_FONT_SCALE] ?: 1.0f).coerceIn(0.80f, 1.50f),
             lyricsCenterAligned = prefs[Keys.LYRICS_CENTER_ALIGNED] ?: true,
             customLrcUris = cache.decode(prefs, Keys.CUSTOM_LRC_URIS_JSON) { emptyMap<String, String>() },
+            stemAnyTime = prefs[Keys.STEM_ANY_TIME] ?: false,
             autoSwitchEqByDevice = prefs[Keys.AUTO_SWITCH_EQ_BY_DEVICE] ?: false,
             deviceEqBindings = cache.decode(prefs, Keys.DEVICE_EQ_BINDINGS_JSON) { emptyMap<String, DeviceEqBinding>() },
             tierABitPerfectEnabled = prefs[Keys.TIER_A_BIT_PERFECT_ENABLED] ?: true,
@@ -541,6 +545,7 @@ class SettingsRepository(private val context: Context) {
             trebleDb = (prefs[Keys.TREBLE_DB] ?: 0.0f).coerceIn(-12.0f, 12.0f),
             channelBalance = (prefs[Keys.CHANNEL_BALANCE] ?: 0.0f).coerceIn(-1.0f, 1.0f),
             pureMode = prefs[Keys.PURE_MODE] ?: false,
+            headphoneRooms = cache.decode(prefs, Keys.HEADPHONE_ROOMS) { HeadphoneRooms() }.clamped(),
             crossfeed = app.dazzit.player.core.dsp.CrossfeedLevel.fromStoredName(prefs[Keys.CROSSFEED]),
             impulseEnabled = prefs[Keys.IMPULSE_ENABLED] ?: false,
             impulseName = prefs[Keys.IMPULSE_NAME].orEmpty(),
@@ -1109,6 +1114,10 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun setStemAnyTime(enabled: Boolean) {
+        save(Keys.STEM_ANY_TIME, enabled)
+    }
+
     suspend fun setAutoSwitchEqByDevice(enabled: Boolean) {
         save(Keys.AUTO_SWITCH_EQ_BY_DEVICE, enabled)
     }
@@ -1151,6 +1160,22 @@ class SettingsRepository(private val context: Context) {
         save(Keys.DSD_OUTPUT_MODE, mode.name)
     }
 
+    /** Keep the gain stages together so observers never see half of a sound preset. */
+    internal suspend fun savePresetSound(s: UserSettings) {
+        store.edit { prefs ->
+            prefs[Keys.GRAPHIC_EQ_ENABLED] = s.graphicEqEnabled
+            prefs[Keys.GRAPHIC_EQ_BANDS_JSON] = ConfigJson.encodeToString(s.graphicEqBandsDb)
+            prefs[Keys.TONE_ENABLED] = s.toneEnabled
+            prefs[Keys.BASS_DB] = s.bassDb
+            prefs[Keys.TREBLE_DB] = s.trebleDb
+            prefs[Keys.CROSSFEED] = s.crossfeed.name
+            prefs[Keys.PURE_MODE] = s.pureMode
+            prefs[Keys.TUNING_432_JSON] = ConfigJson.encodeToString(s.tuning432)
+            prefs[Keys.TUBE_AMP_JSON] = ConfigJson.encodeToString(s.tubeAmp)
+            prefs[Keys.R2R_DAC_JSON] = ConfigJson.encodeToString(s.r2rDac)
+        }
+    }
+
     suspend fun setGraphicEqEnabled(enabled: Boolean) {
         save(Keys.GRAPHIC_EQ_ENABLED, enabled)
     }
@@ -1180,6 +1205,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setPureMode(enabled: Boolean) {
         save(Keys.PURE_MODE, enabled)
+    }
+
+    suspend fun setHeadphoneRooms(rooms: HeadphoneRooms) {
+        save(Keys.HEADPHONE_ROOMS, ConfigJson.encodeToString(rooms))
     }
 
     suspend fun setCrossfeed(level: app.dazzit.player.core.dsp.CrossfeedLevel) {

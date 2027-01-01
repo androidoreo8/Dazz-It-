@@ -644,6 +644,13 @@ fun LibraryScreen(
         // Cover stages can pan past the dock. Keep finite lists and the A–Z rail fully reachable.
         val floatingDock = libraryStageUnderlapsDock(currentTheme, adaptive.isLandscape) && !searchExpanded
         val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
+        // On a phone held sideways the buttons fill the lower right corner, so the stage keeps to their left.
+        val stageEnd = if (adaptive.isLandscape && adaptive.heightDp < 520.dp && !searchExpanded &&
+            currentTheme != LibraryTheme.CLUSTER && currentTheme != LibraryTheme.WALL_3D
+        ) {
+            val taken = if (uiState.isMiniplayerVisible) app.dazzit.player.ui.components.SideMiniplayerWidth else 150.dp
+            (taken + rememberPortraitPlaySwipeCornerMargins().end + HigSpacing.x1).coerceAtMost(adaptive.widthDp * .42f)
+        } else 0.dp
 
         Box(
             modifier = Modifier
@@ -1135,6 +1142,7 @@ fun LibraryScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
+                                            .padding(end = stageEnd)
                                             .dapCollection(
                                                 count = catItems.size,
                                                 index = safeIdx,

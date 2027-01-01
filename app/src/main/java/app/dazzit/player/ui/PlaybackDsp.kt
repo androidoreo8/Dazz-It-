@@ -46,6 +46,7 @@ internal fun UserSettings.withoutEffects(): UserSettings = copy(
     r2rDac = R2rDacSettings(),
     replayGainMode = ReplayGainMode.OFF.name,
     crossfeed = CrossfeedLevel.OFF,
+    headphoneRooms = app.dazzit.player.core.dsp.HeadphoneRooms(),
     impulseEnabled = false,
 )
 
@@ -100,7 +101,7 @@ internal class PlaybackDsp(
         }
         val isoLoudness = if (pure) Iso226LoudnessSettings() else Iso226LoudnessPrefs.state.value.copy(attenuationDb = attenuationDb)
         val limiter = if (pure) LookaheadLimiterSettings() else LookaheadLimiterPrefs.state.value
-        val local = st.dspExtras(settings).copy(
+        val local = st.dspExtras(settings, track).copy(
             iso226Loudness = isoLoudness,
             lookaheadLimiter = limiter,
         )
@@ -110,6 +111,7 @@ internal class PlaybackDsp(
         PcmEffects.globalChannelBalance = settings.channelBalance.coerceIn(-1f, 1f)
         PcmEffects.globalCompressorMode = if (easy.enabled) easy.compressorMode else EasyEqCompressorMode.OFF
         PcmEffects.globalOutputLimiter = (easy.enabled && easy.outputLimiter) || speaker.speakerProfileEnabled
+        PcmEffects.globalDazzmosphere = extras.dazzmosphere
         PcmEffects.globalCrossfeed = extras.crossfeed
         PcmEffects.globalImpulse = if (extras.impulseActive) impulses.find(settings.impulseName) else null
         PcmEffects.globalIso226Loudness = isoLoudness
@@ -120,7 +122,7 @@ internal class PlaybackDsp(
         corePlayer.setDitherActive(DspChainComposer.nonEqActive(extras) || PcmEffects.anyGlobalActive())
         localEngine.setEqPreset(composed)
         localEngine.setDitherSettings(settings.ditherSettings)
-        localEngine.setTuning432(settings.tuning432)
+        localEngine.setTuning432(extras.tuning432)
         localEngine.setTubeAmp(settings.tubeAmp)
         localEngine.setR2rDac(settings.r2rDac)
         localEngine.setReplayGain(enabled = gain != null, gainDb = gain ?: 0f)
@@ -132,7 +134,7 @@ internal class PlaybackDsp(
             eqPreset = composed,
             ditherMode = settings.ditherMode,
             ditherSettings = settings.ditherSettings,
-            tuning432 = settings.tuning432,
+            tuning432 = extras.tuning432,
             tubeAmp = settings.tubeAmp,
             r2rDac = settings.r2rDac,
         )

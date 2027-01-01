@@ -1378,7 +1378,9 @@ private fun Modifier.doorLight(hingeRight: Boolean, away: () -> Float): Modifier
     val edge = if (hingeRight) 0f else size.width
     val inward = if (hingeRight) 1f else -1f
     if (swing > 0f) drawLine(Color.White, Offset(edge, 0f), Offset(edge, size.height), 5.dp.toPx(), alpha = 0.55f * swing)
-    val hub = Offset(edge + inward * 24.dp.toPx(), size.height / 2f)
+    // A short door keeps its handle above the title.
+    val high = minOf(size.height / 2f, size.height - 165.dp.toPx()).coerceAtLeast(28.dp.toPx())
+    val hub = Offset(edge + inward * 24.dp.toPx(), high)
     val arm = Offset(inward * 30.dp.toPx(), 0f)
     val drop = Offset(0f, 1.5.dp.toPx())
     rotate(inward * 30f * (-r / 0.12f).coerceIn(0f, 1f), hub) {
@@ -1460,10 +1462,15 @@ internal fun DeckRichCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CodecChip(label = item.codecLabel, isHiRes = item.isHiRes)
+                // Half a time reads as a wrong one, so a narrow card leaves it out.
+                var fits by remember { mutableStateOf(true) }
                 Text(
                     text = item.durationLabel,
                     style = MonoSmStyle,
-                    color = titleColor,
+                    color = titleColor.copy(alpha = if (fits) titleColor.alpha else 0f),
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = { fits = !it.hasVisualOverflow },
                 )
             }
         }

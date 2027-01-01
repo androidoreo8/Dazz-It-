@@ -15,6 +15,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateMap
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -116,7 +117,7 @@ internal fun BookLibraryStage(
             for (slot in leaf - 1..leaf + 2) items.getOrNull(slot)?.let { item ->
                 key(slot, true) {
                     Sheet(sheets, slot * 2, pageWidth, pageHeight, paper, bending && slot == leaf) {
-                        if (wide) SongPage(item, slot + 1, paper) else FullPage(item, slot + 1, paper)
+                        if (wide) SongPage(item, slot + 1, paper) else FullPage(item, slot + 1, paper, pageHeight < 240.dp)
                     }
                 }
                 // The back of the leaf before it faces this song.
@@ -129,7 +130,8 @@ internal fun BookLibraryStage(
         val matrix = remember { Matrix() }
         val from = remember { FloatArray(8) }
         val to = remember { FloatArray(8) }
-        Canvas(Modifier.fillMaxSize()) {
+        // A lone right page is cut at the stage edge, so its left neighbour never runs under the side tabs.
+        Canvas(Modifier.fillMaxSize().then(if (wide) Modifier else Modifier.clipToBounds())) {
             val page = Size(pageWidth.toPx(), pageHeight.toPx())
             val x = spine.toPx()
             val y = topEdge.toPx()
@@ -209,7 +211,16 @@ private fun PlatePage(item: LibraryBrowserItem) {
 }
 
 @Composable
-private fun FullPage(item: LibraryBrowserItem, number: Int, paper: Paper) {
+private fun FullPage(item: LibraryBrowserItem, number: Int, paper: Paper, short: Boolean) {
+    if (short) return Column(Modifier.fillMaxSize().padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Artwork(item, Modifier.weight(1f, fill = false).aspectRatio(1f))
+        Spacer(Modifier.height(6.dp))
+        Text(item.title, color = paper.ink, fontFamily = FontFamily.Serif, fontSize = 17.sp, lineHeight = 21.sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (item.subtitle.isNotBlank()) Text(item.subtitle, color = paper.faint, fontFamily = FontFamily.Serif,
+            fontStyle = FontStyle.Italic, fontSize = 13.sp, lineHeight = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
     Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 18.dp, top = 18.dp, bottom = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Artwork(item, Modifier.weight(1f, fill = false).aspectRatio(1f))

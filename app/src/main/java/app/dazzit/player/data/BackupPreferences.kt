@@ -24,7 +24,7 @@ private val excludedFragments = listOf(
 private val eqKeys = setOf(
     "auto_switch_eq_by_device", "device_eq_bindings_json", "graphic_eq_enabled",
     "graphic_eq_bands_json", "tone_enabled", "bass_db", "treble_db", "channel_balance",
-    "pure_mode", "crossfeed", "dither_mode", "dither_settings_json", "tuning_432_json", "tube_amp_json",
+    "pure_mode", "crossfeed", "dazzmosphere_json", "dither_mode", "dither_settings_json", "tuning_432_json", "tube_amp_json",
 )
 
 internal fun isPortableSetting(name: String): Boolean {

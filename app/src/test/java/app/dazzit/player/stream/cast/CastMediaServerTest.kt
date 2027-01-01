@@ -20,7 +20,18 @@ class CastMediaServerTest {
         override fun open(offset: Long): InputStream =
             ByteArrayInputStream(content.toByteArray(), offset.toInt(), content.length - offset.toInt())
     }
-    private val server = CastMediaServer(InetAddress.getByName("127.0.0.1"))
+    private val local = InetAddress.getByName("127.0.0.1")
+    private val server = CastMediaServer(local, local)
+
+    @Test
+    fun evenTheRightPathIsHiddenFromOtherDevices() {
+        CastMediaServer(local, InetAddress.getByName("127.0.0.2")).use { other ->
+            val url = URL(other.publish(source))
+            for (method in listOf("GET", "HEAD", "OPTIONS")) {
+                assertTrue(request(url, method).startsWith("HTTP/1.1 404 "))
+            }
+        }
+    }
 
     @After
     fun close() = server.close()

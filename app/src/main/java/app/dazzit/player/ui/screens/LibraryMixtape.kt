@@ -143,13 +143,16 @@ internal fun MixtapeStage(
                 Text("Add songs to this device to make a tape", Modifier.align(Alignment.Center).padding(24.dp),
                     style = HigType.body, color = rememberHigColors().secondaryLabel)
             } else if (maxWidth > maxHeight && maxWidth >= 560.dp) {
+                // A phone held sideways only has room for one of them, and Play matters more.
+                val short = maxHeight < 320.dp
                 Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     val side = rememberScrollState()
                     Column(Modifier.weight(.46f).dapScroll(side).verticalScroll(side).padding(bottom = bottom),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Moods(tape, moods) { tape.choose(vm, it, eligible) }
+                        if (short) actions()
                         Cassette(tape, spinning, Modifier.fillMaxWidth())
-                        actions()
+                        if (!short) actions()
                     }
                     val list = rememberLazyListState()
                     LazyColumn(Modifier.weight(.54f).fillMaxHeight().dapScroll(list, bottom), list,

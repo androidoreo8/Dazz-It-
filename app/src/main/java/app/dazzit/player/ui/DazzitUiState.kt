@@ -15,6 +15,7 @@ import app.dazzit.player.core.PlaybackState
 import app.dazzit.player.core.Uac2VolumeRange
 import app.dazzit.player.core.UsbDacInfo
 import app.dazzit.player.core.dsp.CrossfeedLevel
+import app.dazzit.player.core.dsp.Dazzmosphere
 import app.dazzit.player.core.dsp.DspToneAndGraphicState
 import app.dazzit.player.core.dsp.PeqEngine
 import app.dazzit.player.data.CustomPlaylist
@@ -118,6 +119,9 @@ data class DazzitUiState(
     val eqPreset: PeqPreset = PeqEngine.flatDefault(),
     /** Heard instead of the saved EQ and effects while a listening test runs. Never saved. */
     val eqAudition: PeqPreset? = null,
+    val roomPreview: Dazzmosphere? = null,
+    val headphoneKey: String? = null,
+    val casting: Boolean = false,
     val eqError: String? = null,
     val earmagination: EarmaginationState = EarmaginationState(),
     val settings: UserSettings = UserSettings(),
@@ -172,6 +176,8 @@ data class DazzitUiState(
     val senderIdle: Boolean = false,
     val senderHasNext: Boolean = false,
     val offlineRoom: String? = null,
+    val widditPlayback: WidditPlayback = WidditPlayback.SOLO,
+    val widditNext: WidditNext? = null,
     val muteHost: Boolean = false,
     val guestControl: Boolean = false,
     val dacItStatus: String? = null,
@@ -258,8 +264,20 @@ data class DazzitUiState(
     fun dspExtras(): DspToneAndGraphicState =
         dspExtras(if (eqAudition != null) settings.withoutEffects() else settings)
 
-    internal fun dspExtras(saved: UserSettings): DspToneAndGraphicState {
+    val roomKey: String get() = headphoneKey ?: activeOutputDeviceType.name
+
+    fun roomAvailable(track: LibraryTrack? = activeTrack): Boolean =
+        rustFidelityActive && !casting && track?.codec?.isDsd() != true && track?.format?.bitDepth != 1 &&
+            (track?.format?.channels ?: 2) in 1..2 &&
+            (activeOutputDeviceType == OutputDeviceType.HEADSET ||
+                activeOutputDeviceType == OutputDeviceType.BLUETOOTH ||
+                activeOutputDeviceType == OutputDeviceType.USB_DAC)
+
+    internal fun dspExtras(saved: UserSettings, track: LibraryTrack? = activeTrack): DspToneAndGraphicState {
         val settings = saved.audible()
+        val room = if (!settings.pureMode && eqAudition == null && roomAvailable(track)) {
+            roomPreview ?: settings.headphoneRooms[roomKey]
+        } else Dazzmosphere.Off
         return DspToneAndGraphicState(
             graphicEqEnabled = settings.graphicEqEnabled,
             graphicEqBandsDb = settings.graphicEqBandsDb,
@@ -268,11 +286,12 @@ data class DazzitUiState(
             trebleDb = settings.trebleDb,
             ditherMode = settings.ditherMode,
             ditherSettings = settings.ditherSettings,
-            tuning432 = settings.tuning432,
+            tuning432 = widditPlayback.tuning(settings.tuning432),
             tubeAmp = settings.tubeAmp,
             r2rDac = settings.r2rDac,
             replayGain = settings.replayGainProfile(),
-            crossfeed = crossfeedFor(settings),
+            dazzmosphere = room,
+            crossfeed = if (room.enabled) CrossfeedLevel.OFF else crossfeedFor(settings),
             impulseActive = settings.impulseEnabled && settings.impulseName.isNotEmpty(),
         )
     }

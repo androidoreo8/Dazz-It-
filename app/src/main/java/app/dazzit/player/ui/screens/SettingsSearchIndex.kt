@@ -87,6 +87,7 @@ object SettingsSearchEngine {
         IndexedSetting("geq", "10-Band Graphic EQ", "Classic slider equalizer", SettingsCategory.DSP_PEQ, listOf("eq", "geq", "graphic", "10-band", "slider", "equalizer")),
         IndexedSetting("pure_mode", "Pure Mode", "Turn every sound effect off at once", SettingsCategory.DSP_PEQ, listOf("pure", "pure mode", "bypass", "direct", "effects off", "original sound", "clean")),
         IndexedSetting("crossfeed", "Crossfeed", "Make headphones sound more like speakers", SettingsCategory.DSP_PEQ, listOf("crossfeed", "headphones", "speakers", "bs2b", "soundstage", "stereo width", "spatial")),
+        IndexedSetting("dazzmosphere", "Dazzmosphere", "Place virtual speakers for headphones", SettingsCategory.DSP_PEQ, listOf("listening room", "headphones", "iem", "spatial", "head size", "match my ears", "reflections")),
         IndexedSetting("correction_file", "Correction file", "Use a headphone or room correction WAV", SettingsCategory.DSP_PEQ, listOf("impulse response", "impulse", "ir", "convolution", "convolver", "room correction", "headphone correction", "wav")),
         IndexedSetting("dazzu", "DazzU", "Correct your IEM and find your sound by ear", SettingsCategory.DSP_PEQ, listOf("dazzu", "udazz", "sound profile", "hearing", "blind test", "ab test", "a/b", "iem", "target", "personal")),
         IndexedSetting("easyeq", "EasyEQ & Compressor", "Sound Dial, mood presets, compressor & limiter", SettingsCategory.DSP_PEQ, listOf("easyeq", "sound dial", "fuller", "punchier", "airier", "softer", "vocal forward", "compressor", "night", "limiter", "mood", "agc", "speaker", "calm")),
@@ -138,6 +139,11 @@ object SettingsSearchEngine {
         IndexedSetting("performance_mode", "Deep Performance Mode", "Disable blurs and heavy animations for weak DAPs", SettingsCategory.ADVANCED, listOf("performance", "lag", "battery", "weak", "dap", "blur", "fast")),
         IndexedSetting("telemetry", "Diagnostics & Telemetry", "Frame pacing, audio pipeline & probe logs", SettingsCategory.ADVANCED, listOf("diagnostics", "telemetry", "log", "probe", "debug", "fps")),
         IndexedSetting("open_source_licences", "Open-source licences", "Third-party components and licence texts", SettingsCategory.ADVANCED, listOf("licenses", "licences", "open source", "third party", "notices", "copyright", "about", "legal", "gpl", "apache", "mit", "ofl"), SettingsSearchAction.OPEN_LICENCES),
+    ) + if (app.dazzit.player.core.stems.approvedStemModels.isEmpty()) emptyList() else listOf(
+        IndexedSetting(
+            "stem_any_time", "Mixxit+", "Prepare songs on battery", SettingsCategory.AUDIO_DAC,
+            listOf("stem mixer", "charging", "vocals", "drums", "bass"),
+        ),
     )
 
     fun search(rawQuery: String): List<RankedSettingResult> {

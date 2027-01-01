@@ -13,6 +13,32 @@ private fun missingNativeCore(): Nothing =
         "Native Rust library libdazzit_core.so is not bundled in this build."
     )
 
+data class StemRequest(
+    var root: String, var key: String, var modelRate: UInt, var window: UInt, var overlap: UInt,
+    var fft: UInt, var delay: UInt, var padding: UInt, var startMs: ULong, var endMs: ULong, var durationMs: ULong,
+)
+
+@Suppress("UNUSED_PARAMETER")
+class StemPreparation(inputFd: Int, request: StemRequest) : AutoCloseable {
+    init { missingNativeCore() }
+    fun reserve(limit: ULong, free: ULong, playing: String): Unit = missingNativeCore()
+    fun progress(): UInt = missingNativeCore()
+    fun aligned(): Boolean = missingNativeCore()
+    fun input(): ByteArray = missingNativeCore()
+    fun commit(output: ByteArray): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+@Suppress("UNUSED_PARAMETER")
+class StemPlayback(root: String, key: String) : AutoCloseable {
+    init { missingNativeCore() }
+    fun prefetch(): Unit = missingNativeCore()
+    fun progress(): UInt = missingNativeCore()
+    fun mix(pcm: ByteArray, ptsUs: Long, rate: UInt, channels: UByte, levels: List<Float>): ByteArray? =
+        missingNativeCore()
+    override fun close() = Unit
+}
+
 data class AudioFormat(
     var sampleRate: UInt,
     var bitDepth: UShort,
@@ -1074,6 +1100,9 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     fun stop(): Unit = missingNativeCore()
     fun seekMs(positionMs: ULong): ULong = missingNativeCore()
     fun setDspPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDspDazzmosphere(
+        enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
+    ): Unit = missingNativeCore()
     fun setDspCrossfeed(level: UByte): Unit = missingNativeCore()
     fun setDspLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
     fun setDspLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
@@ -1146,6 +1175,9 @@ class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     }
 
     fun setPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDazzmosphere(
+        enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
+    ): Unit = missingNativeCore()
     fun setCrossfeed(level: UByte): Unit = missingNativeCore()
     fun setLoudness(enabled: Boolean, volumeDb: Float, strength: Float, referenceDb: Float): Unit = missingNativeCore()
     fun setLimiter(enabled: Boolean, ceilingDb: Float, lookaheadMs: Float, releaseMs: Float): Unit = missingNativeCore()
@@ -1158,6 +1190,7 @@ class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     fun blockAddress(): ULong = missingNativeCore()
     fun blockSamples(): UInt = missingNativeCore()
     fun processBlock(count: UInt): Boolean = missingNativeCore()
+    fun resetDazzmosphere(): Unit = missingNativeCore()
     fun drainBlock(): UInt = missingNativeCore()
     fun reset(): Unit = missingNativeCore()
     override fun close() = Unit
@@ -1248,6 +1281,27 @@ fun rustYtBuildPlayerRequest(videoId: String, client: String, visitorData: Strin
 fun rustYtBuildVisitorRequest(): String = missingNativeCore()
 
 fun rustYtParseVisitor(responseJson: String): String? = missingNativeCore()
+
+class PersonalSongPreview : AutoCloseable {
+    fun handle(): UInt? = null
+    fun accept(liveHandle: UInt): UInt? = null
+    fun acceptOnline(liveHandle: UInt): UInt? = null
+    fun cancel() = Unit
+    override fun close() = Unit
+}
+
+fun revealPersonalSong(eligible: List<UInt>, position: UInt): PersonalSongPreview? = null
+
+fun revealDrawSong(origins: ByteArray, onlineFirst: Boolean, slot: UInt, random: UInt): PersonalSongPreview? = null
+
+fun rustYtCastStream(
+    responseJson: String,
+    videoId: String,
+    allowWebm: Boolean,
+    requiredItag: UInt,
+    maxBitrateBps: UInt,
+    nowEpochS: ULong,
+): String? = missingNativeCore()
 
 fun rustYtParsePlayerStreams(
     responseJson: String,

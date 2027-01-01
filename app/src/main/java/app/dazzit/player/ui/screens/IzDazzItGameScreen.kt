@@ -1,8 +1,10 @@
 package app.dazzit.player.ui.screens
 
 import android.content.Intent
-import app.dazzit.player.share.MatchRematch
 import app.dazzit.player.share.MatchStart
+import app.dazzit.player.share.SongChallenge
+import app.dazzit.player.share.SongChallengeRecap
+import app.dazzit.player.share.SongChallengeStart
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -295,7 +297,7 @@ internal fun IzDazzItGameScreen(
             isAudioReady = vm.isRoundAudioReady,
             isBuffering = vm.isBuffering,
             isPlayingSnippet = vm.isPlayingSnippet,
-            showStartToggle = target.previewUrl.isNullOrBlank(),
+            showStartToggle = target.previewUrl.isNullOrBlank() && vm.rival == null,
             previewClipMode = vm.previewClipMode,
             accent = stageAccent,
             isTiny = isTiny,
@@ -662,6 +664,19 @@ internal fun IzDazzItGameScreen(
                                 )
                             }
                         }
+                        SongChallengeStart(localTracks) { challenge, songs ->
+                            vm.startMode(
+                                mode = IzDazzItMode.LOCAL,
+                                localTracks = localTracks,
+                                customPlaylists = emptyList(),
+                                onlineFallbackTracks = emptyList(),
+                                localOnly = true,
+                                innerTubeSession = null,
+                                onStopLibrary = currentOnStopLibraryPlayback,
+                                challenge = challenge,
+                                challengeSongs = songs,
+                            )
+                        }
                         MatchStart { hook ->
                             vm.startMode(
                                 mode = IzDazzItMode.LOCAL,
@@ -801,7 +816,9 @@ internal fun IzDazzItGameScreen(
                     },
                 )
                 if (!vm.isDailyMode && selectedMode == IzDazzItMode.LOCAL) {
-                    MatchRematch(vm.previewClipMode)
+                    SongChallengeRecap(vm.rival, remember(vm.pool, vm.session, vm.previewClipMode) {
+                        SongChallenge.from(vm.previewClipMode, vm.pool.map { it.title to it.artist }, vm.session.history)
+                    })
                 }
                 if (!vm.feedback.isNullOrBlank()) {
                     Text(

@@ -150,11 +150,14 @@ internal fun rememberPortraitPlaySwipeCornerMargins(): CornerDockMargins {
     }
 }
 
+/** How wide the mini player gets in the corner of a landscape screen. */
+internal val SideMiniplayerWidth = 260.dp
+
 internal fun Modifier.miniplayerFrame(landscape: Boolean): Modifier =
     if (landscape) {
         fillMaxWidth()
             .wrapContentWidth(Alignment.End)
-            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3, max = 260.dp)
+            .widthIn(min = HigSpacing.minTouch * 2 + HigSpacing.x3, max = SideMiniplayerWidth)
     } else this
 
 /**
@@ -482,6 +485,7 @@ fun StitchMiniplayerCard(
                         .width(actionWidth)
                         .fillMaxHeight()
                         .applePressScale(0.92f)
+                        .roomTransport()
                         .rateSongOnHold()
                         .semantics { onClick { latestToggle(); true } }
                         .dapButton { latestToggle() }
@@ -787,6 +791,7 @@ internal fun StitchCompactNavMiniplayer(
                 .width(48.dp)
                 .fillMaxHeight()
                 .applePressScale(0.92f)
+                .roomTransport()
                 .rateSongOnHold()
                 .semantics { onClick { latestToggle(); true } }
                 .dapButton { latestToggle() }

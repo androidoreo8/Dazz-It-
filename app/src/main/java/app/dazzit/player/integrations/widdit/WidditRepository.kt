@@ -313,17 +313,22 @@ class WidditFirestoreRepository(
         }
     }
 
-    suspend fun updateSharedQueue(roomCode: String, items: List<WidditQueueItem>): Result<Unit> {
+    suspend fun updateSharedQueue(
+        roomCode: String,
+        change: (List<WidditQueueItem>) -> List<WidditQueueItem>,
+    ): Result<List<Map<String, Any>>> {
         val activePath = "widdit_rooms/$roomCode"
         return try {
             requireUserId()
-            db.collection("widdit_rooms").document(roomCode).update(
-                mapOf(
-                    "sharedQueue" to WidditProtocol.sanitizeQueueForFirestore(items),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                ),
-            ).await()
-            Result.success(Unit)
+            val ref = db.collection("widdit_rooms").document(roomCode)
+            val result = db.runTransaction { tx ->
+                val raw = tx.get(ref).get("sharedQueue") as? List<*>
+                val items = raw.orEmpty().filterIsInstance<Map<*, *>>().map { WidditQueueItem.fromRawMap(it) }
+                val updated = WidditProtocol.sanitizeQueueForFirestore(change(items))
+                tx.update(ref, mapOf("sharedQueue" to updated, "updatedAt" to FieldValue.serverTimestamp()))
+                updated
+            }.await()
+            Result.success(result)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

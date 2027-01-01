@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal fun DazzitViewModel.playTrackListImpl(tracks: List<LibraryTrack>, startIndex: Int, shuffle: Boolean) {
-    if (tracks.isEmpty()) return
+    if (tracks.isEmpty() || _uiState.value.selectionLocked) return
     val state = _uiState.value
     val playable = state.playableTracks(tracks)
     val ordered = if (shuffle) onePerRecording(playable).shuffled() else playable
@@ -46,6 +46,7 @@ internal fun DazzitViewModel.enqueue(track: LibraryTrack, first: Boolean) {
 }
 
 internal fun DazzitViewModel.playFromUpNextImpl(index: Int) {
+    if (_uiState.value.selectionLocked) return
     var consumed: QueueConsumption? = null
     val track = playbackQueue.take(index) { consumed = it } ?: return
     upNextEdited = true
@@ -230,7 +231,7 @@ internal fun DazzitViewModel.lineUpSmartDj() {
     viewModelScope.launch {
         val djSet = withContext(Dispatchers.Default) { smartDjSet(before, null) } ?: return@launch
         _uiState.update {
-            if (it.playbackMode != PlaybackMode.SMART_DJ || !it.smartDjActive || it.upNextQueue.isNotEmpty() ||
+            if (it.widditPlayback.followsHost || it.playbackMode != PlaybackMode.SMART_DJ || !it.smartDjActive || it.upNextQueue.isNotEmpty() ||
                 it.activeTrack?.id != before.activeTrack?.id
             ) return@update it
             upNextEdited = true
@@ -263,6 +264,7 @@ private fun DazzitViewModel.smartDjSet(state: DazzitUiState, seedTracks: List<Li
 }
 
 internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int, deckResume: Boolean? = null) {
+    if (_uiState.value.widditPlayback.followsHost) return
     smartDjMoodPivot += moodPivotDelta
     val djSet = smartDjSet(_uiState.value, seedTracks) ?: return
     cycledDjPicks = emptySet()

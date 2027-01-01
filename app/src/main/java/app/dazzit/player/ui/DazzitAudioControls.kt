@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
+internal fun DazzitViewModel.seekToImpl(positionMs: Long, fromRoom: Boolean = false) {
+    if (!fromRoom && _uiState.value.transportLocked) return
     waitingAdvance?.cancel()
     if (dacItRx.get() != null) {
         val rx = dacItRx.get() ?: return
@@ -44,6 +45,7 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
         return
     }
     if (castActive) {
+        listening.seek(positionMs)
         cast.seekTo(positionMs)
         syncMediaSession(force = true)
         persistPlaybackCheckpoint(force = true)
@@ -68,12 +70,16 @@ internal fun DazzitViewModel.seekToImpl(positionMs: Long) {
         localEngine.seekTo(clamped)
     }
     _uiState.update { it.copy(positionMs = clamped) }
+    if (!fromRoom) publishGuestCommand()
     syncMediaSession(force = true)
     persistPlaybackCheckpoint(force = true)
 }
 
 internal fun DazzitViewModel.stopAndResetImpl() {
     transportRevision++
+    sharedSelection = null
+    hostStartPending = false
+    guestStartPending = false
     deckLoad = null
     serverBytes?.close()
     serverBytes = null
@@ -183,6 +189,7 @@ internal fun DazzitViewModel.setVolumeImpl(volume01: Float) {
     }
     app.dazzit.player.widget.WidgetUpdater.volumeChanged(getApplication(), clamped.takeIf { direct })
     val autoRules = app.dazzit.player.core.PlaybackAutoRulesPrefs.load(getApplication())
+    if (state.widditPlayback.joined) return
     if (autoRules.pauseOnVolumeZero && clamped <= 0.001f && state.isPlaying) {
         togglePlayPause()
     } else if (autoRules.resumeOnVolumeUpFromZero && prevVol <= 0.001f && clamped > 0.001f && !state.isPlaying && state.activeTrack != null) {
@@ -372,7 +379,7 @@ internal fun DazzitViewModel.unpinEqForActiveDeviceImpl() {
 internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
     if (directUsbId() != null) return
     val info = audioProbe.activeOutputDeviceInfo()
-    val routeChanged = peqLibrary.refresh()
+    val routeChanged = peqLibrary.refresh() || _uiState.value.headphoneKey != peqLibrary.outputKey
     val prevType = lastAppliedDeviceType
     lastAppliedDeviceType = info.deviceType
     if (prevType != info.deviceType) {
@@ -387,12 +394,17 @@ internal fun DazzitViewModel.refreshActiveOutputDevice(autoApplyEq: Boolean) {
         st.copy(
             activeOutputDeviceType = info.deviceType,
             activeOutputDeviceName = info.displayName,
+            headphoneKey = peqLibrary.outputKey,
+            roomPreview = st.roomPreview.takeUnless { routeChanged || prevType != info.deviceType },
             outputFacts = if (st.activeTrack != null) freshFacts else st.outputFacts,
             outputStatus = if (st.activeTrack != null) corePlayer.currentStatus() else st.outputStatus,
         )
     }
     val settings = _uiState.value.settings
-    if (prevType != info.deviceType && settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF) {
+    if ((prevType != info.deviceType || routeChanged) &&
+        (settings.crossfeed != app.dazzit.player.core.dsp.CrossfeedLevel.OFF ||
+            settings.headphoneRooms.outputs.isNotEmpty() || app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled)
+    ) {
         syncDspChain()
     }
     if (autoApplyEq && settings.autoSwitchEqByDevice && (routeChanged || prevType != info.deviceType)) {
@@ -439,7 +451,7 @@ internal fun DazzitViewModel.syncMediaSessionImpl(force: Boolean) {
     }
     if (!force && now - lastSessionSyncMs < AppPowerPolicy.sessionPositionSyncIntervalMs()) {
         val last = PlaybackSessionBridge.currentSnapshot()
-        if (last.track?.id == maskedTrack?.id && last.route == route && last.outputStatus == st.outputStatus &&
+        if (last.transportLocked == st.transportLocked && last.track?.id == maskedTrack?.id && last.route == route && last.outputStatus == st.outputStatus &&
             last.isPlaying == st.isPlaying && last.isPaused == (st.playbackState is PlaybackState.Paused) &&
             last.buffering == (st.playbackState is PlaybackState.Buffering) && last.durationMs == st.durationMs
         ) return
@@ -458,7 +470,10 @@ internal fun DazzitViewModel.syncMediaSessionImpl(force: Boolean) {
             outputStatus = st.outputStatus,
             liked = maskedTrack != null && maskedTrack.id in st.settings.likedTrackIds,
             playbackMode = st.playbackMode.name,
-            upNext = if (maskedTrack == null) null else st.upNextQueue.firstOrNull(),
+            upNext = if (maskedTrack == null || st.widditPlayback.followsHost) null
+                else st.widditNext?.track ?: st.upNextQueue.firstOrNull(),
+            transportLocked = st.transportLocked,
+            inRoom = st.widditPlayback.joined,
         ),
     )
 }

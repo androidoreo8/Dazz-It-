@@ -464,6 +464,10 @@ impl DecodeSession {
         })
     }
 
+    pub(crate) fn pre_skip(&self) -> u64 {
+        self.backend.opus_pre_skip()
+    }
+
     pub fn format(&self) -> DecodedFormat {
         self.format
     }

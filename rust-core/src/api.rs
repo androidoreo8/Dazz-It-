@@ -2105,6 +2105,105 @@ pub fn live_visual_score(samples: Vec<f32>, density: f32) -> Vec<VisualNote> {
     crate::visual_scan::live(&samples, density)
 }
 
+/// Input facts and the approved model's fixed window dimensions.
+#[derive(Clone, uniffi::Record)]
+pub struct StemRequest {
+    pub root: String,
+    pub key: String,
+    pub model_rate: u32,
+    pub window: u32,
+    pub overlap: u32,
+    pub fft: u32,
+    pub delay: u32,
+    pub padding: u32,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    pub duration_ms: u64,
+}
+
+#[derive(uniffi::Object)]
+pub struct StemPreparation {
+    job: Mutex<crate::stems::Preparation>,
+}
+
+#[uniffi::export]
+impl StemPreparation {
+    #[uniffi::constructor]
+    pub fn new(input_fd: i32, request: StemRequest) -> Result<Self, PlayerError> {
+        let source = crate::decode::DecodeSession::open_fd(input_fd, None)?;
+        let job = crate::stems::Preparation::open(source, request)?;
+        Ok(Self {
+            job: Mutex::new(job),
+        })
+    }
+
+    pub fn reserve(&self, limit: u64, free: u64, playing: String) -> Result<(), PlayerError> {
+        self.job.lock().unwrap().reserve(limit, free, &playing)
+    }
+
+    pub fn progress(&self) -> u32 {
+        self.job.lock().unwrap().progress()
+    }
+
+    /// Skip in bounded steps so even a long resume is interruptible.
+    pub fn aligned(&self) -> Result<bool, PlayerError> {
+        self.job.lock().unwrap().aligned()
+    }
+
+    pub fn input(&self) -> Result<Vec<u8>, PlayerError> {
+        let pcm = self.job.lock().unwrap().input()?;
+        Ok(pcm.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
+
+    pub fn commit(&self, output: Vec<u8>) -> Result<(), PlayerError> {
+        if !output.len().is_multiple_of(4) {
+            return Err(crate::stems::invalid());
+        }
+        self.job.lock().unwrap().commit(bytes_to_f32_le(&output))
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct StemPlayback {
+    reader: crate::stems::Playback,
+}
+
+#[uniffi::export]
+impl StemPlayback {
+    #[uniffi::constructor]
+    pub fn new(root: String, key: String) -> Result<Self, PlayerError> {
+        Ok(Self {
+            reader: crate::stems::Playback::open(&root, &key)?,
+        })
+    }
+
+    /// Disk reads belong to a background worker, never the audio callback.
+    pub fn prefetch(&self) {
+        self.reader.prefetch();
+    }
+
+    pub fn progress(&self) -> u32 {
+        self.reader.progress()
+    }
+
+    pub fn mix(
+        &self,
+        pcm: Vec<u8>,
+        pts_us: i64,
+        rate: u32,
+        channels: u8,
+        levels: Vec<f32>,
+    ) -> Option<Vec<u8>> {
+        if levels == [1.0; 4] || !pcm.len().is_multiple_of(4) {
+            return None;
+        }
+        let mut samples = bytes_to_f32_le(&pcm);
+        self.reader
+            .mix(&mut samples, pts_us, rate, channels, levels.try_into().ok()?)
+            .then(|| samples.into_iter().flat_map(f32::to_le_bytes).collect())
+    }
+}
+
 /// Decoded stream metadata returned by `RustDecoder`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct DecodedTrackFormat {
@@ -2693,6 +2792,20 @@ impl RustPlaybackEngine {
         self.inner.set_playback_eq(playback_eq(preset));
     }
 
+    pub fn set_dsp_dazzmosphere(
+        &self,
+        enabled: bool,
+        angle: f32,
+        distance: f32,
+        room: f32,
+        head: f32,
+        shadow: f32,
+    ) {
+        use crate::dsp::dazzmosphere::Settings;
+        let settings = Settings::new(enabled, angle, distance, room, head, shadow);
+        self.inner.set_dsp_dazzmosphere(settings);
+    }
+
     pub fn set_dsp_crossfeed(&self, level: u8) {
         self.inner.set_dsp_crossfeed(map_crossfeed_level(level));
     }
@@ -3034,6 +3147,20 @@ impl RustDspChainHandle {
         self.inner.lock().unwrap().set_peq(&playback_eq(preset));
     }
 
+    pub fn set_dazzmosphere(
+        &self,
+        enabled: bool,
+        angle: f32,
+        distance: f32,
+        room: f32,
+        head: f32,
+        shadow: f32,
+    ) {
+        use crate::dsp::dazzmosphere::Settings;
+        let settings = Settings::new(enabled, angle, distance, room, head, shadow);
+        self.inner.lock().unwrap().set_dazzmosphere(settings);
+    }
+
     pub fn set_crossfeed(&self, level: u8) {
         self.inner
             .lock()
@@ -3136,6 +3263,10 @@ impl RustDspChainHandle {
         }
         self.inner.lock().unwrap().process(&mut block[..count]);
         true
+    }
+
+    pub fn reset_dazzmosphere(&self) {
+        self.inner.lock().unwrap().reset_dazzmosphere();
     }
 
     pub fn drain_block(&self) -> u32 {
@@ -3663,6 +3794,27 @@ pub fn rust_yt_parse_visitor(response_json: String) -> Option<String> {
     crate::yt_resolver::parse_visitor(&response_json)
 }
 
+/// A guest player response stays on the phone. Only the selected bytes reach the speaker.
+#[uniffi::export]
+pub fn rust_yt_cast_stream(
+    response_json: String,
+    video_id: String,
+    allow_webm: bool,
+    required_itag: u32,
+    max_bitrate_bps: u32,
+    now_epoch_s: u64,
+) -> Option<String> {
+    let stream = crate::yt_resolver::cast_stream(
+        &response_json,
+        &video_id,
+        allow_webm,
+        required_itag,
+        max_bitrate_bps,
+        now_epoch_s,
+    )?;
+    serde_json::to_string(&stream).ok()
+}
+
 #[uniffi::export]
 pub fn rust_yt_parse_player_streams(
     response_json: String,
@@ -3797,7 +3949,7 @@ impl DualDazzProbe {
     }
 }
 
-/// A one-use preview of a local Library song. Handles belong to the caller's
+/// A one-use preview of a personal song. Handles belong to the caller's
 /// private snapshot. Never send track IDs, paths or names through this API.
 #[derive(uniffi::Object)]
 pub struct PersonalSongPreview {
@@ -3815,6 +3967,20 @@ pub fn reveal_personal_song(
     }))
 }
 
+/// One source flag per eligible item. The index plus one is its opaque handle.
+#[uniffi::export]
+pub fn reveal_draw_song(
+    origins: Vec<u8>,
+    online_first: bool,
+    slot: u32,
+    random: u32,
+) -> Option<std::sync::Arc<PersonalSongPreview>> {
+    let preview = crate::dazz_draw::reveal_mix(&origins, online_first, slot, random)?;
+    Some(std::sync::Arc::new(PersonalSongPreview {
+        pending: Mutex::new(Some(preview)),
+    }))
+}
+
 #[uniffi::export]
 impl PersonalSongPreview {
     pub fn handle(&self) -> Option<u32> {
@@ -3826,7 +3992,12 @@ impl PersonalSongPreview {
     /// A stale, mismatched or revoked handle consumes the preview as well.
     pub fn accept(&self, live_handle: u32) -> Option<u32> {
         let preview = self.pending.lock().ok()?.take()?;
-        crate::dazz_draw::accept_local_song(preview, live_handle)
+        crate::dazz_draw::accept_song(preview, live_handle, false)
+    }
+
+    pub fn accept_online(&self, live_handle: u32) -> Option<u32> {
+        let preview = self.pending.lock().ok()?.take()?;
+        crate::dazz_draw::accept_song(preview, live_handle, true)
     }
 
     pub fn cancel(&self) {

@@ -1,7 +1,7 @@
 //! Unified mono/stereo Rust DSP chain.
 //!
 //! Stage order:
-//! `Dual PEQ -> Convolver -> Texture -> Tube -> R-2R -> ReplayGain -> Crossfeed
+//! `Dual PEQ -> Convolver -> Texture -> Tube -> R-2R -> ReplayGain -> Dazzmosphere or Crossfeed
 //! -> Compressor -> Soft limiter -> ISO 226 -> Lookahead limiter -> Balance -> Output gain`
 //!
 //! When every stage is disabled or flat, `is_active()` returns `false` and
@@ -10,6 +10,7 @@
 use crate::api::PeqPreset;
 use crate::dsp::convolver::{Convolver, ImpulseWave};
 use crate::dsp::crossfeed::{CrossfeedLevel, CrossfeedProcessor};
+use crate::dsp::dazzmosphere::{Room, Settings as RoomSettings};
 use crate::dsp::gain::{resolve_gain_db, ReplayGainProcessor, ReplayGainSettings, SmoothGain};
 use crate::dsp::limiter::{LookaheadLimiter, LookaheadLimiterSettings};
 use crate::dsp::loudness::{Iso226Loudness, Iso226LoudnessSettings};
@@ -130,6 +131,7 @@ pub struct RustDspChain {
     peq_config: DualChannelPeqConfig,
     peq: DualChannelPeqProcessor,
     crossfeed: CrossfeedProcessor,
+    room: Room,
     loudness_settings: Iso226LoudnessSettings,
     loudness: Iso226Loudness,
     texture_settings: TextureSettings,
@@ -165,6 +167,7 @@ impl RustDspChain {
             peq_config: DualChannelPeqConfig::default(),
             peq: DualChannelPeqProcessor::flat(),
             crossfeed: CrossfeedProcessor::new(sr, CrossfeedLevel::Off),
+            room: Room::new(sr),
             loudness_settings: Iso226LoudnessSettings::default(),
             loudness: Iso226Loudness::new(sr, channels, Iso226LoudnessSettings::default()),
             texture_settings,
@@ -214,6 +217,7 @@ impl RustDspChain {
         self.peq_config.clone_from(peq);
         self.peq.configure(peq, sr);
         self.crossfeed = CrossfeedProcessor::new(sr, crossfeed);
+        self.room = Room::new(sr);
         self.loudness_settings = loudness;
         self.loudness = Iso226Loudness::new(sr, self.channels, loudness);
         self.texture_settings = texture;
@@ -236,6 +240,18 @@ impl RustDspChain {
 
     pub fn set_peq_preset(&mut self, preset: &PeqPreset) {
         self.set_peq(&DualChannelPeqConfig::from_mono(preset.clone()));
+    }
+
+    pub fn reset_dazzmosphere(&mut self) {
+        self.room.reset();
+    }
+
+    pub fn set_dazzmosphere(&mut self, settings: RoomSettings) {
+        if self.room.active() != settings.enabled {
+            self.crossfeed.reset();
+            self.tail_drained_frames = 0;
+        }
+        self.room.configure(settings);
     }
 
     pub fn set_crossfeed(&mut self, level: CrossfeedLevel) {
@@ -360,6 +376,7 @@ impl RustDspChain {
     #[inline]
     pub fn is_active(&self) -> bool {
         self.peq.is_active()
+            || self.room.active()
             || (self.channels == 2 && self.crossfeed.is_active())
             || self.loudness.is_active()
             || (self.channels == 2 && self.texture_settings.enabled())
@@ -381,13 +398,14 @@ impl RustDspChain {
     /// Total silent frames to feed at EOF to drain convolver and limiter tails.
     #[inline]
     pub fn tail_frames(&self) -> usize {
-        self.convolver.tail_frames() + self.limiter.latency_frames()
+        self.convolver.tail_frames() + self.room.tail_frames() + self.limiter.latency_frames()
     }
 
     /// Clears all delay lines, filter states, and tail drain cursor (call on seek or track change).
     pub fn reset(&mut self) {
         self.peq.reset();
         self.crossfeed.reset();
+        self.room.reset();
         self.loudness.reset();
         self.texture = Texture::new(self.texture_settings, self.sample_rate);
         self.tube = TubeAmpProcessor::new(self.tube.settings, self.sample_rate);
@@ -461,13 +479,15 @@ impl RustDspChain {
                 self.replay_gain.process_clamped(samples);
             }
         }
-        if self.channels == 2 && self.crossfeed.is_active() {
+        if self.room.active() {
+            self.room.process(samples, self.channels);
+        } else if self.channels == 2 && self.crossfeed.is_active() {
             self.crossfeed.process_interleaved(samples);
         }
         if let Some(compressor) = &self.compressor {
             compressor.process(samples, self.channels, &mut self.envelope);
         }
-        if self.dynamics.soft_limiter {
+        if self.dynamics.soft_limiter && (!self.room.active() || self.limiter.is_active()) {
             soft_limit(samples);
         }
         if self.loudness.is_active() {
@@ -475,6 +495,9 @@ impl RustDspChain {
         }
         if self.limiter.is_active() {
             self.limiter.process(samples);
+        } else if self.room.active() {
+            // Keep the existing zero-latency safety knee when lookahead is off.
+            soft_limit(samples);
         }
         if self.channels == 2 {
             self.dynamics.apply_balance(samples);
