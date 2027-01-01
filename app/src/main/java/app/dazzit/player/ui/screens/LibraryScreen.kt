@@ -302,7 +302,7 @@ fun LibraryScreen(
     }
 
     val visibleSource = visibleLibrarySource(uiState.settings.homeFeedMode, uiState.settings.librarySourceFilter)
-    val (headerTitle, items) = remember(
+    val buildResults = remember(
         filteredQueue,
         uiState.customPlaylists,
         uiState.spotifyPlaylists,
@@ -318,15 +318,18 @@ fun LibraryScreen(
         selectedCategory,
         sortDescending,
         localSortBy,
-        searchQuery,
     ) {
-        buildCategoryItems(
+        // Capture the category and sort before handing the immutable inputs to a worker.
+        val category = selectedCategory
+        val descending = sortDescending
+        val sort = localSortBy
+        fun build(query: String) = buildCategoryItems(
             queue = filteredQueue,
-            category = selectedCategory,
-            sortDescending = sortDescending,
-            sortBy = localSortBy,
+            category = category,
+            sortDescending = descending,
+            sortBy = sort,
             customPlaylists = uiState.customPlaylists,
-            query = searchQuery,
+            query = query,
             savedTracks = uiState.savedTracks,
             localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
             streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
@@ -338,7 +341,22 @@ fun LibraryScreen(
             sourceFilter = visibleSource,
             linkedTracks = uiState.linkedTracks,
         )
+        val builder: (String) -> Pair<String, List<LibraryBrowserItem>> = { build(it) }
+        builder
     }
+    // A source or category change invalidates old rows immediately. Only typing retains them.
+    var results by remember(buildResults) { mutableStateOf(searchQuery to buildResults(searchQuery)) }
+    LaunchedEffect(buildResults, searchQuery) {
+        val requested = searchQuery
+        if (requested != results.first) {
+            val updated = librarySearch(requested, buildResults)
+            if (searchQuery == requested) {
+                results = requested to updated
+                activeIndex = 0
+            }
+        }
+    }
+    val (headerTitle, items) = results.second
 
     val activeDrillDownItem = remember(items, activeDrillDownId) {
         activeDrillDownId?.let { id -> items.firstOrNull { it.id == id } }
@@ -1014,48 +1032,15 @@ fun LibraryScreen(
                             },
                             label = "libraryCategoryTransition",
                         ) { categoryState ->
-                            val (catItems) = remember(
-                                filteredQueue,
-                                uiState.customPlaylists,
-                                uiState.spotifyPlaylists,
-                                uiState.youtubeMusicPlaylists,
-                                uiState.linkedTracks,
-                                uiState.settings.playlistCoverOverrides,
-                                uiState.settings.homeFeedMode,
-                                uiState.settings.librarySourceFilter,
-                                uiState.savedTracks,
-                                mergedLikedTracks,
-                                uiState.settings.localRecentlyAddedLimit,
-                                uiState.settings.streamingRecentlyAddedLimit,
-                                categoryState,
-                                sortDescending,
-                                localSortBy,
-                                searchQuery,
-                            ) {
-                                buildCategoryItems(
-                                    queue = filteredQueue,
-                                    category = categoryState,
-                                    sortDescending = sortDescending,
-                                    sortBy = localSortBy,
-                                    customPlaylists = uiState.customPlaylists,
-                                    query = searchQuery,
-                                    savedTracks = uiState.savedTracks,
-                                    localRecentlyAddedLimit = uiState.settings.localRecentlyAddedLimit,
-                                    streamingRecentlyAddedLimit = uiState.settings.streamingRecentlyAddedLimit,
-                                    likedTracks = mergedLikedTracks,
-                                    spotifyPlaylists = uiState.spotifyPlaylists,
-                                    youtubeMusicPlaylists = uiState.youtubeMusicPlaylists,
-                                    playlistCoverOverrides = uiState.settings.playlistCoverOverrides,
-                                    homeFeedMode = uiState.settings.homeFeedMode,
-                                    sourceFilter = visibleSource,
-                                    linkedTracks = uiState.linkedTracks,
-                                ).let { (_, list) -> list to Unit }
-                            }
+                            // Keep the outgoing animation's last rows, never run a second search.
+                            var previous by remember(categoryState) { mutableStateOf(items) }
+                            val catItems = if (categoryState == selectedCategory) items else previous
+                            androidx.compose.runtime.SideEffect { previous = catItems }
                             if (categoryState == LibraryCategory.FOLDERS) {
                                 app.dazzit.player.ui.components.FolderFileManagerBrowser(
                                     tracks = filteredQueue,
                                     activeTrackId = uiState.activeTrack?.id,
-                                    searchQuery = searchQuery,
+                                    searchQuery = results.first,
                                     youtubeSignedIn = uiState.youtubeMusicPlaylists.isNotEmpty() || uiState.settings.youtubeMusicAutoSyncPlaylists,
                                     spotifyReady = uiState.settings.spotifyUnofficialEnabled,
                                     onPlayTracks = { list, idx -> onPlayTrackList(list, idx, false) },
@@ -1604,7 +1589,6 @@ fun LibraryScreen(
                                 value = searchQuery,
                                 onValueChange = {
                                     searchQuery = it
-                                    activeIndex = 0
                                 },
                                 singleLine = true,
                                 textStyle = searchText,
