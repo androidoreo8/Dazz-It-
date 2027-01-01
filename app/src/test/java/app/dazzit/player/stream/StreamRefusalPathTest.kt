@@ -4,6 +4,7 @@ import android.app.Application
 import android.net.Uri
 import app.dazzit.player.hardware.StreamDownloadCandidate
 import app.dazzit.player.hardware.StreamDownloadManager
+import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.matchOfflineRecording
 import app.dazzit.player.ui.readerRefusal
 import app.dazzit.player.ui.skipUnreadable
@@ -448,7 +449,7 @@ class StreamRefusalPathTest {
 
     @Test fun unknownDurationStillFindsTheSameDownloadedVideo() {
         val copy = track.copy(id = "dl:$id", uri = Uri.parse("file:///music/song.m4a"))
-        val state = app.dazzit.player.ui.DazzitUiState(savedTracks = listOf(copy))
+        val state = DazzitUiState(savedTracks = listOf(copy))
         assertEquals(copy, state.matchOfflineRecording(track.copy(durationMs = 0L)))
         assertNull(state.matchOfflineRecording(track.copy(durationMs = 0L, videoId = "bbbbbbbbbbb", title = "Other")))
     }
