@@ -392,7 +392,7 @@ data class AbCompareState(
     val scoreVerdict: String
         get() = when {
             blindTrials < 4 -> "Keep going (4+ trials for verdict)"
-            guessingPValue < 0.01 -> "Statistically proven, golden Ears"
+            guessingPValue < 0.01 -> "Statistically proven, golden ears"
             guessingPValue < 0.05 -> "Significant (p<0.05), real difference heard"
             accuracyPercent >= 65 -> "Leaning real, try a longer test"
             else -> "Coin-flip territory, hard to tell apart"
