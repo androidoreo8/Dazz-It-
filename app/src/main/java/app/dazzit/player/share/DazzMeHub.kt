@@ -1,6 +1,5 @@
 package app.dazzit.player.share
 
-import app.dazzit.player.ui.screens.playCountLabel
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -22,7 +21,7 @@ import app.dazzit.player.ui.hig.HigSheet
 
 internal object DazzMeHub {
     // A known published release, independent of the local development build.
-    private const val PUBLIC_VERSION = "2.0.4-nightly.9"
+    private const val PUBLIC_VERSION = "2.5.0-beta.1"
     private sealed interface Page {
         data object Menu : Page
         data object ShareRelease : Page
@@ -35,6 +34,8 @@ internal object DazzMeHub {
         data class Fingerprint(val pin: String) : Page
         data class Pairing(val pin: String) : Page
         data class Match(val challenge: MatchChallenge?) : Page
+        data class Songs(val challenge: SongChallenge) : Page
+        data class Draw(val card: DrawCard, val sending: Boolean) : Page
     }
 
     private var page by mutableStateOf<Page?>(null)
@@ -48,6 +49,11 @@ internal object DazzMeHub {
     fun previewStats(totals: PressingStats) {
         error = null
         page = Page.Stats(totals, sending = true)
+    }
+
+    fun previewDraw(card: DrawCard) {
+        error = null
+        page = Page.Draw(card, sending = true)
     }
 
     private fun dismiss() {
@@ -64,6 +70,8 @@ internal object DazzMeHub {
             ListeningPreset.parse(raw)?.let { page = Page.Presets(it); return }
             LayoutOffer.parse(raw)?.let { page = Page.Layout(it); return }
             MatchChallenge.parse(raw)?.let { page = Page.Match(it); return }
+            SongChallenge.parse(raw)?.let { page = Page.Songs(it); return }
+            DrawCard.parse(raw)?.let { page = Page.Draw(it, sending = false); return }
             if (raw.startsWith(EqShare.PREFIX)) {
                 page = Page.Eq(raw)
                 return
@@ -103,20 +111,9 @@ internal object DazzMeHub {
                     Text("Dazz Me!", style = MaterialTheme.typography.headlineSmall)
                     error?.let { Text(it) }
                     when (current) {
-                        is Page.Stats -> {
-                            val totals = current.totals
-                            Text(totals.label, style = MaterialTheme.typography.titleMedium)
-                            Text(playCountLabel(totals.plays))
-                            Text(totals.duration)
-                            if (current.sending) {
-                                var visible by remember { mutableStateOf(false) }
-                                Text("Only totals are shared.")
-                                if (visible) OfferQr(totals.link)
-                                HigButton(if (visible) "Hide QR" else "Show QR", { visible = !visible })
-                            } else {
-                                Text("Shared totals are self-reported and won’t change your stats.")
-                            }
-                        }
+                        is Page.Stats -> PressingPanel(current.totals, current.sending)
+                        is Page.Draw -> DrawPanel(current.card, current.sending)
+                        is Page.Songs -> SongChallengePanel(current.challenge, ::dismiss)
                         is Page.Fingerprint -> {
                             // DevicePairing.load replaces the active session. Wait for a deliberate tap.
                             Text("Check this fingerprint on the other device.")
@@ -170,7 +167,7 @@ internal object DazzMeHub {
                         }
                     }
                     if (current !is Page.Match && current !is Page.Pairing) {
-                        HigButton(if (current == Page.Menu || current is Page.Stats) "Close" else "Cancel", ::dismiss, style = HigButtonStyle.Tinted)
+                        HigButton(if (current == Page.Menu || current is Page.Stats || current is Page.Draw) "Close" else "Cancel", ::dismiss, style = HigButtonStyle.Tinted)
                     }
                 }
             }

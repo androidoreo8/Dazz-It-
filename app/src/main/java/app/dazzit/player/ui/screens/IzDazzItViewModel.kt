@@ -370,6 +370,10 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         private set
     val previewClipMode: Boolean get() = challengeHook ?: savedClipMode
 
+    /** The accepted challenge being played. Its songs, order and starting point stay fixed. */
+    internal var rival by mutableStateOf<app.dazzit.player.share.SongChallenge?>(null)
+        private set
+
     // Audio & loading state
     var isLoadingPool by mutableStateOf(false)
     var isPreparingRound by mutableStateOf(false)
@@ -591,6 +595,7 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         }
 
         challengeHook = null
+        rival = null
         isDailyMode = true
         selectedMode = IzDazzItMode.LOCAL
         resetRoundAndSessionState()
@@ -614,9 +619,13 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         innerTubeSession: app.dazzit.player.stream.InnerTubeSession?,
         onStopLibrary: () -> Unit,
         localChallengeHook: Boolean? = null,
+        challenge: app.dazzit.player.share.SongChallenge? = null,
+        challengeSongs: List<LibraryTrack> = emptyList(),
     ) {
         if (mode !in availableQuizModes(localOnly)) return
-        challengeHook = localChallengeHook.takeIf { mode == IzDazzItMode.LOCAL }
+        rival = challenge.takeIf { mode == IzDazzItMode.LOCAL && challengeSongs.isNotEmpty() }
+        val fixedSongs = challengeSongs.takeIf { rival != null }
+        challengeHook = (rival?.hook ?: localChallengeHook).takeIf { mode == IzDazzItMode.LOCAL }
         stopLibraryCallback = onStopLibrary
         stopSnippet(onStopLibrary)
         loadToken += 1L
@@ -678,8 +687,9 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
             if (!isActive || token != loadToken || selectedMode != mode || isDailyMode) {
                 return@launch
             }
-            pool = resolved.take(IZ_ROUNDS_PER_GAME)
-            reservePool = resolved.drop(IZ_ROUNDS_PER_GAME).take(20)
+            pool = fixedSongs?.map { QuizTrack(it.title, it.artist, it.album, libraryTrack = it) }
+                ?: resolved.take(IZ_ROUNDS_PER_GAME)
+            reservePool = if (fixedSongs != null) emptyList() else resolved.drop(IZ_ROUNDS_PER_GAME).take(20)
             suggestionPool = resolved
             isLoadingPool = false
             loadModeJob = null
@@ -707,6 +717,7 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
         refreshDailyState(LocalDate.now().toString())
         selectedMode = null
         challengeHook = null
+        rival = null
         isDailyMode = false
         dailyIsScoredRun = false
         sessionComplete = false
@@ -738,6 +749,7 @@ internal class IzDazzItViewModel(application: Application) : AndroidViewModel(ap
     }
 
     fun togglePreviewClipMode(onStopLibrary: () -> Unit) {
+        if (rival != null) return
         if (challengeHook != null) {
             challengeHook = !previewClipMode
         } else {
