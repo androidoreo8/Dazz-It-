@@ -1,5 +1,6 @@
 package app.dazzit.player.ui
 
+import app.dazzit.player.ui.screens.playCountLabel
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -66,7 +67,7 @@ object ShareStatCardExporter {
         line(summary.topTracks.firstOrNull()?.title ?: "Unrecorded", 1067f, 86f)
         paint.color = bright
         canvas.drawRect(80f, 1160f, 1000f, 1164f, paint)
-        line("${summary.totalPlays} plays    /    ${summary.uniqueArtistsCount} artists    /    ${summary.activeDaysCount} active days", 1250f, 40f)
+        line("${playCountLabel(summary.totalPlays)}    /    ${summary.uniqueArtistsCount} artists    /    ${summary.activeDaysCount} active days", 1250f, 40f)
         return image
     }
 
@@ -201,7 +202,7 @@ object ShareStatCardExporter {
             textSize = 34f
         }
         canvas.drawText(
-            "${summary.totalPlays} plays · ${summary.currentStreakDays}d streak · ${summary.losslessPercent}% lossless",
+            "${playCountLabel(summary.totalPlays)} · ${summary.currentStreakDays}d streak · ${summary.losslessPercent}% lossless",
             92f,
             406f,
             subPaint,
@@ -261,7 +262,7 @@ object ShareStatCardExporter {
             entryTitle,
         )
         canvas.drawText(
-            if (topArtist != null) "${topArtist.plays} plays" else "Play local tracks to build your journal",
+            if (topArtist != null) playCountLabel(topArtist.plays) else "Play local tracks to build your journal",
             92f,
             784f,
             entryMeta,

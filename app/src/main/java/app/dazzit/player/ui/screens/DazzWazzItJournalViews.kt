@@ -541,7 +541,7 @@ internal fun JournalTrendsView(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(bars.firstOrNull()?.label.orEmpty(), style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("${summary.totalPlays} plays · ${summary.losslessPercent}% lossless", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("${playCountLabel(summary.totalPlays)} · ${summary.losslessPercent}% lossless", style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(bars.lastOrNull()?.label.orEmpty(), style = MonoSmStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
@@ -688,7 +688,7 @@ internal fun JournalStatCardView(
             contentDescription = when {
                 pressing == null -> "Listening card for ${range.label}"
                 face == CardFace.FRONT -> "Side A, ${pressing.edition}, ${pressing.duration}"
-                else -> "Side B, ${pressing.plays} plays, ${pressing.trackCount} tracks, ${pressing.artistCount} artists, top format ${pressing.format}"
+                else -> "Side B, ${playCountLabel(pressing.plays)}, ${pressing.trackCount} tracks, ${pressing.artistCount} artists, top format ${pressing.format}"
             },
             contentScale = ContentScale.Fit,
             modifier = Modifier

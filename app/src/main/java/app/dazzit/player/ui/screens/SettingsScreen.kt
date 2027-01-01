@@ -1647,6 +1647,8 @@ fun SettingsScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .widthIn(max = adaptive.contentMaxWidth)
+                            // The dock it rests on sits above the system bar, so this must too.
+                            .navigationBarsPadding()
                             .padding(horizontal = adaptive.horizontalPadding),
                         contentAlignment = Alignment.BottomStart,
                     ) {

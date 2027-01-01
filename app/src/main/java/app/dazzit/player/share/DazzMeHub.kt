@@ -1,5 +1,6 @@
 package app.dazzit.player.share
 
+import app.dazzit.player.ui.screens.playCountLabel
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -103,7 +104,7 @@ internal object DazzMeHub {
                         is Page.Stats -> {
                             val totals = current.totals
                             Text("Listening Pressing · ${totals.label}", style = MaterialTheme.typography.titleMedium)
-                            Text("${totals.plays} plays · ${totals.duration}")
+                            Text("${playCountLabel(totals.plays)} · ${totals.duration}")
                             if (current.sending) {
                                 var visible by remember { mutableStateOf(false) }
                                 Text("Anyone can scan these totals. Names and dates stay private.")

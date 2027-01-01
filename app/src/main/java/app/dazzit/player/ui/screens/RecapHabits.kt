@@ -1671,9 +1671,9 @@ private fun stackPersonaWords(persona: String): String {
     return words.joinToString("\n") { word -> word.uppercase(Locale.US) }
 }
 
-private fun playCountLabel(count: Int): String = playCountLabel(count.toLong())
+internal fun playCountLabel(count: Int): String = playCountLabel(count.toLong())
 
-private fun playCountLabel(count: Long): String {
+internal fun playCountLabel(count: Long): String {
     val safeCount = count.coerceAtLeast(0L)
     val formatted = NumberFormat.getIntegerInstance(Locale.US).format(safeCount)
     return "$formatted ${if (safeCount == 1L) "play" else "plays"}"

@@ -187,7 +187,7 @@ enum class VinylRecordFinish(val title: String) {
     GALAXY("Galaxy"),
     SPLATTER("Splatter"),
     SPLIT("Split"),
-    COLOR_IN_COLOR("Color-in-color"),
+    COLOR_IN_COLOR("Color in color"),
     SHIMMER("Shimmer"),
     METALLIC("Metallic"),
     GLITTER("Glitter"),
