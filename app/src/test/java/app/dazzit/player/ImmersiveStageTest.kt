@@ -5,7 +5,11 @@ import androidx.compose.ui.geometry.Rect
 import app.dazzit.player.ui.screens.OpenReelLayout
 import app.dazzit.player.ui.screens.capsuleOutline
 import app.dazzit.player.ui.screens.computeEdgeImmersiveGeometry
+import app.dazzit.player.ui.screens.computeEdgeLandscapeGeometry
 import app.dazzit.player.ui.screens.computeEdgeTonearmGeometry
+import app.dazzit.player.ui.screens.edgeArmOutline
+import app.dazzit.player.ui.screens.edgeLandscapeArmUnit
+import app.dazzit.player.ui.screens.edgeStylusTipOffset
 import app.dazzit.player.ui.screens.immersiveMove
 import app.dazzit.player.ui.screens.insideOutline
 import app.dazzit.player.ui.screens.openReelOutline
@@ -70,6 +74,44 @@ class ImmersiveStageTest {
             assertEquals(h * 0.5f, over.discCenter.y + over.discRadiusPx, 0.5f)
             assertTrue(over.discCenter.x - over.discRadiusPx < 0f)
             assertEquals(w * 0.89f, over.pivot.x, 0.5f)
+        }
+    }
+
+    @Test
+    fun landscapeEdgeGrowsAcrossTheSplitOnlyWithoutLyrics() {
+        val screens = listOf(Triple(2340f, 1080f, 3f), Triple(2560f, 1600f, 2f), Triple(640f, 480f, 1f))
+        for ((w, h, density) in screens) {
+            val rest = computeEdgeTonearmGeometry(w / 2f, h)
+            assertEquals(rest, computeEdgeLandscapeGeometry(w, h, 0f, 1f))
+            val beside = computeEdgeLandscapeGeometry(w, h, 1f, 0f)
+            val alone = computeEdgeLandscapeGeometry(w, h, 1f, 1f)
+            assertTrue(beside.discCenter.x + beside.discRadiusPx <= w / 2f)
+            assertTrue(alone.discCenter.x + alone.discRadiusPx > w / 2f)
+            assertTrue(alone.discRadiusPx > maxOf(rest.discRadiusPx, beside.discRadiusPx))
+            assertTrue(alone.discCenter.x < w / 2f)
+            assertTrue(alone.pivot.x > w / 2f)
+            val halfway = computeEdgeLandscapeGeometry(w, h, 1f, 0.5f)
+            assertEquals((beside.pivot.x + alone.pivot.x) / 2f, halfway.pivot.x, 0.1f)
+
+            for ((g, room) in listOf(beside to w / 2f, halfway to w, alone to w)) {
+                assertTrue(g.discCenter.x - g.discRadiusPx < 0f)
+                assertEquals(h / 2f, g.discCenter.y, 0.1f)
+                val unit = edgeLandscapeArmUnit(g.discRadiusPx, h, density)
+                assertTrue(g.pivot.x + 23f * unit <= room)
+                assertTrue(g.pivot.y + 61f * unit <= h)
+                for (angle in listOf(g.innerAngleDeg, g.outerAngleDeg, g.parkedAngleDeg)) {
+                    for (curved in listOf(false, true)) {
+                        val length = g.effectiveArmLenPx * 1.025f // lifted
+                        val outline = edgeArmOutline(g.pivot, length, angle, unit, curved)
+                        val bounds = outlineBounds(outline)
+                        assertTrue(bounds.left >= 0f && bounds.right <= room)
+                        assertTrue(bounds.top >= 0f && bounds.bottom <= h)
+                        assertTrue(insideOutline(outline, g.pivot))
+                        assertTrue(insideOutline(outline, edgeStylusTipOffset(g.pivot, length, angle)))
+                        assertFalse(insideOutline(outline, g.discCenter))
+                    }
+                }
+            }
         }
     }
 

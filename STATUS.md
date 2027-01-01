@@ -3,7 +3,12 @@
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
-- Still to do, asked by the owner: the same for the Edge Deck in landscape. It has no immersive view there yet and needs its own layout, because the shared one would centre the record instead of cutting it off at the edge.
+
+### Edge Deck in landscape (`feature/edge-landscape`)
+
+- After all controls fade, main lyrics take the right half. Without lyrics the left-cropped record grows across the split. Tap the arm, press D-pad centre or Enter, or use TalkBack to return.
+- Verified by arithmetic at 2340x1080, 2560x1600 and 640x480 that the settled arm and outline fit both layouts. Added geometry tests for CI. Nothing compiled or run on a device.
+- Assumed the measured layout and gestures match on hardware. Check late lyrics, arm taps and drags, record swipes and scratches, Hint Highlights off, reduced motion and deep performance mode.
 
 ## nightly.8 candidate: what is proven so far (`candidate/nightly-8`, 2027-01-01)
 
