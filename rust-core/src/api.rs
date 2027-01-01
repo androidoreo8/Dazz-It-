@@ -3328,12 +3328,84 @@ pub fn rust_choose_mix_style_json(
     .to_string())
 }
 
+// Offline analysis. PCM and dense matrices use little-endian floats to avoid
+// boxing millions of values on Android. A handle belongs to one analysis job.
+use crate::analysis::{MixEstimate, SampledReport, TrackSpectrum};
+
+#[derive(uniffi::Object)]
+pub struct MixPcmScan {
+    inner: Mutex<crate::analysis::MixScan>,
+}
+
 #[uniffi::export]
-pub fn rust_analyze_pcm_json(pcm_f32_bytes: Vec<u8>, sample_rate: u32, channels: u8) -> String {
-    let samples = bytes_to_f32_le(&pcm_f32_bytes);
-    let analysis =
-        crate::analysis::analyze_pcm_window(&samples, sample_rate, usize::from(channels));
-    serde_json::to_string(&analysis).unwrap_or_else(|_| "{}".to_string())
+impl MixPcmScan {
+    #[uniffi::constructor]
+    pub fn new(start_ms: i64) -> Self {
+        Self {
+            inner: Mutex::new(crate::analysis::MixScan::new(start_ms)),
+        }
+    }
+
+    /// False stops the decoder. Only a full window or a clean EOF may finish.
+    pub fn push(&self, pcm: Vec<u8>, frames: i32, rate: i32, channels: i32) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .push(&pcm, frames, rate, channels)
+    }
+
+    pub fn finish(&self, clean_end: bool) -> Option<MixEstimate> {
+        self.inner.lock().unwrap().finish(clean_end)
+    }
+}
+
+#[derive(uniffi::Object)]
+pub struct SpectrumScan {
+    inner: Mutex<Option<crate::analysis::SpectrumScan>>,
+}
+
+#[uniffi::export]
+impl SpectrumScan {
+    #[uniffi::constructor]
+    pub fn new(columns: i32, bins: i32, detailed: bool) -> Self {
+        Self {
+            inner: Mutex::new(crate::analysis::SpectrumScan::new(columns, bins, detailed)),
+        }
+    }
+
+    /// Push one seek window, including a zero frame count for a missing slice.
+    pub fn push(&self, pcm: Vec<u8>, frames: i32, rate: i32, channels: i32) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|scan| scan.push(&pcm, frames, rate, channels))
+    }
+
+    pub fn finish_spectrum(&self) -> Option<TrackSpectrum> {
+        self.inner.lock().unwrap().take()?.finish_spectrum()
+    }
+
+    /// Run a bounded batch of detail columns between coroutine cancellation checks.
+    pub fn step(&self, duration_ms: i64) -> bool {
+        self.inner
+            .lock()
+            .unwrap()
+            .as_mut()
+            .is_some_and(|scan| scan.step(duration_ms))
+    }
+
+    pub fn finish_report(
+        &self,
+        duration_ms: i64,
+        tag_gain_db: Option<f32>,
+    ) -> Option<SampledReport> {
+        self.inner
+            .lock()
+            .unwrap()
+            .take()?
+            .finish_report(duration_ms, tag_gain_db)
+    }
 }
 
 #[uniffi::export]
