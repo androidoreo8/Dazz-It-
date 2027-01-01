@@ -1,5 +1,15 @@
 # Status
 
+## Wheel layout for the Surfans F20 Pro+ (`feature/wheel-shell`, on `candidate/nightly-8`, not built)
+
+- New list layout in the chosen shell look and theme: Auto (DAP keys on, small portrait screen), On or Off in DAP controls. The player itself is unchanged.
+- In it: Play selects, hold Play opens the item menu, Back goes back, hold Back goes to Now Playing, Previous and Next stay song keys. Text is typed with a wheel letter picker.
+- Key map and focus rules: [docs/WHEEL-NAVIGATION.md](docs/WHEEL-NAVIGATION.md). The classic layout keeps the old F20 mapping.
+- Still needs touch: web sign-in, Android's own screens (folder picker, permission and install prompts), graph and mixer dragging, games, deck scratch gestures.
+- Nothing compiled or run. Check first on the player: what the wheel and side volume buttons send, that Back arrives as a key, focus on Settings and sheets, typing in a field.
+
+Built by: Claude Opus 5.6, Claude Sonnet 5.6.
+
 ## Gold intro line, custom accent, Open Reel preview (`feature/accent-preview-gold`, on `candidate/nightly-8`, not built)
 
 - The Mythic "Dazz It!" intro line is gold again in the lyric styles and mini lyrics; darker gold on paper and light surfaces. The unused views in `ui/components/lyrics/` were left alone.

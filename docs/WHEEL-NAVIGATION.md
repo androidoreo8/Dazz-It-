@@ -52,6 +52,10 @@ no wider than 420 dp and no taller than 600 dp. The root menu also has "Leave wh
 6. Other screens use Compose focus with the accent/white ring. Sliders and reorder handles:
    select to grab, wheel to change, select or Back to let go.
 
+## Still needs touch
+Web sign-in pages; Android's own windows (folder and file pickers, permission and install prompts),
+where an in-app wheel mapping cannot reach; EQ graph, mixer and deck drag gestures; games.
+
 ## What reuses what
 - Keys: `dap/DapControls`, `DapNavigation` (mapping), `DapWindow` (focus on ordinary screens).
 - Pure rules: `dap/WheelLogic` (acceleration, focus restore, scroll, letter picker, layout rule).
