@@ -1,5 +1,7 @@
 package app.dazzit.player.ui.components
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsIntroQuips
 import app.dazzit.player.hardware.LyricsResolver
@@ -52,6 +54,23 @@ class LyricIntroLineTest {
         introQuip("Next", "Artist")
         assertEquals(first, introQuip("Song", "Artist"))
         assertTrue(first in LyricsIntroQuips.allQuips)
+    }
+
+    @Test
+    fun onlyTheMythicPromptIsGold() {
+        assertTrue(isMythicPrompt("Dazz It!", null, synced = true))
+        assertFalse(isMythicPrompt("Dazz It!", 8_000L, synced = true))
+        assertFalse(isMythicPrompt("Dazz It!", null, synced = false))
+        assertFalse(isMythicPrompt("Wait for it", null, synced = true))
+        assertEquals(Color.White, lyricInk(false, Color.White))
+        assertEquals(MythicGold, lyricInk(true, Color.White))
+        assertEquals(MythicGoldOnLight, lyricInk(true, Color(0xFF392317)))
+        // An accent ink on a dark stage still gets the bright gold.
+        assertEquals(MythicGold, lyricInk(true, Color(0xFF3355DD), neutral = Color.White))
+        assertEquals(MythicGold.copy(alpha = .5f).alpha, lyricInk(true, Color.White.copy(alpha = .5f)).alpha, 0f)
+        // Readable on the paper style's sheet.
+        val paper = Color(0xFFF6EBD7).luminance()
+        assertTrue((paper + 0.05f) / (MythicGoldOnLight.luminance() + 0.05f) >= 3f)
     }
 
     @Test

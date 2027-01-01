@@ -248,7 +248,8 @@ internal fun BigWordsStage(
             val shownLine = lyrics.lines.getOrNull(key.line) ?: return@AnimatedContent
             val (text, _) = lyricLines(shownLine.text, if (romanize) readings[shownLine.text] else null, swap)
             val phrase = rememberPhrases(lyrics, shownLine, key.line, text).getOrNull(key.phrase) ?: return@AnimatedContent
-            Phrase(phrase, position, scale, ink, moving)
+            val mythic = isMythicPrompt(shownLine.text, shownLine.timeMs, lyrics.isSynced)
+            Phrase(phrase, position, scale, lyricInk(mythic, ink), lyricInk(mythic, Color(0xFFB7C7DD), ink), moving)
         }
         Column(
             Modifier.fillMaxWidth().heightIn(max = 64.dp).verticalScroll(rememberScrollState())
@@ -272,7 +273,9 @@ private fun rememberPhrases(lyrics: TrackLyrics, line: LyricLine, index: Int, te
     }
 
 @Composable
-private fun Phrase(phrase: StagePhrase, position: State<Long>, scale: Float, ink: Color, moving: Boolean) {
+private fun Phrase(
+    phrase: StagePhrase, position: State<Long>, scale: Float, ink: Color, otherInk: Color, moving: Boolean,
+) {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val base = LocalTextStyle.current
@@ -297,7 +300,7 @@ private fun Phrase(phrase: StagePhrase, position: State<Long>, scale: Float, ink
                 translationY = centreY
             },
         ) {
-            placed.forEachIndexed { i, item -> Word(item, i < shown, if (i == phrase.key) ink else Color(0xFFB7C7DD), moving) }
+            placed.forEachIndexed { i, item -> Word(item, i < shown, if (i == phrase.key) ink else otherInk, moving) }
         }
     }
 }

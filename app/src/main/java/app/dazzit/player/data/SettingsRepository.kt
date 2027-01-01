@@ -251,6 +251,7 @@ class SettingsRepository(private val context: Context) {
         val DOWNLOAD_INCLUDE_LYRICS = booleanPreferencesKey("download_include_lyrics")
         val R2R_DAC_JSON = stringPreferencesKey("r2r_dac_json")
         val XMB_COLOR_THEME = stringPreferencesKey("xmb_color_theme")
+        val CUSTOM_ACCENT = longPreferencesKey("custom_accent_argb")
         val XMB_GRADIENT_VARIANT = stringPreferencesKey("xmb_gradient_variant")
         val APP_UI_SHELL = stringPreferencesKey("app_ui_shell")
         val LIBRARY_SORT_BY = stringPreferencesKey("library_sort_by")
@@ -547,6 +548,7 @@ class SettingsRepository(private val context: Context) {
             r2rDac = cache.decode(prefs, Keys.R2R_DAC_JSON) { app.dazzit.player.core.dsp.R2rDacSettings() }.clamped(),
             appThemeStyle = AppThemeStyle.fromStoredName(prefs[Keys.APP_THEME_STYLE]),
             xmbColorTheme = app.dazzit.player.ui.theme.XmbColorTheme.fromStoredName(prefs[Keys.XMB_COLOR_THEME]),
+            customAccent = prefs[Keys.CUSTOM_ACCENT] ?: 0L,
             xmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.fromStoredName(prefs[Keys.XMB_GRADIENT_VARIANT]),
             appUiShell = app.dazzit.player.ui.components.AppUiShell.fromStoredName(prefs[Keys.APP_UI_SHELL]),
             librarySortBy = LibrarySortBy.fromStoredName(prefs[Keys.LIBRARY_SORT_BY]),
@@ -1408,7 +1410,15 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setXmbColorTheme(theme: app.dazzit.player.ui.theme.XmbColorTheme) {
-        save(Keys.XMB_COLOR_THEME, theme.name)
+        store.edit { prefs ->
+            prefs[Keys.XMB_COLOR_THEME] = theme.name
+            // Stored as 0 rather than removed, so a backup also carries "no custom accent".
+            prefs[Keys.CUSTOM_ACCENT] = 0L
+        }
+    }
+
+    suspend fun setCustomAccent(argb: Long) {
+        save(Keys.CUSTOM_ACCENT, argb)
     }
 
     suspend fun setXmbGradientVariant(variant: app.dazzit.player.ui.theme.XmbGradientVariant) {

@@ -84,6 +84,7 @@ class WidgetConfigActivity : ComponentActivity() {
             DazzitTheme(
                 darkTheme = settings.darkTheme,
                 xmbColorTheme = settings.xmbColorTheme,
+                customAccent = settings.customAccent,
                 motionConfig = remember(settings.animationsEnabled, settings.animationSpeed) {
                     DazzitMotionConfig(enabled = settings.animationsEnabled, speed = settings.animationSpeed)
                 },

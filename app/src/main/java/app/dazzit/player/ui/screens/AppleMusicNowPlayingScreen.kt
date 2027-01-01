@@ -556,7 +556,11 @@ fun AppleMusicNowPlayingScreen(
                                 MaterialTheme.typography.bodySmall.copy(
                                     fontSize = secondaryFontSp.sp, lineHeight = (secondaryFontSp * 1.28f).sp,
                                 ),
-                                Color.White, Color.White.copy(alpha = .72f), if (systemFontScale > 1.25f) 1 else 2,
+                                app.dazzit.player.ui.components.lyricInk(
+                                    app.dazzit.player.ui.components.isMythicPrompt(snap.original, line?.timeMs, lyrics?.isSynced == true),
+                                    Color.White,
+                                ),
+                                Color.White.copy(alpha = .72f), if (systemFontScale > 1.25f) 1 else 2,
                             )
                             LyricMeaning(snap.original, compact = true,
                                 align = if (uiState.settings.lyricsBehavior.miniLayout == app.dazzit.player.data.MiniLyricLayout.MINIMAL_CENTERED)

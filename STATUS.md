@@ -1,5 +1,14 @@
 # Status
 
+## Gold intro line, custom accent, Open Reel preview (`feature/accent-preview-gold`, on `candidate/nightly-8`, not built)
+
+- The Mythic "Dazz It!" intro line is gold again in the lyric styles and mini lyrics; darker gold on paper and light surfaces. The unused views in `ui/components/lyrics/` were left alone.
+- Theme Colors has a Custom chip: hue, saturation, brightness and hex, saved on Done. Too dark or too pale colours are shifted until readable. The Daxx background, widgets set to "App theme", backups and theme packs follow it.
+- The Player Studio preview shows a still reel-to-reel for the Open Reel layout.
+- Nothing compiled or run. Phone check: CI tests; a Mythic intro is a rare roll (unit-tested), so check an ordinary intro still looks as before; pick black, blue and yellow in light and dark, and restart the app; Custom sheet on a 480x640 screen with the keyboard up; Open Reel preview in the studio, and an Open Reel widget.
+
+Built by: Claude Sonnet 5.6.
+
 ## Published: v2.0.5-nightly.7 (2027-01-01)
 
 - Tag run 53124934695 passed every job, and both signed APKs are attached. The ARMv8 file was installed on the Samsung A04 and opened with no crash.

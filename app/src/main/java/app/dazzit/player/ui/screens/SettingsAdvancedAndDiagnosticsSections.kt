@@ -75,6 +75,7 @@ internal fun LazyListScope.settingsAdvancedSection(
     onSelectAppUiShell: (AppUiShell) -> Unit,
     onToggleDarkTheme: (Boolean) -> Unit,
     onSelectXmbColorTheme: (XmbColorTheme) -> Unit,
+    onSelectCustomAccent: (Long) -> Unit,
     onSetCoverColoursEnabled: (Boolean) -> Unit,
     onSelectXmbGradientVariant: (XmbGradientVariant) -> Unit,
     onSetSurfaceFinish: (app.dazzit.player.data.SurfaceFinish) -> Unit,
@@ -100,7 +101,7 @@ internal fun LazyListScope.settingsAdvancedSection(
         SettingsGroup("Appearance") {
             SettingsSubmenuGroupCard(
                 title = "Theme & Status",
-                valueBadge = "${settings.xmbColorTheme.title} · ${if (settings.darkTheme) "Dark" else "Light"}",
+                valueBadge = "${if (settings.customAccent != 0L) "Custom" else settings.xmbColorTheme.title} · ${if (settings.darkTheme) "Dark" else "Light"}",
                 icon = Icons.Outlined.DarkMode,
                 expanded = expandedSubmenuId == "appearance_status",
                 tag = "settings_group_appearance_status",
@@ -124,104 +125,7 @@ internal fun LazyListScope.settingsAdvancedSection(
                 )
 
                 // Theme palette
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(HigRadius.group))
-                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Theme Colors",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = settings.xmbColorTheme.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Text(
-                        text = settings.xmbColorTheme.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    @OptIn(ExperimentalLayoutApi::class)
-                    FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        XmbColorTheme.entries.forEach { colorTheme ->
-                            val isSelected = settings.xmbColorTheme == colorTheme
-                            Row(
-                                modifier = Modifier
-                                    .defaultMinSize(minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh.cardVeil(0.72f)
-                                        },
-                                    )
-                                    .border(
-                                        width = if (isSelected) 1.5.dp else 1.dp,
-                                        color = if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                                        },
-                                        shape = RoundedCornerShape(999.dp),
-                                    )
-                                    .clickable { onSelectXmbColorTheme(colorTheme) }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    .testTag("xmb_color_swatch_${colorTheme.name.lowercase()}"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(7.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(colorTheme.swatchColor)
-                                        .border(
-                                            width = 1.dp,
-                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f),
-                                            shape = CircleShape,
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (isSelected) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Check,
-                                            contentDescription = "${colorTheme.title} selected",
-                                            tint = app.dazzit.player.ui.theme.contrastingInk(colorTheme.swatchColor),
-                                            modifier = Modifier.size(12.dp),
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = colorTheme.title,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    maxLines = 1,
-                                )
-                            }
-                        }
-                    }
-                }
+                ThemeAccentCard(settings, onSelectXmbColorTheme, onSelectCustomAccent)
 
                 // Daxx background gradients
                 Column(

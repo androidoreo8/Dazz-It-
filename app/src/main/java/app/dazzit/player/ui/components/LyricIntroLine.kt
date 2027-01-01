@@ -2,6 +2,8 @@ package app.dazzit.player.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalView
 import app.dazzit.player.hardware.LyricLine
 import app.dazzit.player.hardware.LyricsIntroQuips
@@ -50,6 +52,24 @@ private val introPicks = object : LinkedHashMap<String, PreIntroQuip>() {
 /** Each listen rolls the rarity odds afresh. A song keeps its prompt until a few others have played. */
 internal fun introQuip(title: String, artist: String): PreIntroQuip = synchronized(introPicks) {
     introPicks.getOrPut("$title\n$artist") { LyricsIntroQuips.pickPreIntroQuip(Random.nextLong()) }
+}
+
+internal val MythicGold = Color(0xFFFFD166)
+/** The same gold, deep enough to read on paper and light surfaces. */
+internal val MythicGoldOnLight = Color(0xFF8A6100)
+
+/** Only the Mythic prompt: an untimed "Dazz It!" among synced lines, never a sung or plain one. */
+internal fun isMythicPrompt(text: String, timeMs: Long?, synced: Boolean): Boolean =
+    synced && timeMs == null && text in LyricsIntroQuips.mythicQuips
+
+/**
+ * [ink], unless the line is the Mythic prompt, which is gold at the same strength.
+ * [neutral] is the style's plain text colour: dark text means a light background.
+ */
+internal fun lyricInk(mythic: Boolean, ink: Color, neutral: Color = ink): Color = when {
+    !mythic -> ink
+    neutral.luminance() < 0.4f -> MythicGoldOnLight.copy(alpha = ink.alpha)
+    else -> MythicGold.copy(alpha = ink.alpha)
 }
 
 /** TalkBack reads a new prompt once, after whatever it is already saying. */

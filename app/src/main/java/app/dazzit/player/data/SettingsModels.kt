@@ -761,6 +761,8 @@ data class UserSettings(
     val r2rDac: app.dazzit.player.core.dsp.R2rDacSettings = app.dazzit.player.core.dsp.R2rDacSettings(),
     val appThemeStyle: AppThemeStyle = AppThemeStyle.STANDARD,
     val xmbColorTheme: app.dazzit.player.ui.theme.XmbColorTheme = app.dazzit.player.ui.theme.XmbColorTheme.DEFAULT,
+    /** ARGB of the user's own accent; 0 while a preset is chosen. */
+    val customAccent: Long = 0L,
     val xmbGradientVariant: app.dazzit.player.ui.theme.XmbGradientVariant = app.dazzit.player.ui.theme.XmbGradientVariant.PS3_SILK_HORIZON,
     val appUiShell: app.dazzit.player.ui.components.AppUiShell = app.dazzit.player.ui.components.AppUiShell.XROSS_MEDIA_BAR,
     val librarySortBy: LibrarySortBy = LibrarySortBy.TITLE,

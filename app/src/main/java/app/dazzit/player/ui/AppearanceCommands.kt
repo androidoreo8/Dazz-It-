@@ -369,6 +369,7 @@ internal class AppearanceCommands(
         val updatedSettings = current.copy(
             darkTheme = nextDark,
             xmbColorTheme = nextXmb,
+            customAccent = pack.customAccent,
             xmbGradientVariant = nextGrad,
             appUiShell = nextShell,
             libraryTheme = nextLib,
@@ -397,6 +398,7 @@ internal class AppearanceCommands(
         withContext(Dispatchers.IO) {
             settingsRepo.setDarkTheme(nextDark)
             settingsRepo.setXmbColorTheme(nextXmb)
+            settingsRepo.setCustomAccent(pack.customAccent)
             settingsRepo.setXmbGradientVariant(nextGrad)
             settingsRepo.setAppUiShell(nextShell)
             settingsRepo.setLibraryTheme(nextLib)
@@ -502,8 +504,13 @@ internal class AppearanceCommands(
 
 
     fun setXmbColorTheme(theme: app.dazzit.player.ui.theme.XmbColorTheme) {
-        _uiState.update { it.copy(settings = it.settings.copy(xmbColorTheme = theme)) }
+        _uiState.update { it.copy(settings = it.settings.copy(xmbColorTheme = theme, customAccent = 0L)) }
         viewModelScope.launch { settingsRepo.setXmbColorTheme(theme) }
+    }
+
+    fun setCustomAccent(argb: Long) {
+        _uiState.update { it.copy(settings = it.settings.copy(customAccent = argb)) }
+        viewModelScope.launch { settingsRepo.setCustomAccent(argb) }
     }
 
     fun setXmbGradientVariant(variant: app.dazzit.player.ui.theme.XmbGradientVariant) {

@@ -49,7 +49,7 @@ internal fun SpotlightStage(
             ) {
                 LyricWordText(
                     line, lead, lyrics.lines.getOrNull(index + 1)?.timeMs, position,
-                    LyricsAnimationStyle.SPOTLIGHT, ink,
+                    LyricsAnimationStyle.SPOTLIGHT, lyricInk(isMythicPrompt(line.text, line.timeMs, lyrics.isSynced), ink),
                     TextStyle(fontSize = (size * scale).sp, fontWeight = FontWeight.Bold,
                         lineHeight = 1.24.em, textAlign = TextAlign.Center),
                     pending = ink.copy(alpha = .48f), motionAllowed = animate,

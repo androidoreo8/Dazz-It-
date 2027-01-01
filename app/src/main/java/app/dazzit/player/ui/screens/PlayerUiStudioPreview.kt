@@ -6,6 +6,8 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,6 +40,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -50,16 +53,20 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import app.dazzit.player.data.CassetteDeckLayout
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.data.UserSettings
 import app.dazzit.player.ui.LibraryTrack
 import app.dazzit.player.ui.components.StitchTrackArtwork
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import app.dazzit.player.ui.theme.MonoSmStyle
+import app.dazzit.player.widget.scene
+import app.dazzit.player.widget.stillOpenReel
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -260,7 +267,9 @@ internal fun PlayerUiLivePreviewCard(
                         }
                     }
 
-                    PlayerUiStyle.CASSETTE -> {
+                    PlayerUiStyle.CASSETTE -> if (settings.cassettePlayerConfig.deckLayout == CassetteDeckLayout.OPEN_REEL) {
+                        OpenReelStillPreview(isPlaying)
+                    } else {
                         val cfg = settings.cassettePlayerConfig
                         val density = LocalDensity.current
                         Column(
@@ -1039,6 +1048,25 @@ internal fun PlayerUiLivePreviewCard(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A still reel-to-reel drawn with the widget's deck, so it costs one frame. */
+@Composable
+private fun OpenReelStillPreview(isPlaying: Boolean) {
+    val accent = MaterialTheme.colorScheme.primary
+    Canvas(
+        Modifier
+            .padding(8.dp)
+            .widthIn(max = 272.dp)
+            .fillMaxWidth()
+            .aspectRatio(1.6f)
+            .testTag("open_reel_studio_preview")
+            .semantics { contentDescription = "Open reel deck preview" },
+    ) {
+        scene(Rect(Offset.Zero, size), 360f) {
+            stillOpenReel(accent, progress = 0.35f, turn = 0f, playing = isPlaying)
         }
     }
 }

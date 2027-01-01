@@ -79,6 +79,7 @@ internal class WidgetContent(
     val volume: WidgetVolume = WidgetVolume(),
     val systemDark: Boolean = true,
     val appTheme: XmbColorTheme = XmbColorTheme.DEFAULT,
+    val appAccent: Long = 0L,
 ) {
     /** The cover that colours the widget: the song's, or the first on the shelf. */
     fun lead(kind: WidgetKind): ImageBitmap? = if (kind == WidgetKind.LIBRARY) shelf.firstOrNull()?.art ?: art else art
@@ -104,7 +105,7 @@ internal object WidgetRenderer {
         val lead = content.lead(kind)
         val palette = if (lead != null) extractArtworkPalette(lead.asAndroidBitmap())
         else fallbackPaletteForKey(content.state.title.ifBlank { null })
-        val look = widgetLook(config, palette, content.systemDark, content.appTheme)
+        val look = widgetLook(config, palette, content.systemDark, content.appTheme, content.appAccent)
         val soft = lead?.let(::softened)
         val fontScale = context.resources.configuration.fontScale.coerceIn(0.9f, 1.2f)
         val face = FacePainter(

@@ -311,6 +311,7 @@ internal fun renderSettingsScreen(
         onSetTubeAmp = vm::setTubeAmp,
         onSetR2rDac = vm::setR2rDac,
         onSelectXmbColorTheme = vm::setXmbColorTheme,
+        onSelectCustomAccent = vm::setCustomAccent,
         onSetCoverColoursEnabled = vm::setCoverColoursEnabled,
         onSelectXmbGradientVariant = vm::setXmbGradientVariant,
         onSelectAppUiShell = vm::setAppUiShell,
