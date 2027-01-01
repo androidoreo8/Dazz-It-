@@ -81,7 +81,6 @@ import app.dazzit.player.ui.components.LibraryCardArtworkLayer
 import app.dazzit.player.ui.components.LocalClusterLaunch
 import app.dazzit.player.ui.components.LocalDeepPerformanceMode
 import app.dazzit.player.ui.components.StitchTrackArtwork
-import app.dazzit.player.ui.components.XmbSilkWaveBackdrop
 import app.dazzit.player.ui.components.cardSubtitleColorForGradient
 import app.dazzit.player.ui.components.cardTitleColorForGradient
 import androidx.compose.runtime.snapshotFlow
@@ -206,8 +205,6 @@ fun CardDeckLibraryStage(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        XmbSilkWaveBackdrop(modifier = Modifier.fillMaxSize(), alpha = 0.25f)
-
         val fitW = min(safeConfig.cardWidthDp, (maxWidth.value * 0.86f).coerceAtLeast(140f))
         val fitH = min(safeConfig.cardHeightDp, (maxHeight.value * 0.86f).coerceAtLeast(160f))
         val aspectScale = min(fitW / safeConfig.cardWidthDp, fitH / safeConfig.cardHeightDp).coerceIn(0.45f, 1.35f)
