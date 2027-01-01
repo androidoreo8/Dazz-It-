@@ -18,20 +18,45 @@ internal class LeaseReleaseGuard(private val onRelease: () -> Unit) : Closeable 
     }
 }
 
+/** Only the Wi-Fi boost may be toggled from a control thread. Closing wins over late resumes. */
+internal class PlaybackWifiBoost(
+    private val isHeld: () -> Boolean,
+    private val acquire: () -> Unit,
+    private val release: () -> Unit,
+) : Closeable {
+    private var closed = false
+
+    @Synchronized fun setPlaying(playing: Boolean) {
+        if (closed) return
+        runCatching {
+            if (playing != isHeld()) {
+                if (playing) acquire() else release()
+            }
+        }
+    }
+
+    @Synchronized override fun close() {
+        setPlaying(false)
+        closed = true
+    }
+}
+
 /** Owned by the worker for one active track. Restore the pool thread on exit. */
 @Suppress("DEPRECATION")
-internal class PlaybackLease(context: Context?, boost: Boolean) : Closeable {
+internal class PlaybackLease(context: Context?, boost: Boolean, initiallyPlaying: Boolean = true) : Closeable {
     private val saved = runCatching { Process.getThreadPriority(Process.myTid()) }.getOrNull()
-    private val lock = if (context == null || !boost) null else runCatching {
+    val wifiBoost = if (context == null || !boost) null else runCatching {
         val wifi = context.applicationContext.getSystemService(WifiManager::class.java)
         val kind = if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF
         wifi?.createWifiLock(kind, "DazzIt:Playback")?.apply {
             setReferenceCounted(false)
-            acquire()
+        }?.let { lock ->
+            PlaybackWifiBoost({ lock.isHeld }, { lock.acquire() }, { lock.release() })
+                .also { it.setPlaying(initiallyPlaying) }
         }
     }.getOrNull()
     private val releaseGuard = LeaseReleaseGuard {
-        runCatching { lock?.takeIf { it.isHeld }?.release() }
+        wifiBoost?.close()
         saved?.let { priority -> runCatching { Process.setThreadPriority(priority) } }
     }
 
