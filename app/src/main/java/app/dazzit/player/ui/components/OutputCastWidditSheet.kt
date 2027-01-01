@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -73,6 +75,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import app.dazzit.player.ui.hig.HigSpacing
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -235,6 +239,7 @@ fun OutputCastWidditSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .selectableGroup()
                     .clip(tabStripShape)
                     .background(tabStripBg)
                     .then(
@@ -251,7 +256,10 @@ fun OutputCastWidditSheet(
                             .weight(1f)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(11.dp))
-                            .clickable { if (tab == OutputHubTab.WIDDIT && streamBusy) confirmSwitch = true else selectedTab = tab }
+                            .selectable(selected = active, role = Role.Tab) {
+                                if (tab == OutputHubTab.WIDDIT && streamBusy) confirmSwitch = true else selectedTab = tab
+                            }
+                            .heightIn(min = HigSpacing.minTouch)
                             .testTag("output_hub_tab_${tab.name.lowercase()}"),
                         color = if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
                     ) {
@@ -629,7 +637,7 @@ private fun AudioOutputSection(
                             color = if (ep.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.65f) else (epBorder ?: fallbackEpBorder),
                             shape = RoundedCornerShape(14.dp),
                         )
-                        .clickable { onSelectEndpoint(ep) }
+                        .selectable(selected = ep.isActive, role = Role.RadioButton) { onSelectEndpoint(ep) }
                         .testTag("output_endpoint_${ep.id}"),
                 ) {
                     Row(
@@ -742,7 +750,7 @@ private fun CastRoutesSection(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "Scanning Wi-Fi for Cast speakers, Android TVs, and wireless audio routes. Use System Cast Picker if your receiver uses Miracast or Google Cast discovery.",
+                    text = "Looking for speakers and TVs on Wi-Fi. If yours is missing, open Cast settings.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp),
@@ -761,7 +769,7 @@ private fun CastRoutesSection(
                         .fillMaxWidth()
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(14.dp))
-                        .clickable { onSelectRoute(route) }
+                        .selectable(selected = route.isSelected, role = Role.RadioButton) { onSelectRoute(route) }
                         .testTag("cast_route_${route.id}"),
                 ) {
                     Row(
@@ -809,7 +817,7 @@ private fun CastRoutesSection(
         ) {
             Icon(Icons.Filled.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Open System Cast & Wireless Display")
+            Text("Open Cast settings")
         }
     }
 }
@@ -866,7 +874,7 @@ private fun WidditSection(
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         // Transport Selector: Cloud Sync (Firestore) vs Custom WebSocket Server
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             WidditSyncTransport.entries.forEach { mode ->
@@ -879,7 +887,8 @@ private fun WidditSection(
                         .weight(1f)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable { onSelectTransport(mode) }
+                        .selectable(selected = selected, role = Role.RadioButton) { onSelectTransport(mode) }
+                        .heightIn(min = HigSpacing.minTouch)
                         .testTag("widdit_transport_${mode.name.lowercase()}"),
                 ) {
                     Text(
