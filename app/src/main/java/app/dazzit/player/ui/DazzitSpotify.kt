@@ -75,7 +75,8 @@ internal fun DazzitViewModel.resolveArtworkVideo(track: LibraryTrack?) {
                         _uiState.value.localOnly || track.needsTagFix -> null
                         step == ClipStep.PREVIEW -> ArtworkVideo.alternatePreview(context, track, awaitProbe)
                         else -> {
-                            ArtworkVideo.find(context, track, awaitProbe, ::mayDownloadArtworkVideo) {
+                            ArtworkVideo.find(context, track, awaitProbe, ::mayDownloadArtworkVideo,
+                                isPlaying = { _uiState.value.isPlaying }) {
                                 canvas?.join()
                                 _uiState.value.activeSpotifyCanvasUrl
                             }

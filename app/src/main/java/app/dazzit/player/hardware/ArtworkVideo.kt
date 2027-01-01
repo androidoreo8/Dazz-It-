@@ -87,6 +87,7 @@ object ArtworkVideo {
         track: LibraryTrack,
         awaitProbe: suspend () -> Boolean,
         mayDownload: () -> Boolean,
+        isPlaying: () -> Boolean,
         resolveCanvas: suspend () -> String?,
     ): ArtworkClip? = withContext(Dispatchers.IO) {
         val saved = File(store(context), songKey(track) + ".mp4")
@@ -115,9 +116,17 @@ object ArtworkVideo {
         }
         val clip = canvasUrl ?: applePreview(track)
         if (clip != null) {
-            if (!awaitProbe()) return@withContext null
-            download(context, clip, saved, stillAllowed, awaitProbe)?.let {
-                return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
+            // Never hold the shared cache lock while waiting for playback to resume.
+            while (true) {
+                if (!awaitProbe()) return@withContext null
+                val attempted = downloads.withLock {
+                    if (!isPlaying()) return@withLock false
+                    if (downloadLocked(context, clip, saved, stillAllowed) != null) {
+                        return@withContext cached(if (canvasUrl == null) ClipSource.PREVIEW else ClipSource.CANVAS)
+                    }
+                    true
+                }
+                if (attempted) break
             }
         }
         ensureActive()
@@ -213,42 +222,41 @@ object ArtworkVideo {
         }
     }
 
-    private suspend fun download(
-        context: Context, url: String, target: File, mayDownload: () -> Boolean, awaitProbe: suspend () -> Boolean,
-    ): String? =
-        downloads.withLock {
-            if (!awaitProbe() || !mayDownload()) return@withLock null
-            val part = File(target.path + ".part")
-            val connection = try { openHttp(URL(url)) } catch (_: IOException) { return@withLock null }
-            try {
-                connection.connectTimeout = 5_000
-                connection.readTimeout = 10_000
-                if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.contentLengthLong > MAX_CLIP_BYTES) return@withLock null
-                var total = 0L
-                connection.inputStream.use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(32 * 1024)
-                        while (true) {
-                            kotlin.coroutines.coroutineContext.ensureActive()
-                            if (!mayDownload()) return@withLock null
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            if (total > MAX_CLIP_BYTES) return@withLock null
-                            output.write(buffer, 0, count)
-                        }
+    private suspend fun downloadLocked(
+        context: Context, url: String, target: File, mayDownload: () -> Boolean,
+    ): String? {
+        if (!mayDownload()) return null
+        val part = File(target.path + ".part")
+        val connection = try { openHttp(URL(url)) } catch (_: IOException) { return null }
+        return try {
+            connection.connectTimeout = 5_000
+            connection.readTimeout = 10_000
+            if (connection.responseCode != HttpURLConnection.HTTP_OK || connection.contentLengthLong > MAX_CLIP_BYTES) return null
+            var total = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().use { output ->
+                    val buffer = ByteArray(32 * 1024)
+                    while (true) {
+                        kotlin.coroutines.coroutineContext.ensureActive()
+                        if (!mayDownload()) return null
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > MAX_CLIP_BYTES) return null
+                        output.write(buffer, 0, count)
                     }
                 }
-                if (total == 0L || !part.renameTo(target)) return@withLock null
-                trim(store(context), keep = target)
-                Uri.fromFile(target).toString()
-            } catch (_: IOException) {
-                null
-            } finally {
-                part.delete()
-                connection.disconnect()
             }
+            if (total == 0L || !part.renameTo(target)) return null
+            trim(store(context), keep = target)
+            Uri.fromFile(target).toString()
+        } catch (_: IOException) {
+            null
+        } finally {
+            part.delete()
+            connection.disconnect()
         }
+    }
 
     private fun store(context: Context) = File(context.cacheDir, "artwork_video").apply { mkdirs() }
 

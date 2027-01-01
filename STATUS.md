@@ -1,5 +1,15 @@
 # Status
 
+## 2.0.5-nightly.3 · candidate 201 — interrupted work recovery
+
+Build 200 (`0f4b3a24`) passed [CI 53068487560](https://github.com/androidoreo8/Dazz-It-/actions/runs/53068487560) with both debug APKs. Nightly 198 remains public. Candidate 201 is for review only.
+
+- Cloud lead traced eight interrupted Ember/DeepSeek threads. The three recent tasks are in 200 (Home return, Library search, expanded status and related P2.5 work). The original worktrees remain intact.
+- Earlier audit follow-up (`f4f8753`) leaves startup preference reads and five Inter weights (1,629,964 bytes) as measurement candidates. Rust MixxIt FX and tests are present in automix.rs. Android FX routing remains unchanged.
+- Codex Fwod reduced Home shelf and arc allocations (`ced6f629`). Codex Gadget adjusted PEQ label contrast and selection hairlines (`8fe36e49`). Main 1 repeated the safety review, caught a provider mismatch and verified the Cloud fix (`5b607c9c`). Playlist QR and Draw now share a device-source check.
+- Launcher and lock follow-up to `202c6f34` covers DAC It! Wi-Fi boost pause/resume (`33695efa`, Fwod) and deferred remote artwork requests (`ed28670a`, Gadget). Cloud follow-up keeps playback waits outside the cache lock and guards failed Canvas lookups against sign-out after independent review. In-flight requests may finish. No new playback or transfer path.
+- Local checks passed for 24 isolated JVM cases, three additional extracted Wi-Fi boost tests and 14 offline challenge tests. Device checks remain open on phone, Y700 and compact Surfans, including the 200 matrix below, artwork on pause/resume, lock release and screen-off behavior. No measured battery or frame-time claims. Scan progress and playlist Undo remain unapproved.
+
 ## 2.0.5-nightly.2 · candidate 200 — P2.5 integration for review
 
 Cloud branch `cloud/astra-p25`. Published nightly 198 (`d1cb556f`) passed 197/198 CI and tag run 53005768254. Both ARM APKs verified. Native YouTube playback still needs a signed-in device check. Recovered 199 (`9c78a826`) passed CI 53008343171 after the first R8 failure. These are separate from device acceptance.
