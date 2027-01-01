@@ -157,6 +157,7 @@ fun AppleMusicNowPlayingScreen(
     onToggleLike: () -> Unit,
     onOpenLyrics: () -> Unit,
     onOpenQueue: () -> Unit,
+    onShortcut: (String) -> Unit,
     modifier: Modifier = Modifier,
     onPlayFromUpNext: ((Int) -> Unit)? = null,
     onMoveUpNext: ((Int, Int) -> Unit)? = null,
@@ -303,6 +304,18 @@ fun AppleMusicNowPlayingScreen(
     var lyricsButtonBounds by remember { mutableStateOf(Rect.Zero) }
     var openedFromButton by remember { mutableStateOf(false) }
     val lyricsOpen by androidx.compose.runtime.rememberUpdatedState(uiState.showLyrics)
+    val tool = playerToolHandler(uiState, LocalPlayerExtraActions.current)
+    HandleDockCommand { id ->
+        when (id) {
+            "queue" -> if (hasInlineQueueCallbacks) showQueueSheet = true else onOpenQueue()
+            "lyrics" -> if (!lyricsOpen) {
+                openedFromButton = true
+                onOpenLyrics()
+            }
+            "dac_it", "mixxit", "sound_profile", "lyrics_style", "quick_add", "metadata_editor" -> tool(id)
+            else -> onShortcut(id)
+        }
+    }
 
     BoxWithConstraints(
         modifier = modifier
@@ -623,7 +636,7 @@ fun AppleMusicNowPlayingScreen(
                     tag = "apple_music_like_btn",
                     onClick = onToggleLike,
                 )
-                DazzleMoreButton(track = track, library = uiState.queue, state = uiState)
+                DazzleMoreButton(track = track, library = uiState.queue, tool = tool)
             }
             }
 
@@ -1086,11 +1099,9 @@ private fun DazzleGlassButton(
 }
 
 @Composable
-private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>, state: app.dazzit.player.ui.DazzitUiState) {
+private fun DazzleMoreButton(track: LibraryTrack?, library: List<LibraryTrack>, tool: (String) -> Unit) {
     val actions = LocalPlayerExtraActions.current
     var open by remember { mutableStateOf(false) }
-    val tool = playerToolHandler(state, actions)
-    HandleDockCommand { tool(it) }
     var showVersion by remember(track?.id) { mutableStateOf(false) }
     // A blind comparison must not give the song's details away.
     val hidden = app.dazzit.player.core.AbCompareSessionBus.maskSpoilers

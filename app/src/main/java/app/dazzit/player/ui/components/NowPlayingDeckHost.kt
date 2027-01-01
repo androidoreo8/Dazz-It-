@@ -217,6 +217,9 @@ fun NowPlayingDeckHost(
             onToggleLike = { vm.toggleLikeTrack(uiState.activeTrack) },
             onOpenLyrics = vm::toggleLyrics,
             onOpenQueue = onNavigateLibrary,
+            onShortcut = dazzleShortcutHandler(
+                uiState, vm, onOpenAudioFile, onNavigateEq, onNavigateProbe, onNavigateSettings, onViewLocalMetadata,
+            ),
             onPlayFromUpNext = vm::playFromUpNext,
             onMoveUpNext = vm::moveUpNext,
             onRemoveFromUpNext = vm::removeFromUpNext,
