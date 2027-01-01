@@ -56,6 +56,7 @@ class WidditSessionController(
     private var roomJob: Job? = null
     private var requestsJob: Job? = null
     private var joinWatchJob: Job? = null
+    private var cancelJoinJob: Job? = null
 
     private var savedPersonalQueue: Pair<List<LibraryTrack>, Int>? = null
     private var lastSyncedSignature: String = ""
@@ -237,9 +238,16 @@ class WidditSessionController(
         syncDisplayName(getDisplayNameOverride())
         _state.update { it.copy(busy = true, errorMessage = null, statusMessage = null) }
         scope.launch {
+            // A transaction retry for the previous request must not delete the new one.
+            cancelJoinJob?.join()
             val result = repo.requestJoinRoom(code)
-            result.onSuccess { (roomCode, hostName) ->
-                val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+            result.onSuccess { (roomCode, hostName, asHost) ->
+                if (asHost) {
+                    _state.update { it.copy(busy = false, role = WidditRoomRole.HOST) }
+                    attachRoomListener(roomCode, WidditRoomRole.HOST)
+                    attachJoinRequestsListener(roomCode)
+                    return@onSuccess
+                }
                 _state.update {
                     it.copy(
                         busy = false,
@@ -248,7 +256,7 @@ class WidditSessionController(
                         statusMessage = "Join request sent to $hostName",
                     )
                 }
-                watchMyJoinApproval(roomCode, uid)
+                watchMyJoinApproval(roomCode)
             }.onFailure { err ->
                 _state.update {
                     it.copy(
@@ -261,12 +269,7 @@ class WidditSessionController(
     }
 
     fun cancelPendingJoin() {
-        val code = _state.value.pendingRoomCode
-        if (code != null) scope.launch {
-            repo.cancelJoinRequest(code).onFailure {
-                _state.update { it.copy(statusMessage = null, errorMessage = "Couldn't reach the room. The host may still see your request.") }
-            }
-        }
+        val code = _state.value.pendingRoomCode ?: return
         joinWatchJob?.cancel()
         joinWatchJob = null
         _state.update {
@@ -275,6 +278,11 @@ class WidditSessionController(
                 pendingHostName = null,
                 statusMessage = "Join request cancelled",
             )
+        }
+        cancelJoinJob = scope.launch {
+            repo.cancelJoinRequest(code).onFailure {
+                _state.update { it.copy(statusMessage = null, errorMessage = "Couldn't reach the room. The host may still see your request.") }
+            }
         }
     }
 
@@ -316,11 +324,19 @@ class WidditSessionController(
         }
     }
 
+    private fun canControl(st: WidditSessionUiState, room: WidditRoom): Boolean {
+        if (!st.active) return false
+        return when (st.transport) {
+            WidditSyncTransport.CUSTOM_WEBSOCKET -> st.role == WidditRoomRole.HOST || room.allowGuestControl
+            WidditSyncTransport.FIRESTORE_CLOUD -> room.canUserControl(runCatching { Firebase.auth.currentUser?.uid }.getOrNull())
+        }
+    }
+
     fun addTrackToSharedQueue(track: LibraryTrack) {
         val st = _state.value
         val room = st.room ?: return
+        if (!canControl(st, room)) return
         val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull() ?: "local_user"
-        if (st.transport == WidditSyncTransport.FIRESTORE_CLOUD && !room.canUserControl(uid)) return
         val displayName = runCatching { repo.currentDisplayName() }.getOrDefault("Listener")
         val nextItem = WidditQueueItem(
             id = track.id,
@@ -340,6 +356,7 @@ class WidditSessionController(
     fun removeFromSharedQueue(index: Int) {
         val st = _state.value
         val room = st.room ?: return
+        if (!canControl(st, room)) return
         val list = room.typedSharedQueue().toMutableList()
         if (index !in list.indices) return
         list.removeAt(index)
@@ -349,6 +366,7 @@ class WidditSessionController(
     fun playFromSharedQueue(item: WidditQueueItem) {
         val st = _state.value
         val room = st.room ?: return
+        if (!canControl(st, room)) return
         if (st.transport == WidditSyncTransport.CUSTOM_WEBSOCKET) {
             val updated = room.copy(
                 trackId = item.id,
@@ -388,13 +406,7 @@ class WidditSessionController(
     fun broadcastLocalPlaybackState(track: LibraryTrack?, playing: Boolean, positionMs: Long) {
         val st = _state.value
         val room = st.room ?: return
-        if (!st.active) return
-        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
-        val canControl = when (st.transport) {
-            WidditSyncTransport.CUSTOM_WEBSOCKET -> st.role == WidditRoomRole.HOST || room.allowGuestControl
-            WidditSyncTransport.FIRESTORE_CLOUD -> room.canUserControl(uid)
-        }
-        if (!canControl) return
+        if (!canControl(st, room)) return
 
         val trackId = track?.id.orEmpty().take(160)
         val epoch = System.currentTimeMillis()
@@ -438,6 +450,7 @@ class WidditSessionController(
 
     fun leaveOrEndRoom() {
         val st = _state.value
+        if (st.pendingRoomCode != null) return cancelPendingJoin()
         val room = st.room
         detachAllListeners()
         wsRelay.disconnect()
@@ -467,19 +480,27 @@ class WidditSessionController(
         val room = st.room
         detachAllListeners()
         wsRelay.disconnect()
-        if (room != null && st.transport == WidditSyncTransport.FIRESTORE_CLOUD) {
-            runCatching { repo.leaveRoom(room) }
-        }
         restorePersonalQueueIfCaptured()
         _state.update {
             it.copy(
+                busy = true,
                 room = null,
                 role = WidditRoomRole.NONE,
                 pendingRoomCode = null,
                 pendingHostName = null,
                 incomingRequests = emptyList(),
+                statusMessage = null,
                 personalQueuePreservedCount = 0,
             )
+        }
+        try {
+            cancelJoinJob?.join()
+            st.pendingRoomCode?.let { repo.cancelJoinRequest(it) }
+            if (room != null && st.transport == WidditSyncTransport.FIRESTORE_CLOUD) {
+                repo.leaveRoom(room)
+            }
+        } finally {
+            _state.update { it.copy(busy = false) }
         }
     }
 
@@ -509,6 +530,8 @@ class WidditSessionController(
                     _state.update {
                         it.copy(errorMessage = (firestoreError ?: error).localizedMessage ?: "Widdit room sync error")
                     }
+                    // A terminal listener failure must also stop the playback publisher.
+                    emit(null)
                 }
                 .collectLatest { room ->
                     if (room == null || !room.activeRoom()) {
@@ -551,7 +574,7 @@ class WidditSessionController(
         }
     }
 
-    private fun watchMyJoinApproval(roomCode: String, uid: String?) {
+    private fun watchMyJoinApproval(roomCode: String) {
         joinWatchJob?.cancel()
         joinWatchJob = scope.launch {
             repo.observeMyJoinRequest(roomCode)
@@ -594,9 +617,8 @@ class WidditSessionController(
                             }
                         }
                         null -> {
-                            if (uid != null && _state.value.room?.hostUid == uid) {
-                                attachRoomListener(roomCode, WidditRoomRole.HOST)
-                            }
+                            joinWatchJob?.cancel()
+                            _state.update { it.copy(pendingRoomCode = null, pendingHostName = null, statusMessage = null) }
                         }
                     }
                 }

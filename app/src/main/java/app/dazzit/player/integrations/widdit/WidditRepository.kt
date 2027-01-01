@@ -117,7 +117,9 @@ class WidditFirestoreRepository(
         }
     }
 
-    suspend fun requestJoinRoom(rawRoomCode: String): Result<Pair<String, String>> {
+    data class JoinTarget(val code: String, val hostName: String, val asHost: Boolean)
+
+    suspend fun requestJoinRoom(rawRoomCode: String): Result<JoinTarget> {
         val code = WidditProtocol.normalizeRoomCode(rawRoomCode)
         if (!WidditProtocol.isValidRoomCode(code)) {
             return Result.failure(IllegalArgumentException("Enter a valid 6-character Widdit code."))
@@ -137,7 +139,7 @@ class WidditFirestoreRepository(
                 return Result.failure(IllegalStateException("Room $code has already ended."))
             }
             if (hostUid == uid) {
-                return Result.success(code to hostName)
+                return Result.success(JoinTarget(code, hostName, asHost = true))
             }
 
             activePath = "widdit_rooms/$code/join_requests/$uid"
@@ -157,7 +159,7 @@ class WidditFirestoreRepository(
                         "updatedAt" to FieldValue.serverTimestamp(),
                     ),
                 ).await()
-            Result.success(code to hostName)
+            Result.success(JoinTarget(code, hostName, asHost = false))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
