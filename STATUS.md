@@ -2,7 +2,9 @@
 
 ## 2.0.5-nightly.3 · candidate 201 — interrupted work recovery
 
-Build 200 (`0f4b3a24`) passed [CI 53068487560](https://github.com/androidoreo8/Dazz-It-/actions/runs/53068487560) with both debug APKs. Nightly 198 remains public. Candidate 201 is for review only.
+Build 200 (`0f4b3a24`) passed [CI 53068487560](https://github.com/androidoreo8/Dazz-It-/actions/runs/53068487560) with both debug APKs. Nightly 198 remains public. Candidate 201 (`cfe87f1c`) passed [CI 53070657516](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516) including Rust, both Android jobs and Kotlin tests. Verified debug artifacts [ARMv8](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516/artifacts/18373822756) and [ARMv7](https://github.com/androidoreo8/Dazz-It-/actions/runs/53070657516/artifacts/18372719759). No release tag or deployment. Main 1 reviewed the final cache fix and found no further blocker. Preserve this checkpoint for owner review.
+
+Ten numeric layout checks passed using the extracted adaptive metrics with float dp values, 36 dp of system bars and both orientations. Phone 390×844, Y700 853×1365 and 800×1280, Surfans 384×512 and 320×427. Y700 portrait switches from rail to bottom navigation below 840 dp. These are modeled dimensions. ADB found no devices. No rendered layout, audio or battery verification.
 
 - Cloud lead traced eight interrupted Ember/DeepSeek threads. The three recent tasks are in 200 (Home return, Library search, expanded status and related P2.5 work). The original worktrees remain intact.
 - Earlier audit follow-up (`f4f8753`) leaves startup preference reads and five Inter weights (1,629,964 bytes) as measurement candidates. Rust MixxIt FX and tests are present in automix.rs. Android FX routing remains unchanged.
