@@ -195,7 +195,7 @@ fun CassetteNowPlayingScreen(
     val cassetteCfg = uiState.settings.cassettePlayerConfig
 
     // Mechanical Walkman deck state
-    var isDoorOpen by remember { mutableStateOf(false) }
+    var isDoorOpen by rememberDeckDoorOpen()
     var isDoorLatchHighlight by remember { mutableStateOf(false) }
     var isClosingDoor by remember { mutableStateOf(false) }
     var isEngagingPlay by remember { mutableStateOf(false) }

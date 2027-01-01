@@ -148,7 +148,7 @@ fun CdTrayNowPlayingScreen(
     val trayCfg = uiState.settings.cdTrayPlayerConfig
 
     // Motorized tray mechanical state
-    var isTrayOpen by remember { mutableStateOf(false) }
+    var isTrayOpen by rememberDeckDoorOpen()
     var isTrayMoving by remember { mutableStateOf(false) }
     var isSwapping by remember { mutableStateOf(false) }
     var isStopFlashing by remember { mutableStateOf(false) }
