@@ -21,7 +21,16 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Carries a deck's play/pause choice across asynchronous preparation. */
-internal class DeckLoad(val track: LibraryTrack, var resume: Boolean)
+internal class DeckLoad(val track: LibraryTrack, resume: Boolean, val forward: Boolean = true) {
+    private val requested = androidx.compose.runtime.mutableStateOf(resume)
+    var resume: Boolean
+        get() = requested.value
+        set(value) { requested.value = value }
+}
+
+internal data class NativeRequest(val track: LibraryTrack?, val deviceId: Int, val load: DeckLoad? = null) {
+    fun approvedLoad(accepted: Boolean): DeckLoad? = if (accepted) load else null
+}
 
 internal fun DazzitViewModel.choose(
     requested: LibraryTrack,
@@ -36,6 +45,14 @@ internal fun DazzitViewModel.choose(
     // A new selection invalidates any official-player offer left by a previous
     // track's refusal, on every path (including early/local returns below).
     beginTrackSelection()
+    if (awaitingPermission) {
+        permissionGeneration++
+        awaitingPermission = false
+    }
+    if (pendingNative?.track != null) {
+        pendingNative = null
+        _uiState.update { it.copy(nativePrompt = false) }
+    }
     this.deckLoad = deckLoad
     val state = _uiState.value
     val track = if (state.allowsPlayback(requested)) requested else {
@@ -57,6 +74,7 @@ internal fun DazzitViewModel.choose(
         receiverServer.disconnectPeer("Switched to local playback")
     }
     streamJob?.cancel()
+    renegotiationJob?.cancel()
     cancelMechanicalGate()
     val settings = _uiState.value.settings
     if (route == null && !track.isReferenceTone &&
@@ -275,6 +293,7 @@ internal fun DazzitViewModel.choose(
  * status updates or early returns can show it against the new track.
  */
 internal fun DazzitViewModel.beginTrackSelection() {
+    transportRevision++
     _uiState.update { if (it.currentYouTubeOffer == null) it else it.copy(statusEvent = statusMessage(it.transientStatus)) }
 }
 
@@ -323,6 +342,7 @@ private fun DazzitViewModel.playPrepared(
         val device = usbProbe.playbackDeviceId()
         if (!settings.tierBUsbExclusiveEnabled || device == null || device != approvedDac || !usbProbe.hasPlaybackPermission(device)) {
             val retryPosition = resumeSource?.takeIf { it.first == track.id }?.second
+            val request = device?.let { NativeRequest(track, it, deckLoad) }
             stopAndReset()
             restoredCheckpointPendingStartMs = retryPosition
             val reason = when {
@@ -330,7 +350,7 @@ private fun DazzitViewModel.playPrepared(
                 device == null -> "Connect one USB DAC or select Automatic."
                 else -> null
             }
-            if (reason == null && device != null) pendingNative = track to device
+            if (reason == null) pendingNative = request
             _uiState.update { it.copy(activeTrack = track, nativePrompt = reason == null,
                 directDsdPath = "Native DSD pending", dsdReport = reason,
                 statusEvent = statusMessage(reason ?: "Confirm exclusive USB")) }

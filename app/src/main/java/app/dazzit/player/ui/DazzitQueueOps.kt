@@ -255,7 +255,7 @@ internal fun DazzitViewModel.exportPlaylistToUriImpl(
     }
 }
 
-internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int) {
+internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, moodPivotDelta: Int, deckResume: Boolean? = null) {
     val state = _uiState.value
     val pool = (seedTracks ?: state.queue).ifEmpty { state.queue }.filter {
         app.dazzit.player.stream.DiscoveryFilter.visible(it) &&
@@ -289,8 +289,9 @@ internal fun DazzitViewModel.startSmartDjImpl(seedTracks: List<LibraryTrack>?, m
         )
     }
 
-    selectTrackAndPlay(lead)
-    maybeSpeakDjTransition(djSet.spokenCue)
+    unreadable.reset()
+    choose(lead, history = true, switching = false, deckLoad = deckResume?.let { DeckLoad(lead, it) })
+    if (deckResume != false) maybeSpeakDjTransition(djSet.spokenCue)
 }
 
 internal fun DazzitViewModel.pivotSmartDjImpl() {

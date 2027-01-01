@@ -105,6 +105,7 @@ internal object LibraryShuffle {
         memory: SmartSessionMemory,
         temperature: Float? = null,
         random: Random = Random.Default,
+        passed: Set<String> = emptySet(),
     ): LibraryTrack? {
         val playable = state.playableLibrary()
         val copies = copiesIn(state.queue)
@@ -116,8 +117,11 @@ internal object LibraryShuffle {
         }
         val distinct = songs.size > 1
         val active = state.activeTrack
+        val candidates = if (distinct) songs.values.toList() else playable
+        val excluded = passed.mapTo(mutableSetOf(), ::song)
+        if (active != null) excluded.add(song(active.id))
         return SmartAudioEngine.pickNextSmartShuffle(
-            queue = if (distinct) songs.values.toList() else playable,
+            queue = if (passed.isEmpty()) candidates else candidates.filterNot { song(it.id) in excluded }.ifEmpty { candidates },
             currentTrack = if (distinct && active != null) songs[song(active.id)] ?: active else active,
             memory = if (!distinct) memory else memory.copy(
                 recentTrackIds = memory.recentTrackIds.map { songs[song(it)]?.id ?: it }.distinct(),
@@ -173,14 +177,21 @@ internal fun previousDestination(
     steps: Int,
     history: MutableList<LibraryTrack>,
     memory: SmartSessionMemory,
+    undoNext: Boolean = false,
 ): LibraryTrack? {
     if (steps <= 0) return null
-    var target: LibraryTrack? = null
+    // While Next is resolving online, the audible song hasn't entered history yet.
+    var target = state.activeTrack.takeIf { undoNext }
     val library = state.playableLibrary()
-    repeat(steps) {
+    val passed = mutableSetOf<String>()
+    repeat(if (target == null) steps else steps - 1) {
         val current = target ?: from
         if (!state.localOnly && current?.videoId != null && !state.streaming.mixed && history.isEmpty()) return target
-        target = DazzitViewModel.resolvePreviousTrack(current, library, state.playbackMode, history, memory) ?: return target
+        target = if (history.isEmpty() && passed.isNotEmpty() &&
+            (state.playbackMode == PlaybackMode.SHUFFLE || state.playbackMode == PlaybackMode.SMART_SHUFFLE)
+        ) LibraryShuffle.pick(state.copy(activeTrack = current), memory, 0.65f, passed = passed) ?: return target
+        else DazzitViewModel.resolvePreviousTrack(current, library, state.playbackMode, history, memory) ?: return target
+        current?.let { passed.add(it.id) }
     }
     return target
 }
@@ -196,14 +207,15 @@ internal fun queueDestination(
     state: DazzitUiState,
     manual: Boolean,
     steps: Int,
-    shuffle: (DazzitUiState, Float?) -> LibraryTrack?,
+    shuffle: (DazzitUiState, Float?, Set<String>) -> LibraryTrack?,
 ): QueueDestination? {
     var cursor = state
     var destination: QueueDestination? = null
     var tail: List<LibraryTrack>? = null
     var note = state.smartDjNote
+    val passed = mutableSetOf<String>()
     repeat(steps) { index ->
-        val next = nextTrack(cursor, manual = manual) { shuffle(cursor, it) } ?: return destination
+        val next = nextTrack(cursor, manual = manual) { shuffle(cursor, it, passed) } ?: return destination
         val pending = when (next.origin) {
             Origin.QUEUED -> cursor.upNextQueue
             Origin.DJ -> cursor.smartDjUpcoming
@@ -215,6 +227,7 @@ internal fun queueDestination(
         }
         destination = QueueDestination(next, tail, note)
         if (index + 1 < steps) {
+            cursor.activeTrack?.let { passed.add(it.id) }
             cursor = cursor.copy(
                 activeTrack = next.track,
                 upNextQueue = tail ?: cursor.upNextQueue,
@@ -295,8 +308,9 @@ internal class PlaybackQueue(
         while (true) {
             val st = state.value
             val cursor = if (from == null) st else st.copy(activeTrack = from)
-            val destination = queueDestination(cursor, manual, steps) { current, temperature ->
-                preview.take(current, current.activeTrack?.id) ?: LibraryShuffle.pick(current, memory, temperature)
+            val destination = queueDestination(cursor, manual, steps) { current, temperature, passed ->
+                preview.take(current, current.activeTrack?.id)?.takeIf { passed.isEmpty() }
+                    ?: LibraryShuffle.pick(current, memory, temperature, passed = passed)
             } ?: return null
             val next = destination.next
             if (unreadable?.canPlay(next.track.id) == false) return null

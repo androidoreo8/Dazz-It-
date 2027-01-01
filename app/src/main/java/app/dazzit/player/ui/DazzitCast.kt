@@ -44,7 +44,9 @@ internal fun DazzitViewModel.castTrack(track: LibraryTrack, history: Boolean, sw
         if (history) recordPlayHistoryTrack(previous)
         maybeRememberCassetteSimulationPosition(previous, before.positionMs, before.durationMs)
     }
-    cast.load(track, if (switching) before.positionMs else 0L, true)
+    val autoPlay = deckLoad?.resume != false
+    deckLoad = null
+    cast.load(track, if (switching) before.positionMs else 0L, autoPlay)
 }
 
 internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast.CastController.Host {

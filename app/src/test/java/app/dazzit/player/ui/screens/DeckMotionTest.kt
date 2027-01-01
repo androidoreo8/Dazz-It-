@@ -125,13 +125,84 @@ class DeckMotionTest {
             skip = { delta, resume ->
                 skips.add(delta to resume)
                 // The UI still has the old snapshot when the transport publishes the new gate.
-                live = if (deferred) DeckPlaybackState(false, loadingResume = resume)
-                    else DeckPlaybackState(false, gate = 42L)
+                live = if (deferred) DeckPlaybackState(false, loadingResume = resume, revision = live.revision + 1)
+                    else DeckPlaybackState(false, gate = 42L, revision = live.revision + 1)
             },
             setLoadingResume = { if (live.loadingResume != null) live = live.copy(loadingResume = it) },
-            cancelGate = { cancels++; live = live.copy(gate = null) },
+            cancelGate = { cancels++; live = live.copy(gate = null, revision = live.revision + 1) },
             play = { token -> plays.add(token); live = DeckPlaybackState(true) },
         ))
+    }
+
+    @Test fun systemStopDuringExitDropsTheSkipEvenWhenDisposing() {
+        for (dispose in listOf(false, true)) {
+            val deck = Transport()
+            deck.live = DeckPlaybackState(true)
+            val coord = deck.coordinator
+            val start = coord.requestSwap(1, true, true, false)
+            coord.pauseForSwap { deck.live = DeckPlaybackState(false, revision = 1) }
+            deck.live = DeckPlaybackState(false, revision = 2) // Stop, same song and playing flag.
+            if (dispose) coord.detach() else {
+                coord.applyPendingSkips(start.generation)
+                coord.commit(start.generation)
+                coord.finish(start.generation)
+            }
+            assertEquals(0, coord.pendingSkips)
+            assertTrue(deck.skips.isEmpty())
+            assertTrue(deck.plays.isEmpty())
+            assertEquals(0, deck.cancels)
+        }
+    }
+
+    @Test fun systemPauseAfterSkipPreventsToggleEvenWithoutAGate() {
+        val deck = Transport()
+        val coord = deck.coordinator
+        val start = coord.requestSwap(1, false, true, false)
+        coord.applyPendingSkips(start.generation)
+        coord.requestResume(true)
+        deck.live = deck.live.copy(revision = deck.live.revision + 1)
+        coord.detach()
+        assertTrue(deck.plays.isEmpty())
+    }
+
+    @Test fun queueSelectionDuringEntryKeepsItsGateForNormalHandling() {
+        val deck = Transport()
+        val coord = deck.coordinator
+        val start = coord.requestSwap(1, false, true, false, playRequested = true)
+        coord.applyPendingSkips(start.generation)
+        deck.live = DeckPlaybackState(false, gate = 43L, revision = deck.live.revision + 1)
+        coord.commit(start.generation)
+        assertTrue(deck.plays.isEmpty())
+        assertEquals(0, deck.cancels)
+        assertTrue(coord.finish(start.generation))
+        assertEquals(43L, deck.live.gate)
+        coord.settleHiddenReel()
+        assertEquals(listOf(43L), deck.plays)
+    }
+
+    @Test fun hiddenReelCommitsAutomaticAdvanceOnceAndLeavesMountedStageInCharge() {
+        val deck = Transport()
+        val coord = deck.coordinator
+        deck.live = DeckPlaybackState(false, gate = 51L, revision = 1)
+        coord.cancelReelMotion = {}
+        coord.settleHiddenReel()
+        assertTrue(deck.plays.isEmpty())
+        coord.cancelReelMotion = null
+        coord.settleHiddenReel()
+        coord.settleHiddenReel()
+        assertEquals(listOf(51L), deck.plays)
+    }
+
+    @Test fun playArrowDuringSwapNeverTogglesAPlayRequestOff() {
+        val deck = Transport()
+        val coord = deck.coordinator
+        val start = coord.requestSwap(1, false, true, false)
+        repeat(2) { assertTrue(coord.handlePlayPress(playOnly = true)) }
+        coord.pauseForSwap { deck.live = deck.live.copy(revision = 1) }
+        coord.applyPendingSkips(start.generation)
+        coord.commit(start.generation)
+        assertEquals(listOf(1 to true), deck.skips)
+        assertEquals(listOf(42L), deck.plays)
     }
 
     @Test fun unmountedSwipeOverridesAnEarlierReelPlayAndCancelsBothRequests() {
@@ -206,11 +277,11 @@ class DeckMotionTest {
         val deck = Transport()
         val coord = deck.coordinator
         val start = coord.requestSwap(1, false, true, false)
-        coord.setResumeAfterSwap(true)
-        coord.setResumeAfterSwap(true)
+        coord.requestResume(true)
+        coord.requestResume(true)
         assertTrue(coord.intendedPlaying(false))
         coord.applyPendingSkips(start.generation)
-        coord.setResumeAfterSwap(false)
+        coord.requestResume(false)
         assertFalse(coord.intendedPlaying(true))
         coord.commit(start.generation)
         assertTrue(deck.plays.isEmpty())
@@ -258,7 +329,7 @@ class DeckMotionTest {
         coord.commit(last.generation)
         assertEquals(listOf(2 to true), deck.skips)
         assertTrue(deck.plays.isEmpty())
-        coord.setResumeAfterSwap(false)
+        coord.requestResume(false)
         coord.detach()
         assertEquals(false, deck.live.loadingResume)
     }

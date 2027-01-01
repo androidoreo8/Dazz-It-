@@ -292,7 +292,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     internal var indexState = LibraryIndexState()
     internal val statsPersistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal var approvedDac: Int? = null
-    internal var pendingNative: Pair<LibraryTrack?, Int>? = null
+    internal var pendingNative: NativeRequest? = null
     internal var visible = false
     internal var settingsReady = false
     internal var libraryIndexReady = false
@@ -316,7 +316,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
                     val lostMain = localEngine.mainRoutes?.lostUsb(deviceId) == true || deviceId == activeUsb
                     if (lostMain) pauseForOutputLoss(PlaybackAutoRulesPrefs.load(getApplication()).pauseOnDacDisconnect)
                     // A second DAC can be attached, claimed and removed entirely by Cue.
-                    if (!lostMain && deviceId != (activeUsb ?: connectedDac ?: approvedDac ?: pendingNative?.second)) return@post
+                    if (!lostMain && deviceId != (activeUsb ?: connectedDac ?: approvedDac ?: pendingNative?.deviceId)) return@post
                     usbSession++
                     if (directMain?.get()?.deviceId == deviceId) directMain = null
                     connectedDac = null
@@ -538,6 +538,8 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     internal val sessionTransport: PlaybackSessionTransport = object : PlaybackSessionTransport {
         override fun onPlayFromSession() {
             mainHandler.post {
+                transportRevision++
+                if (setPendingDeckPlayback(true)) return@post
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PLAY)
                 if (restoreFromRecapForExplicitPlay()) return@post
                 val st = _uiState.value
@@ -551,15 +553,16 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
 
         override fun onPauseFromSession() {
             mainHandler.post {
+                transportRevision++
+                if (setPendingDeckPlayback(false)) return@post
                 if (dacItRx.get() != null) return@post controlDacIt(CMD_PAUSE)
                 if (recapPreviewSession != null) {
                     pauseRecapPreview(explicit = true)
                     return@post
                 }
                 val st = _uiState.value
-                if (st.isPlaying || st.isMechanicalGatePending) {
-                    togglePlayPause(bypassMechanicalGate = true)
-                }
+                if (st.isPlaying) togglePlayPause(bypassMechanicalGate = true)
+                else if (st.isMechanicalGatePending) cancelMechanicalGate()
             }
         }
 
@@ -878,9 +881,19 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     internal var streamJob: Job? = null
+    // Main-thread transport commands invalidate older deck animations, even on the same song.
+    internal var transportRevision = 0L
     internal var deckLoad: DeckLoad? = null
     internal val pendingDeckLoad: DeckLoad?
-        get() = deckLoad?.takeIf { streamJob?.isActive == true || renegotiationJob?.isActive == true || awaitingPermission }
+        get() = pendingNative?.load ?: deckLoad?.takeIf {
+            streamJob?.isActive == true || renegotiationJob?.isActive == true || awaitingPermission
+        }
+
+    internal fun setPendingDeckPlayback(resume: Boolean): Boolean {
+        val load = pendingDeckLoad ?: return false
+        load.resume = resume
+        return true
+    }
 
     internal fun skipFromDeck(delta: Int, resume: Boolean) {
         when {
@@ -1052,7 +1065,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             return
         }
         if (id == approvedDac || state.isPlaying) return
-        pendingNative = null to id
+        pendingNative = NativeRequest(null, id)
         _uiState.update { it.copy(nativePrompt = true) }
     }
 
@@ -1110,8 +1123,11 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun confirmNative(accepted: Boolean) {
-        val (track, expected) = pendingNative ?: return
+        val request = pendingNative ?: return
+        val (track, expected) = request
+        transportRevision++
         pendingNative = null
+        if (track != null) deckLoad = request.approvedLoad(accepted)
         _uiState.update { it.copy(nativePrompt = false) }
         if (!accepted) {
             _uiState.update { it.copy(directDsdPath = if (track == null) it.directDsdPath else "Cancelled", statusEvent = statusMessage("USB request cancelled")) }
@@ -1122,13 +1138,20 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         usbProbe.requestPlaybackPermission { id ->
             if (generation != permissionGeneration) return@requestPlaybackPermission
             awaitingPermission = false
-            if (!_uiState.value.settings.tierBUsbExclusiveEnabled) return@requestPlaybackPermission
+            if (track != null && deckLoad !== request.load) return@requestPlaybackPermission
+            if (!_uiState.value.settings.tierBUsbExclusiveEnabled) {
+                if (track != null) deckLoad = null
+                return@requestPlaybackPermission
+            }
             if (id == null || id != expected) {
+                if (track != null) deckLoad = null
                 _uiState.update { it.copy(dsdReport = "USB access denied.", statusEvent = statusMessage("USB access denied. Retry playback.")) }
             } else {
                 approvedDac = id
-                if (track != null) selectTrackAndPlay(track, recordInHistory = false)
-                else setTransientStatus("USB access approved")
+                if (track != null) {
+                    unreadable.reset()
+                    choose(track, history = false, switching = false, deckLoad = request.load)
+                } else setTransientStatus("USB access approved")
             }
         }
     }
@@ -1252,6 +1275,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val st = _uiState.value
         if (!st.isMechanicalGatePending) return
         if (token != null && token != st.mechanicalGateToken) return
+        transportRevision++
         mechanicalGateJob?.cancel()
         mechanicalGateJob = null
         val track = st.activeTrack
@@ -1296,6 +1320,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
     }
 
     fun cancelMechanicalGate() {
+        if (_uiState.value.isMechanicalGatePending) transportRevision++
         mechanicalGateJob?.cancel()
         mechanicalGateJob = null
         _uiState.update { st ->
@@ -1417,6 +1442,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
         val track = state.activeTrack ?: return
         if (state.isPlaying && !pauseEnabled) return
         if (!state.isPlaying && state.playbackState !is PlaybackState.Paused && !state.isMechanicalGatePending) return
+        transportRevision++
         streamJob?.cancel()
         if (!track.id.startsWith("peer:") && !track.isReferenceTone) {
             // Even an already paused stream may now point to a disconnected DAC.
@@ -1711,7 +1737,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             val st = _uiState.value
             if (st.playbackMode == PlaybackMode.SMART_DJ && st.playableLibrary().isNotEmpty() &&
                 (st.localOnly || st.activeTrack?.videoId == null || st.streaming.mixed)) {
-                startSmartDj(seedTracks = st.queue, moodPivotDelta = 1)
+                startSmartDjImpl(seedTracks = st.queue, moodPivotDelta = 1, deckResume = deckResume)
             } else if (!manual) markQueueStopped()
             return
         }
@@ -1724,7 +1750,7 @@ class DazzitViewModel(application: Application) : PlayerSettingsModel(applicatio
             bypassMechanicalGate = bypassMechanicalGate, queueAdvance = next.origin != Origin.REPEAT, consumed = consumed,
             deckLoad = when {
                 deckResume != null -> DeckLoad(next.track, deckResume)
-                !manual && _uiState.value.settings.playerUiStyle.isMechanicalGateStyle -> DeckLoad(next.track, true)
+                _uiState.value.settings.playerUiStyle.isMechanicalGateStyle -> DeckLoad(next.track, true)
                 else -> null
             })
         if (failedTrack != null) setTransientStatus("Skipped ${failedTrack.title}. The file couldn't be played.")
