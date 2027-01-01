@@ -1473,16 +1473,7 @@ fun LibraryScreen(
                                             onValueChange = { manualMinutes = it },
                                             valueRange = 10f..180f,
                                         )
-                                        app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredQueue.size})" else "Filters & Saved Views",
-                    onClick = {
-                        showSortOptionsDialog = false
-                        showFilterSheet = true
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                                             app.dazzit.player.ui.hig.HigButton(
                                                 text = "Cancel",
                                                 onClick = { showTripDialog = false },
@@ -1863,8 +1854,6 @@ fun LibraryScreen(
         LibraryPlaylistPickerSheet(
             track = pickTrack,
             customPlaylists = uiState.customPlaylists,
-            isFilterActive = isFilterActive,
-            filteredCount = filteredQueue.size,
             onAddTrackToPlaylist = { plId, t ->
                 onAddTrackToPlaylist(plId, t)
                 playlistPickerTrack = null
@@ -1872,10 +1861,6 @@ fun LibraryScreen(
             onCreatePlaylist = { name, tracks ->
                 onCreatePlaylist(name, tracks)
                 playlistPickerTrack = null
-            },
-            onOpenFilters = {
-                showSortOptionsDialog = false
-                showFilterSheet = true
             },
             onDismiss = { playlistPickerTrack = null },
         )

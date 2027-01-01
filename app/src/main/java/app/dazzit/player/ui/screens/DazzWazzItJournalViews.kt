@@ -75,7 +75,7 @@ internal fun JournalRangeSelector(
 ) {
     Row(
         modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
     ) {
         JournalRange.entries.forEach { range ->
             val isSelected = range == selected
@@ -97,7 +97,7 @@ internal fun JournalRangeSelector(
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 56.dp, minHeight = 48.dp).padding(horizontal = 16.dp, vertical = 10.dp),
                 ) {
                     Text(
                         text = range.label,

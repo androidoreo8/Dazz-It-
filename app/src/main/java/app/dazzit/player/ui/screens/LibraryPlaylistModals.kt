@@ -133,11 +133,8 @@ internal fun LibrarySortOptionsSheet(
 internal fun LibraryPlaylistPickerSheet(
     track: LibraryTrack,
     customPlaylists: List<app.dazzit.player.data.CustomPlaylist>,
-    isFilterActive: Boolean,
-    filteredCount: Int,
     onAddTrackToPlaylist: (String, LibraryTrack) -> Unit,
     onCreatePlaylist: (String, List<LibraryTrack>) -> Unit,
-    onOpenFilters: () -> Unit,
     onDismiss: () -> Unit,
 ) {
         app.dazzit.player.ui.hig.HigSheet(
@@ -189,14 +186,6 @@ internal fun LibraryPlaylistPickerSheet(
                         }
                     }
                 }
-                app.dazzit.player.ui.hig.HigButton(
-                    text = if (isFilterActive) "Filters & Saved Views (${filteredCount})" else "Filters & Saved Views",
-                    onClick = {
-                        onOpenFilters()
-                    },
-                    style = app.dazzit.player.ui.hig.HigButtonStyle.Tinted,
-                    modifier = Modifier.fillMaxWidth().testTag("library_sort_open_filters_button"),
-                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     app.dazzit.player.ui.hig.HigButton(
                         text = "Cancel",
