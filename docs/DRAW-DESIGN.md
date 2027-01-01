@@ -28,6 +28,12 @@ Revised 2027-01-02. Every tier has its own riser and impact sound. Light leaks f
 
 Draw sounds have their own switch on the Draw screen. They mix over the music: no audio focus is requested, and playback never pauses or ducks. Deep Performance drops the aura and burst.
 
+## Sources
+
+This phone is the default. Online draws from a single radio or recommendation batch. Mixed alternates phone and online songs with a random starting side and fills shortages from the other side. A failed request leaves phone picks available. Local mode closes online access and drops the batch. The source choice and recommendations last only while Draw is open.
+
+Likes, familiar artists and fewer plays bring brighter highlights. Each card reports the actual reason and play count. Unrated songs are neutral. Ratings up to one star count as dislikes. No pull costs, limits, countdowns or rewards for continuing. A peer draw still needs its own opt-in and a paired session.
+
 ## Mixtape library view
 
-`Mixtape.kt` picks ten different songs from the local catalog through the same native draw. Moods: Mix, Favourites, Deep cuts, Unplayed, Just added. At most two songs per artist while the mood allows it. Pin songs to keep them, swap one or all the rest, then play or save the tape as a playlist. No cost, no limits and no countdowns. Online and peer pulls are not included.
+`Mixtape.kt` picks ten different songs from the local catalog through the same native draw. Moods: Mix, Favourites, Deep cuts, Unplayed, Just added. At most two songs per artist while the mood allows it. Pin songs to keep them, swap one or all the rest, then play or save the tape as a playlist. No cost, no limits and no countdowns. Mixtape remains local.

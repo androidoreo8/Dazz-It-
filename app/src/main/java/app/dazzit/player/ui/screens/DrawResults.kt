@@ -80,6 +80,7 @@ internal fun DrawDetails(draw: DazzDraw, vm: DazzitViewModel, bookmarks: Library
             Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
                 .padding(horizontal = 8.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                draw.notice?.let { Text(it, color = colors.label, style = HigType.footnote) }
                 Text(pick.tier.line, style = HigType.footnote, color = tint, textAlign = TextAlign.Center)
                 Text(track.title, style = HigType.title3, color = colors.label, textAlign = TextAlign.Center,
                     maxLines = 2, overflow = TextOverflow.Ellipsis,
@@ -112,7 +113,7 @@ internal fun DrawDetails(draw: DazzDraw, vm: DazzitViewModel, bookmarks: Library
                         enabled = saved != null && !saving)
                 }
                 if (saveError) Text("Couldn’t save pick", color = colors.label)
-                LibraryDrawPreview(vm, track, sample) { draw.valid(vm, pick) }
+                if (track.videoId == null) LibraryDrawPreview(vm, track, sample) { draw.valid(vm, pick) }
                 Again(draw)
             }
         }
@@ -153,6 +154,7 @@ internal fun DrawSummary(draw: DazzDraw, vm: DazzitViewModel, animate: Boolean) 
         Column(Modifier.widthIn(max = 620.dp).fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
             .padding(8.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            draw.notice?.let { Text(it, color = colors.label, style = HigType.footnote) }
             val best = picks[draw.best]
             Text(best.track.title, color = colors.label, style = HigType.title3, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)

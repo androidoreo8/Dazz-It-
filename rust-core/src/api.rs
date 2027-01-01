@@ -3695,6 +3695,27 @@ pub fn rust_yt_parse_visitor(response_json: String) -> Option<String> {
     crate::yt_resolver::parse_visitor(&response_json)
 }
 
+/// A guest player response stays on the phone. Only the selected bytes reach the speaker.
+#[uniffi::export]
+pub fn rust_yt_cast_stream(
+    response_json: String,
+    video_id: String,
+    allow_webm: bool,
+    required_itag: u32,
+    max_bitrate_bps: u32,
+    now_epoch_s: u64,
+) -> Option<String> {
+    let stream = crate::yt_resolver::cast_stream(
+        &response_json,
+        &video_id,
+        allow_webm,
+        required_itag,
+        max_bitrate_bps,
+        now_epoch_s,
+    )?;
+    serde_json::to_string(&stream).ok()
+}
+
 #[uniffi::export]
 pub fn rust_yt_parse_player_streams(
     response_json: String,
@@ -3829,7 +3850,7 @@ impl DualDazzProbe {
     }
 }
 
-/// A one-use preview of a local Library song. Handles belong to the caller's
+/// A one-use preview of a personal song. Handles belong to the caller's
 /// private snapshot. Never send track IDs, paths or names through this API.
 #[derive(uniffi::Object)]
 pub struct PersonalSongPreview {
@@ -3847,6 +3868,20 @@ pub fn reveal_personal_song(
     }))
 }
 
+/// One source flag per eligible item. The index plus one is its opaque handle.
+#[uniffi::export]
+pub fn reveal_draw_song(
+    origins: Vec<u8>,
+    online_first: bool,
+    slot: u32,
+    random: u32,
+) -> Option<std::sync::Arc<PersonalSongPreview>> {
+    let preview = crate::dazz_draw::reveal_mix(&origins, online_first, slot, random)?;
+    Some(std::sync::Arc::new(PersonalSongPreview {
+        pending: Mutex::new(Some(preview)),
+    }))
+}
+
 #[uniffi::export]
 impl PersonalSongPreview {
     pub fn handle(&self) -> Option<u32> {
@@ -3858,7 +3893,12 @@ impl PersonalSongPreview {
     /// A stale, mismatched or revoked handle consumes the preview as well.
     pub fn accept(&self, live_handle: u32) -> Option<u32> {
         let preview = self.pending.lock().ok()?.take()?;
-        crate::dazz_draw::accept_local_song(preview, live_handle)
+        crate::dazz_draw::accept_song(preview, live_handle, false)
+    }
+
+    pub fn accept_online(&self, live_handle: u32) -> Option<u32> {
+        let preview = self.pending.lock().ok()?.take()?;
+        crate::dazz_draw::accept_song(preview, live_handle, true)
     }
 
     pub fn cancel(&self) {

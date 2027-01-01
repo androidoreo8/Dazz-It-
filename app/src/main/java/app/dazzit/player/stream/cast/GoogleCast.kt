@@ -183,6 +183,7 @@ internal class GoogleCastLink(
     fun playback(url: String): GooglePlayback =
         googlePlayback(url, client.mediaInfo?.contentId, client.playerState, client.idleReason)
 
+    val receiverAddress get() = session?.castDevice?.inetAddress
     val positionMs get() = client.approximateStreamPosition
     val durationMs get() = client.streamDuration
 

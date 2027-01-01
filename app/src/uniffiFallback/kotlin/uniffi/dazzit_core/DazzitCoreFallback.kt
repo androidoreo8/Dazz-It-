@@ -1256,6 +1256,27 @@ fun rustYtBuildVisitorRequest(): String = missingNativeCore()
 
 fun rustYtParseVisitor(responseJson: String): String? = missingNativeCore()
 
+class PersonalSongPreview : AutoCloseable {
+    fun handle(): UInt? = null
+    fun accept(liveHandle: UInt): UInt? = null
+    fun acceptOnline(liveHandle: UInt): UInt? = null
+    fun cancel() = Unit
+    override fun close() = Unit
+}
+
+fun revealPersonalSong(eligible: List<UInt>, position: UInt): PersonalSongPreview? = null
+
+fun revealDrawSong(origins: ByteArray, onlineFirst: Boolean, slot: UInt, random: UInt): PersonalSongPreview? = null
+
+fun rustYtCastStream(
+    responseJson: String,
+    videoId: String,
+    allowWebm: Boolean,
+    requiredItag: UInt,
+    maxBitrateBps: UInt,
+    nowEpochS: ULong,
+): String? = missingNativeCore()
+
 fun rustYtParsePlayerStreams(
     responseJson: String,
     preferOpus: Boolean,

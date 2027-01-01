@@ -49,6 +49,16 @@ internal fun DazzitViewModel.hardwareTargetFormatFor(track: LibraryTrack, settin
     }
 }
 
+internal fun DazzitViewModel.recordPlaybackStart(track: LibraryTrack, positionMs: Long) {
+    smartMemory = smartMemory.recordPlay(track)
+    listening.begin(track, positionMs)
+    val playHour = LocalTime.now().hour
+    val playDate = LocalDate.now().toString()
+    if (track.videoId == null || _uiState.value.settings.mergeListeningStats) statsPersistScope.launch {
+        statsRepo.recordPlayStart(track, playHour, playDate)
+    }
+}
+
 internal fun DazzitViewModel.startPreparedTrack(
     track: LibraryTrack,
     tierA: AudioProbe.TierANegotiation?,
@@ -65,13 +75,7 @@ internal fun DazzitViewModel.startPreparedTrack(
         ServerBytes(request) { session?.isActive == true && !_uiState.value.localOnly }
             .also { serverBytes = it }
     }
-    smartMemory = smartMemory.recordPlay(track)
-    listening.begin(track)
-    val playHour = LocalTime.now().hour
-    val playDate = LocalDate.now().toString()
-    if (track.videoId == null || _uiState.value.settings.mergeListeningStats) statsPersistScope.launch {
-        statsRepo.recordPlayStart(track, playHour, playDate)
-    }
+    recordPlaybackStart(track, 0L)
 
     val currentSettings = _uiState.value.settings
     // A paused skip must load silently even if preparation outlives the deck or the screen.

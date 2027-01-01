@@ -20,7 +20,10 @@ internal class RangeSource(
 
 internal class ExpiredStreamLink : IOException("Stream link expired")
 
-private fun range(stream: Stream, start: Long, count: Int, open: StreamConnection, nowMs: Long): Pair<Long, ByteArray>? {
+internal fun range(
+    stream: Stream, start: Long, count: Int, open: StreamConnection, nowMs: Long,
+    expectedMime: String? = null,
+): Pair<Long, ByteArray>? {
     if (stream.expired(nowMs)) throw ExpiredStreamLink()
     val c = open(stream.url)
     try {
@@ -33,6 +36,7 @@ private fun range(stream: Stream, start: Long, count: Int, open: StreamConnectio
         if (code.isYouTubeDenial()) throw YouTubeAccessDenied(code, usedSavedSession = false)
         if (code == 408 || code in 500..599) throw IOException("Range HTTP $code")
         if (code != 206) return null
+        if (expectedMime != null && c.contentType?.substringBefore(';')?.trim() != expectedMime) return null
         val header = c.getHeaderField("Content-Range") ?: return null
         val total = header.substringAfterLast('/').toLongOrNull() ?: return null
         if (total !in 1L..256_000_000L || start >= total) throw IOException("Invalid stream length")
@@ -53,10 +57,13 @@ internal class RenewingLink(first: Stream, private val renew: (() -> Stream)?) {
     private var stream = first
     private var renewed = 0
 
-    fun <T> use(videoId: String? = null, reader: Boolean = true, block: (Stream) -> T): T {
+    fun <T> use(
+        videoId: String? = null, reader: Boolean = true, resetOnSuccess: Boolean = true,
+        block: (Stream) -> T,
+    ): T {
         while (true) {
             val failure = try {
-                return block(stream).also { renewed = 0 }
+                return block(stream).also { if (resetOnSuccess) renewed = 0 }
             } catch (e: ExpiredStreamLink) {
                 if (videoId != null) invalidateResolvedStreamCache(videoId, stream)
                 e
