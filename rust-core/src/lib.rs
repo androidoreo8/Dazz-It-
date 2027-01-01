@@ -36,6 +36,7 @@ mod remote;
 pub mod rhythm_engine;
 pub mod servers;
 pub mod social_recap;
+mod stems;
 pub mod stream;
 pub mod telemetry;
 pub mod usb;

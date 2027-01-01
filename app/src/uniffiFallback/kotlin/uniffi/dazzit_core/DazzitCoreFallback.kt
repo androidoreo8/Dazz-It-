@@ -13,6 +13,32 @@ private fun missingNativeCore(): Nothing =
         "Native Rust library libdazzit_core.so is not bundled in this build."
     )
 
+data class StemRequest(
+    var root: String, var key: String, var modelRate: UInt, var window: UInt, var overlap: UInt,
+    var fft: UInt, var delay: UInt, var padding: UInt, var startMs: ULong, var endMs: ULong, var durationMs: ULong,
+)
+
+@Suppress("UNUSED_PARAMETER")
+class StemPreparation(inputFd: Int, request: StemRequest) : AutoCloseable {
+    init { missingNativeCore() }
+    fun reserve(limit: ULong, free: ULong, playing: String): Unit = missingNativeCore()
+    fun progress(): UInt = missingNativeCore()
+    fun aligned(): Boolean = missingNativeCore()
+    fun input(): ByteArray = missingNativeCore()
+    fun commit(output: ByteArray): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
+@Suppress("UNUSED_PARAMETER")
+class StemPlayback(root: String, key: String) : AutoCloseable {
+    init { missingNativeCore() }
+    fun prefetch(): Unit = missingNativeCore()
+    fun progress(): UInt = missingNativeCore()
+    fun mix(pcm: ByteArray, ptsUs: Long, rate: UInt, channels: UByte, levels: List<Float>): ByteArray? =
+        missingNativeCore()
+    override fun close() = Unit
+}
+
 data class AudioFormat(
     var sampleRate: UInt,
     var bitDepth: UShort,
