@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.dazzit.player.ui.theme.LocalDazzitMotion
@@ -76,7 +77,8 @@ internal fun BoxScope.MiniplayerSeekFill(
         }
     }
     Spacer(
-        modifier.matchParentSize().drawWithCache {
+        // Record just the moving fill on a tick or drag, independently of the glass and text.
+        modifier.matchParentSize().graphicsLayer().drawWithCache {
             val fill = Path()
             val edge = Path()
             val line = 2.dp.toPx()
