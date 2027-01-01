@@ -129,3 +129,52 @@ test("keep all nine server tiers aligned with IzSession.kt", async () => {
     assert.deepEqual((await send("g", "result")).scores, [15 * points, 0]);
   }
 });
+
+test("slow verification cannot admit premature consent, future answers or early results", async () => {
+  let finish;
+  const { send } = await fixture({
+    verifyIdToken: token => token === "delayed" ? new Promise(resolve => finish = resolve)
+      : claims(token === "h" ? "host" : "guest"),
+  });
+  const earlyAccept = send("delayed", "accept");
+  await send("g", "preview");
+  finish(claims("guest"));
+  await assert.rejects(earlyAccept);
+
+  const earlyAnswer = send("delayed", "answer", 0, 3);
+  await send("g", "accept");
+  finish(claims("host"));
+  await assert.rejects(earlyAnswer);
+
+  for (let i = 0; i < 5; i++) {
+    const next = i < 4 ? send("delayed", "answer", i + 1, 3) : send("delayed", "result");
+    await send("h", "answer", i, i % 4);
+    await send("g", "answer", i, i % 4);
+    finish(claims("host"));
+    await assert.rejects(next);
+  }
+  assert.deepEqual((await send("h", "result")).scores, [168, 168]);
+});
+
+test("a delayed final answer cannot undo withdrawal or expiry", async () => {
+  for (const cause of ["cancel", "disconnect", "expiry"]) {
+    let finish;
+    const { send, start, disconnect, setTime } = await fixture({
+      verifyIdToken: token => token === "delayed" ? new Promise(resolve => finish = resolve)
+        : claims(token === "h" ? "host" : "guest"),
+    });
+    await start();
+    for (let i = 0; i < 4; i++) {
+      await send("h", "answer", i, 0);
+      await send("g", "answer", i, 0);
+    }
+    await send("g", "answer", 4, 0);
+    const pending = send("delayed", "answer", 4, 0);
+    if (cause === "disconnect") disconnect("guest");
+    if (cause === "expiry") setTime(900010);
+    if (cause === "cancel") await send("g", "cancel");
+    finish(claims("host"));
+    await assert.rejects(pending);
+    await assert.rejects(send("h", "result"));
+  }
+});

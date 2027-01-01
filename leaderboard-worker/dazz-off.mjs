@@ -70,11 +70,17 @@ export async function createRoom({ verifyIdToken, now, hostCredential, invitee, 
     requireValid(typeof body === "string" && body.length <= 256);
     const msg = JSON.parse(body);
     requireValid(msg?.room === room && command(room, msg.action, msg.turn, msg.choice) === body);
+    // A delayed credential check cannot authorize an action sent before its
+    // prerequisite. Keep the admission decision private until authentication.
+    const admitted = msg.action === "accept" ? state === "invited" && reviewed
+      : msg.action === "answer" ? state === "active" && msg.turn === turn
+      : msg.action === "result" ? state === "finished"
+      : true;
     const uid = await authenticate(credential);
     requireValid(uid === host || uid === invitee);
     const time = now();
     if (!Number.isSafeInteger(time) || time < last || time >= expires) close();
-    requireValid(state !== "closed");
+    requireValid(admitted && state !== "closed");
     last = time;
     if (msg.action === "status") {
       return { state, turn, expires };

@@ -9,25 +9,42 @@ internal data class LayoutOffer(
     val player: PlayerUiStyle?,
     val library: LibraryTheme?,
     val seekbar: SeekbarStyle?,
+    val waveform: Boolean? = null,
+    val captions: Boolean? = null,
+    val fadeSeekbar: Boolean? = null,
 ) {
-    val empty get() = player == null && library == null && seekbar == null
+    val empty get() = player == null && library == null && seekbar == null && !hasOptions
+    private val hasOptions get() = waveform != null || captions != null || fadeSeekbar != null
 
     fun encode(): String {
         require(!empty)
-        return PREFIX + listOf(player, library, seekbar).joinToString("/") { it?.name ?: "-" }
+        val styles = listOf(player, library, seekbar).joinToString("/") { it?.name ?: "-" }
+        if (!hasOptions) return PREFIX + styles
+        val flags = listOf(waveform, captions, fadeSeekbar).joinToString("") {
+            when (it) { true -> "1"; false -> "0"; null -> "-" }
+        }
+        return "$DISPLAY$styles/$flags"
     }
 
     companion object {
         const val PREFIX = "dazzit-music://share/v1/layout/"
 
+        private const val DISPLAY = "dazzit-music://share/v1/display/"
+
         fun parse(raw: String): LayoutOffer? {
-            if (raw.length > 192 || !raw.startsWith(PREFIX)) return null
-            val fields = raw.removePrefix(PREFIX).split('/')
-            if (fields.size != 3) return null
+            if (raw.length > 192) return null
+            val extended = raw.startsWith(DISPLAY)
+            if (!extended && !raw.startsWith(PREFIX)) return null
+            val fields = raw.removePrefix(if (extended) DISPLAY else PREFIX).split('/')
+            if (fields.size != (if (extended) 4 else 3)) return null
+            val flags = fields.getOrNull(3) ?: "---"
+            if (flags.length != 3) return null
+            fun option(i: Int) = when (flags[i]) { '1' -> true; '0' -> false; else -> null }
             val result = LayoutOffer(
                 PlayerUiStyle.entries.find { it.name == fields[0] },
                 LibraryTheme.entries.find { it.name == fields[1] },
                 SeekbarStyle.entries.find { it.name == fields[2] },
+                option(0), option(1), option(2),
             )
             return result.takeIf { !it.empty && it.encode() == raw }
         }
