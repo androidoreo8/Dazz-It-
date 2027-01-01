@@ -31,6 +31,43 @@ class PlaybackQueueTest {
     private val c = a.copy(id = "c")
     private val initial = DazzitUiState(activeTrack = a, queue = listOf(a, b, c), playbackMode = PlaybackMode.SEQUENTIAL)
 
+    @Test fun matchingTheQueueChangesWhatSmartDjActuallyPlaysAndSkipsStaleResults() {
+        val original = listOf(b, c)
+        val before = initial.copy(playbackMode = PlaybackMode.SMART_DJ, smartDjActive = true,
+            smartDjUpcoming = original, upNextQueue = original)
+        val sorted = before.applyHarmonyOrder(before, listOf(c, b))
+        assertSame(sorted.upNextQueue, sorted.smartDjUpcoming)
+        assertEquals(c, nextTrack(sorted)?.track)
+        val edited = before.copy(upNextQueue = listOf(b))
+        assertSame(edited, edited.applyHarmonyOrder(before, listOf(c, b)))
+        val skipped = before.copy(activeTrack = c)
+        assertSame(skipped, skipped.applyHarmonyOrder(before, listOf(c, b)))
+        val mixing = before.copy(automixStatus = before.automixStatus.copy(inMix = true))
+        assertSame(mixing, mixing.applyHarmonyOrder(before, listOf(c, b), automatic = true))
+        assertSame(before, before.applyHarmonyOrder(before, original, automatic = true))
+        val automatic = before.applyHarmonyOrder(before, listOf(c, b), automatic = true)
+        assertEquals(c, nextTrack(automatic)?.track)
+        assertSame(before.statusEvent, automatic.statusEvent)
+    }
+
+    @Test fun widditPrefersTheExactSongAndNeverControlsAnUnrelatedTrack() {
+        val room = app.dazzit.player.integrations.widdit.WidditRoom(trackId = b.id, trackTitle = a.title)
+        assertEquals(b, initial.widditTrack(room))
+        assertEquals(a, initial.widditTrack(room.copy(trackId = "other-device")))
+        assertNull(initial.widditTrack(room.copy(trackId = "missing", trackTitle = "Unknown")))
+        assertNull(initial.widditTrack(room.copy(trackId = "")))
+    }
+
+    @Test fun lyricsConfirmationAppliesOnlyToTheDisplayedOfferAndSong() {
+        val own = app.dazzit.player.hardware.TrackLyrics(emptyList(), false, "Embedded")
+        val offered = own.copy(isSynced = true, insteadOf = own)
+        val shown = initial.copy(activeLyrics = offered.copy(originalTiming = offered))
+        assertTrue(shown.matchesLyricsOffer(a, offered))
+        assertFalse(shown.matchesLyricsOffer(b, offered))
+        assertFalse(shown.matchesLyricsOffer(a, own))
+        assertFalse(shown.copy(activeLyrics = offered.copy(isWordSynced = true)).matchesLyricsOffer(a, offered))
+    }
+
     @Test fun onlineBurstUsesTheVirtualCursorBeforeTheFirstSongHasLoaded() {
         val tracks = listOf(a, b, c).map { it.copy(videoId = it.id) }
         val state = initial.copy(queue = tracks, activeTrack = tracks.first(), streaming = initial.streaming.copy(mixed = true))
@@ -55,6 +92,43 @@ class PlaybackQueueTest {
         assertTrue(loading.isActive)
         assertEquals(a, vm.uiState.value.activeTrack)
         assertFalse(vm.uiState.value.isPlaying)
+        loading.cancel()
+    }
+
+    @Test fun sleepDeadlineStopsAnAutomaticStreamAdvanceEvenBetweenSongs() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(isPlaying = false)
+        val loading = Job()
+        vm.streamJob = loading
+        vm.pauseForSleepTimer()
+        assertTrue(loading.isCancelled)
+        assertFalse(vm.uiState.value.isPlaying)
+    }
+
+    @Test fun sleepDeadlineDuringAFormatChangeLoadsTheNewSongPaused() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(isPlaying = false,
+            playbackState = app.dazzit.player.core.PlaybackState.RenegotiatingHardware(a.format))
+        val loading = Job()
+        vm.renegotiationJob = loading
+        vm.pauseForSleepTimer()
+        assertEquals(a, vm.pendingDeckLoad?.track)
+        assertEquals(false, vm.pendingDeckLoad?.resume)
+        loading.cancel()
+    }
+
+    @Test fun sleepDeadlineLeavesAPendingDeckPausedAndCancelsDelayedPlay() {
+        val vm = DazzitViewModel(ApplicationProvider.getApplicationContext())
+        vm._uiState.value = initial.copy(isPlaying = false, isMechanicalGatePending = true)
+        val loading = Job()
+        vm.streamJob = loading
+        val load = DeckLoad(b, true)
+        vm.deckLoad = load
+        vm.pauseForSleepTimer()
+        vm.pauseForSleepTimer()
+        assertFalse(load.resume)
+        assertFalse(vm.uiState.value.isMechanicalGatePending)
+        assertTrue(loading.isActive)
         loading.cancel()
     }
 
@@ -321,6 +395,17 @@ class PlaybackQueueTest {
         assertEquals(listOf(b), flow.value.upNextQueue)
         assertNull(queue.advance(true, SmartSessionMemory()))
         assertEquals(listOf(b), flow.value.upNextQueue)
+    }
+
+    @Test fun mixEditorFollowsTheActualNextSongAndDoesNotInventAPairAtTheEnd() {
+        val preview = TransitionPreview()
+        val memory = SmartSessionMemory()
+        val middle = initial.copy(activeTrack = b, settings = initial.settings.copy(queueAutoContinueEnabled = true))
+        assertEquals(c, preview.mixTarget(middle, memory))
+        assertEquals(a, preview.mixTarget(middle.copy(upNextQueue = listOf(a)), memory))
+        assertNull(preview.mixTarget(middle.copy(stopAfterTrackId = b.id), memory))
+        assertNull(preview.mixTarget(middle.copy(activeTrack = c), memory))
+        assertNull(preview.mixTarget(middle.copy(activeTrack = null), memory))
     }
 
     @Test fun mixPreviewReservesShuffleButRespectsEditsAndExplicitQueue() {

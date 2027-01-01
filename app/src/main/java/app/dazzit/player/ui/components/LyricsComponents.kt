@@ -475,13 +475,16 @@ fun CanvasLyricsStage(
     val lyricsListState = key(track?.id) { rememberLazyListState() }
     // Freeze the displayed document through drag and fling. The existing
     // follow timer and animated list scroll then resume from the live position.
-    val incoming = remember(lyrics, lineByLine) { if (lineByLine) lyrics?.lineTimed() else lyrics }
+    // Keep the original offered for saving with the visible lines, including during a fling.
+    val incoming = remember(lyrics, lineByLine) {
+        (if (lineByLine) lyrics?.lineTimed() else lyrics) to (lyrics?.originalTiming ?: lyrics)
+    }
     var displayed by remember(track?.id) { mutableStateOf(incoming) }
     LaunchedEffect(incoming, lyricsListState) {
         snapshotFlow { lyricsListState.isScrollInProgress }.first { !it }
         displayed = incoming
     }
-    val lyrics = displayed
+    val lyrics = displayed.first
     val lyricsWindowStyle = remember(lyrics, lyricsWindowStyle, lineByLine) {
         if (lineByLine) lyricsWindowStyle.forLineByLine()
         else if (lyricsWindowStyle == LyricsWindowStyle.DUET && duetPartner(lyrics?.lines.orEmpty()) == null)
@@ -1054,6 +1057,7 @@ fun CanvasLyricsStage(
 
             if (showChrome) {
                 LyricsBottomActionBar(
+                    offerSource = displayed.second,
                     compactPane = compactPane,
                     extraTools = if (compactPane) headerTrailing else null,
                     panel = lyricsPanel,

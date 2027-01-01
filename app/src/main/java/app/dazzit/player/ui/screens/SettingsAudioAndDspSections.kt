@@ -319,7 +319,7 @@ internal fun LazyListScope.settingsAudioDacSection(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "PCM → DSD Modulator (Processing)",
+                        text = "PCM → DSD · Saved only, no effect on playback",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )

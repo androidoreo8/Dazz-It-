@@ -375,6 +375,7 @@ internal fun AnalogNowPlayingShell(
             "smart_dj" -> showSmartDjSheet = true
             "dac_probe" -> onNavigateProbe()
             "mixxit" -> showDixxitSheet = true
+            "trip_playlist" -> onViewLocalMetadata?.invoke(LibraryCategory.PLAYLISTS, "")
             "dac_it", "sound_profile", "lyrics_style", "quick_add", "metadata_editor" -> tool(actionId)
             "predazz" -> extraActions.onOpenPreDazz()
             "settings" -> onNavigateSettings()
@@ -1070,8 +1071,7 @@ internal fun AnalogNowPlayingShell(
 
     if (showDixxitSheet) {
         DixxitMixerSheet(
-            song1 = activeTrack,
-            song2 = uiState.upNextQueue.firstOrNull { it.id != activeTrack?.id } ?: uiState.queue.getOrNull(1),
+            uiState = uiState,
             onDismiss = { showDixxitSheet = false },
         )
     }

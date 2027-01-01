@@ -177,8 +177,7 @@ internal fun playerToolHandler(
     val dismiss = { sheet = null }
     if (vm != null) when (sheet) {
         "mixxit" -> app.dazzit.player.ui.components.DixxitMixerSheet(
-            song1 = state.activeTrack,
-            song2 = state.upNextQueue.firstOrNull { it.id != state.activeTrack?.id } ?: state.queue.getOrNull(1),
+            uiState = state,
             onDismiss = dismiss,
         )
         "sound_profile", "lyrics_style" -> HigSheet(onDismissRequest = dismiss) {

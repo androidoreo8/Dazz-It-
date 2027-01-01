@@ -26,6 +26,19 @@ internal fun DazzitUiState.restoreUpNext(saved: List<LibraryTrack>, edited: Bool
     if (edited || upNextQueue.isNotEmpty() || isPlaying || saved.isEmpty()) this
     else copy(upNextQueue = saved.filter { allowsPlayback(it) })
 
+/** The visible queue and the order consumed by Smart DJ must change together. */
+internal fun DazzitUiState.applyHarmonyOrder(
+    before: DazzitUiState,
+    ordered: List<LibraryTrack>,
+    automatic: Boolean = false,
+): DazzitUiState {
+    if (upNextQueue !== before.upNextQueue || activeTrack?.id != before.activeTrack?.id) return this
+    if (automatic && (automixStatus.inMix || upNextQueue == ordered)) return this
+    if (ordered === before.upNextQueue) return copy(statusEvent = statusMessage("No analyzed songs in the queue yet"))
+    return copy(upNextQueue = ordered, smartDjUpcoming = ordered,
+        statusEvent = if (automatic) statusEvent else statusMessage("Queue ordered by BPM & Camelot key"))
+}
+
 internal fun DazzitUiState.canStartNextDjSet(manual: Boolean) =
     playbackMode == PlaybackMode.SMART_DJ && (manual || smartDjActive && settings.queueAutoContinueEnabled) &&
         (localOnly || activeTrack?.videoId == null || streaming.mixed) && playableLibrary().isNotEmpty()
@@ -186,6 +199,13 @@ internal class TransitionPreview {
     private var from: String? = null
     private var mode: PlaybackMode? = null
     private var reserved: String? = null
+
+    /** Match the editor to the same song pair as the preload, including a reserved shuffle pick. */
+    fun mixTarget(state: DazzitUiState, memory: SmartSessionMemory): LibraryTrack? {
+        val current = state.activeTrack ?: return null
+        if (state.stopAfterTrackId == current.id) return null
+        return peek(state, current.id, memory)
+    }
 
     @Synchronized
     fun peek(state: DazzitUiState, current: String, memory: SmartSessionMemory): LibraryTrack? {

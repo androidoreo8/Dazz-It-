@@ -29,6 +29,7 @@ import java.util.Locale
 
 @Composable
 internal fun LyricsBottomActionBar(
+    offerSource: TrackLyrics?,
     panel: LyricsPanel?,
     onPanel: (LyricsPanel?) -> Unit,
     showReturn: Boolean,
@@ -75,7 +76,7 @@ internal fun LyricsBottomActionBar(
                 style = HigType.footnote, color = colors.primary,
             )
         }
-        if (!compactPane) BetterLyricsOffer(track, lyrics)
+        if (!compactPane) BetterLyricsOffer(track, offerSource)
         BoxWithConstraints(
             Modifier.widthIn(max = 440.dp).fillMaxWidth()
                 .higMaterial(HigMaterial.Thin, ContinuousRoundedShape(HigRadius.menu)),
@@ -192,8 +193,8 @@ private fun BetterLyricsOffer(track: LibraryTrack?, lyrics: TrackLyrics?) {
     val actions = app.dazzit.player.ui.screens.LocalPlayerExtraActions.current
     val replace = actions.onReplaceOwnLyrics ?: return
     val keep = actions.onKeepOwnLyrics ?: return
-    if (track == null || (lyrics?.originalTiming ?: lyrics)?.insteadOf == null) return
-    var asking by remember(track.id) { mutableStateOf(false) }
+    if (track == null || lyrics?.insteadOf == null) return
+    var asking by remember(track.id, track.uri, lyrics) { mutableStateOf(false) }
     Text(
         "Better lyrics found · Replace yours?",
         Modifier.testTag("lyrics_better_found")
@@ -213,10 +214,10 @@ private fun BetterLyricsOffer(track: LibraryTrack?, lyrics: TrackLyrics?) {
                 )
             },
             dismissButton = {
-                HigButton("Keep mine", { asking = false; keep() }, style = HigButtonStyle.Gray)
+                HigButton("Keep mine", { asking = false; keep(track, lyrics) }, style = HigButtonStyle.Gray)
             },
             confirmButton = {
-                HigButton("Replace", { asking = false; replace() }, style = HigButtonStyle.Filled)
+                HigButton("Replace", { asking = false; replace(track, lyrics) }, style = HigButtonStyle.Filled)
             },
         )
     }

@@ -24,12 +24,14 @@ import app.dazzit.player.data.LinkedTracks
 import app.dazzit.player.data.ListeningStatsData
 import app.dazzit.player.data.ListeningStatsRepository
 import app.dazzit.player.data.PinKind
+import app.dazzit.player.data.PlayerDockAction
 import app.dazzit.player.data.PlaylistRepository
 import app.dazzit.player.data.SettingsRepository
 import app.dazzit.player.data.SpeedDial
 import app.dazzit.player.data.SpeedDialRules
 import app.dazzit.player.data.StanShelfStore
 import app.dazzit.player.data.mergeBackupPlaylists
+import app.dazzit.player.ui.screens.PlayerControls
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +47,25 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 
 data class BackupStatus(val busy: Boolean = false, val message: String? = null)
+
+// These settings are read directly by the player and notification service, outside DataStore.
+private val playerControlRanges = mapOf(
+    "anchor" to 0..2, "min_anchor" to 0..2,
+    "bottom" to 0..80, "edge" to 0..80, "min_bottom" to 0..80, "min_edge" to 0..80,
+)
+private val shortcutSlots = listOf("slot0", "slot1")
+
+private fun playerControlSettings(context: Context): Map<String, BackupPreference> = buildMap {
+    val saved = PlayerControls.prefs(context).all
+    for ((key, range) in playerControlRanges) {
+        val value = saved[key] as? Int ?: continue
+        if (value in range) put("player_controls.$key", BackupPreference("int", value.toString()))
+    }
+    for (slot in shortcutSlots) {
+        val id = saved[slot] as? String ?: continue
+        if (id.isEmpty() || PlayerDockAction.byId(id) != null) put("player_controls.$slot", BackupPreference("string", id))
+    }
+}
 
 /** Owned by the ViewModel: changing shell or closing Settings must not interrupt a restore. */
 class BackupActions internal constructor(
@@ -132,7 +153,9 @@ class BackupActions internal constructor(
             includedSections = selected.map { it.name }.sorted(),
             history = if (BackupSection.LISTENING_HISTORY in selected) stats.backup() else null,
             appData = data,
-            preferences = if (BackupSection.SETTINGS in selected) settings.backupPreferences(eq = false) else null,
+            preferences = if (BackupSection.SETTINGS in selected) {
+                settings.backupPreferences(eq = false) + playerControlSettings(context)
+            } else null,
             playlists = lists,
             linkedTracks = linked,
             eq = eq,
@@ -180,7 +203,7 @@ class BackupActions internal constructor(
                 }
                 BackupSection.SETTINGS -> {
                     if (bundle.schemaVersion == 1) restoreLegacySettings(requireNotNull(bundle.settings))
-                    else return@restore settings.restorePreferences(requireNotNull(bundle.preferences), eq = false)
+                    else return@restore restoreSettings(requireNotNull(bundle.preferences))
                 }
                 BackupSection.EQUALIZER_SETTINGS -> {
                     val eq = requireNotNull(bundle.eq)
@@ -200,6 +223,28 @@ class BackupActions internal constructor(
             }
             true
         }.copy(missingQuickAdd = missingQuickAdd, missingPlaylistPins = missingPins)
+    }
+
+    private suspend fun restoreSettings(values: Map<String, BackupPreference>): Boolean {
+        val editor = PlayerControls.prefs(context).edit()
+        var controls = false
+        for ((key, range) in playerControlRanges) {
+            val saved = values["player_controls.$key"] ?: continue
+            val value = saved.value.toIntOrNull()
+            require(saved.type == "int" && value != null && value in range)
+            editor.putInt(key, value)
+            controls = true
+        }
+        for (slot in shortcutSlots) {
+            val saved = values["player_controls.$slot"] ?: continue
+            require(saved.type == "string")
+            if (saved.value.isNotEmpty() && PlayerDockAction.byId(saved.value) == null) continue
+            editor.putString(slot, saved.value)
+            controls = true
+        }
+        val restored = settings.restorePreferences(values, eq = false)
+        if (controls) check(editor.commit())
+        return controls || restored
     }
 
     private suspend fun restoreLegacySettings(snap: BackupSettingsSnapshot) {

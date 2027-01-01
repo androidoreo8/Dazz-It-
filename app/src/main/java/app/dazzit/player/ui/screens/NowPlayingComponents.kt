@@ -157,6 +157,7 @@ import app.dazzit.player.data.SeekbarStyle
 import app.dazzit.player.hardware.PlayerUiSfx
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.hardware.TrackLyrics
 import app.dazzit.player.ui.components.FidelityStatusPill
 import app.dazzit.player.ui.components.LibraryCategory
 import app.dazzit.player.ui.components.StitchTrackArtwork
@@ -206,8 +207,8 @@ data class PlayerExtraActions(
     val onOpenPreDazz: () -> Unit = {},
     val onEditTags: (List<LibraryTrack>) -> Unit = {},
     /** Null where nothing may be changed, such as over the lock screen. */
-    val onReplaceOwnLyrics: (() -> Unit)? = null,
-    val onKeepOwnLyrics: (() -> Unit)? = null,
+    val onReplaceOwnLyrics: ((LibraryTrack, TrackLyrics) -> Unit)? = null,
+    val onKeepOwnLyrics: ((LibraryTrack, TrackLyrics) -> Unit)? = null,
 )
 
 val LocalPlayerExtraActions = androidx.compose.runtime.compositionLocalOf { PlayerExtraActions() }

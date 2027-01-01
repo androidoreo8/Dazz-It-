@@ -3,11 +3,23 @@ package app.dazzit.player.ui
 import android.net.Uri
 import app.dazzit.player.core.OutputStatus
 import app.dazzit.player.core.PlaybackState
+import app.dazzit.player.integrations.widdit.WidditRoom
 import app.dazzit.player.stream.server.ServerLinks
 import app.dazzit.player.stream.server.resolveServer
 import kotlinx.coroutines.flow.update
 
-internal fun DazzitViewModel.applyWidditRoomSync(room: app.dazzit.player.integrations.widdit.WidditRoom) {
+internal fun DazzitUiState.widditTrack(room: WidditRoom): LibraryTrack? {
+    if (room.trackId.isBlank()) return null
+    val candidates = (sequenceOf(activeTrack).filterNotNull() + queue.asSequence() +
+        upNextQueue.asSequence() + savedTracks.asSequence()).filter { allowsPlayback(it) }
+    return candidates.firstOrNull { it.id == room.trackId }
+        ?: candidates.firstOrNull {
+            room.trackTitle.isNotBlank() && it.title.equals(room.trackTitle, ignoreCase = true) &&
+                it.artist.equals(room.trackArtist, ignoreCase = true)
+        }
+}
+
+internal fun DazzitViewModel.applyWidditRoomSync(room: WidditRoom) {
     val targetPos = app.dazzit.player.integrations.widdit.WidditProtocol.computeExpectedPositionMs(
         basePositionMs = room.positionMs,
         playbackEpochMs = room.playbackEpochMs,
@@ -15,20 +27,25 @@ internal fun DazzitViewModel.applyWidditRoomSync(room: app.dazzit.player.integra
         durationMs = room.trackDurationMs,
     )
     val cur = _uiState.value
-    val trackChanged = room.trackId.isNotBlank() && cur.activeTrack?.id != room.trackId
-    if (trackChanged) {
-        val match = (cur.queue + cur.upNextQueue + cur.savedTracks).firstOrNull {
-            it.id == room.trackId || (it.title.equals(room.trackTitle, ignoreCase = true) && it.artist.equals(room.trackArtist, ignoreCase = true))
-        }
-        if (match != null) {
-            selectTrackAndPlay(match)
-        }
+    val match = cur.widditTrack(room) ?: return
+    pendingDeckLoad?.takeIf { it.track.id == match.id && it.startPositionMs != null }?.let {
+        it.resume = room.playing
+        it.startPositionMs = targetPos
+        return
     }
-    if (app.dazzit.player.integrations.widdit.WidditProtocol.shouldResyncPosition(cur.positionMs, targetPos) && cur.activeTrack != null) {
+    if (match.id != cur.activeTrack?.id) {
+        // A selection may load asynchronously. Seeking or toggling here could affect the previous song.
+        unreadable.reset()
+        _uiState.update { if (it.playOrder.isEmpty()) it else it.copy(playOrder = emptyList()) }
+        choose(match, history = true, switching = false, bypassMechanicalGate = true,
+            deckLoad = DeckLoad(match, room.playing, startPositionMs = targetPos))
+        return
+    }
+    if (app.dazzit.player.integrations.widdit.WidditProtocol.shouldResyncPosition(cur.positionMs, targetPos)) {
         seekTo(targetPos)
     }
-    if (room.playing != cur.isPlaying && cur.activeTrack != null) {
-        togglePlayPause()
+    if (room.playing != cur.isPlaying) {
+        togglePlayPause(bypassMechanicalGate = true)
     }
 }
 
@@ -45,8 +62,9 @@ internal fun DazzitViewModel.castTrack(track: LibraryTrack, history: Boolean, sw
         maybeRememberCassetteSimulationPosition(previous, before.positionMs, before.durationMs)
     }
     val autoPlay = deckLoad?.resume != false
+    val position = deckLoad?.startPositionMs ?: if (switching) before.positionMs else 0L
     deckLoad = null
-    cast.load(track, if (switching) before.positionMs else 0L, autoPlay)
+    cast.load(track, position, autoPlay)
 }
 
 internal fun DazzitViewModel.castHost() = object : app.dazzit.player.stream.cast.CastController.Host {

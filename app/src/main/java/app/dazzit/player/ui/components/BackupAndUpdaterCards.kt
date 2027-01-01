@@ -73,8 +73,8 @@ fun QualityUpgradeSettingsCard(
             )
             Spacer(Modifier.height(8.dp))
             AppleToggleRow(
-                title = "Seamless Quality Upgrade",
-                subtitle = "Automatically switch lossy or lower-res tracks to verified lossless or Hi-Res copies mid-song.",
+                title = "Pidazz It!",
+                subtitle = "Turning this on checks the current song once and starts a better local copy from the beginning.",
                 checked = seamlessUpgradeEnabled,
                 onCheckedChange = onToggleSeamlessUpgrade,
                 testTag = "seamless_quality_upgrade_toggle",
@@ -86,7 +86,7 @@ fun QualityUpgradeSettingsCard(
             )
             AppleToggleRow(
                 title = "Direct Source Stream",
-                subtitle = "Wait briefly before playback starts to resolve your highest-quality verified source first.",
+                subtitle = "This preference is saved but has no effect on playback yet.",
                 checked = directSourceEnabled,
                 onCheckedChange = onToggleDirectSource,
                 testTag = "direct_source_stream_toggle",
