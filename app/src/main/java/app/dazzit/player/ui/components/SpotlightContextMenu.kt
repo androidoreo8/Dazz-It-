@@ -584,6 +584,8 @@ private fun SpotlightOverlay(
         val height by animateFloatAsState(destination.height, spec, label = "spotlightHeight")
         val item = if (animate) Rect(x, y, x + width, y + height) else destination
         if (bounds != null) {
+            // Rows are see-through, so without a card the dimmed original shows as a double.
+            val card = MaterialTheme.colorScheme.surfaceContainerHigh
             Box(Modifier.size(with(density) { source.width.toDp() }, with(density) { source.height.toDp() })
                 .graphicsLayer {
                     translationX = item.left
@@ -596,6 +598,7 @@ private fun SpotlightOverlay(
                     this.shape = shape
                     clip = true
                 }.drawBehind {
+                    drawRect(card, alpha = p)
                     translate(-source.left, -source.top) { drawLayer(layer) }
                 }.testTag("spotlight_preview_card"))
         }
