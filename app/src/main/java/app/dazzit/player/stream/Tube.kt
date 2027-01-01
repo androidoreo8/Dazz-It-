@@ -232,6 +232,15 @@ internal fun parseStation(data: JSONObject): List<LibraryTrack> = objects(data).
 
 /** [episodes] keeps podcast rows, which only a playlist's own contents should show. */
 internal fun parseTrackNodes(data: JSONObject, limit: Int = 50, episodes: Boolean = false): List<LibraryTrack> {
+    // Songs inside an artist's top card leave the name out, because the card already shows it.
+    val cardArtists = java.util.IdentityHashMap<JSONObject, String>()
+    for (card in objects(data).mapNotNull { it.optJSONObject("musicCardShelfRenderer") }) {
+        val title = card.optJSONObject("title")
+        if (objects(title).none { it.optString("browseId").startsWith("UC") }) continue
+        for (item in objects(card)) {
+            item.optJSONObject("musicResponsiveListItemRenderer")?.let { cardArtists[it] = title?.runs().orEmpty() }
+        }
+    }
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
@@ -257,6 +266,7 @@ internal fun parseTrackNodes(data: JSONObject, limit: Int = 50, episodes: Boolea
                 (column(1) ?: row.optJSONObject("subtitle"))?.runs()?.trim() == "Episode")
         ) return@mapNotNull null
         val artist = column(1)?.maker().orEmpty().ifBlank { row.optJSONObject("subtitle")?.maker().orEmpty() }
+            .ifBlank { cardArtists[row].orEmpty() }
         val art = objects(row).map { it.optString("url") }.lastOrNull { it.startsWith("https://") }.orEmpty()
         song(
             id = id,

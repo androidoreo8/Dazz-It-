@@ -94,6 +94,9 @@ class DetailCatalogueTest {
         val songs = app.dazzit.player.stream.parseTrackNodes(data)
         assertEquals(listOf("Alice", "Bob", "", "Carol"), songs.map { it.artist })
         assertEquals(201_000L, songs.first().durationMs)
+        val card = org.json.JSONObject("{\"musicCardShelfRenderer\":{\"title\":{\"runs\":[${run("Dora", "UC3")}]}," +
+            "\"contents\":[${row("fffffffffff", run("Song"), dot, run("3:09"))}]}}")
+        assertEquals(listOf("Dora"), app.dazzit.player.stream.parseTrackNodes(card).map { it.artist })
         assertEquals(5, app.dazzit.player.stream.parseTrackNodes(data, episodes = true).size)
     }
 
