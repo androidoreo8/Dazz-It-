@@ -2,6 +2,8 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- Verified on the Y700 (CI builds `c071e654` and `2834fb8b`, all tests green on the second): Library views centred, one background wave in Card Deck, waves keep moving, real folder names for songs from Android's media list, Dazz Draw from a hold on the Player tab with a pull that returns a song even when the whole library is queued, play mode button keeps the song (paused), Repeat One skip restarts without a disc change, normal skip still changes the disc, studio previews for five styles, grouped Player display sheet. CD Tray portrait centred. Not yet: listening checks of the shared Rust EQ and effects engine, other player styles, landscape, phones.
+- In progress (owner request 2027-01-02): star rating from a hold on play/pause, a full gacha-style Dazz Draw, and the Listening Pressing as an owned first vinyl. Text dividers such as slashes and dots are to be removed app-wide afterwards.
 - Settings sheets group related controls and sliders. Library Indexing and Add & Scan count device tracks only. Build and compact-screen checks pending.
 - Player UI Studio now scales the real music players with saved layouts, artwork and lyrics. Preview controls are silent, rhythm previews stay still. Build and device checks pending.
 - Changing the play order keeps the current song and the listener's queue. Smart DJ lines up its picks behind them.
