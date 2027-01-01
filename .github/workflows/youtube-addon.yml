@@ -1,7 +1,9 @@
 name: YouTube add-on
 
 on:
+  workflow_call:
   push:
+    branches: ["**"]
     paths: ["youtube-addon/**", ".github/workflows/youtube-addon.yml"]
 
 jobs:

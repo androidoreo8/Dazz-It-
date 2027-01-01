@@ -323,9 +323,14 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  youtube-addon:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/youtube-addon.yml
+    secrets: inherit
+
   release-assets:
     name: Attach release APKs
-    needs: [rust, android, app-tests]
+    needs: [rust, android, app-tests, youtube-addon]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -345,6 +350,11 @@ jobs:
         with:
           name: dazzit-debug-armv7
           path: release-staging/armv7
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dazzit-youtube-addon
+          path: release-staging/addon
 
       - uses: actions/setup-java@v4
         with:
@@ -366,6 +376,11 @@ jobs:
             --armv8-apk release-staging/armv8/app-compact.apk \
             --out release-staging/upload \
             --apksigner "$APKSIGNER"
+          python3 scripts/check-release-assets.py stage-addon \
+            --version "$(sed -n 's/.*versionName = "\(.*\)".*/\1/p' youtube-addon/build.gradle.kts)" \
+            --apk "$(find release-staging/addon -name '*.apk')" \
+            --out release-staging/upload \
+            --apksigner "$APKSIGNER"
 
       - name: Attach APKs to draft release
         env:
@@ -383,12 +398,12 @@ jobs:
           fi
           EXISTING_ASSETS="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq ".[] | select(.tag_name == \"$TAG\") | .assets[].name")"
           UPLOAD=()
-          for ABI in armv7 armv8; do
-            ASSET="DazzIt.-${TAG}-${ABI}-Android8+.apk"
+          for FILE in release-staging/upload/*.apk; do
+            ASSET="$(basename "$FILE")"
             if printf '%s\n' "$EXISTING_ASSETS" | grep -Fxq "$ASSET"; then
               echo "Asset already attached; leaving it untouched: $ASSET"
             else
-              UPLOAD+=("release-staging/upload/$ASSET")
+              UPLOAD+=("$FILE")
             fi
           done
           if [ "${#UPLOAD[@]}" -gt 0 ]; then
