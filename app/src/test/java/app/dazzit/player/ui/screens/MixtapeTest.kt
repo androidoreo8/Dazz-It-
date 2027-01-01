@@ -43,6 +43,14 @@ class MixtapeTest {
         assertEquals(10, fill(from = crowd.take(30)).size)
     }
 
+    @Test fun changingTheCatalogDropsUnavailablePinsButKeepsOthersAcrossMoods() {
+        val before = library.take(10)
+        val after = fill(before, setOf("s0", "s1"), mood = TapeMood.Unheard, from = library.drop(1))
+        assertEquals(before[1], after[1])
+        assertTrue(after.none { it.id == "s0" })
+        assertTrue(after.filterNot { it.id == "s1" }.all { it.id !in plays })
+    }
+
     @Test fun moodsReadOnlyPlaysLikesAndDates() {
         assertTrue(fill(mood = TapeMood.Unheard).all { it.id !in plays })
         assertTrue(fill(mood = TapeMood.Familiar).all { plays.getValue(it.id) >= 3 })

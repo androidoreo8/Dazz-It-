@@ -1100,11 +1100,13 @@ fun LibraryScreen(
                                         },
                                     )
                                 }
-                            } else if (catItems.isNotEmpty() && currentTheme == LibraryTheme.MIXTAPE) {
+                            } else if (catItems.isNotEmpty() && currentTheme == LibraryTheme.MIXTAPE && categoryState == selectedCategory) {
                                 LaunchedEffect(Unit) { headerReadout = null }
                                 val visible = remember(catItems) { catItems.map { it.primaryTrack } }
                                 MixtapeStage(
                                     vm = vm,
+                                    category = categoryState,
+                                    library = uiState.queue,
                                     visible = visible,
                                     playing = uiState.activeTrack,
                                     isPlaying = uiState.isPlaying,
@@ -1308,7 +1310,8 @@ fun LibraryScreen(
             var lowerChromeHeightPx by remember { mutableIntStateOf(0) }
             var miniplayerSlotHeightPx by remember { mutableIntStateOf(0) }
             val playlistDock = selectedCategory == LibraryCategory.PLAYLISTS
-            val dockActions = NavDockActions(playlistDock, items.isNotEmpty() && (!playlistDock || wheelNavActive))
+            val showItemActions = currentTheme != LibraryTheme.MIXTAPE && items.isNotEmpty() && (!playlistDock || wheelNavActive)
+            val dockActions = NavDockActions(playlistDock, showItemActions)
             val pillReserveWidthDp by androidx.compose.animation.core.animateDpAsState(
                 targetValue = if (showFloatingPill && !searchExpanded) {
                     navDockWidthDp(adaptive.isShortWindow, dockActions).dp + HigSpacing.x1
@@ -1542,7 +1545,7 @@ fun LibraryScreen(
                                     }
                                 }
                             }
-                        } else if (items.isNotEmpty()) {
+                        } else if (showItemActions) {
                             val focusedItem = items.getOrNull(activeIndex.coerceIn(0, items.lastIndex))
                             if (focusedItem != null) {
                                 IconButton(
