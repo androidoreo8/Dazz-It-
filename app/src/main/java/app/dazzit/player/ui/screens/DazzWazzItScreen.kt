@@ -82,6 +82,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -301,19 +302,14 @@ fun DazzWazzItScreen(
         }
     }
 
-    val (cardFace, setCardFace) = remember(activeTab) { mutableStateOf(CardFace.CARD) }
-    val pressing = if (activeTab == JournalTab.CARD && cardFace != CardFace.CARD) {
-        remember(summary, periodLabel) {
-            listeningPressing(summary, periodLabel, LocalDate.now(), showNames = false)
-        }
-    } else null
     val posterAccent = MaterialTheme.colorScheme.primary.toArgb()
     fun captureRecap(): android.graphics.Bitmap =
-        if (pressing != null) {
-            pressing.render(cardFace)
-        } else if (activeTab == JournalTab.STORIES && isFinale) {
+        if (activeTab == JournalTab.STORIES && isFinale) {
             ShareStatCardExporter.renderStoryPoster(summary, periodLabel, posterAccent)
-        } else rootView.drawToBitmap()
+        } else {
+            check(activeTab != JournalTab.CARD)
+            rootView.drawToBitmap()
+        }
 
     val shareCurrentRecapImage: () -> Unit = {
         val label = "${activeTab.name}_${selectedRange.name.lowercase()}_${pagerState.currentPage + 1}"
@@ -321,9 +317,7 @@ fun DazzWazzItScreen(
             val bmp = captureRecap()
             ShareStatCardExporter.sharePageBitmap(context, bmp, label)
         }.onFailure {
-            if (pressing != null) {
-                Toast.makeText(context, "Could not share this side", Toast.LENGTH_SHORT).show()
-            } else if (!ShareStatCardExporter.exportAndShareCard(context, statsData, selectedRange)) {
+            if (activeTab != JournalTab.CARD && !ShareStatCardExporter.exportAndShareCard(context, statsData, selectedRange)) {
                 onShare()
             }
         }
@@ -537,7 +531,9 @@ fun DazzWazzItScreen(
                 AnimatedContent(
                     targetState = activeTab,
                     transitionSpec = {
-                        fadeIn(snappyFade) togetherWith fadeOut(snappyFade)
+                        // Never leave personal artwork beneath another tab's screenshot action.
+                        val exit = if (initialState == JournalTab.CARD) fadeOut(snap()) else fadeOut(snappyFade)
+                        fadeIn(snappyFade) togetherWith exit
                     },
                     label = "dazzWazzItMode",
                 ) { tab ->
@@ -617,17 +613,10 @@ fun DazzWazzItScreen(
                             onSelectRange = { selectedRange = it },
                         )
                         JournalTab.CARD -> JournalStatCardView(
-                            totals = app.dazzit.player.share.PressingStats.from(
-                                selectedRange, summary.totalPlays, summary.totalListeningMs,
-                            ),
-                            stats = statsData,
+                            summary = summary,
+                            uiState = uiState,
                             range = selectedRange,
                             onSelectRange = { selectedRange = it },
-                            onFallbackShareText = onShare,
-                            face = cardFace,
-                            onFace = setCardFace,
-                            pressing = pressing,
-                            onShareSide = shareCurrentRecapImage,
                         )
                         JournalTab.LEADERBOARD -> {
                             val selfEntry = remember(summary, context) {
@@ -1079,7 +1068,7 @@ private fun JournalHeader(
                 )
             }
 
-            Row(
+            if (activeTab != JournalTab.CARD) Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(HigSpacing.half),
             ) {
@@ -1125,11 +1114,13 @@ private fun JournalHeader(
             }
         }
 
-        if (isTinyScreen) {
+        if (isTinyScreen || (activeTab == JournalTab.CARD &&
+                LocalDazzitAdaptive.current.widthDp < 520.dp * LocalDensity.current.fontScale)) {
+            val tabsScroll = rememberScrollState(if (activeTab == JournalTab.CARD) Int.MAX_VALUE else 0)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .horizontalScroll(tabsScroll)
                     .testTag("dazz_wazz_it_tab_control"),
                 horizontalArrangement = Arrangement.spacedBy(HigSpacing.x1),
             ) {

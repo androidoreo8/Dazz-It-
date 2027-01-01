@@ -103,13 +103,14 @@ internal object DazzMeHub {
                     when (current) {
                         is Page.Stats -> {
                             val totals = current.totals
-                            Text("Listening Pressing · ${totals.label}", style = MaterialTheme.typography.titleMedium)
-                            Text("${playCountLabel(totals.plays)} · ${totals.duration}")
+                            Text(totals.label, style = MaterialTheme.typography.titleMedium)
+                            Text(playCountLabel(totals.plays))
+                            Text(totals.duration)
                             if (current.sending) {
                                 var visible by remember { mutableStateOf(false) }
-                                Text("Anyone can scan these totals. Names and dates stay private.")
+                                Text("Only totals are shared.")
                                 if (visible) OfferQr(totals.link)
-                                HigButton(if (visible) "Hide QR" else "Show totals QR", { visible = !visible })
+                                HigButton(if (visible) "Hide QR" else "Show QR", { visible = !visible })
                             } else {
                                 Text("Shared totals are self-reported and won’t change your stats.")
                             }

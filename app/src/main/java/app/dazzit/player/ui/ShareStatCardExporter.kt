@@ -19,6 +19,8 @@ import app.dazzit.player.data.buildCalendarHeatmap
 import app.dazzit.player.data.computeRangeSummary
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Generates a crisp 1080×1350 shareable PNG stat card into cacheDir/share_cards/
@@ -82,6 +84,21 @@ object ShareStatCardExporter {
     }
 
     fun sharePageBitmap(context: Context, bitmap: Bitmap, label: String = "recap") {
+        context.startActivity(pageIntent(context, bitmap, label))
+    }
+
+    internal suspend fun sharePressing(context: Context, preview: Bitmap) {
+        val chooser = withContext(Dispatchers.IO) {
+            val cutoff = System.currentTimeMillis() - 60L * 60L * 1000L
+            File(context.cacheDir, "share_cards").listFiles()?.filter {
+                it.name.startsWith("dazz_wazz_it_record_") && it.lastModified() < cutoff
+            }?.forEach { it.delete() }
+            pageIntent(context, preview, "record")
+        }
+        context.startActivity(chooser)
+    }
+
+    private fun pageIntent(context: Context, bitmap: Bitmap, label: String): Intent {
         val dir = File(context.cacheDir, "share_cards").apply { mkdirs() }
         val safeLabel = label.lowercase().replace(Regex("[^a-z0-9]+"), "_").trim('_').ifBlank { "recap" }
         val outFile = cachedPng(dir, safeLabel, bitmap)
@@ -89,13 +106,12 @@ object ShareStatCardExporter {
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, "My Dazz Wazzit! listening recap")
+            if (label != "record") putExtra(Intent.EXTRA_TEXT, "My Dazz Wazzit! listening recap")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val chooser = Intent.createChooser(intent, "Share Dazz Wazzit! page").apply {
+        return Intent.createChooser(intent, "Share Dazz Wazzit! page").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(chooser)
     }
 
     fun savePageBitmapToGallery(context: Context, bitmap: Bitmap, label: String = "recap"): Boolean {
