@@ -23,10 +23,12 @@ class WaveBeatTest {
         val hits = beat.play(12, 480)
         assertTrue("$hits", hits in 22..26)
         assertTrue(beat.fullness > 0.5f)
+        assertTrue(beat.storm in 0.6f..1f)
         beat.play(12, 480, following = false)
         assertEquals(0f, beat.glow, 0.01f)
         assertEquals(0f, beat.swell(0.5f), 0f)
         assertEquals(0f, beat.fullness, 0.01f)
+        assertEquals(0f, beat.storm, 0.01f)
         assertEquals(1f, beat.flow, 0.05f)
     }
 
