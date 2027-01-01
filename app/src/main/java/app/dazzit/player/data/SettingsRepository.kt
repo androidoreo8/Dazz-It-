@@ -1154,6 +1154,22 @@ class SettingsRepository(private val context: Context) {
         save(Keys.DSD_OUTPUT_MODE, mode.name)
     }
 
+    /** Keep the gain stages together so observers never see half of a sound preset. */
+    internal suspend fun savePresetSound(s: UserSettings) {
+        store.edit { prefs ->
+            prefs[Keys.GRAPHIC_EQ_ENABLED] = s.graphicEqEnabled
+            prefs[Keys.GRAPHIC_EQ_BANDS_JSON] = ConfigJson.encodeToString(s.graphicEqBandsDb)
+            prefs[Keys.TONE_ENABLED] = s.toneEnabled
+            prefs[Keys.BASS_DB] = s.bassDb
+            prefs[Keys.TREBLE_DB] = s.trebleDb
+            prefs[Keys.CROSSFEED] = s.crossfeed.name
+            prefs[Keys.PURE_MODE] = s.pureMode
+            prefs[Keys.TUNING_432_JSON] = ConfigJson.encodeToString(s.tuning432)
+            prefs[Keys.TUBE_AMP_JSON] = ConfigJson.encodeToString(s.tubeAmp)
+            prefs[Keys.R2R_DAC_JSON] = ConfigJson.encodeToString(s.r2rDac)
+        }
+    }
+
     suspend fun setGraphicEqEnabled(enabled: Boolean) {
         save(Keys.GRAPHIC_EQ_ENABLED, enabled)
     }

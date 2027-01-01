@@ -62,7 +62,7 @@ private fun PeqPreset.previewBands(): String = buildString {
 }.trimEnd()
 
 @Composable
-private fun EqPreview(preset: PeqPreset) {
+internal fun EqPreview(preset: PeqPreset) {
     Text("Preamp ${preset.preampDb} dB, Left ${preset.leftTrimDb} dB, Right ${preset.rightTrimDb} dB")
     Text(remember(preset) { preset.previewBands() }, style = MaterialTheme.typography.bodySmall)
 }

@@ -30,6 +30,7 @@ internal object DazzMeHub {
         data class Release(val version: String) : Page
         data class Playlist(val offer: PlaylistOffer?) : Page
         data class Layout(val value: LayoutOffer?) : Page
+        data class Presets(val preset: ListeningPreset?) : Page
         data class Eq(val code: String?) : Page
         data class Fingerprint(val pin: String) : Page
         data class Pairing(val pin: String) : Page
@@ -60,6 +61,7 @@ internal object DazzMeHub {
             PressingStats.parse(raw)?.let { page = Page.Stats(it, sending = false); return }
             ReleaseLink.parse(raw)?.let { page = Page.Release(it); return }
             PlaylistOffer.parse(raw)?.let { page = Page.Playlist(it); return }
+            ListeningPreset.parse(raw)?.let { page = Page.Presets(it); return }
             LayoutOffer.parse(raw)?.let { page = Page.Layout(it); return }
             MatchChallenge.parse(raw)?.let { page = Page.Match(it); return }
             if (raw.startsWith(EqShare.PREFIX)) {
@@ -131,6 +133,7 @@ internal object DazzMeHub {
                         }
                         is Page.Playlist -> PlaylistSharePanel(vm, current.offer, ::dismiss)
                         is Page.Layout -> LayoutSharePanel(vm, current.value, ::dismiss)
+                        is Page.Presets -> PresetPanel(vm, current.preset, ::dismiss)
                         is Page.Eq -> EqShareSection(vm, current.code, ::dismiss)
                         is Page.Match -> MatchLobby(current.challenge, ::dismiss)
                         is Page.Pairing -> if (Build.VERSION.SDK_INT >= 33) {
@@ -140,6 +143,7 @@ internal object DazzMeHub {
 
                             ScanOffer(::receive)
                             HorizontalDivider()
+                            HigButton("Presets", { page = Page.Presets(null) })
                             HigButton("Share appearance", { page = Page.Layout(null) })
                             HigButton("Share playlist", { page = Page.Playlist(null) })
                             HigButton("Share EQ", { page = Page.Eq(null) })
