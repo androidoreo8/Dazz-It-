@@ -113,10 +113,14 @@ internal fun app.dazzit.player.ui.DazzitUiState.showLowerLyrics(visible: Boolean
     settings.showBottomLyricsCaption && settings.fadeActionDock && settings.fadeSeekbar &&
         settings.fadeBottomButtons && showSideLyrics(visible)
 
+/** The controls are away and lyrics have the screen. Scrolling keeps it that way; a tap or Back ends it. */
+internal fun app.dazzit.player.ui.DazzitUiState.readingLyrics(visible: Boolean, split: Boolean) =
+    !visible && isPlaying && (showLyrics || if (split) showSideLyrics(visible) else showLowerLyrics(visible))
+
 @Composable
 internal fun SideLyrics(state: app.dazzit.player.ui.DazzitUiState, seek: (Long) -> Unit, modifier: Modifier) {
     val settings = state.settings
-    Box(modifier.clipToBounds().wakeOnly(true)) {
+    Box(modifier.clipToBounds().scrollOnly()) {
         app.dazzit.player.ui.components.CanvasLyricsStage(
             track = state.activeTrack, lyrics = state.activeLyrics, positionMs = state.positionMs,
             isLoading = state.isLoadingLyrics, isPlaying = state.isPlaying, controlsVisible = false,
@@ -450,6 +454,20 @@ internal fun Modifier.wakeOnly(faded: Boolean) = composed {
                 } while (event.changes.any { it.pressed })
             }
         }
+    }
+}
+
+/** Lets a scroll through and keeps taps from doing anything here. */
+internal fun Modifier.scrollOnly() = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(false, pass = PointerEventPass.Initial)
+        var moved = false
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.any { (it.position - down.position).getDistance() > viewConfiguration.touchSlop }) moved = true
+            val held = event.changes.any { it.pressed }
+            if (!held && !moved) event.changes.forEach { it.consume() }
+        } while (held)
     }
 }
 

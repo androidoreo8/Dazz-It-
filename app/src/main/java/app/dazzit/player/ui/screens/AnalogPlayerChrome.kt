@@ -407,6 +407,13 @@ internal fun AnalogNowPlayingShell(
     val hidden = if (immersiveDeck) Modifier.immersiveHidden(immersiveStage) else Modifier
     val captionOn = settings.showBottomLyricsCaption && !uiState.activeLyrics?.lines.isNullOrEmpty()
     immersiveStage.split = isSplitLandscape
+    val readingLyrics by rememberUpdatedState(
+        !controlsVisible && uiState.isPlaying && (uiState.showLyrics || sideLyrics || lowerLyrics),
+    )
+    // Back first returns the controls, then closes the player.
+    androidx.activity.compose.BackHandler(enabled = immersive || readingLyrics) {
+        if (immersive) wakeFromImmersive() else interactionEpoch++
+    }
 
     CompositionLocalProvider(LocalImmersiveStage provides immersiveStage.takeIf { immersiveDeck }) {
     Box(
@@ -416,9 +423,11 @@ internal fun AnalogNowPlayingShell(
             .onPlaced { immersiveStage.shell = it }
             .immersiveExit(immersiveStage, ::wakeFromImmersive)
             .pointerInput(Unit) {
+                val lyrics = ReadingTouch(viewConfiguration.touchSlop, { readingLyrics }) { interactionEpoch++ }
                 awaitPointerEventScope {
                     while (true) {
                         val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (lyrics.keeps(event)) continue
                         touching = event.changes.any { it.pressed }
                         if (event.changes.any { it.changedToDownIgnoreConsumed() || it.positionChanged() }) {
                             interactionEpoch++

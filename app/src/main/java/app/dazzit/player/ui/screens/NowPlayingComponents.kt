@@ -122,6 +122,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.outlined.WifiTethering
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -200,6 +201,11 @@ internal class PlayerInteraction {
         private set
     var revision by mutableIntStateOf(0)
         private set
+    var reading = false
+
+    fun wake() {
+        revision++
+    }
 
     fun update(pressed: Boolean, scroll: Boolean = false) {
         if (pressed == touching && !scroll) return
@@ -208,12 +214,47 @@ internal class PlayerInteraction {
     }
 }
 
+/** Sorts out touches that begin while only lyrics show. A scroll stays a scroll; a tap brings the controls back. */
+internal class ReadingTouch(private val slop: Float, private val reading: () -> Boolean, private val wake: () -> Unit) {
+    private var down = false
+    private var holding = false
+    private var moved = false
+    private var start = Offset.Zero
+
+    /** True when this touch must not count as reaching for the controls. */
+    fun keeps(at: Offset, fingers: Int, pressed: Boolean, scroll: Boolean, cancelled: Boolean): Boolean {
+        if (pressed && !down) {
+            holding = reading()
+            moved = false
+            start = at
+        }
+        down = pressed
+        if (!holding) return scroll && reading()
+        if (fingers > 1 || cancelled || (at - start).getDistance() > slop) moved = true
+        if (!pressed) {
+            holding = false
+            if (!moved) wake()
+        }
+        return true
+    }
+
+    fun keeps(event: PointerEvent): Boolean = keeps(
+        at = event.changes.firstOrNull()?.position ?: start,
+        fingers = event.changes.size,
+        pressed = event.changes.any { it.pressed },
+        scroll = event.type == PointerEventType.Scroll,
+        cancelled = event.changes.any { it.isConsumed },
+    )
+}
+
 internal fun Modifier.observePlayerInteraction(interaction: PlayerInteraction): Modifier =
     pointerInput(interaction) {
+        val lyrics = ReadingTouch(viewConfiguration.touchSlop, { interaction.reading }, interaction::wake)
         try {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
+                    if (lyrics.keeps(event)) continue
                     interaction.update(event.changes.any { it.pressed }, event.type == PointerEventType.Scroll)
                 }
             }

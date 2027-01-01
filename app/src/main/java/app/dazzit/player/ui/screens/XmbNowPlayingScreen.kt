@@ -295,6 +295,9 @@ fun XmbNowPlayingScreen(
     }
 
     val isImmersiveLyricsFullscreen = uiState.showLyrics && !controlsVisible && uiState.isPlaying
+    val readingLyrics = uiState.readingLyrics(controlsVisible, adaptive.useSplitLandscapeLayout)
+    androidx.compose.runtime.SideEffect { interaction.reading = readingLyrics }
+    androidx.activity.compose.BackHandler(enabled = readingLyrics, onBack = interaction::wake)
     val artworkScale by animateFloatAsState(
         targetValue = if (uiState.isPlaying || !heroRevealStarted || isSharedTransitionActive) 1.0f else 0.85f,
         animationSpec = motion.smoothSpringSpec(),

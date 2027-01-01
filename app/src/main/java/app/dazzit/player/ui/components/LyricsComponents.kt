@@ -654,7 +654,8 @@ fun CanvasLyricsStage(
     var lyricsPanel by remember(track?.id) { mutableStateOf<LyricsPanel?>(null) }
     // Keep the anchor mounted while a tool is open. A manual read can also
     // reveal Return in the regular window, never in a chromeless lyric overlay.
-    val readingManually = onCloseLyrics != null && !autoScrollFollowing && !autoScrollLockedOff
+    val readingManually = onCloseLyrics != null && !autoScrollFollowing && !autoScrollLockedOff &&
+        (controlsVisible || !isPlaying)
     val chromeAlpha = animateFloatAsState(
         targetValue = if (controlsVisible || lyricsPanel != null || readingManually) 1f else 0f,
         animationSpec = motion.tweenSpec(360),
