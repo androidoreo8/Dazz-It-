@@ -207,7 +207,8 @@ fun ObbyFloatingIconNavBar(
                     navSelectionColor(),
                     slotMap = { pos -> if (hasSharedPill) mapNavPillSlot(pos, tabSlotIndices) else pos },
                 ) {
-                    NavTrack(stepDp.toPx(), itemWidthDp.toPx(), (if (liquid) HigSpacing.minTouch else HigSpacing.x5).toPx())
+                    // Same pill height/inset as the Daxx primary bar and the aligned subpage strips, centred on each item.
+                    centeredNavPillTrack(stepDp.toPx(), itemWidthDp.toPx(), adaptive.navBarMinHeight)
                 },
                 horizontalArrangement = Arrangement.spacedBy(itemSpacingDp),
                 verticalAlignment = Alignment.CenterVertically,
