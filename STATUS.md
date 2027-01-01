@@ -2,6 +2,8 @@
 
 ## After `v2.5.0-beta.1`, unreleased on `candidate/nightly-9`
 
+- Dazzmosphere is off by default beside Crossfeed. Each headphone output can save a speaker layout, light reflections and an ear fit in the equalizer backup. Match my ears replays a six-second phrase with three fits. The Rust chain replaces crossfeed while active and reports processing. Passive headphones on the same jack or DAC share the same fit. Source review only. Builds, binding generation, tests, listening and device checks are pending.
+
 - Beta 2 performance work by GPT-6.3 Astra: XMB builds its mesh in one pass per ribbon at the existing frame rate. Default arcs and the letter rail update less often during scrolling, cover preloads match card limits, and the mini player and navigation bars do less work. Source review and separate checks of mesh coordinates and card ordering passed. CI, visual checks and A04 frame times pending.
 - Text dividers such as slashes and dots removed app-wide. Iz Dazz It? no longer flashes the answer and its play button is silent.
 - Dazz Draw: stronger opening, bursts and card landings with a sound per tier. Verified on the Y700: a ten pull kept the music playing and took no audio focus. Not verified: the sounds by ear, gold, landscape. The fix for sparks freezing on a card is not device checked.

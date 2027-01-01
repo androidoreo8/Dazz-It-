@@ -1877,7 +1877,12 @@ class DazzitViewModel internal constructor(
     internal fun previewRoom(room: app.dazzit.player.core.dsp.Dazzmosphere?) {
         if (_uiState.value.roomPreview == room) return
         _uiState.update { it.copy(roomPreview = room) }
-        syncDspChain()
+        // A drag or ear comparison only changes an already enabled room.
+        // Leave EQ, ReplayGain and hardware negotiation alone on pointer moves.
+        val heard = _uiState.value.dspExtras().dazzmosphere
+        if (heard.enabled && app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled) {
+            app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere = heard
+        } else syncDspChain()
     }
 
     internal fun saveRoom(key: String, room: app.dazzit.player.core.dsp.Dazzmosphere) {

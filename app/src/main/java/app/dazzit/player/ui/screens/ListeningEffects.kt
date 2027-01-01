@@ -61,7 +61,9 @@ internal fun CrossfeedRow() {
     val vm = LocalAudioTools.current ?: return
     val state by vm.screenState.collectAsStateWithLifecycle(initialValue = vm.uiState.value)
     val settings = state.settings
-    AudioToolRow("Crossfeed", settings.crossfeed.title, Icons.Outlined.Headphones) {
+    val replaced = state.dspExtras().dazzmosphere.enabled
+    val detail = if (replaced && settings.crossfeed != CrossfeedLevel.OFF) "Paused" else settings.crossfeed.title
+    AudioToolRow("Crossfeed", detail, Icons.Outlined.Headphones) {
         HigSegmentedControl(
             options = CrossfeedLevel.entries.map { it.title },
             selectedIndex = settings.crossfeed.ordinal,
@@ -70,6 +72,7 @@ internal fun CrossfeedRow() {
         )
         Text(
             when {
+                replaced -> "Dazzmosphere takes over while it is on."
                 settings.pureMode && settings.crossfeed != CrossfeedLevel.OFF -> "Paused by Pure Mode."
                 state.activeOutputDeviceType == OutputDeviceType.SPEAKER && settings.crossfeed != CrossfeedLevel.OFF ->
                     "Starts when you connect headphones."
@@ -147,6 +150,7 @@ internal fun ListeningEffects() {
         SettingsGroup("Listening") {
             PureModeRow()
             CrossfeedRow()
+            DazzmosphereRow()
             ImpulseRow()
         }
         Text(

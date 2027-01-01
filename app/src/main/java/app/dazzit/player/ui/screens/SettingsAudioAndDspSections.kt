@@ -579,6 +579,7 @@ internal fun LazyListScope.settingsDspPeqSection(
                     FactLine("Tube Amp Sim", if (settings.tubeAmp.enabled) settings.tubeAmp.topology.title else "Off")
                     FactLine("ISO 226 Loudness", if (isoStatus.enabled) "${isoStatus.referenceDb.toInt()} dB" else "Off")
                     FactLine("Lookahead Limiter", if (limiterStatus.enabled) "${limiterStatus.ceilingDb} dB" else "Off")
+                    FactLine("Dazzmosphere", if (heard.dazzmosphere.enabled) "On" else "Off")
                     FactLine("Dither", ditherSummary)
                 }
             }
