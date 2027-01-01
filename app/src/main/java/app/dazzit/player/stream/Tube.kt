@@ -509,6 +509,9 @@ internal object InnerTubeMedia {
         return id
     }
 
+    /** The next request asks for a new guest ID. */
+    fun forgetGuest() { guest = null }
+
     /** The player answer for a guest. One refused as a robot is asked again with a new guest ID. */
     fun guestAnswer(id: String, open: StreamConnection): String {
         val spec = { uniffi.dazzit_core.rustYtBuildPlayerRequest(id, "VISIONOS", guestId(open)) }

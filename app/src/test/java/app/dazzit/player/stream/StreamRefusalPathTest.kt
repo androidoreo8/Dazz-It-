@@ -583,7 +583,7 @@ class StreamRefusalPathTest {
         assertEquals(listOf(false, false), http.authorized)
     }
 
-    @Test fun aLinkThatDiesMidSongIsRenewedOnceAndThenHasToWork() {
+    @Test fun aLinkThatDiesMidSongIsRenewedTwiceAtMost() {
         fun link(name: String) = Stream("https://media.example/$name", LocalCodec.OPUS, 128, 48_000)
         val denied = YouTubeAccessDenied(403, usedSavedSession = false)
         var asked = 0
@@ -596,9 +596,11 @@ class StreamRefusalPathTest {
         assertEquals("new1", fetch(setOf("old")))
         assertEquals("new2", fetch(setOf("old", "new1")))
         assertEquals(2, asked)
-        // The new link is refused as well: final, without asking a third time in a row.
-        assertThrows(YouTubeAccessDenied::class.java) { fetch(setOf("new2", "new3")) }
-        assertEquals(3, asked)
+        assertEquals("new4", fetch(setOf("new2", "new3")))
+        assertEquals(4, asked)
+        // Two new links refused in a row: final, without asking again.
+        assertThrows(YouTubeAccessDenied::class.java) { fetch(setOf("new4", "new5", "new6")) }
+        assertEquals(6, asked)
         val limited = RenewingLink(link("old")) { error("must not ask") }
         assertThrows(YouTubeAccessDenied::class.java) { limited.use { throw YouTubeAccessDenied(429, usedSavedSession = false) } }
         assertThrows(YouTubeAccessDenied::class.java) { RenewingLink(link("old"), null).use { throw denied } }
