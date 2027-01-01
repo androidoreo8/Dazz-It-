@@ -101,12 +101,13 @@ internal fun immersiveMove(
     height: Float,
     centred: Boolean,
     split: Boolean = false,
+    paneWidth: Float = width / 2f,
 ): ImmersiveMove {
     if (split) {
-        val room = if (centred) width else width / 2f
+        val room = if (centred) width else paneWidth
         val scale = minOf(room * 0.97f / machine.width, height * 0.9f / machine.height).coerceIn(0.7f, 1.618f)
         return ImmersiveMove(
-            x = room / 2f - origin.x - scale * machine.center.x,
+            x = room / 2f - (if (centred) origin.x else 0f) - scale * machine.center.x,
             y = height / 2f - origin.y - scale * machine.center.y,
             scale = scale,
         )
@@ -114,9 +115,9 @@ internal fun immersiveMove(
     // Lyrics get the lower half. Without them the machine has the whole screen.
     val centreAt = height * if (centred) 0.5f else 0.28f
     val floor = height * if (centred) 0.93f else 0.5f
-    val top = height * 0.04f
+    val top = height * if (centred) 0.07f else 0.04f
     val scale = minOf(width * 0.97f / machine.width, (floor - top) / machine.height).coerceIn(0.6f, 1.618f)
-    val cy = minOf(centreAt, floor - machine.height * scale / 2f)
+    val cy = if (centred) centreAt else minOf(centreAt, floor - machine.height * scale / 2f)
     return ImmersiveMove(
         x = width / 2f - origin.x - scale * machine.center.x,
         y = cy - origin.y - scale * machine.center.y,
@@ -326,7 +327,10 @@ internal class ImmersiveStage {
         val width = root.size.width.toFloat()
         val height = root.size.height.toFloat()
         val moves = ImmersivePlan(
-            immersiveMove(inStage, origin, width, height, centred = false, split = split),
+            immersiveMove(
+                inStage, origin, width, height, centred = false, split = split,
+                paneWidth = before.size.width.toFloat(),
+            ),
             immersiveMove(inStage, origin, width, height, centred = true, split = split),
         )
         plan = moves

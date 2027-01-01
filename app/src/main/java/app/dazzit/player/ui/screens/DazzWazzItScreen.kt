@@ -743,15 +743,16 @@ private fun StoryHeader(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .heightIn(min = HigSpacing.minTouch)
                         .clickable(
                             enabled = hasPlays,
                             role = Role.Button,
                         ) { onJumpToPage(idx) }
-                        .padding(vertical = 6.dp)
                         .semantics {
                             selected = isActive
                             contentDescription = "Chapter ${idx + 1}: ${STORY_LABELS[idx]}"
                         },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier

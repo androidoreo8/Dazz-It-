@@ -1293,10 +1293,12 @@ fun CassetteNowPlayingScreen(
                 .padding(horizontal = 6.dp),
             contentAlignment = Alignment.Center,
         ) {
-            val keysHeightDp = if (cassetteCfg.showWalkmanKeys) 26.dp else 0.dp
+            // Only the lower 24 dp of the 48 dp key row are painted.
+            val keyRowHeight = if (cassetteCfg.showWalkmanKeys) 48.dp else 0.dp
+            val keyClearance = keyRowHeight / 2
             val maxSafeDeckW = minOf(
                 maxWidth - 4.dp,
-                ((maxHeight - keysHeightDp - 14.dp).coerceAtLeast(120.dp)) * (358f / 238f),
+                ((maxHeight - maxOf(keyRowHeight, 14.dp)).coerceAtLeast(120.dp)) * (358f / 238f),
             ).coerceAtLeast(180.dp)
             val sizedDeckW = (maxSafeDeckW * cassetteCfg.uiSize.coerceIn(0.50f, 1.0f)).coerceAtLeast(150.dp)
             val maxSafeScale = (maxSafeDeckW / sizedDeckW).coerceIn(1.0f, 1.15f)
@@ -1307,14 +1309,13 @@ fun CassetteNowPlayingScreen(
                     .graphicsLayer {
                         scaleX = stageVisualScale
                         scaleY = stageVisualScale
+                        translationY = -keyClearance.toPx() * stageVisualScale / 2f
                         rotationZ = strainJitterRotDeg
                     }
                     .offset(x = strainJitterXDp, y = strainJitterYDp)
                     .then(
                         immersiveDevice { size ->
-                            // The keys show only the lower half of their touch height.
-                            val top = if (cassetteCfg.showWalkmanKeys) 24.dp.toPx() else 0f
-                            val deck = Rect(0f, top, size.width, size.height)
+                            val deck = Rect(0f, keyClearance.toPx(), size.width, size.height)
                             ImmersiveDevice(deck, { roundedRectOutline(deck, 18.dp.toPx()) })
                         },
                     )

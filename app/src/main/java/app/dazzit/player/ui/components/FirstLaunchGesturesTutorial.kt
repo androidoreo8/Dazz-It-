@@ -8,7 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import app.dazzit.player.ui.hig.pageDepth
@@ -240,7 +240,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         onClick = onDismiss,
                         style = HigButtonStyle.Gray,
                         size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(1f).height(44.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                     )
                     HigButton(
                         text = "Next",
@@ -252,7 +252,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         },
                         style = HigButtonStyle.Filled,
                         size = HigButtonSize.Medium,
-                        modifier = Modifier.weight(1f).height(44.dp).focusRequester(primaryFocus),
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp).focusRequester(primaryFocus),
                     )
                 } else {
                     HigButton(
@@ -260,7 +260,7 @@ fun FirstLaunchGesturesTutorialDialog(
                         onClick = onDismiss,
                         style = HigButtonStyle.Filled,
                         size = HigButtonSize.Large,
-                        modifier = Modifier.fillMaxWidth().height(46.dp).focusRequester(primaryFocus),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp).focusRequester(primaryFocus),
                     )
                 }
             }

@@ -254,6 +254,7 @@ internal fun PortableWalkmanCassetteDeck(
         modifier
             .fillMaxSize()
             .background(Color(0xFF0B0D10))
+            .playerSideInsets()
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(horizontal = 12.dp, vertical = 8.dp)
             .testTag("portable_walkman_landscape_root")

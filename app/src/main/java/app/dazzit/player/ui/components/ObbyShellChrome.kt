@@ -179,8 +179,8 @@ fun ObbyFloatingIconNavBar(
         val availableForRow = (maxWidth - innerHPad * 2).coerceAtLeast(0.dp)
         val preferredSpacing = if (adaptive.isTinyScreen) 4.dp else 10.dp
         val itemSpacingDp = if (liquid) 0.dp else if (count > 1 && availableForRow < 56.dp * count + preferredSpacing * (count - 1)) 2.dp else preferredSpacing
-        val rawItemWidth = (availableForRow - itemSpacingDp * (count - 1)) / count
-        val itemWidthDp = if (liquid) rawItemWidth.coerceAtLeast(0.dp) else rawItemWidth.coerceIn(36.dp, 56.dp)
+        val rawItemWidth = ((availableForRow - itemSpacingDp * (count - 1)) / count).coerceAtLeast(HigSpacing.minTouch)
+        val itemWidthDp = if (liquid) rawItemWidth else rawItemWidth.coerceAtMost(56.dp)
         val stepDp = itemWidthDp + itemSpacingDp
         app.dazzit.player.ui.hig.NavigationGlass(
             modifier = Modifier.testTag("obby_floating_nav_bar"),

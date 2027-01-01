@@ -11,6 +11,15 @@ class OpenReelLayoutTest {
         Triple(330f, 300f, true), Triple(420f, 220f, true), Triple(700f, 500f, true),
     )
 
+    @Test fun reelsAndHeadShareTheStageCentre() {
+        for ((w, h, wide) in stages) for (dp in listOf(1f, 3f)) {
+            val layout = OpenReelLayout(w * dp, h * dp, wide, dp)
+            val bounds = outlineBounds(openReelOutline(layout, dp))
+            assertEquals(w * dp / 2f, bounds.center.x, 0.01f)
+            assertEquals(h * dp / 2f, bounds.center.y, 0.01f)
+        }
+    }
+
     @Test fun heldReelsNeverTouchOrLeaveTheDeck() {
         for ((w, h, wide) in stages) for (dp in listOf(1f, 3f)) {
             val layout = OpenReelLayout(w * dp, h * dp, wide, dp)

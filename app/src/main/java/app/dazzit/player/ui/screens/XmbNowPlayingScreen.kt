@@ -322,6 +322,7 @@ fun XmbNowPlayingScreen(
         val sideLyrics = isSplitLandscape && uiState.showSideLyrics(controlsVisible)
         val lowerLyrics = !isSplitLandscape && uiState.showLowerLyrics(controlsVisible)
         val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape && hero == null
+        val deckInsets = if (uiState.showLyrics) Modifier else Modifier.playerSideInsets()
         Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
             if (!perfActive) AmbientAlbumMeshBackdrop(
                 trackUri = activeTrack?.uri,
@@ -447,6 +448,7 @@ fun XmbNowPlayingScreen(
                             BoxWithConstraints(
                                 modifier = Modifier
                                     .fillMaxSize()
+                                    .then(if (hero == null && !showBleedArtwork) Modifier.statusBarsPadding() else Modifier)
                                     .clipToBounds()
                                     .then(artworkSharedModifier)
                                     .clickable { showInfoSheet = true }
@@ -783,6 +785,7 @@ fun XmbNowPlayingScreen(
                     .fillMaxSize()
                     .widthIn(max = adaptive.stageMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
             ) {
                 val stageW = maxWidth * stageWidthFraction
@@ -814,6 +817,7 @@ fun XmbNowPlayingScreen(
                     .fillMaxSize()
                     .widthIn(max = adaptive.contentMaxWidth)
                     .align(Alignment.Center)
+                    .then(deckInsets)
                     .then(if (isImmersiveLyricsFullscreen) Modifier else Modifier.navigationBarsPadding()),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {

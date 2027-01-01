@@ -38,14 +38,22 @@ private fun polar(radius: Float, degrees: Float): Offset {
 
 /** Where everything sits on the deck. Nothing covers the head or the rollers, with the reels on or held. */
 internal class OpenReelLayout(w: Float, h: Float, wide: Boolean, dp: Float) {
-    val supply = if (wide) Offset(w * 0.25f, h * 0.37f) else Offset(w * 0.29f, h * 0.30f)
-    val takeup = if (wide) Offset(w * 0.72f, h * 0.59f) else Offset(w * 0.71f, h * 0.56f)
+    private val left = if (wide) Offset(w * 0.25f, h * 0.37f) else Offset(w * 0.29f, h * 0.30f)
+    private val right = if (wide) Offset(w * 0.72f, h * 0.59f) else Offset(w * 0.71f, h * 0.56f)
     val radius = minOf(
         w * if (wide) 0.22f else 0.255f,
         h * if (wide) 0.29f else 0.24f,
-        (takeup - supply).getDistance() * 0.455f,
+        (right - left).getDistance() * 0.455f,
     ).coerceAtLeast(1f)
-    val head = Offset(w * if (wide) 0.42f else 0.40f, h * if (wide) 0.84f else 0.86f)
+    // Translate the assembly together, using the same reel and head bounds as the immersive outline.
+    private val block = Offset(w * if (wide) 0.42f else 0.40f, h * if (wide) 0.84f else 0.86f)
+    private val shift = Offset(
+        (w - left.x - right.x) / 2f,
+        (h - (left.y - radius) - maxOf(right.y + radius, block.y + 17f * dp)) / 2f,
+    )
+    val supply = left + shift
+    val takeup = right + shift
+    val head = block + shift
     val guideLeft = Offset(supply.x - radius * 0.62f, head.y - 6f * dp)
     val guideRight = takeup + polar(radius + 15f * dp, 118f)
 }

@@ -100,6 +100,8 @@ import kotlin.math.sin
 // - Local stylus diamond tip from pivot at 0deg (SME collar +10,+190 + headshell -22deg to 0,+29): (+20.8636, +216.8883)
 internal const val VINYL_PIVOT_REL_X_REF = -108f
 internal const val VINYL_PIVOT_REL_Y_REF = 224f
+// From the top of the platter to the bottom of the fixed arm base, in platter radii.
+internal const val VINYL_DECK_HEIGHT = 1f + (VINYL_PIVOT_REL_Y_REF + 30f) / 200f
 internal const val VINYL_DISC_RADIUS_REF = 190f
 internal const val VINYL_OUTER_GROOVE_RADIUS_REF = 183.5f
 internal const val VINYL_INNER_GROOVE_RADIUS_REF = 90.0f
@@ -924,43 +926,32 @@ fun VinylNowPlayingScreen(
         ) {
             val stageW = constraints.maxWidth.toFloat()
             val stageH = constraints.maxHeight.toFloat()
-            // Maximize platter radius dynamically while guaranteeing exact clearance for both
-            // the platter rim (-1.0R..+1.0R) and the bottom-left counterweight/gimbal + open parked tonearm (+1.34R).
             val horizMarginPx = with(density) { 4.dp.toPx() }
             val vertMarginPx = with(density) { 8.dp.toPx() }
             val maxSafeRadiusPx = min(
                 (stageW - horizMarginPx) * 0.49f,
-                (stageH - vertMarginPx) / 2.12f,
+                (stageH - vertMarginPx) / VINYL_DECK_HEIGHT,
             ).coerceIn(
-                with(density) { 92.dp.toPx() },
+                with(density) { 78.dp.toPx() },
                 with(density) { 460.dp.toPx() },
             )
             val sizedRadiusPx = (maxSafeRadiusPx * vinylCfg.uiSize.coerceIn(0.50f, 1.0f))
                 .coerceAtLeast(with(density) { 78.dp.toPx() })
             val effectiveScale = vinylCfg.uiScale.coerceIn(0.70f, (maxSafeRadiusPx / sizedRadiusPx).coerceIn(1.0f, 1.25f))
-            val isEdgeZoomed = false
             val platterRadiusPx = (sizedRadiusPx * effectiveScale).coerceAtMost(maxSafeRadiusPx)
             val platterDiameterDp = with(density) { (platterRadiusPx * 2f).toDp() }
             val discDiameterDp = platterDiameterDp * (380f / 400f)
             val labelDiameterDp = discDiameterDp * (128f / 380f)
 
-            val topMarginPx = ((stageH - platterRadiusPx * 2.12f) * 0.36f).coerceAtLeast(with(density) { 4.dp.toPx() })
-            val platterCenter = Offset(
-                x = if (isEdgeZoomed) {
-                    // Keep the vinyl + left-side tonearm gimbal completely inside the viewport.
-                    (stageW * 0.50f).coerceAtLeast(platterRadiusPx + with(density) { 12.dp.toPx() })
-                } else {
-                    stageW * 0.5f
-                },
-                y = topMarginPx + platterRadiusPx,
-            )
+            val deckHeight = platterRadiusPx * VINYL_DECK_HEIGHT
+            val topMarginPx = (stageH - deckHeight) / 2f
+            val platterCenter = Offset(stageW / 2f, topMarginPx + platterRadiusPx)
             // Always use the exact reference pivot relative to platterCenter so
             // vinylArmAngleForGrooveRadius() places the stylus diamond tip DEAD-ON the
             // outer lead-in groove edge at progress = 0 and never swings off-screen!
             val pivot = Offset(
                 x = platterCenter.x + (VINYL_PIVOT_REL_X_REF / 200f) * platterRadiusPx,
-                y = (platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx)
-                    .coerceAtMost(stageH - with(density) { 28.dp.toPx() }),
+                y = platterCenter.y + (VINYL_PIVOT_REL_Y_REF / 200f) * platterRadiusPx,
             )
             val scale = platterRadiusPx / 200f
             val stylusTip = vinylStylusPositionOffset(
@@ -984,10 +975,11 @@ fun VinylNowPlayingScreen(
                                         distancePointToSegment(at, pivot, tip) <= 34.dp.toPx()
                                 }
                             },
-                            // The record is what gets placed; the arm's base hangs a little below it.
-                            lyricsTop = maxOf(platterCenter.y + platterRadiusPx, pivot.y + 30f * scale) +
-                                with(density) { 8.dp.toPx() },
-                            machine = Rect(platterCenter, platterRadiusPx),
+                            lyricsTop = topMarginPx + deckHeight + with(density) { 8.dp.toPx() },
+                            machine = Rect(
+                                platterCenter.x - platterRadiusPx, topMarginPx,
+                                platterCenter.x + platterRadiusPx, topMarginPx + deckHeight,
+                            ),
                         ),
                     )
                 }
