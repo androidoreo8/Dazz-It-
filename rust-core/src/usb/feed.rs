@@ -194,11 +194,7 @@ impl UsbFeed {
     /// Completed frames of the current stream. A closed stream reports zero, so never go back.
     pub(crate) fn heard(&mut self, completed: u64) {
         self.heard = self.heard.max(completed).min(self.pushed);
-        while self
-            .tail
-            .front()
-            .is_some_and(|&(_, end)| self.heard >= end)
-        {
+        while self.tail.front().is_some_and(|&(_, end)| self.heard >= end) {
             if let Some((_, end)) = self.tail.pop_front() {
                 self.base = end;
                 self.origin = 0;
