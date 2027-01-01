@@ -333,7 +333,11 @@ pub(crate) fn update(
             });
         }
     }
-    for row in base.tracks.iter().filter(|t| !present.contains(t.id.as_str())) {
+    for row in base
+        .tracks
+        .iter()
+        .filter(|t| !present.contains(t.id.as_str()))
+    {
         if !row.liked && !row.pinned && row.quarters == 0 {
             continue;
         }
@@ -386,7 +390,11 @@ pub(crate) fn update(
         links.insert(list.id.clone(), id);
     }
     let kept: BTreeSet<_> = now.playlists.iter().map(|l| l.id.as_str()).collect();
-    for list in base.playlists.iter().filter(|l| !kept.contains(l.id.as_str())) {
+    for list in base
+        .playlists
+        .iter()
+        .filter(|l| !kept.contains(l.id.as_str()))
+    {
         if let Some(id) = links.remove(&list.id) {
             if !seen["playlists"][&id].is_null() {
                 ed.pin("playlist", &id, false, pins);

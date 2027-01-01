@@ -84,7 +84,12 @@ fn replay_and_any_order_cannot_inflate_plays() {
     assert_eq!(v["hourly"][0], 4);
     assert_eq!(v["tracks"][&song]["plays"], 4);
     assert_eq!(v["songs"][&song]["local"], json!([]));
-    assert!(append(&seed, A, r#"[{"kind":"tally","scope":"hour","target":"24","plays":1,"listenMs":0,"losslessMs":0}]"#).is_none());
+    assert!(append(
+        &seed,
+        A,
+        r#"[{"kind":"tally","scope":"hour","target":"24","plays":1,"listenMs":0,"losslessMs":0}]"#
+    )
+    .is_none());
 }
 
 #[test]
@@ -98,7 +103,10 @@ fn a_year_of_listening_does_not_grow_the_journal() {
         ]);
         p = edit(&p, A, rows);
     }
-    assert_eq!(journal(&p).unwrap()["changes"].as_object().unwrap().len(), 4);
+    assert_eq!(
+        journal(&p).unwrap()["changes"].as_object().unwrap().len(),
+        4
+    );
     assert_eq!(read(&p, json!([]))["tracks"][&song]["plays"], 399);
 }
 
@@ -200,7 +208,10 @@ fn capture(p: &str, writer: &str, base: Option<&Value>, now: &Value, l: &Links) 
 fn rows(v: &Value, list: &str) -> Vec<String> {
     let title = |row: &Value| {
         let song = row["song"].as_str().unwrap();
-        v["songs"][song]["tags"]["title"].as_str().unwrap().to_owned()
+        v["songs"][song]["tags"]["title"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     };
     let items = v["playlists"][list]["items"].as_array().unwrap();
     items.iter().map(title).collect()
@@ -211,7 +222,13 @@ fn one_backup_on_two_phones_counts_once_and_joins_its_playlist() {
     let (first, _) = capture(EMPTY, A, None, &facts(), &Links::new());
     let (second, links) = capture(EMPTY, B, None, &facts(), &Links::new());
     let combined = merge(&first, &second).unwrap();
-    assert_eq!(read(&combined, json!([]))["playlists"].as_object().unwrap().len(), 2);
+    assert_eq!(
+        read(&combined, json!([]))["playlists"]
+            .as_object()
+            .unwrap()
+            .len(),
+        2
+    );
     let (joined, links) = collapse(&combined, B, links).unwrap();
     assert_eq!(merge(&second, &joined).unwrap(), joined);
     let v = read(&joined, json!([]));
@@ -232,7 +249,10 @@ fn one_backup_on_two_phones_counts_once_and_joins_its_playlist() {
 fn only_what_changed_here_is_captured() {
     let base = facts();
     let (p, links) = capture(EMPTY, A, None, &base, &Links::new());
-    assert_eq!(capture(&p, A, Some(&base), &base, &links), (p.clone(), links.clone()));
+    assert_eq!(
+        capture(&p, A, Some(&base), &base, &links),
+        (p.clone(), links.clone())
+    );
 
     let mut now = base.clone();
     now["tracks"][0]["liked"] = json!(false);
@@ -253,7 +273,15 @@ fn only_what_changed_here_is_captured() {
     assert_eq!(v["totals"]["plays"], 5);
     assert_eq!(v["totals"]["listenMs"], 900);
     assert_eq!(v["daily"]["2024-03-01"]["plays"], 3);
-    assert_eq!(v["pins"]["shelf"].as_object().unwrap().keys().next().unwrap(), "sky");
+    assert_eq!(
+        v["pins"]["shelf"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .next()
+            .unwrap(),
+        "sky"
+    );
     assert_eq!(v["settings"]["dark_theme"], "false");
 
     // A card taken out hides the tags, not the choices.

@@ -301,7 +301,11 @@ pub(super) fn project(events: Changes<'_>, library: &[Value]) -> Option<Value> {
     }
     for ((_, scope, target), count) in tallies {
         match scope {
-            "song" => out.tracks.entry(out.aliases[target]).or_default().add(&count),
+            "song" => out
+                .tracks
+                .entry(out.aliases[target])
+                .or_default()
+                .add(&count),
             "day" => out.daily.entry(target).or_default().add(&count),
             "hour" => {
                 let hour = out.hourly.get_mut(target.parse::<usize>().ok()?)?;
