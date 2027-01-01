@@ -588,6 +588,9 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(uiState.isStartupReady) {
                 if (!uiState.isStartupReady) kotlinx.coroutines.delay(4_500)
                 contentShown = true
+                app.dazzit.player.ui.startupMark("shown")
+                // Lets Android's own launch timing include the saved library.
+                runCatching { reportFullyDrawn() }
             }
             val motion = remember(
                 uiState.settings.animationsEnabled,

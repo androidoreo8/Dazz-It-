@@ -24,7 +24,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Test builds note how long after launch each saved part arrived. */
+internal fun startupMark(part: String) {
+    if (app.dazzit.player.BuildConfig.DEBUG) android.util.Log.i("DazzItStart",
+        "$part ${android.os.SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()} ms")
+}
+
 internal fun DazzitViewModel.initializeViewModel(application: Application) {
+    startupMark("model")
     app.dazzit.player.stream.DiscoveryFilter.load(application)
     app.dazzit.player.net.SecureDns.failureListener = ::setTransientStatus
     viewModelScope.launch(Dispatchers.IO) {
@@ -194,7 +201,9 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
             _uiState.map { it.eqEnabled to it.eqPreset }.distinctUntilChanged().drop(1).conflate()
                 .collect { (enabled, preset) -> peqLibrary.updateCurrent(enabled, preset) }
         }
+        startupMark("equalizer")
         val modules = withContext(Dispatchers.IO) { moduleSecurityRepo }
+        startupMark("modules")
         var previousSettings: UserSettings? = null
         settingsStore.settingsFlow.collect { settings ->
             val enableBindings = !settingsReady || !_uiState.value.settings.autoSwitchEqByDevice
@@ -216,6 +225,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
             localEngine.usbPolicy = settings.usbPolicy
             if (!settingsReady) {
                 settingsReady = true
+                startupMark("settings")
                 runCatching { restoreLastPlaybackCheckpointIfNeeded() }
                 // Taken before the app's own output changes below, which are not the listener doing something else.
                 val playWish = startupPlayWish.take(transportRevision)
@@ -291,6 +301,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         indexState = loaded.copy(includeAllStorage = false)
         val restoredTracks = withContext(Dispatchers.Default) { loaded.tracks.map { it.toLibraryTrack() } }
         libraryIndexReady = true
+        startupMark("library")
         _uiState.update {
             it.copy(
                 queue = restoredTracks,
@@ -308,6 +319,7 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         val restored = runCatching { playlistRepo.load() }
         val loadedPlaylists = restored.getOrDefault(emptyList())
         playlistsReady = true
+        startupMark("playlists")
         _uiState.update {
             it.copy(
                 customPlaylists = loadedPlaylists,
