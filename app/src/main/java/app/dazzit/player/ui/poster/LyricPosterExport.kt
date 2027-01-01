@@ -50,15 +50,18 @@ internal object LyricPosterExport {
         FileOutputStream(it).use { stream -> check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)) }
     }
 
-    suspend fun video(context: Context, spec: PosterSpec, segments: List<ClipSegment>, audio: Uri?, save: Boolean): Boolean {
+    suspend fun video(
+        context: Context, spec: PosterSpec, segments: List<ClipSegment>, audio: Uri?, save: Boolean,
+        onProgress: (Float) -> Unit,
+    ): Boolean {
         if (!save) return shareFile(context, "video/mp4", "mp4") {
-            LyricVideo.write(context, it, spec, segments, audio)
+            LyricVideo.write(context, it, spec, segments, audio, onProgress)
         }
         return withContext(Dispatchers.IO) {
             runCatching {
                 val file = File.createTempFile(PREFIX, ".mp4", context.cacheDir)
                 try {
-                    LyricVideo.write(context, file, spec, segments, audio)
+                    LyricVideo.write(context, file, spec, segments, audio, onProgress)
                     val resolver = context.contentResolver
                     val values = ContentValues().apply {
                         put(MediaStore.Video.Media.DISPLAY_NAME, "DazzIt_lyrics_${System.currentTimeMillis()}.mp4")

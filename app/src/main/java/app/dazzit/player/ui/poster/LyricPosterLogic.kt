@@ -1,5 +1,8 @@
 package app.dazzit.player.ui.poster
 
+import app.dazzit.player.hardware.LyricLine
+import app.dazzit.player.hardware.LyricWord
+
 enum class PosterStyle(val label: String) { BLUR("Blur"), COLOUR("Colour"), PAPER("Paper"), BLACK("Black") }
 
 enum class PosterShape(val label: String, val width: Int, val height: Int) {
@@ -13,24 +16,131 @@ enum class PosterAlign(val label: String) { LEFT("Left"), CENTER("Center"), RIGH
 /** Alignment relative to a paragraph's own reading direction, as text layout expects it. */
 enum class PosterParagraphAlign { NORMAL, OPPOSITE, CENTER }
 
+/** Characters [from] until [to] are sung between [startMs] and [endMs], counted from the line's start. */
+internal data class ClipWord(val from: Int, val to: Int, val startMs: Long, val endMs: Long)
+
+/** One chosen line in a video. [startMs] is its place in the recording, [singMs] how long the words take. */
+internal data class ClipSegment(
+    val startMs: Long?,
+    val durationMs: Long,
+    val singMs: Long,
+    val words: List<ClipWord> = emptyList(),
+)
+
+internal data class AudioRange(val startMs: Long, val durationMs: Long, val fadeOutMs: Long)
+
 /** Pure line-selection and text-fitting rules for lyric posters. */
 object LyricPosterLogic {
     const val MAX_LINES = 6
 
-    // Keep short synced phrases intact. Skip unselected passages and long silences.
-    fun duration(start: Long?, end: Long?, next: Long?): Long {
-        if (start == null || start < 0) return 3000
-        val stop = listOfNotNull(end, next).filter { it > start }.minOrNull() ?: return 3000
-        return (stop - start).coerceIn(250L, 10000L)
+    private const val UNTIMED_MS = 3_000L
+    private const val LONGEST_MS = 10_000L
+    private const val TAIL_MS = 700L
+
+    /**
+     * Turns the chosen lines into a clip. Lines that follow each other play straight through, so the music
+     * never jumps between them. Unchosen passages and long silences are skipped, and the end rings out.
+     */
+    internal fun clip(
+        lines: List<LyricLine>,
+        selected: Collection<Int>,
+        shown: (Int) -> String,
+        cueStartMs: Long,
+        songMs: Long,
+    ): List<ClipSegment> {
+        val chosen = selected.filter { it in lines.indices }.sorted()
+        return chosen.mapIndexed { position, index ->
+            val line = lines[index]
+            val start = line.timeMs?.takeIf { it >= 0 }
+                ?: return@mapIndexed ClipSegment(null, UNTIMED_MS, UNTIMED_MS * 4 / 5)
+            val next = lines.drop(index + 1).firstNotNullOfOrNull { it.timeMs?.takeIf { at -> at > start } }
+            val sungUntil = line.endMs?.takeIf { it > start && (next == null || it <= next) }
+            val span = ((sungUntil ?: next ?: (start + UNTIMED_MS)) - start).coerceIn(250L, LONGEST_MS)
+            val following = chosen.getOrNull(position + 1)
+            val through = following?.let { lines[it].timeMs }?.takeIf { at ->
+                at > start && at - start <= LONGEST_MS && (index + 1 until following).none { isSelectable(lines[it].text) }
+            }
+            val room = if (songMs > start) songMs - start else Long.MAX_VALUE
+            val duration = when {
+                through != null -> through - start
+                following == null -> span + TAIL_MS
+                else -> span
+            }.coerceAtMost(room).coerceAtLeast(250L)
+            ClipSegment(
+                startMs = start + cueStartMs,
+                durationMs = duration,
+                // Without an end time the singer is assumed to finish a little before the next line.
+                singMs = minOf(duration, if (sungUntil != null) span else span * 7 / 8),
+                words = wordSpans(shown(index), line.words, start),
+            )
+        }
     }
 
-    fun activeLine(durations: List<Long>, elapsed: Long): Int {
-        var remaining = elapsed
-        for ((index, duration) in durations.withIndex()) {
-            if (remaining < duration) return index
-            remaining -= duration
+    /** Where each timed word stands in the shown line. Empty when they do not match, as with romanised text. */
+    internal fun wordSpans(text: String, words: List<LyricWord>, lineStartMs: Long): List<ClipWord> {
+        var cursor = 0
+        val spans = words.mapNotNull { word ->
+            val piece = word.text.trim()
+            if (piece.isEmpty()) return@mapNotNull null
+            val from = text.indexOf(piece, cursor)
+            if (from < 0 || isSelectable(text.substring(cursor, from))) return emptyList()
+            cursor = from + piece.length
+            Triple(from, cursor, word)
         }
-        return durations.lastIndex
+        if (spans.isEmpty() || isSelectable(text.substring(cursor))) return emptyList()
+        return spans.mapIndexed { i, (from, to, word) ->
+            val start = (word.timeMs - lineStartMs).coerceAtLeast(0L)
+            val next = spans.getOrNull(i + 1)?.third?.timeMs?.minus(lineStartMs)
+            val end = (word.endMs?.minus(lineStartMs) ?: next ?: (start + 400L)).coerceAtLeast(start + 1)
+            ClipWord(from, to, start, if (next != null && next > start) minOf(end, next) else end)
+        }
+    }
+
+    internal fun totalMs(segments: List<ClipSegment>): Long = segments.sumOf { it.durationMs }
+
+    /** The line on screen and the time spent in it. */
+    internal fun activeAt(segments: List<ClipSegment>, elapsedMs: Long): Pair<Int, Long> {
+        var left = elapsedMs
+        for ((index, segment) in segments.withIndex()) {
+            if (left < segment.durationMs || index == segments.lastIndex) return index to left
+            left -= segment.durationMs
+        }
+        return 0 to 0L
+    }
+
+    /** How many of the line's [length] characters have been sung, with fractions for a smooth edge. */
+    internal fun sung(segment: ClipSegment, length: Int, elapsedMs: Long): Float {
+        if (segment.words.isEmpty()) return length * (elapsedMs.toFloat() / segment.singMs.coerceAtLeast(1)).coerceIn(0f, 1f)
+        val word = segment.words.lastOrNull { it.startMs <= elapsedMs } ?: return 0f
+        if (word === segment.words.last() && elapsedMs >= word.endMs) return length.toFloat()
+        val part = ((elapsedMs - word.startMs).toFloat() / (word.endMs - word.startMs)).coerceIn(0f, 1f)
+        return word.from + (word.to - word.from) * part
+    }
+
+    /** Lines that touch are read in one piece. Only the very end fades slowly. */
+    internal fun audioRanges(segments: List<ClipSegment>): List<AudioRange> {
+        val ranges = mutableListOf<AudioRange>()
+        for (segment in segments) {
+            val start = requireNotNull(segment.startMs)
+            val last = ranges.lastOrNull()
+            if (last != null && last.startMs + last.durationMs == start) {
+                ranges[ranges.lastIndex] = last.copy(durationMs = last.durationMs + segment.durationMs)
+            } else {
+                ranges += AudioRange(start, segment.durationMs, 30L)
+            }
+        }
+        if (ranges.isNotEmpty()) ranges[ranges.lastIndex] = ranges.last().copy(fadeOutMs = TAIL_MS)
+        return ranges
+    }
+
+    /** True when two entries are the same recording, so one's timing fits the other's sound. */
+    internal fun sameRecording(
+        title: String, artist: String, durationMs: Long,
+        otherTitle: String, otherArtist: String, otherDurationMs: Long,
+    ): Boolean {
+        fun key(text: String) = text.lowercase().filter(Char::isLetterOrDigit)
+        return durationMs > 0 && otherDurationMs > 0 && kotlin.math.abs(durationMs - otherDurationMs) <= 2_000L &&
+            key(title).isNotEmpty() && key(title) == key(otherTitle) && key(artist) == key(otherArtist)
     }
 
     /** Blank lines and instrumental markers cannot be put on a poster. */

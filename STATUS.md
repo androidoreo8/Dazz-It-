@@ -2,9 +2,13 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
-- Share lyrics: long-press a line, select up to six, then choose Image or Video. Card height follows the text. Portrait MP4s highlight lines using lyric timing, with 3 seconds per untimed line. Phone export and sharing still need a device check.
-- Video audio is opt-in for timed lines. Compatible AAC is copied; other supported recordings use Rust for the selected ranges and Android AAC-LC at 256 kbps, 48 kHz stereo. DSF and uncompressed DFF use the DSD filter (64–512); DST is unsupported. For online songs, choose a matching recording through Android Files. No streaming audio is captured or fetched.
-- ARM64 Rust library built. Three clip tests passed (FLAC, WAV at multiple rates, DSF vs DFF at DSD64–512, and seeking across DSF blocks). The earlier image/video build passed all 9 poster tests. Full Android suite: 3 failures in playlist/backup storage, 3 skipped. Rust checks stopped on existing Clippy findings in api.rs, dsd_modulator.rs and output/mod.rs.
+- Share lyrics: pick up to six lines, then Image or Video. Videos are 1080x1920 at 30 fps (720x1280 if the phone refuses), drawn through the encoder's own surface. Words light up at their real time when the lyrics have it, otherwise evenly. Lines that follow each other play through without cuts. Export shows a percentage and can be cancelled.
+- Video sound is on by default for timed lyrics. Rust decodes the chosen lines (FLAC, WAV, DSF, DFF and the rest it reads; DST is not supported), eases both ends, and Android makes 256 kbps AAC. An online song uses the same recording from the library when there is one, or a file the listener picks. No streamed sound is captured or fetched.
+- Fixed in code, device check pending: after a cold start Home (and Settings) stopped updating, so the mini player kept the old song and search stayed under the keyboard. Seen every time on the Y700 and A04 with nightly.8; opening Library and going back cleared it. Assumed cause: the first page's measuring container. It is replaced.
+- The player's minimize button sits on the same line as the other bottom buttons.
+- Big Words lyrics: the dark tone reaches every edge in the full lyrics window and is gone beside the player, the bottom no longer fades, and the second line sits higher.
+- After a refused YouTube link the next try uses a new guest ID, two tries at most (owner approved). Still to prove: a song playing past two minutes on a refused ID.
+- From the function audit, merged and not device tested: tag, lyric, playlist and speed dial data loss (D1-D7); refused links renewed by identity, complete downloads only, network quality limits, Repeat All order, DJ refills, Radio races, Mixed Queue rules, and USB reopening for wider audio (Y1-Y5, P1-P3, U1). Not done: U2.
 - Song menu now lifts the pressed item, keeps grouped actions inside the available screen and supports hold & slide. Placement and hit tests added. Build and device checks pending.
 - Edge Deck in portrait: with lyrics the record ends at half the height and the lyrics get the lower half; without lyrics it grows to about 1.8 screen widths, in the middle.
 

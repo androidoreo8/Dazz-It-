@@ -655,6 +655,10 @@ fun CanvasLyricsStage(
         if (animateReveal) reveal.animateTo(1f, motion.smoothSpringSpec()) else reveal.snapTo(1f)
     }
     val hasLines = !isLoading && !lyrics?.lines.isNullOrEmpty()
+    // Only a scrolling list fades at its edges. Styles that hold still would lose their last line.
+    val fixedStage = lyrics?.isSynced == true && !autoScrollLockedOff && (animationStyle.ownsLayout ||
+        lyricsWindowStyle == LyricsWindowStyle.CINEMA || lyricsWindowStyle == LyricsWindowStyle.KARAOKE_STAGE ||
+        (!classic && (lyricsWindowStyle == LyricsWindowStyle.MINIMAL_SINGLE_LINE || lyricsBehavior.singleLineOnly)))
     // Beside the player the lyrics sit straight on its background, so no edge shows between them.
     val alone = hasLines && !artworkAlreadyVisible && (fillsScreen || (!controlsVisible && isPlaying))
     val backdropAlpha = animateFloatAsState(
@@ -697,6 +701,9 @@ fun CanvasLyricsStage(
                 isPlaying = isPlaying,
                 modifier = Modifier.graphicsLayer { alpha = backdropAlpha.value },
             )
+        }
+        if (showBackdrop && animationStyle == LyricsAnimationStyle.BIG_WORDS && lyrics?.isSynced == true && !autoScrollLockedOff) {
+            Box(Modifier.fillMaxSize().graphicsLayer { alpha = backdropAlpha.value }.background(BigWordsTone))
         }
 
         Column(
@@ -754,7 +761,7 @@ fun CanvasLyricsStage(
                         scaleX = immersiveScale
                         scaleY = immersiveScale
                     }
-                    .then(if (hasLines && !deepMode) Modifier.softLyricEdges() else Modifier),
+                    .then(if (hasLines && !deepMode && !fixedStage) Modifier.softLyricEdges() else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
@@ -828,7 +835,7 @@ fun CanvasLyricsStage(
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.BIG_WORDS -> {
                                     BigWordsStage(
                                         stagedLyrics, stagedActiveIdx, wordPosition, fontScale,
-                                        romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry,
+                                        romanizedLinesMap, autoRomanize, swapRomanizationAsMain, animateEntry, onBackdrop,
                                     ) { onSeekTo((it - combinedOffsetMs).coerceAtLeast(0L)) }
                                 }
                                 !autoScrollLockedOff && lyrics.isSynced && animationStyle == LyricsAnimationStyle.SPOTLIGHT -> {

@@ -923,7 +923,8 @@ interface TimingBudget {
     fun canContinue(): Boolean
 }
 
-fun lyricClipPcm(inputFd: Int, startMs: ULong, durationMs: ULong): ByteArray = missingNativeCore()
+fun lyricClipPcm(inputFd: Int, startMs: ULong, durationMs: ULong, fadeOutMs: ULong): ByteArray =
+    missingNativeCore()
 
 class RustDecoder private constructor() : AutoCloseable {
     companion object {

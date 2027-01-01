@@ -1,6 +1,5 @@
 package app.dazzit.player.ui.components
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -67,6 +66,9 @@ internal data class StageWord(val text: String, val startMs: Long, val endMs: Lo
 
 /** A few words shown together. [key] is the one that gets the big size, or -1 when none stands out. */
 internal data class StagePhrase(val words: List<StageWord>, val key: Int)
+
+/** Painted behind the whole lyrics window, so it reaches every edge. */
+internal val BigWordsTone = Color(0xD909090E)
 
 private const val PHRASE_WORDS = 6
 private const val PHRASE_GLYPHS = 14
@@ -218,11 +220,14 @@ internal fun BigWordsStage(
     romanize: Boolean,
     swap: Boolean,
     animate: Boolean,
+    onTone: Boolean,
     seek: (Long) -> Unit,
 ) {
     val motion = LocalDazzitMotion.current
     val moving = animate && motion.enabled && !LocalDeepPerformanceMode.current
-    val ink = Color(0xFFFFF7E8)
+    // Beside the player there is no dark tone, so the words take the theme's ink.
+    val ink = if (onTone) Color(0xFFFFF7E8) else androidx.compose.material3.MaterialTheme.colorScheme.onSurface
+    val otherInk = if (onTone) Color(0xFFB7C7DD) else ink.copy(alpha = 0.74f)
     val index = active.coerceIn(0, lyrics.lines.lastIndex)
     val line = lyrics.lines[index]
     val (lead, support) = lyricLines(line.text, if (romanize) readings[line.text] else null, swap)
@@ -231,7 +236,7 @@ internal fun BigWordsStage(
         derivedStateOf { phrases.indexOfLast { it.words.first().startMs <= position.value }.coerceAtLeast(0) }
     }
     Column(
-        Modifier.fillMaxSize().background(Color(0xD909090E)).clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }.testTag("lyrics_big_words"),
+        Modifier.fillMaxSize().clickable(enabled = line.timeMs != null) { line.timeMs?.let(seek) }.testTag("lyrics_big_words"),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         AnimatedContent(
@@ -249,11 +254,11 @@ internal fun BigWordsStage(
             val (text, _) = lyricLines(shownLine.text, if (romanize) readings[shownLine.text] else null, swap)
             val phrase = rememberPhrases(lyrics, shownLine, key.line, text).getOrNull(key.phrase) ?: return@AnimatedContent
             val mythic = isMythicPrompt(shownLine.text, shownLine.timeMs, lyrics.isSynced)
-            Phrase(phrase, position, scale, lyricInk(mythic, ink), lyricInk(mythic, Color(0xFFB7C7DD), ink), moving)
+            Phrase(phrase, position, scale, lyricInk(mythic, ink), lyricInk(mythic, otherInk, ink), moving)
         }
         Column(
-            Modifier.fillMaxWidth().heightIn(max = 64.dp).verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+            Modifier.fillMaxWidth().heightIn(max = 84.dp).verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (!support.isNullOrBlank()) {

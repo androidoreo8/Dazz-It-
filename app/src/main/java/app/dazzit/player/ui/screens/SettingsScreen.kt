@@ -18,7 +18,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -672,7 +671,14 @@ fun SettingsScreen(
                         expandedSubmenuId = if (expandedSubmenuId == id) null else id
                     }
 
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    // See HomeScreen: a measured container can stop following state on the first page.
+                    val paneDensity = androidx.compose.ui.platform.LocalDensity.current
+                    val windowHeight = app.dazzit.player.ui.theme.LocalDazzitAdaptive.current.heightDp
+                    var paneHeight by remember(windowHeight) { mutableStateOf(windowHeight) }
+                    Box(
+                        Modifier.fillMaxSize()
+                            .onSizeChanged { paneHeight = with(paneDensity) { it.height.toDp() } },
+                    ) {
                         val categoryListState = rememberLazyListState()
                         androidx.compose.runtime.DisposableEffect(category, categoryListState) {
                             titleLists[category] = categoryListState
@@ -695,10 +701,10 @@ fun SettingsScreen(
                                 searchRow = null
                             }
                         }
-                        val oneUiHeaderHeight = if (maxHeight < 280.dp) {
-                            (maxHeight * 0.24f).coerceAtLeast(48.dp)
+                        val oneUiHeaderHeight = if (paneHeight < 280.dp) {
+                            (paneHeight * 0.24f).coerceAtLeast(48.dp)
                         } else {
-                            (maxHeight * 0.2f).coerceIn(80.dp, 132.dp)
+                            (paneHeight * 0.2f).coerceIn(80.dp, 132.dp)
                         }
                         androidx.compose.runtime.CompositionLocalProvider(
                             LocalSearchRow provides searchRow,
@@ -720,7 +726,7 @@ fun SettingsScreen(
                                 start = settingsGutter,
                                 end = settingsGutter,
                                 top = if (isShort) 4.dp else 12.dp,
-                                bottom = dockInset + if (isShort) 16.dp else if (maxHeight - dockInset < 520.dp) 96.dp else 44.dp,
+                                bottom = dockInset + if (isShort) 16.dp else if (paneHeight - dockInset < 520.dp) 96.dp else 44.dp,
                             ),
                             verticalArrangement = Arrangement.spacedBy(if (isShort) 10.dp else 14.dp),
                         ) {

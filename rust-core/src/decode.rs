@@ -556,7 +556,7 @@ impl DecodeSession {
     ) -> Result<Vec<u8>, PlayerError> {
         let rate = self.format.sample_rate;
         let channels = usize::from(self.format.channels);
-        if !(1..=10_000).contains(&duration)
+        if !(1..=crate::api::lyric_audio::MAX_CLIP_MS).contains(&duration)
             || !(8000..=768_000).contains(&rate)
             || !(1..=8).contains(&channels)
             || start > u64::MAX / 768_000 - duration
@@ -1118,7 +1118,7 @@ mod tests {
             let clip = session.lyric_clip_pcm(370, 105).unwrap();
             assert_eq!(clip.len(), 105 * 48 * 4);
             assert!(clip.iter().any(|&x| x != 0));
-            assert!(session.lyric_clip_pcm(0, 10001).is_err());
+            assert!(session.lyric_clip_pcm(0, 65_001).is_err());
             assert!(session.lyric_clip_pcm(1200, 50).is_err());
         }
         let source = Cursor::new(load_flac_fixture());

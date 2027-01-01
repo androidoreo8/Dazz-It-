@@ -3,6 +3,10 @@ use super::{dsd_filter::DsdFilter, LocalCodec, PlayerError};
 use crate::{decode::DecodeSession, dsd};
 use std::io::{Read, Seek, SeekFrom};
 
+/// Six lines of ten seconds each, and the tail after the last one.
+pub(crate) const MAX_CLIP_MS: u64 = 65_000;
+const FADE_IN_MS: u64 = 10;
+
 fn io(e: std::io::Error) -> PlayerError {
     PlayerError::Io { msg: e.to_string() }
 }
@@ -18,14 +22,40 @@ pub(super) fn read_clip(
     mut file: std::fs::File,
     start: u64,
     duration: u64,
+    fade_out: u64,
 ) -> Result<Vec<u8>, PlayerError> {
     let mut magic = [0; 4];
     file.read_exact(&mut magic).map_err(io)?;
     file.rewind().map_err(io)?;
-    if matches!(&magic, b"DSD " | b"FRM8") {
-        return dsd_clip(file, start, duration);
+    let mut pcm = if matches!(&magic, b"DSD " | b"FRM8") {
+        dsd_clip(file, start, duration)?
+    } else {
+        DecodeSession::from_source(Box::new(file), None)?.lyric_clip_pcm(start, duration)?
+    };
+    fade_edges(&mut pcm, FADE_IN_MS, fade_out);
+    Ok(pcm)
+}
+
+/// Cutting into a song mid-wave clicks. Ease both ends of 48 kHz stereo PCM16.
+#[cfg(any(unix, test))]
+fn fade_edges(pcm: &mut [u8], fade_in_ms: u64, fade_out_ms: u64) {
+    let frames = pcm.len() / 4;
+    let limit = |ms: u64| (ms.min(MAX_CLIP_MS) as usize * 48).min(frames / 2);
+    let (rise, fall) = (limit(fade_in_ms), limit(fade_out_ms));
+    for (i, frame) in pcm.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let left = frames - 1 - i;
+        let gain = if i < rise {
+            i as f32 / rise as f32
+        } else if left < fall {
+            left as f32 / fall as f32
+        } else {
+            continue;
+        };
+        for sample in frame.as_chunks_mut::<2>().0 {
+            let value = f32::from(i16::from_le_bytes(*sample)) * gain;
+            *sample = (value.round() as i16).to_le_bytes();
+        }
     }
-    DecodeSession::from_source(Box::new(file), None)?.lyric_clip_pcm(start, duration)
 }
 
 pub(crate) fn dsd_clip(
@@ -33,7 +63,7 @@ pub(crate) fn dsd_clip(
     start: u64,
     duration: u64,
 ) -> Result<Vec<u8>, PlayerError> {
-    if !(1..=10_000).contains(&duration) {
+    if !(1..=MAX_CLIP_MS).contains(&duration) {
         return Err(invalid());
     }
     let mut header = Vec::new();
@@ -112,4 +142,23 @@ pub(crate) fn dsd_clip(
         }
         Ok(frames)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fade_edges;
+
+    #[test]
+    fn lyric_clip_edges_are_silent_and_the_middle_is_untouched() {
+        let mut pcm: Vec<u8> = 10_000i16.to_le_bytes().repeat(2 * 48 * 100);
+        fade_edges(&mut pcm, 10, 40);
+        let at = |frame: usize| i16::from_le_bytes([pcm[frame * 4], pcm[frame * 4 + 1]]);
+        assert_eq!((at(0), at(4799)), (0, 0));
+        assert_eq!(at(240), 5000);
+        assert_eq!((at(480), at(2400)), (10_000, 10_000));
+        assert!(at(4000) < 5000);
+        let mut tiny = vec![1u8; 4];
+        fade_edges(&mut tiny, 10, 700);
+        assert_eq!(tiny.len(), 4);
+    }
 }

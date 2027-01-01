@@ -170,6 +170,7 @@ internal fun PlayerTransportBar(
         Row(
             modifier = Modifier
                 .align(layout.buttons)
+                .transportLine()
                 .padding(
                     start = if (anchor == 0) minimizeClearance + layout.gap else 0.dp,
                     end = if (anchor == 2) layout.gap else 0.dp,

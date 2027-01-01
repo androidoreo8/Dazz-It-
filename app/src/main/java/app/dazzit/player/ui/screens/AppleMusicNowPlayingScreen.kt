@@ -795,7 +795,8 @@ fun AppleMusicNowPlayingScreen(
                 val openOutput = LocalPlayerExtraActions.current.onOpenOutputHub
                 Row(
                     // The minimize button sits in the corner of this row.
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = if (split) 0.dp else if (small) 44.dp else 36.dp),
+                    modifier = Modifier.fillMaxWidth().transportLine()
+                        .padding(horizontal = if (split) 0.dp else if (small) 44.dp else 36.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

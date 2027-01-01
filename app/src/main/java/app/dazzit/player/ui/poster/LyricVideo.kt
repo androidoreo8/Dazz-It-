@@ -3,179 +3,221 @@ package app.dazzit.player.ui.poster
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import android.opengl.EGL14
+import android.opengl.EGLConfig
+import android.opengl.EGLExt
+import android.opengl.GLES20
+import android.opengl.GLUtils
+import android.view.Surface
 import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal data class ClipSegment(val startMs: Long?, val durationMs: Long)
-
-/** Preserve compatible AAC; convert only the selected ranges for other sources. */
+/** Draws the timed card frame by frame into an MP4, with the chosen parts of the song when asked. */
 internal object LyricVideo {
-    private const val WIDTH = 720
-    private const val HEIGHT = 1280
-    private const val FPS = 15
+    private const val FPS = 30
 
-    private fun audioTrack(context: Context, uri: Uri, extractor: MediaExtractor): MediaFormat {
-        require(uri.scheme == "content" || uri.scheme == "file")
-        extractor.setDataSource(context, uri, null)
-        for (index in 0 until extractor.trackCount) {
-            val format = extractor.getTrackFormat(index)
-            if (format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC &&
-                format.containsKey("csd-0") && !format.containsKey("crypto-mode")) {
-                extractor.selectTrack(index)
-                return format
-            }
-        }
-        error("No compatible audio")
-    }
+    // Some older chips refuse a tall 1080p encoder.
+    private val SIZES = listOf(1080 to 1920, 720 to 1280)
 
-    suspend fun write(context: Context, file: File, spec: PosterSpec, segments: List<ClipSegment>, audio: Uri?) {
-        val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        try {
-            val extractor = audio?.let { MediaExtractor() }
+    suspend fun write(
+        context: Context,
+        file: File,
+        spec: PosterSpec,
+        segments: List<ClipSegment>,
+        audio: Uri?,
+        onProgress: (Float) -> Unit,
+    ) {
+        val sound = audio?.let { LyricAac.load(context, it, LyricPosterLogic.audioRanges(segments)) }
+        val job = currentCoroutineContext()
+        var failure: Exception? = null
+        for ((width, height) in SIZES) {
             try {
-                val passthrough = if (audio != null && extractor != null)
-                    runCatching { audioTrack(context, audio, extractor) }.getOrNull() else null
-                val converted = if (audio != null && passthrough == null)
-                    LyricAac.encode(context, audio, segments) else null
-                val audioIndex = (passthrough ?: converted?.format)?.let(muxer::addTrack) ?: -1
-                encode(muxer, spec, segments.map { it.durationMs })
-                if (converted != null) converted.write(muxer, audioIndex)
-                else if (extractor != null) copyAudio(extractor, muxer, audioIndex, segments)
-                muxer.stop()
-            } finally {
-                extractor?.release()
+                return encode(job, file, spec, segments, sound, width, height, onProgress)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                failure = error
             }
-        } finally {
-            muxer.release()
         }
+        throw checkNotNull(failure)
     }
 
-    private suspend fun copyAudio(source: MediaExtractor, muxer: MediaMuxer, track: Int, segments: List<ClipSegment>) {
-        val buffer = ByteBuffer.allocateDirect(256 * 1024)
-        val info = MediaCodec.BufferInfo()
-        var offset = 0L
-        for (segment in segments) {
-            val start = requireNotNull(segment.startMs) * 1000
-            val end = start + segment.durationMs * 1000
-            source.seekTo(start, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-            var written = false
-            while (source.sampleTime in 0L until end) {
-                currentCoroutineContext().ensureActive()
-                val time = source.sampleTime
-                if (time >= start) {
-                    check(source.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED == 0)
-                    buffer.clear()
-                    val size = source.readSampleData(buffer, 0)
-                    check(size > 0)
-                    info.set(0, size, offset + time - start, MediaCodec.BUFFER_FLAG_KEY_FRAME)
-                    muxer.writeSampleData(track, buffer, info)
-                    written = true
-                }
-                if (!source.advance()) break
-            }
-            check(written)
-            offset += end - start
-        }
-    }
-
-    private suspend fun encode(muxer: MediaMuxer, spec: PosterSpec, durations: List<Long>) {
-        val card = LyricPosterRenderer.card(spec, WIDTH / 1080f, durations)
-        val bitmap = Bitmap.createBitmap(WIDTH, HEIGHT, Bitmap.Config.ARGB_8888)
+    /** Never suspends: the drawing context belongs to the thread that made it. */
+    private fun encode(
+        job: CoroutineContext,
+        file: File,
+        spec: PosterSpec,
+        segments: List<ClipSegment>,
+        sound: LyricAac?,
+        width: Int,
+        height: Int,
+        onProgress: (Float) -> Unit,
+    ) {
+        val card = LyricPosterRenderer.card(spec, width / 1080f, segments)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        val pixels = IntArray(WIDTH * HEIGHT)
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, WIDTH, HEIGHT).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible)
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
-            setInteger(MediaFormat.KEY_BIT_RATE, 2_400_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, width * height * 3)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+            setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
         }
         val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        var surface: Surface? = null
+        var gl: EncoderGl? = null
+        val muxer = MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            surface = codec.createInputSurface()
             codec.start()
+            gl = EncoderGl(surface)
             val info = MediaCodec.BufferInfo()
-            val duration = durations.sum()
             var track = -1
-            var frame = 0L
-            var ended = false
-            var idle = 0
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                check(++idle < 1000) { "Video encoder stalled" }
-                val input = if (ended) -1 else codec.dequeueInputBuffer(10_000)
-                if (input >= 0) {
-                    idle = 0
-                    val pts = frame++ * 1_000_000 / FPS
-                    if (pts >= duration * 1000) {
-                        codec.queueInputBuffer(input, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        ended = true
-                    } else {
-                        canvas.drawBitmap(card.background, 0f, 0f, null)
-                        card.drawAt(canvas, pts / 1000)
-                        bitmap.getPixels(pixels, 0, WIDTH, 0, 0, WIDTH, HEIGHT)
-                        val image = checkNotNull(codec.getInputImage(input))
-                        fill(image, pixels)
-                        codec.queueInputBuffer(input, 0, WIDTH * HEIGHT * 3 / 2, pts, 0)
+            var soundTrack = -1
+
+            fun drain(ending: Boolean) {
+                var idle = 0
+                while (true) {
+                    val output = codec.dequeueOutputBuffer(info, if (ending) 10_000L else 0L)
+                    if (output == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                        if (!ending) return
+                        job.ensureActive()
+                        check(++idle < 500) { "Video encoder stalled" }
+                    } else if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        track = muxer.addTrack(codec.outputFormat)
+                        if (sound != null) soundTrack = muxer.addTrack(sound.format)
+                        muxer.start()
+                    } else if (output >= 0) {
+                        idle = 0
+                        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            // Keep both tracks close together, so the file starts playing at once.
+                            sound?.write(muxer, soundTrack, info.presentationTimeUs)
+                            muxer.writeSampleData(track, checkNotNull(codec.getOutputBuffer(output)), info)
+                        }
+                        codec.releaseOutputBuffer(output, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
                     }
-                }
-                val output = codec.dequeueOutputBuffer(info, if (input < 0) 10_000L else 0L)
-                if (output == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    track = muxer.addTrack(codec.outputFormat)
-                    muxer.start()
-                } else if (output >= 0) {
-                    idle = 0
-                    if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                        muxer.writeSampleData(track, checkNotNull(codec.getOutputBuffer(output)), info)
-                    }
-                    codec.releaseOutputBuffer(output, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
                 }
             }
-            codec.stop()
+
+            sound?.rewind()
+            val frames = (LyricPosterLogic.totalMs(segments) * FPS / 1000).toInt().coerceAtLeast(1)
+            for (frame in 0 until frames) {
+                job.ensureActive()
+                drain(ending = false)
+                canvas.drawBitmap(card.background, 0f, 0f, null)
+                card.drawAt(canvas, frame * 1000L / FPS)
+                gl.draw(bitmap, frame * 1_000_000_000L / FPS)
+                onProgress((frame + 1f) / frames)
+            }
+            codec.signalEndOfInputStream()
+            drain(ending = true)
+            sound?.write(muxer, soundTrack, Long.MAX_VALUE)
+            muxer.stop()
         } finally {
+            gl?.release()
             codec.release()
+            surface?.release()
+            muxer.release()
             bitmap.recycle()
             card.background.recycle()
         }
     }
+}
 
-    // BT.601 limited range. Flexible YUV can expose separate or interleaved chroma planes.
-    private fun fill(image: Image, pixels: IntArray) {
-        val (y, u, v) = image.planes
-        val luma = y.buffer
-        val blue = u.buffer
-        val red = v.buffer
-        val ys = y.pixelStride
-        val us = u.pixelStride
-        val vs = v.pixelStride
-        var index = 0
-        for (row in 0 until HEIGHT) {
-            var yi = row * y.rowStride
-            var ui = row / 2 * u.rowStride
-            var vi = row / 2 * v.rowStride
-            for (col in 0 until WIDTH) {
-                val rgb = pixels[index++]
-                val r = rgb shr 16 and 255
-                val g = rgb shr 8 and 255
-                val b = rgb and 255
-                luma.put(yi, (((66*r + 129*g + 25*b + 128) shr 8) + 16).toByte())
-                yi += ys
-                if ((row or col) and 1 == 0) {
-                    blue.put(ui, (((-38*r - 74*g + 112*b + 128) shr 8) + 128).toByte())
-                    red.put(vi, (((112*r - 94*g - 18*b + 128) shr 8) + 128).toByte())
-                    ui += us
-                    vi += vs
-                }
+/** Hands finished pictures to a video encoder, each with its exact time. */
+private class EncoderGl(surface: Surface) {
+    private val display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
+    private var context = EGL14.EGL_NO_CONTEXT
+    private var window = EGL14.EGL_NO_SURFACE
+    private var sized = false
+
+    init {
+        try {
+            val version = IntArray(2)
+            check(EGL14.eglInitialize(display, version, 0, version, 1)) { "No EGL" }
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val found = IntArray(1)
+            val wanted = intArrayOf(
+                EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGLExt.EGL_RECORDABLE_ANDROID, 1, EGL14.EGL_NONE,
+            )
+            check(EGL14.eglChooseConfig(display, wanted, 0, configs, 0, 1, found, 0) && found[0] > 0) { "No EGL config" }
+            context = EGL14.eglCreateContext(
+                display, configs[0], EGL14.EGL_NO_CONTEXT,
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0,
+            )
+            window = EGL14.eglCreateWindowSurface(display, configs[0], surface, intArrayOf(EGL14.EGL_NONE), 0)
+            check(EGL14.eglMakeCurrent(display, window, window, context)) { "No EGL surface" }
+
+            val program = GLES20.glCreateProgram()
+            for ((type, code) in listOf(GLES20.GL_VERTEX_SHADER to VERTEX, GLES20.GL_FRAGMENT_SHADER to FRAGMENT)) {
+                val shader = GLES20.glCreateShader(type)
+                GLES20.glShaderSource(shader, code)
+                GLES20.glCompileShader(shader)
+                GLES20.glAttachShader(program, shader)
             }
+            GLES20.glLinkProgram(program)
+            val linked = IntArray(1)
+            GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linked, 0)
+            check(linked[0] == GLES20.GL_TRUE) { "No GL program" }
+            GLES20.glUseProgram(program)
+            val corners = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            corners.put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)).position(0)
+            val at = GLES20.glGetAttribLocation(program, "at")
+            GLES20.glEnableVertexAttribArray(at)
+            GLES20.glVertexAttribPointer(at, 2, GLES20.GL_FLOAT, false, 0, corners)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, IntArray(1).also { GLES20.glGenTextures(1, it, 0) }[0])
+            for (filter in intArrayOf(GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_TEXTURE_MAG_FILTER)) {
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, filter, GLES20.GL_LINEAR)
+            }
+            for (wrap in intArrayOf(GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_TEXTURE_WRAP_T)) {
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, wrap, GLES20.GL_CLAMP_TO_EDGE)
+            }
+        } catch (error: Throwable) {
+            release()
+            throw error
         }
+    }
+
+    fun draw(bitmap: Bitmap, timeNs: Long) {
+        if (sized) GLUtils.texSubImage2D(GLES20.GL_TEXTURE_2D, 0, 0, 0, bitmap)
+        else GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
+        if (!sized) GLES20.glViewport(0, 0, bitmap.width, bitmap.height)
+        sized = true
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+        EGLExt.eglPresentationTimeANDROID(display, window, timeNs)
+        check(EGL14.eglSwapBuffers(display, window)) { "Video encoder stopped" }
+    }
+
+    fun release() {
+        EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+        if (window != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, window)
+        if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context)
+        window = EGL14.EGL_NO_SURFACE
+        context = EGL14.EGL_NO_CONTEXT
+        // The display is shared with the app's own drawing, so it is never terminated.
+        EGL14.eglReleaseThread()
+    }
+
+    private companion object {
+        const val VERTEX = "attribute vec2 at; varying vec2 uv;" +
+            "void main() { uv = vec2(at.x + 1.0, 1.0 - at.y) * 0.5; gl_Position = vec4(at, 0.0, 1.0); }"
+        const val FRAGMENT = "precision mediump float; varying highp vec2 uv; uniform sampler2D art;" +
+            "void main() { gl_FragColor = vec4(texture2D(art, uv).rgb, 1.0); }"
     }
 }

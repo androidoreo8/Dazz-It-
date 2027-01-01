@@ -697,7 +697,6 @@ internal fun CinemaLyricsViewport(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color.Black.copy(alpha = if (ownColor) .5f else .84f))))
             .padding(horizontal = 16.dp, vertical = 16.dp)
             .testTag("lyrics_cinema_viewport"),
         verticalArrangement = Arrangement.Bottom,

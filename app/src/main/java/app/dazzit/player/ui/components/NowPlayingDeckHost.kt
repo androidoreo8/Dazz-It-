@@ -57,6 +57,8 @@ fun NowPlayingDeckHost(
         app.dazzit.player.ui.screens.LocalToggleStopAfterTrack provides vm::toggleStopAfterTrack,
         app.dazzit.player.ui.screens.LocalSortQueueByHarmony provides vm::sortUpNextByAutomixHarmony,
         app.dazzit.player.ui.components.LocalPerTrackLyricsOffsetMs provides uiState.activeTrackLyricsOffsetMs,
+        app.dazzit.player.ui.screens.LocalTransportLine provides
+            androidx.compose.runtime.remember(style) { app.dazzit.player.ui.screens.TransportLine() },
         LocalPlayerCovers provides NeverCovered, // the player is the one in front
         LocalArtworkVideo provides PlayingArtworkVideo(
             uiState.artworkVideo?.takeIf { it.trackId == uiState.activeTrack?.id && uiState.settings.trackArtworkVideoEnabled },

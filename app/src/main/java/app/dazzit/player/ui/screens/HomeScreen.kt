@@ -6,7 +6,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -240,13 +239,15 @@ fun HomeScreen(
                     )
                 }
 
-                BoxWithConstraints(
+                // Not BoxWithConstraints: as the first page after a cold start its content stopped following
+                // state, so the mini player kept the old song and the search box stayed under the keyboard.
+                Box(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxSize()
                         .background(Color.Transparent),
                 ) {
-                    val fullHeight = maxHeight
+                    val fullHeight = adaptive.heightDp
 
                     Column(
                         modifier = Modifier
@@ -263,16 +264,18 @@ fun HomeScreen(
                                 modifier = Modifier.statusBarsPadding().padding(top = 6.dp),
                             )
                         }
-                        BoxWithConstraints(
+                        var feedHeight by remember(fullHeight) { mutableStateOf(fullHeight) }
+                        Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .fillMaxWidth(),
+                                .fillMaxWidth()
+                                .onSizeChanged { feedHeight = with(density) { it.height.toDp() } },
                         ) {
                             // Keep the hero card fully legible above the bottom dock in both Daxx and Obby.
                             val heroCardHeight = if (adaptive.isShortWindow) {
-                                (maxHeight - dockInset - 12.dp).coerceIn(160.dp, 220.dp)
+                                (feedHeight - dockInset - 12.dp).coerceIn(160.dp, 220.dp)
                             } else {
-                                minOf(fullHeight * 0.65f, (maxHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
+                                minOf(fullHeight * 0.65f, (feedHeight - dockInset) * 0.94f).coerceAtLeast(260.dp)
                             }
                             MusicHomeFeedList(
                                 uiState = uiState,

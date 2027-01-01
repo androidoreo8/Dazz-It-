@@ -3,24 +3,35 @@ package app.dazzit.player.ui.poster
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import app.dazzit.player.hardware.transferToRust
 import java.nio.ByteBuffer
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import uniffi.dazzit_core.lyricClipPcm
 
-/** Keep only encoded packets (about 2 MB for the longest selection) until both tracks are ready. */
+/** The chosen parts of one song as AAC. About 2 MB for the longest selection, so it stays in memory. */
 internal class LyricAac private constructor(val format: MediaFormat) {
-    private val packets = mutableListOf<Pair<Long, ByteArray>>()
+    private class Packet(val timeUs: Long, val data: ByteArray)
 
-    fun write(muxer: MediaMuxer, track: Int) {
+    private val packets = mutableListOf<Packet>()
+    private var next = 0
+
+    fun rewind() {
+        next = 0
+    }
+
+    /** Writes what is due up to [untilUs]. */
+    fun write(muxer: MediaMuxer, track: Int, untilUs: Long) {
         val info = MediaCodec.BufferInfo()
-        for ((time, data) in packets) {
-            info.set(0, data.size, time, MediaCodec.BUFFER_FLAG_KEY_FRAME)
-            muxer.writeSampleData(track, ByteBuffer.wrap(data), info)
+        while (next < packets.size && packets[next].timeUs <= untilUs) {
+            val packet = packets[next++]
+            info.set(0, packet.data.size, packet.timeUs, MediaCodec.BUFFER_FLAG_KEY_FRAME)
+            muxer.writeSampleData(track, ByteBuffer.wrap(packet.data), info)
         }
     }
 
@@ -28,8 +39,63 @@ internal class LyricAac private constructor(val format: MediaFormat) {
         private const val RATE = 48_000
         private const val FRAME_BYTES = 4 // stereo PCM16 from Rust
 
-        suspend fun encode(context: Context, uri: Uri, segments: List<ClipSegment>): LyricAac {
+        /** Everything is decoded in Rust. An AAC file it cannot read keeps its own packets instead. */
+        suspend fun load(context: Context, uri: Uri, ranges: List<AudioRange>): LyricAac {
             require(uri.scheme == "content" || uri.scheme == "file")
+            require(ranges.isNotEmpty() && ranges.all { it.startMs >= 0 })
+            return try {
+                encode(context, uri, ranges)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                try {
+                    copy(context, uri, ranges)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    throw error
+                }
+            }
+        }
+
+        private suspend fun copy(context: Context, uri: Uri, ranges: List<AudioRange>): LyricAac {
+            val source = MediaExtractor()
+            try {
+                source.setDataSource(context, uri, null)
+                val index = (0 until source.trackCount).first {
+                    val format = source.getTrackFormat(it)
+                    format.getString(MediaFormat.KEY_MIME) == MediaFormat.MIMETYPE_AUDIO_AAC && format.containsKey("csd-0")
+                }
+                source.selectTrack(index)
+                val result = LyricAac(source.getTrackFormat(index))
+                val buffer = ByteBuffer.allocateDirect(256 * 1024)
+                var offset = 0L
+                for (range in ranges) {
+                    val start = range.startMs * 1000
+                    val length = range.durationMs * 1000
+                    source.seekTo(start, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+                    while (source.sampleTime in 0L until start + length) {
+                        currentCoroutineContext().ensureActive()
+                        val time = source.sampleTime - start
+                        if (time >= 0) {
+                            check(source.sampleFlags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED == 0)
+                            buffer.clear()
+                            val data = ByteArray(source.readSampleData(buffer, 0))
+                            buffer.get(data)
+                            result.packets += Packet(offset + time, data)
+                        }
+                        if (!source.advance()) break
+                    }
+                    offset += length
+                }
+                check(result.packets.isNotEmpty())
+                return result
+            } finally {
+                source.release()
+            }
+        }
+
+        private suspend fun encode(context: Context, uri: Uri, ranges: List<AudioRange>): LyricAac {
             val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 2).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
@@ -39,9 +105,9 @@ internal class LyricAac private constructor(val format: MediaFormat) {
                 encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
                 encoder.start()
                 val info = MediaCodec.BufferInfo()
-                val limitUs = segments.sumOf { it.durationMs } * 1000
+                val limitUs = ranges.sumOf { it.durationMs } * 1000
                 var result: LyricAac? = null
-                var line = 0
+                var part = 0
                 var pcm = ByteArray(0)
                 var offset = 0
                 var frames = 0L
@@ -50,14 +116,14 @@ internal class LyricAac private constructor(val format: MediaFormat) {
                 while (true) {
                     currentCoroutineContext().ensureActive()
                     check(++idle < 1000) { "AAC encoder stalled" }
-                    if (offset == pcm.size && line < segments.size) {
-                        val segment = segments[line++]
-                        val start = requireNotNull(segment.startMs)
-                        require(start >= 0)
+                    if (offset == pcm.size && part < ranges.size) {
+                        val range = ranges[part++]
                         pcm = checkNotNull(context.contentResolver.openFileDescriptor(uri, "r")).use { fd ->
-                            fd.transferToRust { lyricClipPcm(it, start.toULong(), segment.durationMs.toULong()) }
+                            fd.transferToRust {
+                                lyricClipPcm(it, range.startMs.toULong(), range.durationMs.toULong(), range.fadeOutMs.toULong())
+                            }
                         }
-                        check(pcm.size.toLong() == segment.durationMs * 48 * FRAME_BYTES)
+                        check(pcm.size.toLong() == range.durationMs * 48 * FRAME_BYTES)
                         offset = 0
                     }
                     val input = if (ended) -1 else encoder.dequeueInputBuffer(10_000)
@@ -87,7 +153,7 @@ internal class LyricAac private constructor(val format: MediaFormat) {
                             info.presentationTimeUs in 0L until limitUs) {
                             val data = ByteArray(info.size)
                             checkNotNull(encoder.getOutputBuffer(output)).get(data)
-                            checkNotNull(result).packets.add(info.presentationTimeUs to data)
+                            checkNotNull(result).packets += Packet(info.presentationTimeUs, data)
                         }
                         encoder.releaseOutputBuffer(output, false)
                         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
