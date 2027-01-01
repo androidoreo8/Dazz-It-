@@ -2693,6 +2693,10 @@ impl RustPlaybackEngine {
         self.inner.set_playback_eq(playback_eq(preset));
     }
 
+    pub fn set_dsp_dazzhhh(&self, session: Option<std::sync::Arc<DazzhhhSession>>) {
+        self.inner.set_dsp_dazzhhh(session.map(|s| s.link.clone()));
+    }
+
     pub fn set_dsp_dazzmosphere(
         &self,
         enabled: bool,
@@ -3022,6 +3026,56 @@ impl RustDspImpulse {
     }
 }
 
+/// One foreground listening interval. The playback thread only sees band levels.
+#[derive(Default, uniffi::Object)]
+pub struct DazzhhhSession {
+    listener: Mutex<crate::dsp::dazzhhh::Listener>,
+    link: std::sync::Arc<crate::dsp::dazzhhh::Link>,
+}
+
+#[derive(uniffi::Record)]
+pub struct DazzhhhReading {
+    pub noise_db: Vec<f32>,
+    pub help_db: Vec<f32>,
+    pub leakage: bool,
+}
+
+#[uniffi::export]
+impl DazzhhhSession {
+    #[uniffi::constructor]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn playing(&self) -> bool {
+        self.link.playing()
+    }
+
+    pub fn listen(
+        &self,
+        mut pcm: Vec<u8>,
+        strength: f32,
+        isolation_db: f32,
+        shadow: f32,
+        volume: f32,
+    ) -> DazzhhhReading {
+        let reading = self.listener.lock().unwrap().listen(
+            &self.link,
+            &pcm,
+            strength,
+            isolation_db,
+            shadow,
+            volume,
+        );
+        pcm.fill(0);
+        reading
+    }
+
+    pub fn stop(&self) {
+        self.link.stop();
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct RustDspChainHandle {
     inner: Mutex<crate::dsp::chain::RustDspChain>,
@@ -3046,6 +3100,13 @@ impl RustDspChainHandle {
 
     pub fn set_peq(&self, preset: Option<PlaybackEq>) {
         self.inner.lock().unwrap().set_peq(&playback_eq(preset));
+    }
+
+    pub fn set_dazzhhh(&self, session: Option<std::sync::Arc<DazzhhhSession>>) {
+        self.inner
+            .lock()
+            .unwrap()
+            .set_dazzhhh(session.map(|s| s.link.clone()));
     }
 
     pub fn set_dazzmosphere(

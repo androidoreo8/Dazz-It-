@@ -2,7 +2,7 @@
 //!
 //! Stage order:
 //! `Dual PEQ -> Convolver -> Texture -> Tube -> R-2R -> ReplayGain -> Dazzmosphere or Crossfeed
-//! -> Compressor -> Soft limiter -> ISO 226 -> Lookahead limiter -> Balance -> Output gain`
+//! -> Compressor -> Soft limiter -> ISO 226 -> Dazzhhh -> Lookahead limiter -> Balance -> Output gain`
 //!
 //! When every stage is disabled or flat, `is_active()` returns `false` and
 //! `process()` is an exact bit-transparent no-op touching zero samples.
@@ -10,6 +10,7 @@
 use crate::api::PeqPreset;
 use crate::dsp::convolver::{Convolver, ImpulseWave};
 use crate::dsp::crossfeed::{CrossfeedLevel, CrossfeedProcessor};
+use crate::dsp::dazzhhh::{Compensator, Link};
 use crate::dsp::dazzmosphere::{Room, Settings as RoomSettings};
 use crate::dsp::gain::{resolve_gain_db, ReplayGainProcessor, ReplayGainSettings, SmoothGain};
 use crate::dsp::limiter::{LookaheadLimiter, LookaheadLimiterSettings};
@@ -132,6 +133,7 @@ pub struct RustDspChain {
     peq: DualChannelPeqProcessor,
     crossfeed: CrossfeedProcessor,
     room: Room,
+    noise: Option<Box<Compensator>>,
     loudness_settings: Iso226LoudnessSettings,
     loudness: Iso226Loudness,
     texture_settings: TextureSettings,
@@ -168,6 +170,7 @@ impl RustDspChain {
             peq: DualChannelPeqProcessor::flat(),
             crossfeed: CrossfeedProcessor::new(sr, CrossfeedLevel::Off),
             room: Room::new(sr),
+            noise: None,
             loudness_settings: Iso226LoudnessSettings::default(),
             loudness: Iso226Loudness::new(sr, channels, Iso226LoudnessSettings::default()),
             texture_settings,
@@ -218,6 +221,7 @@ impl RustDspChain {
         self.peq.configure(peq, sr);
         self.crossfeed = CrossfeedProcessor::new(sr, crossfeed);
         self.room = Room::new(sr);
+        self.noise = None;
         self.loudness_settings = loudness;
         self.loudness = Iso226Loudness::new(sr, self.channels, loudness);
         self.texture_settings = texture;
@@ -244,6 +248,15 @@ impl RustDspChain {
 
     pub fn reset_dazzmosphere(&mut self) {
         self.room.reset();
+    }
+
+    pub fn set_dazzhhh(&mut self, link: Option<std::sync::Arc<Link>>) {
+        if let (Some(stage), Some(next)) = (&self.noise, &link) {
+            if std::sync::Arc::ptr_eq(&stage.link, next) {
+                return;
+            }
+        }
+        self.noise = link.map(|link| Box::new(Compensator::new(self.sample_rate, link)));
     }
 
     pub fn set_dazzmosphere(&mut self, settings: RoomSettings) {
@@ -377,6 +390,7 @@ impl RustDspChain {
     pub fn is_active(&self) -> bool {
         self.peq.is_active()
             || self.room.active()
+            || self.noise.is_some()
             || (self.channels == 2 && self.crossfeed.is_active())
             || self.loudness.is_active()
             || (self.channels == 2 && self.texture_settings.enabled())
@@ -406,6 +420,9 @@ impl RustDspChain {
         self.peq.reset();
         self.crossfeed.reset();
         self.room.reset();
+        if let Some(stage) = &mut self.noise {
+            stage.reset();
+        }
         self.loudness.reset();
         self.texture = Texture::new(self.texture_settings, self.sample_rate);
         self.tube = TubeAmpProcessor::new(self.tube.settings, self.sample_rate);
@@ -493,9 +510,12 @@ impl RustDspChain {
         if self.loudness.is_active() {
             self.loudness.process(samples);
         }
+        if let Some(stage) = &mut self.noise {
+            stage.process(samples, self.channels);
+        }
         if self.limiter.is_active() {
             self.limiter.process(samples);
-        } else if self.room.active() {
+        } else if self.room.active() || self.noise.is_some() {
             // Keep the existing zero-latency safety knee when lookahead is off.
             soft_limit(samples);
         }

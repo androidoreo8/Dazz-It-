@@ -1074,6 +1074,7 @@ class RustPlaybackEngine private constructor() : AutoCloseable {
     fun stop(): Unit = missingNativeCore()
     fun seekMs(positionMs: ULong): ULong = missingNativeCore()
     fun setDspPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDspDazzhhh(session: DazzhhhSession?): Unit = missingNativeCore()
     fun setDspDazzmosphere(
         enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
     ): Unit = missingNativeCore()
@@ -1143,12 +1144,24 @@ class RustDspImpulse(rate: UInt, channels: UByte, pcm: ByteArray, outputRate: UI
     override fun close() = Unit
 }
 
+data class DazzhhhReading(val noiseDb: List<Float>, val helpDb: List<Float>, val leakage: Boolean)
+
+class DazzhhhSession : AutoCloseable {
+    init { missingNativeCore() }
+    fun playing(): Boolean = missingNativeCore()
+    fun listen(pcm: ByteArray, strength: Float, isolationDb: Float, shadow: Float, volume: Float): DazzhhhReading =
+        missingNativeCore()
+    fun stop(): Unit = missingNativeCore()
+    override fun close() = Unit
+}
+
 class RustDspChainHandle(sampleRate: UInt, channels: UByte) : AutoCloseable {
     init {
         missingNativeCore()
     }
 
     fun setPeq(preset: PlaybackEq?): Unit = missingNativeCore()
+    fun setDazzhhh(session: DazzhhhSession?): Unit = missingNativeCore()
     fun setDazzmosphere(
         enabled: Boolean, angle: Float, distance: Float, room: Float, head: Float, shadow: Float,
     ): Unit = missingNativeCore()
