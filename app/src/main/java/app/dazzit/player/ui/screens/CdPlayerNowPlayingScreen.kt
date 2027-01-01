@@ -291,7 +291,6 @@ fun CdPlayerNowPlayingScreen(
     val latestDurationMs by rememberUpdatedState(uiState.durationMs)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
-    val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     var resistJob by remember { mutableStateOf<Job?>(null) }
@@ -382,7 +381,7 @@ fun CdPlayerNowPlayingScreen(
         engagePlayJob = null
         isEngagingPlay = false
         if (cancelGate && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
     }
 
@@ -458,7 +457,7 @@ fun CdPlayerNowPlayingScreen(
         cancelSwapReturnToRest()
         if (!isLidOpen && !lidCoord.isMoving) return
         if (!resumeAfter && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
         if (resumeAfter) swapCoord.claimPlayback()
         val myGen = lidCoord.requestClose(resumeAfter) ?: return
@@ -522,7 +521,7 @@ fun CdPlayerNowPlayingScreen(
         if (swapCoord.handlePlayPress()) return
         if (lidCoord.resumeOnClose) {
             lidCoord.cancelPlay()
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
             return
         }
         if (isEngagingPlay) {
@@ -552,7 +551,7 @@ fun CdPlayerNowPlayingScreen(
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
         ) return@LaunchedEffect
-        if (uiState.isMechanicalGatePending &&
+        if (uiState.isMechanicalGatePending && swapCoord.wantsGate(uiState.mechanicalGateToken) &&
             !uiState.isPlaying &&
             !swapCoord.isSwapping &&
             !isClosingLid &&

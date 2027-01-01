@@ -396,7 +396,8 @@ internal fun OpenReelDeckStage(
                     fromSwipe = false, playRequested = ev.reason == TrackTransitionReason.AUTO_ADVANCE,
                 ))
             }
-            uiState.isMechanicalGatePending && !uiState.isPlaying -> launchChronologicalPrepareAndPlay()
+            uiState.isMechanicalGatePending && swapCoord.wantsGate(uiState.mechanicalGateToken) && !uiState.isPlaying ->
+                launchChronologicalPrepareAndPlay()
         }
     }
 

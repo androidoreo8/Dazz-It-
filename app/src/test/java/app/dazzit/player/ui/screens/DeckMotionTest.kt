@@ -154,6 +154,21 @@ class DeckMotionTest {
         }
     }
 
+    @Test fun aGateIsAnsweredOnceEvenWhileTheScreenStillShowsIt() {
+        val deck = Transport()
+        val coord = deck.coordinator
+        deck.live = DeckPlaybackState(false, gate = 5L)
+        assertTrue(coord.wantsGate(5L))
+        coord.dropGate()
+        assertEquals(1, deck.cancels)
+        assertFalse(coord.wantsGate(5L))
+        deck.live = DeckPlaybackState(false, gate = 6L)
+        assertFalse(coord.wantsGate(5L))
+        assertTrue(coord.wantsGate(6L))
+        deck.live = DeckPlaybackState(true)
+        assertFalse(coord.wantsGate(6L))
+    }
+
     @Test fun systemPauseAfterSkipPreventsToggleEvenWithoutAGate() {
         val deck = Transport()
         val coord = deck.coordinator

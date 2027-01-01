@@ -561,7 +561,6 @@ fun CassetteNowPlayingScreen(
     val latestDurationMs by rememberUpdatedState(uiState.durationMs)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
-    val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     fun signalPlaybackStart() {
@@ -631,7 +630,7 @@ fun CassetteNowPlayingScreen(
         engagePlayJob = null
         isEngagingPlay = false
         if (cancelGate && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
     }
 
@@ -707,7 +706,7 @@ fun CassetteNowPlayingScreen(
         cancelSwapReturnToRest()
         if (!isDoorOpen && !doorCoord.isMoving) return
         if (!resumeAfter && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
         if (resumeAfter) swapCoord.claimPlayback()
         val myGen = doorCoord.requestClose(resumeAfter) ?: return
@@ -773,7 +772,7 @@ fun CassetteNowPlayingScreen(
         if (swapCoord.handlePlayPress()) return
         if (doorCoord.resumeOnClose) {
             doorCoord.cancelPlay()
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
             return
         }
         if (isEngagingPlay) {
@@ -816,7 +815,7 @@ fun CassetteNowPlayingScreen(
             cassetteCfg.deckLayout != CassetteDeckLayout.PORTABLE_WALKMAN
         ) return@LaunchedEffect
         if (!isOpenReel &&
-            uiState.isMechanicalGatePending &&
+            uiState.isMechanicalGatePending && swapCoord.wantsGate(uiState.mechanicalGateToken) &&
             !uiState.isPlaying &&
             !swapCoord.isSwapping &&
             !isClosingDoor &&

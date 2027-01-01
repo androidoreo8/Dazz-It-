@@ -103,6 +103,17 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
 
     fun ownsPlayback(): Boolean = revision == playback?.read?.invoke()?.revision
 
+    private var droppedGate: Long? = null
+
+    /** The screen can still show a gate for a frame after it was played or dropped. It is never answered twice. */
+    fun wantsGate(token: Long): Boolean = token != droppedGate && (playback == null || playback.read().gate == token)
+
+    fun dropGate() {
+        val transport = playback ?: return
+        transport.read().gate?.let { droppedGate = it }
+        transport.cancelGate()
+    }
+
     fun pauseForSwap(pause: () -> Unit) {
         pause()
         claimPlayback()
@@ -125,7 +136,7 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
             requestResume(playOnly || !resumeAfterSwap)
         } else if (playback != null && live != null && (isSwapping || live.loadingResume != null)) {
             when {
-                live.gate != null -> if (!playOnly) playback.cancelGate()
+                live.gate != null -> if (!playOnly) dropGate()
                 !playOnly || !(live.loadingResume ?: live.playing) -> playback.play(null)
             }
         } else return false
@@ -218,7 +229,7 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
         val live = transport.read()
         waitingForLoad = live.loadingResume != null
         if (!resume) {
-            if (live.gate != null) transport.cancelGate()
+            if (live.gate != null) dropGate()
             gate = null
         }
         claimPlayback()

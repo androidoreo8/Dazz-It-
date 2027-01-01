@@ -257,7 +257,6 @@ fun CdTrayNowPlayingScreen(
     val latestDurationMs by rememberUpdatedState(uiState.durationMs)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
-    val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     var isLaserSeekingAfterClose by remember { mutableStateOf(false) }
@@ -347,7 +346,7 @@ fun CdTrayNowPlayingScreen(
         engagePlayJob = null
         isEngagingPlay = false
         if (cancelGate && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
     }
 
@@ -428,7 +427,7 @@ fun CdTrayNowPlayingScreen(
         cancelSwapReturnToRest()
         if (!isTrayOpen && !trayCoord.isMoving) return
         if (!resumeAfter && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
         if (resumeAfter) swapCoord.claimPlayback()
         val myGen = trayCoord.requestClose(resumeAfter) ?: return
@@ -502,7 +501,7 @@ fun CdTrayNowPlayingScreen(
         if (swapCoord.handlePlayPress()) return
         if (trayCoord.resumeOnClose) {
             trayCoord.cancelPlay()
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
             return
         }
         if (isEngagingPlay) {
@@ -532,7 +531,7 @@ fun CdTrayNowPlayingScreen(
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
         ) return@LaunchedEffect
-        if (uiState.isMechanicalGatePending &&
+        if (uiState.isMechanicalGatePending && swapCoord.wantsGate(uiState.mechanicalGateToken) &&
             !uiState.isPlaying &&
             !swapCoord.isSwapping &&
             !isTrayMoving &&

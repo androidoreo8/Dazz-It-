@@ -365,7 +365,6 @@ fun VinylEdgeNowPlayingScreen(
     val latestDurationMs by rememberUpdatedState(uiState.durationMs)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
-    val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     LaunchedEffect(uiState.isPlaying) {
@@ -433,7 +432,7 @@ fun VinylEdgeNowPlayingScreen(
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
         ) return@LaunchedEffect
-        if (uiState.isMechanicalGatePending && !uiState.isPlaying && !swapCoord.isSwapping && !isEngagingPlay) {
+        if (uiState.isMechanicalGatePending && swapCoord.wantsGate(uiState.mechanicalGateToken) && !uiState.isPlaying && !swapCoord.isSwapping && !isEngagingPlay) {
             startPlayWithCue(uiState.mechanicalGateToken)
         }
     }
@@ -459,7 +458,7 @@ fun VinylEdgeNowPlayingScreen(
             engageJob?.cancel()
             isEngagingPlay = false
             isTonearmLifted = false
-            if (latestIsGatePending) latestOnCancelMechanical()
+            if (latestIsGatePending) swapCoord.dropGate()
             return
         }
         if (latestIsPlaying) {

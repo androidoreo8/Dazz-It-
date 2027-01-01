@@ -448,7 +448,6 @@ fun VinylNowPlayingScreen(
     val latestDurationMs by rememberUpdatedState(uiState.durationMs)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnCommitMechanical by rememberUpdatedState(onCommitMechanicalPlayback)
-    val latestOnCancelMechanical by rememberUpdatedState(onCancelMechanicalPlayback)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
 
     fun signalPlaybackStart() {
@@ -476,7 +475,7 @@ fun VinylNowPlayingScreen(
         armClipResistOverrideDeg = null
         isTonearmLifted = false
         if (cancelGate && latestIsGatePending) {
-            latestOnCancelMechanical()
+            swapCoord.dropGate()
         }
     }
 
@@ -575,7 +574,7 @@ fun VinylNowPlayingScreen(
         if (uiState.trackTransitionEvent.eventId != lastObservedTransitionId &&
             uiState.trackTransitionEvent.reason == app.dazzit.player.ui.TrackTransitionReason.AUTO_ADVANCE
         ) return@LaunchedEffect
-        if (uiState.isMechanicalGatePending && !uiState.isPlaying && !swapCoord.isSwapping && !isDraggingArm && !isEngagingPlay) {
+        if (uiState.isMechanicalGatePending && swapCoord.wantsGate(uiState.mechanicalGateToken) && !uiState.isPlaying && !swapCoord.isSwapping && !isDraggingArm && !isEngagingPlay) {
             startPlayWithTonearmDrop(uiState.mechanicalGateToken)
         }
     }
@@ -1388,7 +1387,7 @@ fun VinylNowPlayingScreen(
                                                         emitPlayerSfx(PlayerUiSfx.MOTOR_PAUSE)
                                                         latestOnTogglePlayPause()
                                                     } else if (latestIsGatePending) {
-                                                        latestOnCancelMechanical()
+                                                        swapCoord.dropGate()
                                                     }
                                                     cueJob?.cancel()
                                                     cueJob = scope.launch {
