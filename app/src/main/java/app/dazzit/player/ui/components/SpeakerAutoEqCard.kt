@@ -224,7 +224,7 @@ fun SpeakerAutoEqCard(
                     Text(
                         text = "Band ${idx + 1}",
                         style = HigType.caption2,
-                        color = colors.tertiaryLabel,
+                        color = colors.secondaryLabel,
                     )
                     PeqNumericField(
                         label = "Freq Hz",

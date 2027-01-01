@@ -354,7 +354,7 @@ fun BatchSelectionCheckBadge(
                     if (selected) {
                         Modifier.background(higColors.accent, CircleShape)
                     } else {
-                        Modifier.border(higHairline().coerceAtLeast(1.dp), higColors.tertiaryLabel, CircleShape)
+                        Modifier.border(higHairline(), higColors.secondaryLabel, CircleShape)
                     },
                 ),
             contentAlignment = Alignment.Center,
