@@ -1365,7 +1365,7 @@ internal fun VerticalAzRail(
     onSelectIndex: (Int) -> Unit,
     onToggleSort: () -> Unit,
     onLongPressSort: (() -> Unit)? = null,
-    scrollPos: Float = activeIndex.toFloat(),
+    scrollPos: () -> Float = { activeIndex.toFloat() },
     showSortButton: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -1380,6 +1380,7 @@ internal fun VerticalAzRail(
     var pendingJumpTargetIdx by remember { mutableIntStateOf(-1) }
 
     val itemLetters = remember(items) { items.map { it.letter } }
+    val latestLetters by rememberUpdatedState(itemLetters)
     val rawLetters = remember(itemLetters) { itemLetters.distinct() }
     val latestScrollPos by rememberUpdatedState(scrollPos)
     val latestItemCount by rememberUpdatedState(items.size)
@@ -1388,15 +1389,17 @@ internal fun VerticalAzRail(
             val size = latestItemCount
             if (size <= 0) 0
             else {
-                val pos = latestScrollPos
+                val pos = latestScrollPos()
                 val rounded = if (pos.isNaN()) 0 else pos.roundToInt()
                 ((rounded % size) + size) % size
             }
         }
     }
-    LaunchedEffect(pendingJumpTargetIdx, scrollPos, isScrubbing) {
+    // Only a pending jump needs the exact position to restart its timeout as the list moves.
+    val jumpPosition = if (pendingJumpTargetIdx >= 0 && !isScrubbing) scrollPos() else 0f
+    LaunchedEffect(pendingJumpTargetIdx, jumpPosition, isScrubbing) {
         if (pendingJumpTargetIdx >= 0 && !isScrubbing) {
-            if (kotlin.math.abs(scrollPos - pendingJumpTargetIdx.toFloat()) <= 0.6f) {
+            if (kotlin.math.abs(jumpPosition - pendingJumpTargetIdx.toFloat()) <= 0.6f) {
                 pendingJumpTargetIdx = -1
             } else {
                 kotlinx.coroutines.delay(650L)
@@ -1472,12 +1475,11 @@ internal fun VerticalAzRail(
             val thumbHeightDp = if (shortRail) 15.dp else 20.dp
             val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
             val travelPx = (innerHeightPx - thumbHeightPx).coerceAtLeast(1f)
-            val thumbOffsetPx = (thumbFraction * travelPx).roundToInt()
 
             fun dispatchVerticalAtY(yPx: Float, isTap: Boolean) {
                 val list = latestItems
                 if (list.isEmpty()) return
-                val curLetters = list.map { it.letter }
+                val curLetters = latestLetters
                 val spanPx = (innerHeightPx - pillHeightPx).coerceAtLeast(1f)
                 val normalized = ((yPx - pillHeightPx * 0.5f) / spanPx).coerceIn(0f, 1f)
                 scrubbingYRatio = normalized
@@ -1547,7 +1549,7 @@ internal fun VerticalAzRail(
                 if (items.size > 1 && visibleLetters.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(0, thumbOffsetPx) }
+                            .offset { IntOffset(0, (thumbFraction * travelPx).roundToInt()) }
                             .width(24.dp)
                             .height(thumbHeightDp)
                             .clip(CircleShape)
