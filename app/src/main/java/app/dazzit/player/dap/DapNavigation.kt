@@ -12,7 +12,8 @@ internal enum class Action(val label: String) {
     SELECT("Select"), BACK("Back"), PLAY("Play / pause"),
     PREVIOUS("Previous track"), NEXT("Next track"), REWIND("Back 10 s"), FORWARD("Ahead 10 s"),
     LIKE("Like / unlike"), APPS("Apps"), SWITCH_MODE("Switch Nav / Media"), RADIAL_MENU("Radial menu"),
-    NEXT_REGION("Next focus region"), PLAYER_HOME("Player / Home")
+    NEXT_REGION("Next focus region"), PLAYER_HOME("Player / Home"),
+    PLAY_SELECT("Select (play in player)"), ITEM_MENU("Item menu")
 }
 
 internal fun legacyPreset(mapping: Map<Button, Action>) = mapping == mapOf(
@@ -20,9 +21,19 @@ internal fun legacyPreset(mapping: Map<Button, Action>) = mapping == mapOf(
     Button.PREVIOUS to Action.BACK, Button.NEXT to Action.APPS, Button.PLAY to Action.PLAY,
 )
 
-internal fun resolveAction(key: Button, mapping: Action, enabled: Boolean, nav: Boolean, reverseWheel: Boolean = false): Action {
+/** [wheelLayout] is the list presentation, where Previous and Next stay song keys. */
+internal fun resolveAction(
+    key: Button, mapping: Action, enabled: Boolean, nav: Boolean, reverseWheel: Boolean = false,
+    wheelLayout: Boolean = false,
+): Action {
     if (mapping != Action.MODE) return mapping
     if (!enabled) return Action.SYSTEM
+    if (wheelLayout && nav) when (key) {
+        Button.PLAY -> return Action.PLAY_SELECT
+        Button.PREVIOUS -> return Action.PREVIOUS
+        Button.NEXT -> return Action.NEXT
+        else -> Unit
+    }
     return when (key) {
         Button.UP, Button.DOWN -> when {
             !nav -> Action.SYSTEM
@@ -36,19 +47,23 @@ internal fun resolveAction(key: Button, mapping: Action, enabled: Boolean, nav: 
     }
 }
 
-internal fun holdAction(key: Button, mapping: Action, enabled: Boolean, nav: Boolean): Action? {
+internal fun holdAction(
+    key: Button, mapping: Action, enabled: Boolean, nav: Boolean, wheelLayout: Boolean = false,
+): Action? {
     if (!enabled || mapping == Action.SYSTEM) return null
+    // In the wheel layout Back is its own key, so Previous and Next seek when held.
+    val browsing = nav && !wheelLayout
     return when (key) {
         Button.CENTER -> Action.RADIAL_MENU
-        Button.PLAY -> Action.SWITCH_MODE
+        Button.PLAY -> if (wheelLayout && nav) Action.ITEM_MENU else Action.SWITCH_MODE
         Button.PREVIOUS -> when {
             mapping != Action.MODE -> null
-            nav -> Action.PLAYER_HOME
+            browsing -> Action.PLAYER_HOME
             else -> Action.REWIND
         }
         Button.NEXT -> when {
             mapping != Action.MODE -> null
-            nav -> Action.APPS
+            browsing -> Action.APPS
             else -> Action.FORWARD
         }
         else -> null
@@ -141,6 +156,9 @@ internal class SliderAdjustment {
             }
             Action.EARLIER -> step(1)
             Action.LATER -> step(-1)
+            // Previous and Next take big steps while a control is grabbed.
+            Action.NEXT -> step(10)
+            Action.PREVIOUS -> step(-10)
             else -> return false
         }
         return true
