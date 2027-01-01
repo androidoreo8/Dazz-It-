@@ -12,15 +12,16 @@ import app.dazzit.player.core.LiveAudioTelemetryBus
 import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.PlaybackPause
-import app.dazzit.player.core.RustFidelityBridge
 import app.dazzit.player.core.dsp.ImpulseResponse
 import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.R2rDacSettings
+import app.dazzit.player.core.dsp.ReplayGainProcessor
 import app.dazzit.player.core.dsp.TubeAmpSettings
+import app.dazzit.player.core.dsp.playbackEq
 import app.dazzit.player.data.FlightRecorder.Pcm
 import app.dazzit.player.data.FlightRecorder.PcmPath
 import app.dazzit.player.data.flight
-import uniffi.dazzit_core.PeqPreset as RustPeqPreset
+import uniffi.dazzit_core.PlaybackEq
 import uniffi.dazzit_core.RustPlaybackEngine
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -56,14 +57,17 @@ internal data class RustDspSnapshot(
     val softLimiter: Boolean = false,
     val channelBalance: Float = 0f,
     val impulse: ImpulseResponse? = null,
+    val loudnessReferenceDb: Float = 80f,
+    val limiterLookaheadMs: Float = 3f,
+    val limiterReleaseMs: Float = 80f,
+    val replayGainGlide: Boolean = false,
 ) {
     companion object {
         fun current(
             peqPreset: PeqPreset?,
             tubeAmp: TubeAmpSettings,
             r2rDac: R2rDacSettings,
-            replayGainEnabled: Boolean,
-            replayGainDb: Float,
+            gain: ReplayGainProcessor.Target,
         ): RustDspSnapshot {
             val iso = PcmEffects.globalIso226Loudness
             val limiter = PcmEffects.globalLookaheadLimiter
@@ -75,8 +79,12 @@ internal data class RustDspSnapshot(
                 loudnessStrength = iso.strength,
                 limiterEnabled = limiter.enabled,
                 limiterCeilingDb = limiter.ceilingDb,
-                replayGainEnabled = replayGainEnabled,
-                replayGainDb = replayGainDb,
+                loudnessReferenceDb = iso.referenceDb,
+                limiterLookaheadMs = limiter.lookaheadMs,
+                limiterReleaseMs = limiter.releaseMs,
+                replayGainEnabled = gain.enabled,
+                replayGainDb = gain.db,
+                replayGainGlide = gain.glide,
                 tubeAmp = tubeAmp,
                 r2rDac = r2rDac,
                 compressorMode = PcmEffects.globalCompressorMode,
@@ -192,10 +200,7 @@ internal object RustAudioEngineBridge {
         else -> ""
     }
 
-    fun toRustPeqPreset(preset: PeqPreset?): RustPeqPreset? {
-        if (preset == null || preset.isFlat()) return null
-        return with(RustFidelityBridge) { preset.toRust() }
-    }
+    fun toRustPeqPreset(preset: PeqPreset?): PlaybackEq? = preset.playbackEq()
 
     fun syncRustDsp(
         engine: RustPlaybackEngine,
@@ -228,12 +233,15 @@ internal object RustAudioEngineBridge {
         if (previous == null || previous.peqPreset != next.peqPreset) push(RustDspStage.PEQ)
         if (previous == null || previous.crossfeedLevel != next.crossfeedLevel) push(RustDspStage.CROSSFEED)
         if (previous == null || previous.loudnessEnabled != next.loudnessEnabled ||
+            previous.loudnessReferenceDb != next.loudnessReferenceDb ||
             previous.loudnessVolumeDb != next.loudnessVolumeDb || previous.loudnessStrength != next.loudnessStrength
         ) push(RustDspStage.LOUDNESS)
         if (previous == null || previous.limiterEnabled != next.limiterEnabled ||
+            previous.limiterLookaheadMs != next.limiterLookaheadMs || previous.limiterReleaseMs != next.limiterReleaseMs ||
             previous.limiterCeilingDb != next.limiterCeilingDb
         ) push(RustDspStage.LIMITER)
         if (previous == null || previous.replayGainEnabled != next.replayGainEnabled ||
+            previous.replayGainGlide != next.replayGainGlide ||
             previous.replayGainDb != next.replayGainDb
         ) push(RustDspStage.REPLAY_GAIN)
         if (previous?.tubeAmp != next.tubeAmp) push(RustDspStage.TUBE)
@@ -252,10 +260,14 @@ internal object RustAudioEngineBridge {
                     RustDspStage.PEQ -> engine.setDspPeq(toRustPeqPreset(next.peqPreset))
                     RustDspStage.CROSSFEED -> engine.setDspCrossfeed(next.crossfeedLevel.coerceIn(0, 3).toUByte())
                     RustDspStage.LOUDNESS -> engine.setDspLoudness(
-                        next.loudnessEnabled, next.loudnessVolumeDb, next.loudnessStrength,
+                        next.loudnessEnabled, next.loudnessVolumeDb, next.loudnessStrength, next.loudnessReferenceDb,
                     )
-                    RustDspStage.LIMITER -> engine.setDspLimiter(next.limiterEnabled, next.limiterCeilingDb)
-                    RustDspStage.REPLAY_GAIN -> engine.setDspReplayGain(next.replayGainEnabled, next.replayGainDb)
+                    RustDspStage.LIMITER -> engine.setDspLimiter(
+                        next.limiterEnabled, next.limiterCeilingDb, next.limiterLookaheadMs, next.limiterReleaseMs,
+                    )
+                    RustDspStage.REPLAY_GAIN -> engine.setDspReplayGain(
+                        next.replayGainEnabled, next.replayGainDb, next.replayGainGlide,
+                    )
                     RustDspStage.TUBE -> with(next.tubeAmp) {
                         engine.setDspTubeAmp(
                             enabled, topology.ordinal.toUByte(), drive, biasAsymmetry, transformerWarmth, wetMix,
@@ -341,7 +353,7 @@ internal object RustAudioEngineBridge {
             } ?: return false
             val sampleRate = fmt.sampleRate.toInt()
             val channels = fmt.channels.toInt()
-            if (sampleRate <= 0 || channels !in 1..2) return false
+            if (sampleRate !in 8_000..768_000 || channels !in 1..2) return false
             if (isPausedFlag.get()) isPausedFlag.awaitResume { stopRequested.get() }
             if (stopRequested.get()) return true
             val initialDsp = dspProvider?.invoke()

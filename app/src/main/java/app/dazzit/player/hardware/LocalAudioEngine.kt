@@ -158,8 +158,6 @@ class LocalAudioEngine(
     private val tuning432Ref = AtomicReference(Tuning432Settings())
     private val tubeAmpRef = AtomicReference(TubeAmpSettings())
     private val r2rDacRef = AtomicReference(R2rDacSettings())
-    private val replayGainEnabledRef = AtomicBoolean(false)
-    @Volatile private var replayGainDb: Float = 0f
     private val replayGainProcessor = ReplayGainProcessor()
     private val gaplessEnabledRef = AtomicBoolean(true)
     private val volumeRef = AtomicReference(0.68f)
@@ -290,14 +288,12 @@ class LocalAudioEngine(
         if (tuning432Ref.get().enabled) return true
         if (tubeAmpRef.get().isAudiblyChanging()) return true
         if (r2rDacRef.get().isAudiblyChanging()) return true
-        if (replayGainEnabledRef.get()) return true
+        if (replayGainProcessor.isActive()) return true
         if (PcmEffects.anyGlobalActive()) return true
         return eqPresetRef.get()?.let { PeqEngine.changesAudio(it) } == true
     }
 
     fun setReplayGain(enabled: Boolean, gainDb: Float, glide: Boolean = false) {
-        replayGainEnabledRef.set(enabled)
-        replayGainDb = if (enabled) gainDb else 0f
         replayGainProcessor.configure(enabled = enabled, gainDb = gainDb, glide = glide)
     }
 
@@ -591,6 +587,7 @@ class LocalAudioEngine(
         var trackFrames = 0L
         var mixHold: MixOutputHold? = null
         val usbRoute = UsbMixRoute(usbDirectSink, usbDirectOpener, onUsbOutput)
+        val effects = PcmEffects(replayGainProcessor)
         try {
             if (usbDirectOpener != null && isPausedFlag.get()) isPausedFlag.awaitResume { stopRequested.get() }
             if (stopRequested.get()) return
@@ -632,7 +629,6 @@ class LocalAudioEngine(
                 inputFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
             } else AndroidFormat.ENCODING_PCM_16BIT
 
-            val effects = PcmEffects()
             var lastAppliedVarispeedRate: Int? = null
             var activeBitPerfectReported: Boolean? = null
             var ditherStates: Array<TpdfDitherState> = PcmDither.buildChannelStates(channels)
@@ -1060,7 +1056,7 @@ class LocalAudioEngine(
                     channels = channels,
                 )
 
-                val dspOrGainActive = effectsActive || gainActive || replayGainEnabledRef.get()
+                val dspOrGainActive = effectsActive || gainActive || replayGainProcessor.isActive()
                 val hold = mixHold?.takeIf { it.fits(sampleRate, channels) }
                 val outRate = hold?.outputRate ?: sampleRate
                 val outEnc = hold?.encoding ?: resolveDitherOutputEncoding(
@@ -1514,7 +1510,7 @@ class LocalAudioEngine(
                         r2rDacRef.get(),
                         currentTuning,
                     )
-                    effects.process(chunk, replayGainProcessor)
+                    effects.process(chunk)
                     writeFloats(chunk, effectsActive, currentTuning)
                     val rawPosMs = (chunkPosition * 1000L) / sampleRate.coerceAtLeast(1)
                     pendingDeck2FramesPos += (chunk.size / ch)
@@ -1621,6 +1617,7 @@ class LocalAudioEngine(
                                 }
                                 remotePcm(sampleRate, channels, width, ByteArray(bufferInfo.size).also { outBuf.get(it) })
                             } else if (wroteUsbDirect) {
+                                effects.close()
                                 outBuf.position(bufferInfo.offset)
                                 LiveAudioTelemetryBus.pushPcmByteBuffer(
                                     buffer = outBuf,
@@ -1633,6 +1630,7 @@ class LocalAudioEngine(
                                 val bytesPerSample = pcmBytes(pcmEncoding)
                                 playedFrames += (bufferInfo.size / (bytesPerSample * channels.coerceAtLeast(1)))
                             } else if (useTierA && tierABitPerfectEncoding != null) {
+                                effects.close()
                                 LiveAudioTelemetryBus.pushPcmByteBuffer(
                                     buffer = outBuf,
                                     offset = bufferInfo.offset,
@@ -1655,7 +1653,7 @@ class LocalAudioEngine(
                                 val currentTuning = tuning432Ref.get()
                                 val effectsActive = effects.update(sampleRate, channels, eqPresetRef.get(),
                                     tubeAmpRef.get(), r2rDacRef.get(), currentTuning)
-                                effects.process(floatSamples, replayGainProcessor)
+                                effects.process(floatSamples)
 
                                 processMixBlock(floatSamples, automixEnabledNow, strictRelockNow)
 
@@ -1768,7 +1766,9 @@ class LocalAudioEngine(
             }
             if (!stopRequested.get()) {
                 if (sawOutputEos && remotePcm == null) {
-                    effects.takeTail(replayGainProcessor)?.let { writeFloats(it, true, tuning432Ref.get()) }
+                    while (!stopRequested.get() && seekRequestMs.get() == null) {
+                        writeFloats(effects.takeTail() ?: break, true, tuning432Ref.get())
+                    }
                 }
                 if (sawOutputEos) endHold()
                 track?.let { letFinish(it, trackFrames) }
@@ -1793,6 +1793,7 @@ class LocalAudioEngine(
                 fail(e.message ?: "Playback error", isDecoderFailure(e))
             }
         } finally {
+            effects.close()
             stopDeckOnExit?.invoke()
             mixHold?.close()
             if (automixBridge != null) {
@@ -1976,7 +1977,7 @@ class LocalAudioEngine(
                 dspProvider = {
                     RustDspSnapshot.current(
                         eqPresetRef.get(), tubeAmpRef.get(), r2rDacRef.get(),
-                        replayGainEnabledRef.get(), replayGainDb,
+                        replayGainProcessor.target,
                     )
                 },
                 gaplessNextProvider = gaplessBridge?.let { bridge ->
@@ -2014,6 +2015,7 @@ class LocalAudioEngine(
             }
         }.getOrNull() ?: return false
         var outTrack: AudioTrack? = null
+        val effects = PcmEffects(replayGainProcessor)
         try {
             val fmt = decoder.format()
             val sampleRate = fmt.sampleRate.toInt()
@@ -2055,7 +2057,6 @@ class LocalAudioEngine(
             if (!canWriteAndroid()) return true
             outTrack.play()
 
-            val effects = PcmEffects()
             val pcmReader = PcmFloatReader()
             var lastRate = sampleRate
             var playedFrames = 0L
@@ -2106,7 +2107,8 @@ class LocalAudioEngine(
                 if (stopRequested.get()) break
                 if (seekRequestMs.get() != null) continue
                 if (chunk.isEmpty()) {
-                    effects.takeTail(replayGainProcessor)?.let { tail ->
+                    while (seekRequestMs.get() == null && canWriteAndroid()) {
+                        val tail = effects.takeTail() ?: break
                         for (i in tail.indices) tail[i] *= currentSmoothedGain
                         if (canWriteAndroid()) outTrack.writeAll(tail)
                         playedFrames += tail.size / channels
@@ -2132,7 +2134,7 @@ class LocalAudioEngine(
                     r2rDacRef.get(),
                     tuning,
                 )
-                effects.process(floatSamples, replayGainProcessor)
+                effects.process(floatSamples)
 
                 val fadeInEnv = if (fadeInMs > 0L && playedFrames < fadeInFrames) {
                     (playedFrames.toFloat() / fadeInFrames.toFloat()).coerceIn(0.05f, 1f)
@@ -2167,6 +2169,7 @@ class LocalAudioEngine(
             }
             return true
         } finally {
+            effects.close()
             runCatching { outTrack?.stop() }
             runCatching { outTrack?.release() }
             runCatching { decoder.close() }
@@ -2198,6 +2201,7 @@ class LocalAudioEngine(
         var stream: java.io.InputStream? = null
         var track: AudioTrack? = null
         var filter: DsdFilter? = null
+        val effects = PcmEffects(replayGainProcessor)
         var direct: DirectDsdOutput? = null
         fun releaseDirect(drain: Boolean, retain: Boolean = false) {
             val active = direct ?: return
@@ -2229,8 +2233,8 @@ class LocalAudioEngine(
             val pcmRate = if (dsd.sampleRateHz % 44_100 == 0) 88_200 else 96_000
             fun ensureDecimator(): DsdFilter =
                 filter ?: DsdFilter(dsd.sampleRateHz.toUInt(), channels.toUByte()).also { filter = it }
-            val effects = PcmEffects()
             var dsdLastVarispeedRate: Int? = null
+            val pcmReader = PcmFloatReader()
             var ditherStates = PcmDither.buildChannelStates(channels)
             var outByteBuf = ByteArray(0)
             var dopOddMarker = false
@@ -2303,6 +2307,25 @@ class LocalAudioEngine(
                 return if (tierAValid) true to tierAEnc!! else false to 0
             }
 
+            fun writeDecimated(outTrack: AudioTrack, samples: FloatArray, dither: DitherSettings) {
+                if (outTrack.audioFormat == AndroidFormat.ENCODING_PCM_FLOAT) {
+                    if (canWriteAndroid()) outTrack.writeAll(samples)
+                    return
+                }
+                val needed = samples.size * 3
+                if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
+                val written = when (outTrack.audioFormat) {
+                    AndroidFormat.ENCODING_PCM_16BIT -> PcmDither.floatToPcm16LeWithTpdf(
+                        samples, samples.size, channels, ditherStates, outByteBuf, dither.shape,
+                    )
+                    AndroidFormat.ENCODING_PCM_24BIT_PACKED -> PcmDither.floatToPcm24PackedLeWithTpdf(
+                        samples, samples.size, channels, ditherStates, outByteBuf, dither.shape,
+                    )
+                    else -> error("Unsupported decimated PCM format")
+                }
+                if (canWriteAndroid()) outTrack.writeAll(outByteBuf, written)
+            }
+
             while (!stopRequested.get()) {
                 if (isPausedFlag.get()) {
                     releaseDirect(true, retain = true)
@@ -2373,6 +2396,7 @@ class LocalAudioEngine(
                 val (canUseDop, dopEnc) = dopPathAvailableNow()
 
                 if (canUseDop) {
+                    effects.close()
                     val dopPacked = DopPacker.packMsbChannelsToDopI32(chBytes, bytesPerCh, dopOddMarker)
                     dopOddMarker = dopPacked.nextOddMarker
                     val dopSampleCount = dopPacked.samplesMsbI32.size
@@ -2423,15 +2447,15 @@ class LocalAudioEngine(
                         if (decoded.isNotEmpty()) remotePcm(decimator.outputRate().toInt(), channels, 0, decoded)
                         continue
                     }
-                    val pcm = ByteBuffer.wrap(decoded)
-                        .order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
-                    val floatSamples = FloatArray(pcm.remaining())
-                    pcm.get(floatSamples)
+                    val floatSamples = pcmReader.read(
+                        ByteBuffer.wrap(decoded).order(ByteOrder.LITTLE_ENDIAN),
+                        decoded.size, AndroidFormat.ENCODING_PCM_FLOAT,
+                    )
                     if (floatSamples.isEmpty()) continue
                     val outRate = decimator.outputRate().toInt()
                     val curTuning = tuning432Ref.get()
                     effects.update(outRate, channels, eqPresetRef.get(), tubeAmpRef.get(), r2rDacRef.get(), curTuning)
-                    effects.process(floatSamples, replayGainProcessor)
+                    effects.process(floatSamples)
 
                     val fadeInFrames = ((fadeInMs / 1000.0) * outRate).toLong().coerceAtLeast(1L)
                     val fadeInEnv = if (fadeInMs > 0L && playedDecimFrames < fadeInFrames) {
@@ -2480,37 +2504,7 @@ class LocalAudioEngine(
                         check(outTrack.setPlaybackRate(desiredDsdRate) == AudioTrack.SUCCESS) { "Playback speed unsupported" }
                         dsdLastVarispeedRate = desiredDsdRate
                     }
-                    when (outEnc) {
-                        AndroidFormat.ENCODING_PCM_16BIT -> {
-                            val needed = floatSamples.size * 2
-                            if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
-                            val written = PcmDither.floatToPcm16LeWithTpdf(
-                                samples = floatSamples,
-                                sampleCount = floatSamples.size,
-                                channels = channels,
-                                channelStates = ditherStates,
-                                outBytes = outByteBuf,
-                                shape = curDither.shape,
-                            )
-                            if (canWriteAndroid()) outTrack.writeAll(outByteBuf, written)
-                        }
-                        AndroidFormat.ENCODING_PCM_24BIT_PACKED -> {
-                            val needed = floatSamples.size * 3
-                            if (outByteBuf.size < needed) outByteBuf = ByteArray(needed)
-                            val written = PcmDither.floatToPcm24PackedLeWithTpdf(
-                                samples = floatSamples,
-                                sampleCount = floatSamples.size,
-                                channels = channels,
-                                channelStates = ditherStates,
-                                outBytes = outByteBuf,
-                                shape = curDither.shape,
-                            )
-                            if (canWriteAndroid()) outTrack.writeAll(outByteBuf, written)
-                        }
-                        else -> {
-                            if (canWriteAndroid()) outTrack.writeAll(floatSamples)
-                        }
-                    }
+                    writeDecimated(outTrack, floatSamples, curDither)
                 }
 
                 val posMs = reader.currentPositionMs
@@ -2533,6 +2527,14 @@ class LocalAudioEngine(
                     }
                 }
             }
+            val lastTrack = track
+            if (activeModeIsDop == false && lastTrack != null && remotePcm == null) {
+                while (!stopRequested.get() && seekRequestMs.get() == null) {
+                    val tail = effects.takeTail() ?: break
+                    for (i in tail.indices) tail[i] *= currentSmoothedGain
+                    writeDecimated(lastTrack, tail, ditherSettingsRef.get())
+                }
+            }
             releaseDirect(!stopRequested.get(), retain = usbPolicy.release == UsbRelease.NEVER)
             usbDirectSink?.markEndOfStream()
             if (!stopRequested.get()) {
@@ -2550,6 +2552,7 @@ class LocalAudioEngine(
                 onError(e.message ?: "DSD playback error", false)
             }
         } finally {
+            effects.close()
             filter?.close()
             runCatching { releaseDirect(false) }
             if (usbPolicy.release != UsbRelease.NEVER || releaseRequested) idleUsb.getAndSet(null)?.close()

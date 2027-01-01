@@ -116,6 +116,15 @@ internal class ImpulseResponse(val name: String, private val read: () -> Impulse
     /** Shared read-only PCM in channel order, with all frames of each channel contiguous. */
     fun toPlanarPcmLeBytes(): ByteArray = planarPcm.bytes
 
+    fun prepareNative(outputRate: Int): CompletableFuture<uniffi.dazzit_core.RustDspImpulse?> =
+        CompletableFuture.supplyAsync({
+            runCatching {
+                uniffi.dazzit_core.RustDspImpulse(
+                    sampleRateHz.toUInt(), channelCount.toUByte(), toPlanarPcmLeBytes(), outputRate.toUInt(),
+                )
+            }.getOrNull()
+        }, worker)
+
     private class Slot {
         @Volatile var kernel: ConvolutionKernel? = null
     }

@@ -194,11 +194,33 @@ class PlaybackBlocksTest {
     }
 
     @Test
+    fun replayGainAloneUsesTheChainAndDisablingItRestoresExactBypass() {
+        val gain = ReplayGainProcessor()
+        PcmEffects(gain).use { effects ->
+            fun update() = effects.update(
+                rate, 2, null, TubeAmpSettings(), R2rDacSettings(), Tuning432Settings(),
+            )
+            gain.configure(true, -6.0206f)
+            assertTrue(update())
+            val stereo = FloatArray(20_000) { if (it % 2 == 0) 0.5f else -0.5f }
+            effects.process(stereo)
+            assertEquals(0.25f, stereo[0], 1e-6f)
+            assertEquals(-0.25f, stereo.last(), 1e-6f)
+            gain.configure(false, 0f)
+            assertTrue(!update())
+            val original = floatArrayOf(-0f, Float.fromBits(1), Float.fromBits(0x7fc00001), 1.2f)
+            val actual = original.copyOf()
+            effects.process(actual)
+            assertSameSamples(original, actual)
+        }
+    }
+
+    @Test
     fun effectsSoundTheSameInLongerBlocks() {
         val source = noise(rate * 2)
         fun play(vararg sizes: Int): FloatArray {
-            val effects = PcmEffects()
             val gain = ReplayGainProcessor()
+            val effects = PcmEffects(gain)
             gain.configure(enabled = true, gainDb = -3f)
             gain.processInPlace(FloatArray(0))
             gain.configure(enabled = true, gainDb = -7f, glide = true)
@@ -207,7 +229,7 @@ class PlaybackBlocksTest {
                     rate, 2, preset, TubeAmpSettings(enabled = true), R2rDacSettings(enabled = true),
                     Tuning432Settings(enabled = true),
                 )
-                effects.process(it, gain)
+                effects.process(it)
             }
         }
         val crossfeed = PcmEffects.globalCrossfeed

@@ -3,6 +3,52 @@
 Audited `origin/candidate/nightly-8` at `0eb8c940`. Read only: nothing was built, run or tried on a device.
 Paths are under `app/src/main/java/app/dazzit/player/` unless they start with `rust-core/`.
 
+## DSP follow-up: candidate nightly-9 at `dd0bfab6`
+
+Source and equation comparison before routing changes. The older inventory below describes nightly-8.
+Reference: `core/dsp/PcmEffects.kt` and its processors. Native local AAudio already used
+`rust-core/src/dsp/chain.rs`; the other PCM routes called `PcmEffects`. No listening measurements yet.
+
+| Stage, in playback order | Reference and differences found |
+|---|---|
+| Parametric, graphic, tone, speaker, EasyEQ | Kotlin composes these into bands first. Both use RBJ peaking, low/high shelf, low/high pass, notch and constant-peak band-pass, α = sin(ω)/(2Q), double transposed form II, float between bands. Both skip disabled, nonfinite, Q ≤ 0 and out-of-Nyquist bands. Import allows 64 bands, ±40 dB and Q 0.05–100; Kotlin accepts 1–40,000 Hz and defaults Q to 1.41, Rust text import starts at 10 Hz and defaults to 0.707. Playback receives explicit values; keep Kotlin import. |
+| Preamp and trims | Multiply before filtering by 10^((preamp + trim)/20). Kotlin rounds each ±6 dB trim to tenths. The native bridge flattened both ears into one cascade and lost trims. Send separate channels, including shared overlays once per ear. Rust lacked Kotlin's post-EQ 0.98 knee (over/(1+over) in 0.02 units); restored it. No ramp. Avoid resetting EQ on unrelated native changes. |
+| Convolution | Same mono, L/R or LL/LR/RL/RR taps, 3 s limit, 32-zero Blackman sinc with pre-ring, worst output summed-magnitude headroom and 1024/2048/4096/8192 frames at ≤50/100/200/>200 kHz. Packed complex Kotlin vs separate real Rust FFTs: expect rounding differences. Prepare off the PCM loop. Kotlin drained max(block, lookahead), cutting off stacked delays and longer impulses. Keep Rust's block + taps − 1 + lookahead at EOF. |
+| Tube / R-2R | All four tube and three ladder parameter sets and nonlinear curves match. Controls 0–1, wet > 0.005; independent 12 Hz DC filters, tube 115 Hz/Q .68 then silk Q .65 (≤.44 Fs); ladder settling .35 × (.04 + .14 × rolloff), NOS Q .58 (≤.45 Fs) then 145 Hz/Q .66. Both mix dry/wet then guard at .98. Rebuild on settings change. Rust-only texture between IR and tube stays off. |
+| ReplayGain | Kotlin resolves tags (−24…+18 dB, optional .995 peak guard). Kotlin clamps active gain to ±1 and glides in float by .00005 per sample, snapping within .0015 × max(1,g). Rust left headroom and advanced per frame with a 100 ms time constant. Use Kotlin math, jump on start, preserve ongoing ramps on repeat updates. Stop clamping once unity is reached even mid-buffer; otherwise output depends on chunk size. All-off must stop processing immediately. |
+| Crossfeed | Stereo L−R one-pole 1−exp(−2π700/Fs), .24/.31/.37 blend, 1/(1+blend) headroom, flush below 1e−15. Rust kept memory across level changes; clear it like Kotlin. |
+| Concert tuning | Android varispeed is outside DSP. Non-unit residual shift uses Kotlin waveform matching, 4 ms ratio smoothing, Hermite reads and transient-aware splices. Rust `tuning.rs` is fixed 54:55 varispeed, so **the entire chain stays Kotlin for residual pitch shifts**. |
+| Compressor / soft limiter | Same linked peak envelope, no reset between modes. Light: −14 dB, 2.5:1, 12/180 ms, +1.5 dB; Night: −22 dB, 4:1, 6/260 ms, +3 dB. Separate symmetric tanh knee at .92 with .08 headroom. |
+| ISO 226 | Same 100 Hz/+10 and (Fs ≥ 22050) 10 kHz/+4 shelves, Q = 1/√2, impulse-bound headroom and 15 ms linear mix ramp. Reference 65–90 dB, attenuation −48 to below −.5, strength (0,1]. Disable immediately. Native bridge omitted reference; avoid restarting ramps on unrelated updates. |
+| Lookahead / balance | Same linked two-block peak hold, moving average, −6…−.1 dB ceiling, rounded 1–6 ms delay and exponential 20–300 ms release. Bridge only passed ceiling. Balance last, linear attenuation ±1 outside .005 dead zone. |
+
+Rust was stereo only. Mono now uses left EQ, single-channel dynamics, loudness and limiter;
+crossfeed, balance and IR are stereo only. Keep the whole Kotlin chain for >2 channels,
+rates outside 8–768 kHz and missing native library. Rebuild for format changes; clear filter, delay and
+envelope history on seek. Active Rust processing zeros non-finite/subnormal inputs before recursive
+filters (Kotlin can poison subsequent audio). Flat/disabled skips even that pass.
+Sink volume, fades, mix effects, sample packing and dither are outside `PcmEffects`. Native volume
+has a 15 ms frame ramp; Kotlin uses its output glide. Kotlin integer dither uses float math and Rust
+uses double; both have TPDF and 1.62/−.68 noise shaping. Leave sink-specific processing in place.
+
+### Routing after the comparison
+
+`RustPcmEffects` sends changed controls and uses the existing JNA library to copy primitive floats
+to/from a single Rust-owned block (8192 frames) per output. UniFFI owns the handle, length checks,
+processing, reset and drain. No byte-array round trip or new PCM buffer per normal DSP call.
+The pointer is borrowed only on the owning thread; reads finish before close. A separate worker
+prepares the IR, and its history transfers once. Audio starts without correction while it loads.
+AAudio processes in Rust directly. MediaCodec (including streams, MixxIt! and processed USB),
+the Rust decoder/AudioTrack fallback, decimated DSD and peer receive use the adapter.
+Raw USB, granted direct PCM and encoded DSD skip it. Existing `setEq`, non-EQ activity and
+processed-output facts still feed `fidelity.rs`.
+
+`dsp/chain/kotlin_reference.rs` pins impulses, gain, dynamics, analog models, loudness and
+delays at 44.1/48/96/192 kHz (absolute tolerance 0.000002), plus exact bypass and split blocks.
+Pending: run CI with regenerated bindings; compare an identical local file and stream, verify
+mono/dual trims, live switches, seeks, IR endings and USB status. Profile JNA call overhead,
+allocations and underruns on both ARM widths; the reuse guarantee covers the PCM storage.
+
 ## The short answer
 
 1. **No, the audio is not all Rust.** Ordinary local songs on the phone's own output usually are.

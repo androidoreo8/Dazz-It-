@@ -1,4 +1,4 @@
-//! Unified zero-allocation stereo Rust DSP chain.
+//! Unified mono/stereo Rust DSP chain.
 //!
 //! Stage order:
 //! `Dual PEQ -> Convolver -> Texture -> Tube -> R-2R -> ReplayGain -> Crossfeed
@@ -87,8 +87,8 @@ impl Compressor {
         })
     }
 
-    fn process(&self, samples: &mut [f32], envelope: &mut f32) {
-        for frame in samples.chunks_mut(2) {
+    fn process(&self, samples: &mut [f32], channels: usize, envelope: &mut f32) {
+        for frame in samples.chunks_exact_mut(channels) {
             let mut peak = 0.0_f32;
             for x in &mut *frame {
                 if !x.is_finite() {
@@ -122,12 +122,15 @@ fn soft_limit(samples: &mut [f32]) {
     }
 }
 
-/// Complete real-time stereo interleaved DSP processor.
+/// Complete real-time interleaved DSP processor.
 /// Configure off the audio thread; `process()` and `drain_tail()` perform zero heap allocations.
 pub struct RustDspChain {
     sample_rate: u32,
+    channels: usize,
+    peq_config: DualChannelPeqConfig,
     peq: DualChannelPeqProcessor,
     crossfeed: CrossfeedProcessor,
+    loudness_settings: Iso226LoudnessSettings,
     loudness: Iso226Loudness,
     texture_settings: TextureSettings,
     texture: Texture,
@@ -148,14 +151,22 @@ pub struct RustDspChain {
 impl RustDspChain {
     /// Creates a new all-bypassed stereo DSP chain for `sample_rate`.
     pub fn new(sample_rate: u32) -> Self {
+        Self::with_channels(sample_rate, 2)
+    }
+
+    pub fn with_channels(sample_rate: u32, channels: usize) -> Self {
+        assert!(matches!(channels, 1 | 2));
         let sr = sample_rate.max(8_000);
         let texture_settings = TextureSettings::default();
         let limiter_settings = LookaheadLimiterSettings::default();
         Self {
             sample_rate: sr,
+            channels,
+            peq_config: DualChannelPeqConfig::default(),
             peq: DualChannelPeqProcessor::flat(),
             crossfeed: CrossfeedProcessor::new(sr, CrossfeedLevel::Off),
-            loudness: Iso226Loudness::new(sr, 2, Iso226LoudnessSettings::default()),
+            loudness_settings: Iso226LoudnessSettings::default(),
+            loudness: Iso226Loudness::new(sr, channels, Iso226LoudnessSettings::default()),
             texture_settings,
             texture: Texture::new(texture_settings, sr),
             tube: TubeAmpProcessor::new(TubeAmpSettings::default(), sr),
@@ -165,10 +176,10 @@ impl RustDspChain {
             envelope: 0.0,
             impulse_revision: None,
             convolver: Convolver::empty(),
-            replay_gain: ReplayGainProcessor::new(sr, 2),
+            replay_gain: ReplayGainProcessor::new(sr, channels),
             limiter_settings,
-            limiter: LookaheadLimiter::new(sr, 2, limiter_settings),
-            output_gain: SmoothGain::new(sr, 2),
+            limiter: LookaheadLimiter::new(sr, channels, limiter_settings),
+            output_gain: SmoothGain::new(sr, channels),
             tail_drained_frames: 0,
         }
     }
@@ -200,29 +211,31 @@ impl RustDspChain {
         self.dac = R2rDacProcessor::new(self.dac.settings, sr);
         self.compressor = Compressor::new(self.dynamics.mode, sr);
         self.envelope = 0.0;
+        self.peq_config.clone_from(peq);
         self.peq.configure(peq, sr);
         self.crossfeed = CrossfeedProcessor::new(sr, crossfeed);
-        self.loudness = Iso226Loudness::new(sr, 2, loudness);
+        self.loudness_settings = loudness;
+        self.loudness = Iso226Loudness::new(sr, self.channels, loudness);
         self.texture_settings = texture;
         self.texture = Texture::new(texture, sr);
-        self.replay_gain = ReplayGainProcessor::new(sr, 2);
+        self.replay_gain = ReplayGainProcessor::new(sr, self.channels);
         self.limiter_settings = limiter;
-        self.limiter = LookaheadLimiter::new(sr, 2, limiter);
+        self.limiter = LookaheadLimiter::new(sr, self.channels, limiter);
         let prev_target = self.output_gain.target_gain();
-        self.output_gain = SmoothGain::new(sr, 2);
+        self.output_gain = SmoothGain::new(sr, self.channels);
         self.output_gain.set_gain_linear_immediate(prev_target);
         self.tail_drained_frames = 0;
     }
 
     pub fn set_peq(&mut self, config: &DualChannelPeqConfig) {
-        self.peq.configure(config, self.sample_rate);
+        if self.peq_config != *config {
+            self.peq_config.clone_from(config);
+            self.peq.configure(config, self.sample_rate);
+        }
     }
 
     pub fn set_peq_preset(&mut self, preset: &PeqPreset) {
-        self.peq.configure(
-            &DualChannelPeqConfig::from_mono(preset.clone()),
-            self.sample_rate,
-        );
+        self.set_peq(&DualChannelPeqConfig::from_mono(preset.clone()));
     }
 
     pub fn set_crossfeed(&mut self, level: CrossfeedLevel) {
@@ -230,7 +243,10 @@ impl RustDspChain {
     }
 
     pub fn set_loudness(&mut self, settings: Iso226LoudnessSettings) {
-        self.loudness.set_settings(settings);
+        if self.loudness_settings != settings {
+            self.loudness_settings = settings;
+            self.loudness.set_settings(settings);
+        }
     }
 
     pub fn set_texture(&mut self, settings: TextureSettings) {
@@ -253,6 +269,10 @@ impl RustDspChain {
     }
 
     pub fn set_dynamics(&mut self, settings: DynamicsSettings) {
+        let mut settings = settings;
+        if self.channels == 1 {
+            settings.balance = 0.0;
+        }
         if settings.mode != self.dynamics.mode {
             self.compressor = Compressor::new(settings.mode, self.sample_rate);
         }
@@ -261,7 +281,7 @@ impl RustDspChain {
 
     /// Called from playback configuration only. Preserve the FFT history on unrelated updates.
     pub(crate) fn set_impulse(&mut self, revision: u64, wave: Option<&ImpulseWave>) {
-        if self.impulse_revision != Some(revision) {
+        if self.channels == 2 && self.impulse_revision != Some(revision) {
             let convolver = wave.map_or_else(Convolver::empty, |wave| {
                 Convolver::from_wave(wave, self.sample_rate)
             });
@@ -271,6 +291,9 @@ impl RustDspChain {
     }
 
     pub fn set_convolver(&mut self, convolver: Convolver) {
+        if self.channels == 1 {
+            return;
+        }
         self.impulse_revision = None;
         self.convolver = convolver;
         self.tail_drained_frames = 0;
@@ -311,7 +334,7 @@ impl RustDspChain {
     pub fn set_limiter(&mut self, settings: LookaheadLimiterSettings) {
         if !limiter_settings_eq(self.limiter_settings, settings) {
             self.limiter_settings = settings;
-            self.limiter = LookaheadLimiter::new(self.sample_rate, 2, settings);
+            self.limiter = LookaheadLimiter::new(self.sample_rate, self.channels, settings);
             self.tail_drained_frames = 0;
         }
     }
@@ -337,25 +360,25 @@ impl RustDspChain {
     #[inline]
     pub fn is_active(&self) -> bool {
         self.peq.is_active()
-            || self.crossfeed.is_active()
+            || (self.channels == 2 && self.crossfeed.is_active())
             || self.loudness.is_active()
-            || self.texture_settings.enabled()
+            || (self.channels == 2 && self.texture_settings.enabled())
             || self.tube.settings.is_active()
             || self.dac.settings.is_active()
             || self.dynamics.is_active()
-            || self.convolver.is_active()
+            || (self.channels == 2 && self.convolver.is_active())
             || self.replay_gain.is_active()
             || self.limiter.is_active()
             || self.output_gain.is_active()
     }
 
-    /// Total algorithmic latency in stereo frames.
+    /// Total algorithmic latency in frames.
     #[inline]
     pub fn latency_frames(&self) -> usize {
         self.convolver.delay_frames() + self.limiter.latency_frames()
     }
 
-    /// Total silent stereo frames to feed at EOF to drain convolver and limiter tails.
+    /// Total silent frames to feed at EOF to drain convolver and limiter tails.
     #[inline]
     pub fn tail_frames(&self) -> usize {
         self.convolver.tail_frames() + self.limiter.latency_frames()
@@ -377,7 +400,7 @@ impl RustDspChain {
         self.tail_drained_frames = 0;
     }
 
-    /// Processes stereo interleaved `f32` samples in place with zero heap allocations.
+    /// Processes interleaved `f32` samples in place with zero heap allocations.
     /// Exact bit-transparent no-op when `!is_active()`.
     pub fn process(&mut self, samples: &mut [f32]) {
         if !self.is_active() || samples.is_empty() {
@@ -397,12 +420,12 @@ impl RustDspChain {
         if self.tail_drained_frames >= total {
             return 0;
         }
-        let max_frames = out.len() / 2;
+        let max_frames = out.len() / self.channels;
         if max_frames == 0 {
             return 0;
         }
         let to_drain = max_frames.min(total - self.tail_drained_frames);
-        let sample_count = to_drain * 2;
+        let sample_count = to_drain * self.channels;
         out[..sample_count].fill(0.0);
         self.process_stages(&mut out[..sample_count]);
         self.tail_drained_frames += to_drain;
@@ -411,25 +434,38 @@ impl RustDspChain {
 
     #[inline]
     fn process_stages(&mut self, samples: &mut [f32]) {
-        if self.peq.is_active() {
-            self.peq.process_interleaved(samples);
+        // A bad sample must never poison an IIR or a linked envelope. This
+        // pass is deliberately behind the all-off, bit-transparent return.
+        let usable = samples.len() / self.channels * self.channels;
+        let samples = &mut samples[..usable];
+        for x in &mut *samples {
+            if !x.is_finite() || x.is_subnormal() {
+                *x = 0.0;
+            }
         }
-        if self.convolver.is_active() {
+        if self.peq.is_active() {
+            self.peq.process_channels(samples, self.channels);
+        }
+        if self.channels == 2 && self.convolver.is_active() {
             self.convolver.process_interleaved(samples);
         }
-        if self.texture_settings.enabled() {
+        if self.channels == 2 && self.texture_settings.enabled() {
             self.texture.process(samples);
         }
-        self.tube.process_interleaved(samples);
-        self.dac.process_interleaved(samples);
+        self.tube.process_channels(samples, self.channels);
+        self.dac.process_channels(samples, self.channels);
         if self.replay_gain.is_active() {
-            self.replay_gain.process_in_place(samples);
+            if self.limiter.is_active() {
+                self.replay_gain.process_in_place(samples);
+            } else {
+                self.replay_gain.process_clamped(samples);
+            }
         }
-        if self.crossfeed.is_active() {
+        if self.channels == 2 && self.crossfeed.is_active() {
             self.crossfeed.process_interleaved(samples);
         }
         if let Some(compressor) = &self.compressor {
-            compressor.process(samples, &mut self.envelope);
+            compressor.process(samples, self.channels, &mut self.envelope);
         }
         if self.dynamics.soft_limiter {
             soft_limit(samples);
@@ -440,12 +476,17 @@ impl RustDspChain {
         if self.limiter.is_active() {
             self.limiter.process(samples);
         }
-        self.dynamics.apply_balance(samples);
+        if self.channels == 2 {
+            self.dynamics.apply_balance(samples);
+        }
         if self.output_gain.is_active() {
             self.output_gain.process(samples);
         }
     }
 }
+
+#[cfg(test)]
+mod kotlin_reference;
 
 #[cfg(test)]
 mod tests {

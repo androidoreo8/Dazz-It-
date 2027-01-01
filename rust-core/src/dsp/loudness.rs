@@ -5,7 +5,7 @@ use super::biquad::{Biquad, BiquadState};
 use crate::api::FilterKind;
 use std::f64::consts::FRAC_1_SQRT_2;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Iso226LoudnessSettings {
     pub enabled: bool,
     pub reference_db: f32,

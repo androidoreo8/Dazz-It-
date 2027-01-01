@@ -64,9 +64,7 @@ impl CrossfeedProcessor {
         self.level = level;
         self.blend = level.blend();
         self.headroom = 1.0 / (1.0 + self.blend);
-        if !level.is_active() {
-            self.low = 0.0;
-        }
+        self.reset();
     }
 
     #[inline]

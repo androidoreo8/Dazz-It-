@@ -2538,6 +2538,27 @@ fn map_crossfeed_level(level: u8) -> crate::dsp::crossfeed::CrossfeedLevel {
     }
 }
 
+/// The fidelity summary is not a playback preset: keep the ears independent.
+#[derive(uniffi::Record)]
+pub struct PlaybackEq {
+    pub left: PeqPreset,
+    pub right: PeqPreset,
+    pub left_trim_db: f32,
+    pub right_trim_db: f32,
+}
+
+fn playback_eq(eq: Option<PlaybackEq>) -> crate::dsp::peq::DualChannelPeqConfig {
+    eq.map(|eq| {
+        crate::dsp::peq::DualChannelPeqConfig::from_dual(
+            eq.left,
+            eq.right,
+            eq.left_trim_db,
+            eq.right_trim_db,
+        )
+    })
+    .unwrap_or_default()
+}
+
 /// Factual properties read back from the native audio output stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct NativeOutputFacts {
@@ -2668,35 +2689,49 @@ impl RustPlaybackEngine {
         self.inner.seek_ms(position_ms)
     }
 
-    pub fn set_dsp_peq(&self, preset: Option<PeqPreset>) {
-        self.inner.set_dsp_peq(preset);
+    pub fn set_dsp_peq(&self, preset: Option<PlaybackEq>) {
+        self.inner.set_playback_eq(playback_eq(preset));
     }
 
     pub fn set_dsp_crossfeed(&self, level: u8) {
         self.inner.set_dsp_crossfeed(map_crossfeed_level(level));
     }
 
-    pub fn set_dsp_loudness(&self, enabled: bool, volume_db: f32, strength: f32) {
+    pub fn set_dsp_loudness(
+        &self,
+        enabled: bool,
+        volume_db: f32,
+        strength: f32,
+        reference_db: f32,
+    ) {
         self.inner
             .set_dsp_loudness(crate::dsp::loudness::Iso226LoudnessSettings {
                 enabled,
                 attenuation_db: volume_db,
                 strength,
-                ..Default::default()
+                reference_db,
             });
     }
 
-    pub fn set_dsp_limiter(&self, enabled: bool, ceiling_db: f32) {
+    pub fn set_dsp_limiter(
+        &self,
+        enabled: bool,
+        ceiling_db: f32,
+        lookahead_ms: f32,
+        release_ms: f32,
+    ) {
         self.inner
             .set_dsp_limiter(crate::dsp::limiter::LookaheadLimiterSettings {
                 enabled,
                 ceiling_db,
-                ..Default::default()
+                lookahead_ms,
+                release_ms,
             });
     }
 
-    pub fn set_dsp_replay_gain(&self, enabled: bool, gain_db: f32) {
-        self.inner.set_dsp_replay_gain(enabled, gain_db, true);
+    pub fn set_dsp_replay_gain(&self, enabled: bool, gain_db: f32, glide: bool) {
+        self.inner
+            .set_dsp_replay_gain(enabled, gain_db, enabled && glide);
     }
 
     pub fn set_dsp_tube_amp(
@@ -2952,26 +2987,51 @@ impl RustCuePreviewEngine {
     }
 }
 
+/// Prepared on the IR worker. Transfer the FFT state once, without holding
+/// the live chain's lock during file conversion, resampling or FFT planning.
+#[derive(uniffi::Object)]
+pub struct RustDspImpulse {
+    convolver: Mutex<Option<crate::dsp::convolver::Convolver>>,
+}
+
+#[uniffi::export]
+impl RustDspImpulse {
+    #[uniffi::constructor]
+    pub fn new(rate: u32, channels: u8, pcm: Vec<u8>, output_rate: u32) -> Self {
+        let wave = crate::engine::playback::planar_impulse(rate, channels, &pcm);
+        let convolver = wave
+            .filter(|_| (8_000..=768_000).contains(&output_rate))
+            .map(|w| crate::dsp::convolver::Convolver::from_wave(&w, output_rate));
+        Self {
+            convolver: Mutex::new(convolver),
+        }
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct RustDspChainHandle {
     inner: Mutex<crate::dsp::chain::RustDspChain>,
+    channels: usize,
+    // Never resize or replace this allocation while the handle is live.
+    block: Mutex<Vec<f32>>,
 }
 
 #[uniffi::export]
 impl RustDspChainHandle {
     #[uniffi::constructor]
-    pub fn new(sample_rate: u32) -> Self {
+    pub fn new(sample_rate: u32, channels: u8) -> Self {
+        let channels = usize::from(channels.clamp(1, 2));
+        let sample_rate = sample_rate.clamp(8_000, 768_000);
+        let chain = crate::dsp::chain::RustDspChain::with_channels(sample_rate, channels);
         Self {
-            inner: Mutex::new(crate::dsp::chain::RustDspChain::new(sample_rate)),
+            inner: Mutex::new(chain),
+            channels,
+            block: Mutex::new(vec![0.0; 8192 * channels]),
         }
     }
 
-    pub fn set_peq(&self, preset: Option<PeqPreset>) {
-        let config = match preset {
-            Some(p) => crate::dsp::peq::DualChannelPeqConfig::from_mono(p),
-            None => crate::dsp::peq::DualChannelPeqConfig::default(),
-        };
-        self.inner.lock().unwrap().set_peq(&config);
+    pub fn set_peq(&self, preset: Option<PlaybackEq>) {
+        self.inner.lock().unwrap().set_peq(&playback_eq(preset));
     }
 
     pub fn set_crossfeed(&self, level: u8) {
@@ -2981,7 +3041,7 @@ impl RustDspChainHandle {
             .set_crossfeed(map_crossfeed_level(level));
     }
 
-    pub fn set_loudness(&self, enabled: bool, volume_db: f32, strength: f32) {
+    pub fn set_loudness(&self, enabled: bool, volume_db: f32, strength: f32, reference_db: f32) {
         self.inner
             .lock()
             .unwrap()
@@ -2989,45 +3049,133 @@ impl RustDspChainHandle {
                 enabled,
                 attenuation_db: volume_db,
                 strength,
-                ..Default::default()
+                reference_db,
             });
     }
 
-    pub fn set_limiter(&self, enabled: bool, ceiling_db: f32) {
+    pub fn set_limiter(&self, enabled: bool, ceiling_db: f32, lookahead_ms: f32, release_ms: f32) {
         self.inner
             .lock()
             .unwrap()
             .set_limiter(crate::dsp::limiter::LookaheadLimiterSettings {
                 enabled,
                 ceiling_db,
-                ..Default::default()
+                lookahead_ms,
+                release_ms,
             });
     }
 
-    pub fn set_replay_gain(&self, enabled: bool, gain_db: f32) {
+    pub fn set_replay_gain(&self, enabled: bool, gain_db: f32, glide: bool) {
         self.inner
             .lock()
             .unwrap()
-            .set_replay_gain(enabled, gain_db, false);
+            .set_replay_gain(enabled, gain_db, enabled && glide);
+    }
+
+    pub fn set_tube_amp(
+        &self,
+        enabled: bool,
+        topology: u8,
+        drive: f32,
+        bias: f32,
+        warmth: f32,
+        wet: f32,
+    ) {
+        let settings =
+            crate::dsp::tube_amp::TubeAmpSettings::new(enabled, topology, drive, bias, warmth, wet);
+        self.inner.lock().unwrap().set_tube_amp(settings);
+    }
+
+    pub fn set_r2r_dac(
+        &self,
+        enabled: bool,
+        topology: u8,
+        texture: f32,
+        rolloff: f32,
+        warmth: f32,
+        wet: f32,
+    ) {
+        let settings = crate::dsp::r2r_dac::R2rDacSettings::new(
+            enabled, topology, texture, rolloff, warmth, wet,
+        );
+        self.inner.lock().unwrap().set_r2r_dac(settings);
+    }
+
+    pub fn set_dynamics(&self, mode: u8, soft_limiter: bool, balance: f32) {
+        let settings = crate::dsp::chain::DynamicsSettings::new(mode, soft_limiter, balance);
+        self.inner.lock().unwrap().set_dynamics(settings);
+    }
+
+    pub fn set_impulse(&self, impulse: Option<std::sync::Arc<RustDspImpulse>>) {
+        let convolver = impulse
+            .and_then(|ir| ir.convolver.lock().unwrap().take())
+            .unwrap_or_else(crate::dsp::convolver::Convolver::empty);
+        self.inner.lock().unwrap().set_convolver(convolver);
     }
 
     pub fn is_active(&self) -> bool {
         self.inner.lock().unwrap().is_active()
     }
 
-    pub fn process_f32_bytes(&self, pcm: Vec<u8>) -> Vec<u8> {
-        let mut chain = self.inner.lock().unwrap();
-        if !chain.is_active() {
-            return pcm;
+    /// Borrowed native-endian f32 storage. One owning PCM thread only:
+    /// write -> process -> read, never access during a call or after close.
+    /// No foreign address is accepted or dereferenced by Rust.
+    pub fn block_address(&self) -> u64 {
+        self.block.lock().unwrap().as_mut_ptr() as usize as u64
+    }
+
+    pub fn block_samples(&self) -> u32 {
+        self.block.lock().unwrap().len() as u32
+    }
+
+    pub fn process_block(&self, count: u32) -> bool {
+        let mut block = self.block.lock().unwrap();
+        let count = count as usize;
+        if count > block.len() || !count.is_multiple_of(self.channels) {
+            return false;
         }
-        let mut samples = bytes_to_f32_le(&pcm);
-        chain.process(&mut samples);
-        samples.into_iter().flat_map(f32::to_le_bytes).collect()
+        self.inner.lock().unwrap().process(&mut block[..count]);
+        true
+    }
+
+    pub fn drain_block(&self) -> u32 {
+        let mut block = self.block.lock().unwrap();
+        self.inner.lock().unwrap().drain_tail(&mut block) as u32
     }
 
     pub fn reset(&self) {
         self.inner.lock().unwrap().reset();
     }
+}
+
+#[test]
+fn pcm_handle_bounds_bypass_reuse_and_reset() {
+    let handle = RustDspChainHandle::new(48_000, 2);
+    let address = handle.block_address();
+    let capacity = handle.block_samples();
+    assert_eq!(capacity, 16_384);
+    assert!(!handle.process_block(capacity + 2));
+    assert!(!handle.process_block(1));
+    let input = [-0.0, f32::from_bits(1), 0.5, -0.5];
+    handle.block.lock().unwrap()[..4].copy_from_slice(&input);
+    assert!(handle.process_block(4));
+    let read = || {
+        let block = handle.block.lock().unwrap();
+        [block[0], block[1], block[2], block[3]]
+    };
+    assert_eq!(read().map(f32::to_bits), input.map(f32::to_bits));
+    handle.set_dynamics(0, false, 0.5);
+    assert!(handle.process_block(4));
+    assert_eq!(read(), [0.0, 0.0, 0.25, -0.5]);
+    handle.set_limiter(true, -1.0, 2.0, 100.0);
+    assert!(handle.process_block(4));
+    handle.reset();
+    assert_eq!(handle.drain_block(), 192);
+    assert!(handle.block.lock().unwrap()[..192]
+        .iter()
+        .all(|&x| x == 0.0));
+    assert_eq!(handle.drain_block(), 0);
+    assert_eq!(handle.block_address(), address);
 }
 
 #[derive(uniffi::Object)]
