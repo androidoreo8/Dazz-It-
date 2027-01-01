@@ -455,7 +455,11 @@ impl RustDspChain {
         self.tube.process_channels(samples, self.channels);
         self.dac.process_channels(samples, self.channels);
         if self.replay_gain.is_active() {
-            self.replay_gain.process_in_place(samples);
+            if self.limiter.is_active() {
+                self.replay_gain.process_in_place(samples);
+            } else {
+                self.replay_gain.process_clamped(samples);
+            }
         }
         if self.channels == 2 && self.crossfeed.is_active() {
             self.crossfeed.process_interleaved(samples);

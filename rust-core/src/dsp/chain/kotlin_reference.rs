@@ -1,5 +1,7 @@
 //! Fixed values evaluated from the Kotlin formulas, independent of the Rust
 //! coefficient designers. Allow float rounding, libm and real vs complex FFT.
+#![allow(clippy::excessive_precision)]
+
 use super::*;
 use crate::api::{FilterKind, PeqBand};
 
@@ -157,6 +159,18 @@ fn gain_knees_glide_and_mono() {
         let mut hot = [0.9, -0.9];
         chain.process(&mut hot);
         assert_eq!(hot, [1.0, -1.0]);
+        // With a limiter after it the peak keeps its shape instead of being cut flat.
+        chain.set_limiter(LookaheadLimiterSettings {
+            enabled: true,
+            ..Default::default()
+        });
+        let mut peak = vec![0.0_f32; 8192];
+        peak[0] = 0.9;
+        peak[1] = 0.45;
+        chain.process(&mut peak);
+        let at = peak.iter().position(|x| x.abs() > 0.1).unwrap();
+        assert!((peak[at] / peak[at + 1] - 2.0).abs() < 0.01);
+        chain.set_limiter(Default::default());
         chain.set_replay_gain(true, -6.0206, false);
         chain.set_replay_gain(true, 0.0, true);
         let mut glide = [1.0; 4];

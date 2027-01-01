@@ -145,9 +145,13 @@ impl ReplayGainProcessor {
         self.current = self.target;
     }
 
-    /// Clamp at this stage, before crossfeed and compression. At unity leave
-    /// even over-range floats untouched, including after a mid-block glide.
+    /// Over-range peaks keep their shape for a limiter further down the chain.
     pub fn process_in_place(&mut self, samples: &mut [f32]) {
+        self.apply(samples, f32::MAX);
+    }
+
+    /// At unity leave even over-range floats untouched, including after a mid-block glide.
+    fn apply(&mut self, samples: &mut [f32], ceiling: f32) {
         if !self.is_active() {
             return;
         }
@@ -163,7 +167,7 @@ impl ReplayGainProcessor {
                 break;
             }
             *sample = if sample.is_finite() {
-                (*sample * g).clamp(-1.0, 1.0)
+                (*sample * g).clamp(-ceiling, ceiling)
             } else {
                 0.0
             };
@@ -173,7 +177,7 @@ impl ReplayGainProcessor {
 
     /// Process interleaved samples in place and clamp output to `[-1.0, 1.0]` for standalone use.
     pub fn process_clamped(&mut self, samples: &mut [f32]) {
-        self.process_in_place(samples);
+        self.apply(samples, 1.0);
     }
 }
 
