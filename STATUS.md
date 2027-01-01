@@ -2,6 +2,8 @@
 
 ## `v2.5.0-beta.1` (build 208, replaces the unpublished nightly.9)
 
+- Published 2027-01-02 (local time) as a pre-release after run 53182722066 passed every gate; both APKs and the YouTube add-on are attached. Notes cover everything since v2.0.0-beta.3 with credits per model. Not checked: Draw sounds by ear, rarest pulls, landscape, a real wheel player, a real USB DAC. Next: remove slash and dot dividers across the app.
+
 - Verified on the Y700 (CI builds `c071e654` and `2834fb8b`, all tests green on the second): Library views centred, one background wave in Card Deck, waves keep moving, real folder names for songs from Android's media list, Dazz Draw from a hold on the Player tab with a pull that returns a song even when the whole library is queued, play mode button keeps the song (paused), Repeat One skip restarts without a disc change, normal skip still changes the disc, studio previews for five styles, grouped Player display sheet. CD Tray portrait centred. Not yet: listening checks of the shared Rust EQ and effects engine, other player styles, landscape, phones.
 - Verified on the Y700 and A04 (builds `b1fe50b0` and `43cd1c6d`, all tests green): quarter-star rating from a hold on play (3.25 kept, playback untouched), the liquid mini player seekbar, Dazz Draw entry, a ten pull, skip and results grid, and the Dazz Wazzit! record: unwrap, disc, back cover, share preview and hidden names. Not yet: single pulls with gold or violet, draw sounds by ear, landscape, 480x640, the wheel.
 - Background waves follow the bass hits and energy of the song (Move with Music, off by default on weak chips). The app's own output level only, no system audio capture.
