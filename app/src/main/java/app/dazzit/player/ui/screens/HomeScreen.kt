@@ -103,7 +103,7 @@ fun HomeScreen(
 ) {
     val activeOrFirst = uiState.activeTrack ?: uiState.queue.firstOrNull()
     val vm = playerModel()
-    val feedState = rememberMusicHomeFeedState(vm)
+    val feedState = rememberMusicHomeFeedState(vm, uiState)
     val motion = LocalDazzitMotion.current
     val adaptive = LocalDazzitAdaptive.current
     val isObby = app.dazzit.player.ui.components.LocalAppUiShell.current == app.dazzit.player.ui.components.AppUiShell.OBBY
@@ -111,7 +111,15 @@ fun HomeScreen(
     val isCompactVertical = adaptive.isCompactVertical
     val density = LocalDensity.current
     val dockBackdrop = rememberDockBackdrop()
-    val homeList = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Seed a remount before its first measure. Navigation's saver still handles recreation.
+    val homeList = androidx.compose.foundation.lazy.rememberLazyListState(
+        feedState.requests.anchor.first, feedState.requests.anchor.second,
+    )
+    androidx.compose.runtime.DisposableEffect(feedState, homeList) {
+        onDispose {
+            feedState.requests.leave(homeList.firstVisibleItemIndex, homeList.firstVisibleItemScrollOffset)
+        }
+    }
     val scrolling = remember(homeList) { derivedStateOf { homeList.isScrollInProgress } }
     val landscape = adaptive.isLandscape
     val cornerMargins = if (landscape) rememberPortraitPlaySwipeCornerMargins() else null
@@ -132,7 +140,7 @@ fun HomeScreen(
     var homeFeedTracks by remember { mutableStateOf<List<LibraryTrack>>(emptyList()) }
     var showHomeHistorySheet by remember { mutableStateOf(false) }
     val speedDial = rememberSpeedDialState()
-    val speedDialTiles = rememberSpeedDialTiles(uiState, speedDial.pins)
+    val speedDialTiles = rememberSpeedDialTiles(uiState, speedDial.pins, feedState)
     val openPin: (SpeedDialTile) -> Unit = open@{ tile ->
         when (tile.pin.kind) {
             PinKind.SONG -> tile.art?.let(onSelectTrack)

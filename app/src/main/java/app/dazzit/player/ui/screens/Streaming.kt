@@ -218,8 +218,8 @@ internal fun MusicHomeFeedList(
     }
 
     val pagerState = rememberPagerState(pageCount = { recommendationSlides.size.coerceAtLeast(1) })
-    LaunchedEffect(pagerState.currentPage, recommendationSlides.size, mode) {
-        if (recommendationSlides.isNotEmpty() && pagerState.currentPage >= recommendationSlides.lastIndex - 1) {
+    LaunchedEffect(feedState, pagerState.currentPage, recommendationSlides.size) {
+        if (feedState.requests.pageChanged(pagerState.currentPage, recommendationSlides.size)) {
             feedState.requestMorePages()
         }
     }
@@ -343,8 +343,8 @@ internal fun MusicHomeFeedList(
     }
 
     // A row added above the hero would otherwise sit just off screen.
-    LaunchedEffect(topContent != null) {
-        if (topContent != null && homeListState.firstVisibleItemIndex <= 1 &&
+    LaunchedEffect(feedState, topContent != null) {
+        if (feedState.requests.insertedSpeedDial(topContent != null) && homeListState.firstVisibleItemIndex <= 1 &&
             homeListState.firstVisibleItemScrollOffset == 0
         ) {
             homeListState.scrollToItem(0)
