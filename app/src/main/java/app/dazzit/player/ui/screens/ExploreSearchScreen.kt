@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -465,7 +466,7 @@ fun ExploreSearchScreen(
                                         .defaultMinSize(minHeight = 48.dp)
                                         .border(higHairline(), MaterialTheme.colorScheme.primary.copy(alpha = 0.28f), MetaPillShape)
                                         .clip(MetaPillShape)
-                                        .clickable { submitQuery(suggestion) },
+                                        .clickable(role = Role.Button) { submitQuery(suggestion) },
                                 ) {
                                     Box(
                                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -535,7 +536,7 @@ fun ExploreSearchScreen(
                                                     MetaPillShape,
                                                 )
                                                 .clip(MetaPillShape)
-                                                .clickable { submitQuery(q) },
+                                                .clickable(role = Role.Button) { submitQuery(q) },
                                         ) {
                                             Row(
                                                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

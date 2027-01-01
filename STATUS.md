@@ -2,6 +2,7 @@
 
 ## Next nightly (after the `v2.0.5-nightly.8` tag, not built)
 
+- UI source review only. Home account controls and Pixel tabs reserve more touch space. Settings, navigation, Output, Widdit, DACIt, Library, search, recap and Dazz Off! expose clearer names or selection states. Build, TalkBack, wheel and compact screen checks pending.
 - Share lyrics: pick up to six lines, then Image or Video. Videos are 1080x1920 at 30 fps (720x1280 if the phone refuses), drawn through the encoder's own surface. Words light up at their real time when the lyrics have it, otherwise evenly. Lines that follow each other play through without cuts. Export shows a percentage and can be cancelled.
 - Video sound is on by default for timed lyrics. Rust decodes the chosen lines (FLAC, WAV, DSF, DFF and the rest it reads; DST is not supported), eases both ends, and Android makes 256 kbps AAC. An online song uses the same recording from the library when there is one, or a file the listener picks. No streamed sound is captured or fetched.
 - Fixed in code, device check pending: after a cold start Home (and Settings) stopped updating, so the mini player kept the old song and search stayed under the keyboard. Seen every time on the Y700 and A04 with nightly.8; opening Library and going back cleared it. Assumed cause: the first page's measuring container. It is replaced.

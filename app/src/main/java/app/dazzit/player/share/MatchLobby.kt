@@ -7,6 +7,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import app.dazzit.player.ui.hig.HigButton
 import app.dazzit.player.ui.hig.HigButtonStyle
 import app.dazzit.player.ui.screens.IZ_ROUNDS_PER_GAME
@@ -24,6 +27,7 @@ internal fun MatchLobby(incoming: MatchChallenge? = null, onClose: () -> Unit) {
     if (incoming == null) {
         MatchChallenge.entries.forEach { option ->
             HigButton(option.label, { selected = option },
+                modifier = Modifier.semantics { this.selected = option == challenge },
                 style = if (option == challenge) HigButtonStyle.Filled else HigButtonStyle.Tinted)
         }
 

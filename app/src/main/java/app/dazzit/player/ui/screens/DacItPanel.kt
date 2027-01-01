@@ -157,10 +157,10 @@ internal fun DacItPanel(
                             })
                     }
                     Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    listOf("Prev" to CMD_PREV, "−5 s" to CMD_SEEK_BACK,
+                    listOf("Previous track" to CMD_PREV, "Back 5 seconds" to CMD_SEEK_BACK,
                         (if (state.isPlaying) "Pause" else "Play") to (if (state.isPlaying) CMD_PAUSE else CMD_PLAY),
-                        "+5 s" to CMD_SEEK_FWD, "Next" to CMD_NEXT,
-                        "Vol −" to CMD_VOL_DOWN, "Vol +" to CMD_VOL_UP).forEach { (label, code) ->
+                        "Forward 5 seconds" to CMD_SEEK_FWD, "Next track" to CMD_NEXT,
+                        "Volume down" to CMD_VOL_DOWN, "Volume up" to CMD_VOL_UP).forEach { (label, code) ->
                         IconButton(onClick = { command(code) }) {
                             val icon = when (code) {
                                 CMD_PREV -> Icons.Outlined.SkipPrevious

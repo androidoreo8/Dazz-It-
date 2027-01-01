@@ -87,6 +87,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -747,7 +748,10 @@ private fun StoryHeader(
                             role = Role.Button,
                         ) { onJumpToPage(idx) }
                         .padding(vertical = 6.dp)
-                        .semantics { contentDescription = "Chapter ${idx + 1}: ${STORY_LABELS[idx]}" },
+                        .semantics {
+                            selected = isActive
+                            contentDescription = "Chapter ${idx + 1}: ${STORY_LABELS[idx]}"
+                        },
                 ) {
                     Box(
                         modifier = Modifier
@@ -1134,6 +1138,7 @@ private fun JournalHeader(
                         modifier = Modifier
                             .heightIn(min = HigSpacing.minTouch)
                             .clip(CircleShape)
+                            .semantics { this.selected = tab == activeTab }
                             .background(if (selected) accent else chipBg)
                             .border(hairline, if (selected) accent else hairlineColor, CircleShape)
                             .higPressable(
