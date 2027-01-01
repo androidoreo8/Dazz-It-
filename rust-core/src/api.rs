@@ -3818,7 +3818,7 @@ impl DualDazzProbe {
     }
 }
 
-/// A one-use preview of a local Library song. Handles belong to the caller's
+/// A one-use preview of a personal song. Handles belong to the caller's
 /// private snapshot. Never send track IDs, paths or names through this API.
 #[derive(uniffi::Object)]
 pub struct PersonalSongPreview {
@@ -3836,6 +3836,20 @@ pub fn reveal_personal_song(
     }))
 }
 
+/// One source flag per eligible item. The index plus one is its opaque handle.
+#[uniffi::export]
+pub fn reveal_draw_song(
+    origins: Vec<u8>,
+    online_first: bool,
+    slot: u32,
+    random: u32,
+) -> Option<std::sync::Arc<PersonalSongPreview>> {
+    let preview = crate::dazz_draw::reveal_mix(&origins, online_first, slot, random)?;
+    Some(std::sync::Arc::new(PersonalSongPreview {
+        pending: Mutex::new(Some(preview)),
+    }))
+}
+
 #[uniffi::export]
 impl PersonalSongPreview {
     pub fn handle(&self) -> Option<u32> {
@@ -3847,7 +3861,12 @@ impl PersonalSongPreview {
     /// A stale, mismatched or revoked handle consumes the preview as well.
     pub fn accept(&self, live_handle: u32) -> Option<u32> {
         let preview = self.pending.lock().ok()?.take()?;
-        crate::dazz_draw::accept_local_song(preview, live_handle)
+        crate::dazz_draw::accept_song(preview, live_handle, false)
+    }
+
+    pub fn accept_online(&self, live_handle: u32) -> Option<u32> {
+        let preview = self.pending.lock().ok()?.take()?;
+        crate::dazz_draw::accept_song(preview, live_handle, true)
     }
 
     pub fn cancel(&self) {

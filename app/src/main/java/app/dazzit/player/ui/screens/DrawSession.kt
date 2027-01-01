@@ -10,6 +10,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.dazzit.player.core.UnavailableTracksStore
+import app.dazzit.player.data.StarRatingsStore
+import app.dazzit.player.ui.localOnly
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.sameQueueSource
 import kotlin.random.Random
@@ -38,6 +40,10 @@ internal class DazzDraw : ViewModel() {
     var elapsed by mutableFloatStateOf(0f)
     var page by mutableStateOf(DrawPage.Banner)
         private set
+    var catalog by mutableStateOf(DrawCatalog.Phone)
+    var notice by mutableStateOf<String?>(null)
+        private set
+    private val station = DrawStation()
     var filters by mutableStateOf(false)
     var savedOnly by mutableStateOf(false)
     var likedOnly by mutableStateOf(false)
@@ -77,6 +83,8 @@ internal class DazzDraw : ViewModel() {
 
     fun closed() {
         open = false
+        station.clear()
+        catalog = DrawCatalog.Phone
         savedOnly = false
         likedOnly = false
         reset()
@@ -98,6 +106,7 @@ internal class DazzDraw : ViewModel() {
         picks = emptyList()
         seen = emptySet()
         filters = false
+        notice = null
         page = DrawPage.Banner
     }
 
@@ -105,6 +114,7 @@ internal class DazzDraw : ViewModel() {
         if (closing || page == DrawPage.Loading) return
         picks.forEach { it.handle.finish(false) }
         picks = emptyList()
+        notice = null
         count = amount
         filters = false
         page = DrawPage.Ready
@@ -116,26 +126,47 @@ internal class DazzDraw : ViewModel() {
         skipped = false
         bestSeen = false
         val live = vm.uiState.value
-        val liked = live.settings.likedTrackIds
+        val requested = if (live.localOnly) DrawCatalog.Phone else catalog
         val bookmarks = saved.takeIf { savedOnly }
-        val filter = liked.takeIf { likedOnly }
+        val requireLike = likedOnly
         val previous = seen
         val amount = count
         job = viewModelScope.launch {
             var pending = emptyList<DrawPick>()
+            var message: String? = null
             var empty = false
             try {
                 // Keep ownership here even if the main-thread handoff is cancelled.
                 withContext(Dispatchers.Default) {
-                    val catalog = localDrawCatalog(live.queue, live.queue.asSequence(),
-                        UnavailableTracksStore.ids.value, live.activeTrack?.id, seen = previous)
-                    val pool = drawChoices(catalog, bookmarks, filter)
-                    empty = pool.isEmpty()
-                    pending = drawBatch(pool, live.upNextQueue.mapTo(HashSet()) { it.id },
-                        amount, live.playCountsById, liked)
+                    val ratings = withContext(Dispatchers.IO) {
+                        StarRatingsStore.ensureLoaded(vm.getApplication<android.app.Application>())
+                    }
+                    val unavailable = UnavailableTracksStore.ids.value
+                    val liked = live.drawLikes()
+                    val filter = liked.takeIf { requireLike }
+                    val local = localDrawCatalog(live.queue, live.queue.asSequence(),
+                        unavailable, live.activeTrack?.id, seen = previous).filter { it.drawAllowed(unavailable, ratings) }
+                    val phone = drawChoices(local, bookmarks, filter)
+                    val batch = if (requested == DrawCatalog.Phone) null else station.songs(vm, previous) {
+                        live.drawSeed(local, liked, unavailable, ratings)
+                    }
+                    ensureActive()
+                    val online = batch?.let {
+                        val queued = live.upNextQueue.associateBy { item -> item.id }
+                        onlineDrawChoices(it, live.activeTrack, previous, unavailable, ratings, bookmarks, filter)
+                            .filter { item -> queued[item.id]?.let { waiting -> waiting == item } != false }
+                    }
+                    val pool = drawPool(requested, phone, online, vm.uiState.value.localOnly)
+                    message = pool.notice
+                    empty = pool.tracks.isEmpty()
+                    val artists = live.drawArtists(liked)
+                    ensureActive()
+                    pending = drawBatchWithTaste(pool.tracks, live.upNextQueue.mapTo(HashSet()) { it.id },
+                        amount, live.playCountsById, liked, artists)
                 }
+                notice = message
                 if (pending.isEmpty()) {
-                    fail(if (empty) "No more matching songs" else "Draw unavailable")
+                    fail(message ?: if (empty) "No more matching songs" else "Draw unavailable")
                     return@launch
                 }
                 picks = pending
@@ -151,6 +182,9 @@ internal class DazzDraw : ViewModel() {
                 scene(DrawPage.Opening, 0)
                 if (skipped) skip()
             } catch (_: LinkageError) {
+                coroutineContext.ensureActive()
+                fail("Draw unavailable")
+            } catch (_: Exception) {
                 coroutineContext.ensureActive()
                 fail("Draw unavailable")
             } finally {
@@ -194,25 +228,36 @@ internal class DazzDraw : ViewModel() {
     }
 
     fun recheck(vm: DazzitViewModel) {
+        if (vm.uiState.value.localOnly) {
+            catalog = DrawCatalog.Phone
+            station.clear()
+        }
         if (!closing && picks.any { !valid(vm, it) }) fail("Song or queue changed")
     }
 
     fun valid(vm: DazzitViewModel, pick: DrawPick): Boolean {
         val live = vm.uiState.value
         val waiting = live.upNextQueue
-        return !closing && pick in picks &&
-            (!likedOnly || pick.track.id in live.settings.likedTrackIds) &&
-            (!pick.queued || waiting.none { it.id == pick.track.id && it != pick.track }) &&
-            canAcceptDraw(pick.track, live.queue, live.activeTrack?.id,
-                if (pick.queued) emptyList() else waiting, UnavailableTracksStore.ids.value)
+        val track = pick.track
+        val unavailable = UnavailableTracksStore.ids.value
+        if (closing || pick !in picks || !track.drawAllowed(unavailable, StarRatingsStore.ratings.value)) return false
+        if (likedOnly && track.id !in live.settings.likedTrackIds && live.youtubeLikedTracks.none { it.id == track.id }) return false
+        if (waiting.any { it.id == track.id && (!pick.queued || it != track) }) return false
+        if (track.videoId != null) {
+            return !live.localOnly && station.contains(vm, track) && track.id != live.activeTrack?.id &&
+                track.videoId != live.activeTrack?.videoId
+        }
+        return canAcceptDraw(track, live.queue, live.activeTrack?.id,
+            if (pick.queued) emptyList() else waiting, unavailable)
     }
 
     fun accept(vm: DazzitViewModel, selection: List<DrawPick>, action: DrawAction) {
         if (closing || selection.isEmpty() || (page != DrawPage.Detail && page != DrawPage.Summary)) return
         val live = vm.uiState.value
-        val anchor = live.activeTrack ?: live.upNextQueue.firstOrNull()
-        if (action != DrawAction.Play && anchor != null && !live.sameQueueSource(anchor, selection.first().track)) {
-            fail("Enable Mixed Queue")
+        val first = selection.first().track
+        val anchor = if (action == DrawAction.Play) first else live.activeTrack ?: live.upNextQueue.firstOrNull() ?: first
+        if (selection.any { !live.sameQueueSource(anchor, it.track) }) {
+            notice = "Enable Mixed Queue to combine sources."
             return
         }
         if (!selection.all { valid(vm, it) } || !selection.all { it.handle.finish(true) }) {

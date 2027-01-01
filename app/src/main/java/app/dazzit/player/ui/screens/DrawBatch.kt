@@ -2,6 +2,7 @@ package app.dazzit.player.ui.screens
 
 import app.dazzit.player.ui.LibraryTrack
 import kotlin.random.Random
+import uniffi.dazzit_core.revealDrawSong
 import uniffi.dazzit_core.revealPersonalSong
 
 /** Draw owns a native preview until exactly one terminal call, even if a batch fails partway. */
@@ -27,12 +28,21 @@ internal class DrawHandle(
     }
 }
 
-private fun preview(ids: List<UInt>, position: Int): DrawHandle? {
-    val native = revealPersonalSong(ids, position.toUInt()) ?: return null
+private fun preview(
+    pool: List<LibraryTrack>, ids: List<UInt>, onlineFirst: Boolean, slot: Int,
+): DrawHandle? {
+    val native = if (pool.none { it.videoId != null }) {
+        revealPersonalSong(ids, Random.nextInt(ids.size).toUInt())
+    } else {
+        val origins = ByteArray(pool.size) { if (pool[it].videoId == null) 0 else 1 }
+        revealDrawSong(origins, onlineFirst, slot.toUInt(), Random.nextInt().toUInt())
+    } ?: return null
     var owned = true
     try {
         val id = native.handle() ?: return null
-        return DrawHandle(id, native::accept, native::cancel, native::close).also { owned = false }
+        val track = pool.getOrNull(id.toInt() - 1) ?: return null
+        val accept: (UInt) -> UInt? = if (track.videoId == null) native::accept else native::acceptOnline
+        return DrawHandle(id, accept, native::cancel, native::close).also { owned = false }
     } finally {
         if (owned) try { native.cancel() } finally { native.close() }
     }
@@ -55,22 +65,31 @@ internal fun drawBatch(
     count: Int,
     plays: Map<String, Int>,
     liked: Set<String>,
-    reveal: (List<UInt>, Int) -> DrawHandle? = ::preview,
+    reveal: ((List<UInt>, Int) -> DrawHandle?)? = null,
+): List<DrawPick> = drawBatchWithTaste(eligible, queued, count, plays, liked, null, reveal)
+
+internal fun drawBatchWithTaste(
+    eligible: List<LibraryTrack>, queued: Set<String>, count: Int, plays: Map<String, Int>,
+    liked: Set<String>, artists: Set<String>?, reveal: ((List<UInt>, Int) -> DrawHandle?)? = null,
 ): List<DrawPick> {
     val (waiting, fresh) = eligible.distinctBy { it.id }.partition { it.id in queued }
     val picks = ArrayList<DrawPick>(10)
+    val onlineFirst = Random.nextBoolean()
     var complete = false
     try {
         for (group in listOf(fresh, waiting)) {
             val pool = group.toMutableList()
             val ids = MutableList(pool.size) { (it + 1).toUInt() }
             while (pool.isNotEmpty() && picks.size < count.coerceAtMost(10)) {
-                val handle = reveal(ids, Random.nextInt(ids.size)) ?: return emptyList()
+                val handle = if (reveal == null) preview(pool, ids, onlineFirst, picks.size)
+                    else reveal(ids, Random.nextInt(ids.size))
+                if (handle == null) return emptyList()
                 var added = false
                 try {
                     val index = handle.id.toInt() - 1
                     val track = pool.getOrNull(index) ?: return emptyList()
-                    val tier = drawTier(track, pool, plays, liked)
+                    val tier = if (artists == null) drawTier(track, pool, plays, liked)
+                        else discoveryTier(track, plays[track.id] ?: 0, track.id in liked, artists)
                     picks.add(DrawPick(track, group === waiting, tier, handle))
                     added = true
                     pool[index] = pool.last()

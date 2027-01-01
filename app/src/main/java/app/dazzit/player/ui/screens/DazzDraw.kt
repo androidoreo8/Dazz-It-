@@ -38,12 +38,16 @@ import app.dazzit.player.dap.dapScroll
 import app.dazzit.player.sound.DrawSounds
 import app.dazzit.player.ui.DazzitViewModel
 import app.dazzit.player.ui.LibraryTrack
+import app.dazzit.player.ui.localOnly
+import app.dazzit.player.data.StarRatingsStore
 import app.dazzit.player.ui.components.systemMotionOff
 import app.dazzit.player.ui.hig.*
 import app.dazzit.player.ui.theme.LocalDazzitMotion
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 @Composable
@@ -60,7 +64,10 @@ internal fun DazzDrawHost(draw: DazzDraw, vm: DazzitViewModel, library: List<Lib
     }
     val saved: Set<String>? by selections.collectAsStateWithLifecycle(initialValue = null)
     val unavailable by UnavailableTracksStore.ids.collectAsStateWithLifecycle()
-    LaunchedEffect(library, unavailable) { draw.recheck(vm) }
+    val ratings by StarRatingsStore.ratings.collectAsStateWithLifecycle()
+    val mode = remember(vm) { vm.uiState.map { it.localOnly }.distinctUntilChanged() }
+    val localOnly by mode.collectAsStateWithLifecycle(initialValue = vm.uiState.value.localOnly)
+    LaunchedEffect(library, unavailable, localOnly, ratings) { draw.recheck(vm) }
     val animate = LocalDazzitMotion.current.enabled && !systemMotionOff()
     val colors = rememberHigColors()
     val backdrop = remember(colors.accent, colors.groupedBackground) {
@@ -85,7 +92,7 @@ internal fun DazzDrawHost(draw: DazzDraw, vm: DazzitViewModel, library: List<Lib
                                     .asSequence().distinctBy { it.album.ifBlank { it.id } }.take(5).toList()
                             }
                         }
-                        Banner(draw, covers, animate, saved != null, readError) { draw.release(vm, saved) }
+                        Banner(draw, covers, animate, saved != null, readError, localOnly) { draw.release(vm, saved) }
                     }
                     DrawPage.Opening, DrawPage.Cards, DrawPage.Spotlight -> DrawReveal(draw, animate)
                     DrawPage.Detail, DrawPage.Summary -> {
@@ -151,7 +158,7 @@ private fun DrawHeader(draw: DazzDraw, sounds: Boolean, setSounds: (Boolean) -> 
 @Composable
 private fun Banner(
     draw: DazzDraw, covers: List<LibraryTrack>, animate: Boolean, canSave: Boolean,
-    readError: Boolean, release: () -> Unit,
+    readError: Boolean, localOnly: Boolean, release: () -> Unit,
 ) {
     val ready = draw.page == DrawPage.Ready
     val busy = draw.page == DrawPage.Loading
@@ -165,6 +172,18 @@ private fun Banner(
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().dapScroll(scroll).verticalScroll(scroll)
             .padding(horizontal = 8.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!localOnly && !ready && !busy) {
+                Text("Sources", style = HigType.footnote, color = colors.secondaryLabel)
+                val options = DrawCatalog.entries
+                if (LocalDensity.current.fontScale > 1.15f || !animate) {
+                    options.forEach { option ->
+                        HigSelectRow(option.label, draw.catalog == option, { draw.catalog = option })
+                    }
+                } else {
+                    HigSegmentedControl(options.map { it.label }, draw.catalog.ordinal,
+                        { draw.catalog = options[it] }, Modifier.testTag("dazz_draw_sources"))
+                }
+            }
             if (draw.filters) {
                 HigToggleRow("Saved picks", draw.savedOnly, { draw.savedOnly = it }, enabled = canSave || draw.savedOnly)
                 HigToggleRow("Liked", draw.likedOnly, { draw.likedOnly = it }, showDivider = false)

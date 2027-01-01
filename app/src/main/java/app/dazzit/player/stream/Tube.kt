@@ -205,16 +205,19 @@ private fun JSONObject.albumName(): String? = objects(this).firstOrNull {
 /** YouTube's own station for a song, without the song itself. */
 internal fun stationTracks(
     videoId: String, session: InnerTubeSession? = null, open: StreamConnection = ::connect,
+    forDraw: Boolean = false,
 ): List<LibraryTrack> = parseStation(
     request(
         "next",
         JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId").put("isAudioOnly", true),
         session, open,
     ),
+    forDraw,
 ).filter { it.videoId != videoId && DiscoveryFilter.visible(it) }
 
-internal fun parseStation(data: JSONObject): List<LibraryTrack> = objects(data).mapNotNull { node ->
+internal fun parseStation(data: JSONObject, forDraw: Boolean = false): List<LibraryTrack> = objects(data).mapNotNull { node ->
     val row = node.optJSONObject("playlistPanelVideoRenderer") ?: return@mapNotNull null
+    if (forDraw && !row.allowedForDraw()) return@mapNotNull null
     val byline = row.optJSONObject("longBylineText")?.optJSONArray("runs")
     // "Artist & Artist • Album • Year"
     val artist = (0 until (byline?.length() ?: 0)).map { byline?.optJSONObject(it)?.optString("text").orEmpty() }
@@ -231,7 +234,9 @@ internal fun parseStation(data: JSONObject): List<LibraryTrack> = objects(data).
 }.distinctBy { it.id }.toList()
 
 /** [episodes] keeps podcast rows, which only a playlist's own contents should show. */
-internal fun parseTrackNodes(data: JSONObject, limit: Int = 50, episodes: Boolean = false): List<LibraryTrack> {
+internal fun parseTrackNodes(
+    data: JSONObject, limit: Int = 50, episodes: Boolean = false, forDraw: Boolean = false,
+): List<LibraryTrack> {
     // Songs inside an artist's top card leave the name out, because the card already shows it.
     val cardArtists = java.util.IdentityHashMap<JSONObject, String>()
     for (card in objects(data).mapNotNull { it.optJSONObject("musicCardShelfRenderer") }) {
@@ -244,6 +249,7 @@ internal fun parseTrackNodes(data: JSONObject, limit: Int = 50, episodes: Boolea
     return objects(data).mapNotNull { node ->
         val row = node.optJSONObject("musicResponsiveListItemRenderer")
             ?: node.optJSONObject("musicTwoRowItemRenderer") ?: return@mapNotNull null
+        if (forDraw && !row.allowedForDraw()) return@mapNotNull null
         fun column(i: Int) = row.optJSONArray("flexColumns")?.optJSONObject(i)
             ?.optJSONObject("musicResponsiveListItemFlexColumnRenderer")?.optJSONObject("text")
         val id = row.optJSONObject("playlistItemData")?.optString("videoId").orEmpty().ifBlank {

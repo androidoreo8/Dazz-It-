@@ -1,4 +1,4 @@
-//! Local Dazz Draw selection. The host supplies its curated, authorized index
+//! Personal Dazz Draw selection. The host supplies its curated, authorized index
 //! and a live, authenticated peer context. No incoming offer can grant access.
 //! IDs are opaque handles scoped to that index, never media or account data.
 
@@ -164,11 +164,11 @@ impl Accepted {
     }
 }
 
-fn local_song(handle: u32) -> Option<Entry> {
+fn song(handle: u32, origin: Origin) -> Option<Entry> {
     Some(Entry {
         reference: Reference {
             id: NonZeroU64::new(handle.into())?,
-            origin: Origin::Local,
+            origin,
             kind: Kind::Song,
         },
         authorized: true,
@@ -182,7 +182,7 @@ fn local_song(handle: u32) -> Option<Entry> {
 pub(crate) fn reveal_local_song(eligible: Vec<u32>, position: u32) -> Option<Preview> {
     let catalog = eligible
         .into_iter()
-        .map(local_song)
+        .map(|id| song(id, Origin::Local))
         .collect::<Option<Vec<_>>>()?;
     draw(
         &catalog,
@@ -195,9 +195,48 @@ pub(crate) fn reveal_local_song(eligible: Vec<u32>, position: u32) -> Option<Pre
     .ok()
 }
 
-pub(crate) fn accept_local_song(preview: Preview, live_handle: u32) -> Option<u32> {
+/// Alternate sources, starting on a fair coin toss. Fill a short side from
+/// the other one. Only personal sources are recognized on this boundary.
+pub(crate) fn reveal_mix(
+    origins: &[u8],
+    online_first: bool,
+    slot: u32,
+    random: u32,
+) -> Option<Preview> {
+    let online = origins.iter().filter(|&&flag| flag == 1).count();
+    let local = origins.len() - online;
+    let prefer_online = online_first != (slot & 1 == 1);
+    let (origin, count) = if local == 0 || (prefer_online && online > 0) {
+        (Origin::Online, online)
+    } else {
+        (Origin::Local, local)
+    };
+    let mut catalog = Vec::with_capacity(count);
+    for (index, flag) in origins.iter().enumerate() {
+        let source = match flag {
+            0 => Origin::Local,
+            1 => Origin::Online,
+            _ => return None,
+        };
+        if source == origin {
+            catalog.push(song(u32::try_from(index + 1).ok()?, source)?);
+        }
+    }
+    let position = ((u64::from(random) * count as u64) >> 32) as usize;
+    let audience = Audience::Personal;
+    draw(&catalog, Scope::Only(origin), audience, position)
+        .ok()?
+        .reveal(&catalog, audience)
+        .ok()
+}
+
+pub(crate) fn accept_song(preview: Preview, live_handle: u32, online: bool) -> Option<u32> {
+    let origin = match online {
+        true => Origin::Online,
+        false => Origin::Local,
+    };
     let accepted = preview
-        .accept(&[local_song(live_handle)?], Audience::Personal)
+        .accept(&[song(live_handle, origin)?], Audience::Personal)
         .ok()?;
     u32::try_from(accepted.into_reference().id.get()).ok()
 }
@@ -205,6 +244,22 @@ pub(crate) fn accept_local_song(preview: Preview, live_handle: u32) -> Option<u3
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mix_alternates_fills_short_sides_and_checks_origin_on_accept() {
+        let mixed = [0, 0, 1, 0, 1];
+        let first = || reveal_mix(&mixed, true, 0, 0).unwrap();
+        assert_eq!(accept_song(first(), 3, true), Some(3));
+        assert_eq!(accept_song(first(), 3, false), None);
+        let next = reveal_mix(&mixed, true, 1, u32::MAX).unwrap();
+        assert_eq!(accept_song(next, 4, false), Some(4));
+        for (flags, online) in [([1], true), ([0], false)] {
+            let only = reveal_mix(&flags, !online, 0, 0).unwrap();
+            assert_eq!(accept_song(only, 1, online), Some(1));
+        }
+        assert!(reveal_mix(&[], false, 0, 0).is_none());
+        assert!(reveal_mix(&[0, 2], false, 0, 0).is_none());
+    }
 
     fn grant() -> Grant {
         Grant {
