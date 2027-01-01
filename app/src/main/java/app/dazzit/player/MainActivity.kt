@@ -796,6 +796,7 @@ class MainActivity : ComponentActivity() {
             DazzitTheme(
                 darkTheme = uiState.settings.darkTheme,
                 xmbColorTheme = uiState.settings.xmbColorTheme,
+                customAccent = uiState.settings.customAccent,
                 motionConfig = motion,
                 onUiSoundTick = vm::playUiNavigationTick,
                 onPlayerUiSfx = vm::playPlayerUiSfx,

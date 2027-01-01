@@ -1850,6 +1850,7 @@ class DazzitViewModel internal constructor(
     fun handleDiscordOAuthRedirect(uri: android.net.Uri?) = handleDiscordOAuthRedirectImpl(uri)
 
     fun setXmbColorTheme(theme: app.dazzit.player.ui.theme.XmbColorTheme) = appearance.setXmbColorTheme(theme)
+    fun setCustomAccent(argb: Long) = appearance.setCustomAccent(argb)
     fun setXmbGradientVariant(variant: app.dazzit.player.ui.theme.XmbGradientVariant) = appearance.setXmbGradientVariant(variant)
     fun setAppUiShell(shell: app.dazzit.player.ui.components.AppUiShell) = appearance.setAppUiShell(shell)
     fun setLibrarySortBy(sortBy: app.dazzit.player.data.LibrarySortBy) = appearance.setLibrarySortBy(sortBy)

@@ -19,6 +19,7 @@ data class DeclarativeThemePack(
     val description: String = "",
     val darkTheme: Boolean = true,
     val xmbColorTheme: String = XmbColorTheme.DEFAULT.name,
+    val customAccent: Long = 0L,
     val xmbGradientVariant: String = XmbGradientVariant.PS3_SILK_HORIZON.name,
     val appUiShell: String = AppUiShell.XROSS_MEDIA_BAR.name,
     val libraryTheme: String = LibraryTheme.DEFAULT.name,
@@ -63,6 +64,7 @@ data class DeclarativeThemePack(
             author = author.trim().take(40),
             darkTheme = settings.darkTheme,
             xmbColorTheme = settings.xmbColorTheme.name,
+            customAccent = settings.customAccent,
             xmbGradientVariant = settings.xmbGradientVariant.name,
             appUiShell = settings.appUiShell.name,
             libraryTheme = settings.libraryTheme.name,
@@ -113,6 +115,7 @@ data class DeclarativeThemePack(
                 lyricsWindowStyle = LyricsWindowStyle.fromStoredName(decoded.lyricsWindowStyle).name,
                 lyricsAnimationStyle = LyricsAnimationStyle.fromStoredName(decoded.lyricsAnimationStyle).name,
                 xmbColorTheme = XmbColorTheme.fromStoredName(decoded.xmbColorTheme).name,
+                customAccent = decoded.customAccent.let { if (it == 0L) 0L else 0xFF000000L or (it and 0xFFFFFFL) },
                 xmbGradientVariant = XmbGradientVariant.fromStoredName(decoded.xmbGradientVariant).name,
                 appUiShell = AppUiShell.fromStoredName(decoded.appUiShell).name,
             )

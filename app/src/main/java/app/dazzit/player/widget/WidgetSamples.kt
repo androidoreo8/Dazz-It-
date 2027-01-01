@@ -97,5 +97,6 @@ internal object WidgetSamples {
         volume = real?.volume ?: WidgetVolume(60),
         systemDark = real?.systemDark ?: true,
         appTheme = real?.appTheme ?: XmbColorTheme.DEFAULT,
+        appAccent = real?.appAccent ?: 0L,
     )
 }

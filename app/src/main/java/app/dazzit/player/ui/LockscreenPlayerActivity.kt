@@ -95,6 +95,7 @@ class LockscreenPlayerActivity : ComponentActivity() {
             DazzitTheme(
                 darkTheme = uiState.settings.darkTheme,
                 xmbColorTheme = uiState.settings.xmbColorTheme,
+                customAccent = uiState.settings.customAccent,
                 motionConfig = motion,
                 onUiSoundTick = player::playUiNavigationTick,
                 onPlayerUiSfx = player::playPlayerUiSfx,

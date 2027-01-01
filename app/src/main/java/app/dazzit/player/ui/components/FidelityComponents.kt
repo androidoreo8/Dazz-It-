@@ -263,11 +263,13 @@ fun XmbPspGoWallpaper(
         }
     }
 
-    val palette = androidx.compose.runtime.remember(xmbColorTheme, xmbGradientVariant, darkTheme) {
+    val customAccent = app.dazzit.player.ui.theme.LocalCustomAccent.current
+    val palette = androidx.compose.runtime.remember(xmbColorTheme, xmbGradientVariant, darkTheme, customAccent) {
         app.dazzit.player.ui.theme.XmbBackdropResolver.resolve(
             colorTheme = xmbColorTheme,
             variant = xmbGradientVariant,
             darkTheme = darkTheme,
+            customAccent = customAccent,
         )
     }
     val opacityMul = if (palette.isSoftWhiteMode) 0.70f else 0.75f

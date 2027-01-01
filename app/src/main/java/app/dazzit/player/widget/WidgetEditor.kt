@@ -304,9 +304,9 @@ private fun AccentSection(config: WidgetConfig, onChange: (WidgetConfig) -> Unit
     }
 }
 
-private fun hsvOf(argb: Long): List<Float> = FloatArray(3).also { AndroidColor.colorToHSV(argb.toInt(), it) }.toList()
+internal fun hsvOf(argb: Long): List<Float> = FloatArray(3).also { AndroidColor.colorToHSV(argb.toInt(), it) }.toList()
 
-private fun argbOf(hsv: List<Float>): Long = AndroidColor.HSVToColor(hsv.toFloatArray()).toLong() and 0xFFFFFFFFL
+internal fun argbOf(hsv: List<Float>): Long = AndroidColor.HSVToColor(hsv.toFloatArray()).toLong() and 0xFFFFFFFFL
 
 @Composable
 private fun TextSection(kind: WidgetKind, config: WidgetConfig, onChange: (WidgetConfig) -> Unit) {
