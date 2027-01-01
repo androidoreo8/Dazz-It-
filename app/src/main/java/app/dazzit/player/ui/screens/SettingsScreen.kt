@@ -168,7 +168,6 @@ import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.rememberDockPageHeight
-import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.higBlurSource
 import app.dazzit.player.ui.components.stitchActionPillOffset
 import app.dazzit.player.ui.components.stitchDockTopPadding
@@ -463,7 +462,7 @@ fun SettingsScreen(
         val measuredDockHeight = remember(adaptive.isLandscape) { mutableIntStateOf(0) }
         val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
         val dockBackdrop = rememberDockBackdrop()
-        val dockInset = if (adaptive.isLandscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
+        val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
 
         Box(
             modifier = Modifier
@@ -1379,8 +1378,6 @@ fun SettingsScreen(
                 }
                 }
                 }
-
-                if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
             }
 
             val activeOrFirst = uiState.shownTrack

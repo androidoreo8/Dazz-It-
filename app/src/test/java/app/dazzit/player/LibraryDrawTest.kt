@@ -71,16 +71,18 @@ class LibraryDrawTest {
     @Test fun hiddenChipCannotOverrideLocalMode() {
         for (saved in LibrarySourceFilter.entries) {
             val local = visibleLibrarySource(HomeFeedMode.LOCAL, saved)
-            check(local == LibrarySourceFilter.LOCAL && allowsLocalDraw(HomeFeedMode.LOCAL, local))
+            check(local == LibrarySourceFilter.LOCAL && allowsLocalDraw(local))
             check(visibleLibrarySource(HomeFeedMode.MIXED, saved) == saved)
         }
     }
 
-    @Test fun onlyLocalModeAndSourceCanDraw() {
-        for (mode in HomeFeedMode.entries) for (source in LibrarySourceFilter.entries) {
-            check(allowsLocalDraw(mode, source) ==
-                (mode == HomeFeedMode.LOCAL && source == LibrarySourceFilter.LOCAL))
+    @Test fun anyHomeModeCanDrawFromAViewWithLocalSongs() {
+        for (mode in HomeFeedMode.entries) {
+            check(allowsLocalDraw(visibleLibrarySource(mode, LibrarySourceFilter.LOCAL)))
+            check(allowsLocalDraw(visibleLibrarySource(mode, LibrarySourceFilter.ALL)))
         }
+        check(!allowsLocalDraw(LibrarySourceFilter.YOUTUBE))
+        check(!allowsLocalDraw(LibrarySourceFilter.SPOTIFY))
     }
 
     @Test fun bookmarksFollowTheFileAndCueAcrossViews() {

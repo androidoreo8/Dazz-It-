@@ -68,7 +68,6 @@ import app.dazzit.player.ui.components.rememberScrollChromeCollapseState
 import app.dazzit.player.ui.components.StitchDockDeck
 import app.dazzit.player.ui.components.rememberDockBackdrop
 import app.dazzit.player.ui.components.rememberDockPageHeight
-import app.dazzit.player.ui.components.dockUnderlapsPage
 import app.dazzit.player.ui.hig.HigSpacing
 import app.dazzit.player.ui.hig.NavigationGlass
 import app.dazzit.player.ui.hig.glassIconShadow
@@ -190,7 +189,7 @@ fun HomeScreen(
 
     val measuredDockHeight = remember(landscape) { mutableIntStateOf(0) }
     val shadowSurfaceHeightPx by rememberDockPageHeight(measuredDockHeight, collapseFraction)
-    val dockInset = if (landscape || dockUnderlapsPage()) with(density) { shadowSurfaceHeightPx.toDp() } else 0.dp
+    val dockInset = with(density) { shadowSurfaceHeightPx.toDp() }
 
     val openHomeSpotlight: (LibraryTrack) -> Unit = { track ->
         spotlightTarget = SpotlightMenuTarget(
@@ -303,8 +302,6 @@ fun HomeScreen(
                                     .nestedScroll(collapseState.nestedScrollConnection),
                             )
                         }
-
-                        if (dockInset == 0.dp) Spacer(Modifier.height(with(density) { shadowSurfaceHeightPx.toDp() }))
                     }
 
                     // In landscape the controls float above the feed, leaving the rail and list usable.

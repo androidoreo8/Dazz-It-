@@ -59,6 +59,7 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.Image
@@ -1355,7 +1356,7 @@ fun LibraryScreen(
                                     .testTag("library_trip_playlist_button"),
                             ) {
                                 Icon(
-                                    imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Outlined.PlaylistAdd,
+                                    imageVector = Icons.Outlined.DirectionsCar,
                                     contentDescription = "Trip Playlist",
                                     tint = MaterialTheme.colorScheme.primary,
                                 )

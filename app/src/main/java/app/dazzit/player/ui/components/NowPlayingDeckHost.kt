@@ -74,14 +74,6 @@ fun NowPlayingDeckHost(
         showFloatingTrigger = false,
     ) {
         when (style) {
-        PlayerUiStyle.SPECTRUM -> app.dazzit.player.ui.screens.SpectrumVisualizerLayout(
-            uiState = uiState,
-            onTogglePlayPause = { vm.togglePlayPause() },
-            onSkipPrevious = { vm.skipPrevious() },
-            onSkipNext = { vm.skipNext() },
-            onMinimize = onMinimize,
-        )
-
         PlayerUiStyle.COVERFLOW -> CoverFlowNowPlayingScreen(
             uiState = uiState,
             onOpenAudioFile = onOpenAudioFile,
@@ -375,7 +367,7 @@ fun NowPlayingDeckHost(
             onSheetDragCancel = null,
         )
 
-        PlayerUiStyle.DAZHU_GD, PlayerUiStyle.DEFAULT -> XmbNowPlayingScreen(
+        PlayerUiStyle.DAZHU_GD, PlayerUiStyle.DEFAULT, PlayerUiStyle.SPECTRUM -> XmbNowPlayingScreen(
             uiState = uiState,
             onOpenAudioFile = onOpenAudioFile,
             onMinimize = onMinimize,
@@ -415,6 +407,11 @@ fun NowPlayingDeckHost(
             onSheetDragDelta = onSheetDragDelta,
             onSheetDragEnd = onSheetDragEnd,
             onSheetDragCancel = onSheetDragCancel,
+            hero = if (style == PlayerUiStyle.SPECTRUM) {
+                { app.dazzit.player.ui.screens.SpectrumStage(uiState, it) }
+            } else {
+                null
+            },
         )
         }
     }

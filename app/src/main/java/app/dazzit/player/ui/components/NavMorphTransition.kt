@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Icon
@@ -115,8 +116,8 @@ internal fun BoxScope.NavActionRow(
             } else {
                 // During collapse only. These silhouettes have no input or accessibility nodes.
                 shared?.lastLibraryActions?.value?.let { last ->
-                    if (last.playlists) repeat(2) {
-                        Icon(Icons.AutoMirrored.Outlined.PlaylistAdd, null,
+                    if (last.playlists) for (icon in listOf(Icons.Outlined.DirectionsCar, Icons.AutoMirrored.Outlined.PlaylistAdd)) {
+                        Icon(icon, null,
                             Modifier.size(button).padding((button - 24.dp) / 2), MaterialTheme.colorScheme.primary)
                     }
                     if (last.more) Icon(Icons.Outlined.MoreHoriz, null,

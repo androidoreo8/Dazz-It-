@@ -9,8 +9,9 @@ import app.dazzit.player.ui.canPlayOffline
 internal fun visibleLibrarySource(mode: HomeFeedMode, saved: LibrarySourceFilter): LibrarySourceFilter =
     if (mode == HomeFeedMode.LOCAL) LibrarySourceFilter.LOCAL else saved
 
-internal fun allowsLocalDraw(mode: HomeFeedMode, source: LibrarySourceFilter): Boolean =
-    mode == HomeFeedMode.LOCAL && source == LibrarySourceFilter.LOCAL
+/** Draw keeps only songs on this device, so every view that can show them may open it. */
+internal fun allowsLocalDraw(source: LibrarySourceFilter): Boolean =
+    source == LibrarySourceFilter.LOCAL || source == LibrarySourceFilter.ALL
 
 private fun LibraryTrack.isDeviceSource(): Boolean =
     !id.startsWith("byos:") && !id.startsWith("yt:") && hasLocalDrawSource()

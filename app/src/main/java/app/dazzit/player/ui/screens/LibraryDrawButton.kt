@@ -71,10 +71,18 @@ internal fun LibraryDrawButton(
         Icon(Icons.Outlined.AutoAwesome, "Dazz Draw", tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     if (!open) return
-    if (!allowsLocalDraw(mode, source)) {
+    if (!allowsLocalDraw(source)) {
         HigSheet(onDismissRequest = { open = false }) {
-            Text("Switch to Local to draw a song.", Modifier.padding(HigSpacing.x2))
-            HigButton("Close", { open = false })
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(HigSpacing.x2),
+                verticalArrangement = Arrangement.spacedBy(HigSpacing.x1),
+            ) {
+                Text("Dazz Draw", style = MaterialTheme.typography.titleLarge)
+                Text("Dazz Draw uses songs on this device.")
+                HigButton("Show Local songs", { vm.setLibrarySourceFilter(LibrarySourceFilter.LOCAL) },
+                    Modifier.fillMaxWidth().testTag("dazz_draw_show_local"))
+                HigButton("Close", { open = false }, Modifier.fillMaxWidth(), HigButtonStyle.Plain)
+            }
         }
         return
     }

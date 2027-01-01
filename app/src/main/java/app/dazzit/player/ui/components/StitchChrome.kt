@@ -1093,13 +1093,6 @@ internal fun rememberDockBackdrop(): dev.chrisbanes.haze.HazeState? {
 }
 
 @Composable
-internal fun dockUnderlapsPage(): Boolean {
-    val finish = app.dazzit.player.ui.hig.LocalSurfaceFinish.current
-    return !app.dazzit.player.ui.hig.rememberHigSurfacePolicy().solidSurface &&
-        (finish.usesBlur || finish == app.dazzit.player.data.SurfaceFinish.TRANSLUCENT)
-}
-
-@Composable
 internal fun StitchDockDeck(
     backdrop: dev.chrisbanes.haze.HazeState?,
     modifier: Modifier,

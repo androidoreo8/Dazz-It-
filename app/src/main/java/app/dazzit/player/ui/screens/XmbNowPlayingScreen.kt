@@ -90,6 +90,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -176,6 +179,8 @@ fun XmbNowPlayingScreen(
     onSheetDragDelta: ((Float) -> Unit)? = null,
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
+    /** Drawn where the cover would be. Everything else on the player stays the same. */
+    hero: (@Composable (Modifier) -> Unit)? = null,
 ) {
     val activeTrack = uiState.activeTrack
     val settings = uiState.settings
@@ -316,7 +321,7 @@ fun XmbNowPlayingScreen(
         val isSplitLandscape = adaptive.useSplitLandscapeLayout
         val sideLyrics = isSplitLandscape && uiState.showSideLyrics(controlsVisible)
         val lowerLyrics = !isSplitLandscape && uiState.showLowerLyrics(controlsVisible)
-        val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape
+        val showBleedArtwork = defaultCfg.showArtworkBleed && !isSplitLandscape && hero == null
         Box(Modifier.fillMaxSize().dropletMask(sharedCtx?.paintDropletState, fullStage = true)) {
             if (!perfActive) AmbientAlbumMeshBackdrop(
                 trackUri = activeTrack?.uri,
@@ -336,7 +341,7 @@ fun XmbNowPlayingScreen(
                 settings.spotifyCanvasEnabled && !settings.canvasOnNowPlayingPoster && !uiState.showLyrics && !perfActive,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (defaultCfg.showArtworkWaveOverlay) {
+            if (defaultCfg.showArtworkWaveOverlay && hero == null) {
                 XmbSilkWaveBackdrop(
                     modifier = Modifier.fillMaxSize(),
                     alpha = 0.28f,
@@ -425,6 +430,13 @@ fun XmbNowPlayingScreen(
                 ) { showingLyrics ->
                     if (!showingLyrics) {
                         Box(modifier = Modifier.fillMaxSize()) {
+                            // The mini lyrics sit under a hero, never on it. Keep the tallest line's room for the song.
+                            var captionPx by remember(activeTrack?.id) { mutableIntStateOf(0) }
+                            val heroBottom by animateDpAsState(
+                                if (hero == null) 0.dp else with(LocalDensity.current) { captionPx.toDp() } + 8.dp,
+                                motion.smoothSpringSpec(),
+                                label = "heroBottom",
+                            )
                             val artworkSharedModifier = app.dazzit.player.ui.components.rememberPlayerArtworkSharedModifier(
                                 sharedCtx = sharedCtx,
                                 animatedVisibilityScope = sharedVisibilityScope,
@@ -441,13 +453,14 @@ fun XmbNowPlayingScreen(
                                     .testTag("now_playing_hero_artwork"),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                val stageW = maxWidth * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
-                                val stageH = maxHeight * defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
+                                val stageFraction = if (hero != null) 1f else defaultCfg.uiSize.coerceIn(0.50f, 1.0f)
+                                val stageW = maxWidth * stageFraction
+                                val stageH = maxHeight * stageFraction
                                 FreeformEditableModule(id = FreeformModuleId.STAGE) {
                                     PaintDropletArtworkSplashReveal(
                                         transitionState = sharedCtx?.paintDropletState,
                                         isCircular = false,
-                                        cornerRadius = defaultCfg.artworkCornerDp.dp,
+                                        cornerRadius = if (hero != null) 0.dp else defaultCfg.artworkCornerDp.dp,
                                         artworkAlpha = 1f,
                                         modifier = Modifier
                                             .size(width = stageW, height = stageH)
@@ -458,12 +471,19 @@ fun XmbNowPlayingScreen(
                                                 }
                                             }
                                             .graphicsLayer {
-                                                val effectiveScale = artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
+                                                val effectiveScale = if (hero != null) 1f else artworkScale * defaultCfg.artworkScale * defaultCfg.uiScale
                                                 scaleX = effectiveScale
                                                 scaleY = effectiveScale
                                             },
                                     ) {
-                                        if (!showBleedArtwork) {
+                                        if (hero != null) {
+                                            hero(
+                                                Modifier
+                                                    .fillMaxSize()
+                                                    .statusBarsPadding()
+                                                    .padding(start = hPad, end = hPad, top = 52.dp, bottom = heroBottom),
+                                            )
+                                        } else if (!showBleedArtwork) {
                                             AnimatedContent(
                                                 targetState = activeTrack,
                                                 contentKey = { it?.id },
@@ -487,7 +507,9 @@ fun XmbNowPlayingScreen(
                                             }
                                         }
                                         // Keep one poster video outside the outgoing/incoming artwork pair.
-                                        if (app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt != null) {
+                                        if (hero != null) {
+                                            // The hero draws its own video layer.
+                                        } else if (app.dazzit.player.ui.components.LocalArtworkVideo.current.attempt != null) {
                                             if (!showBleedArtwork) {
                                                 app.dazzit.player.ui.components.ArtworkVideoLayer(corner = defaultCfg.artworkCornerDp.dp)
                                             }
@@ -525,25 +547,30 @@ fun XmbNowPlayingScreen(
 
 
                             // Subtle 2-line synced lyric preview anchored cleanly in the gradient fade
-                            BottomLyricsCaptionStrip(
-                                lyrics = uiState.activeLyrics,
-                                positionMs = uiState.positionMs,
-                                isLoading = uiState.isLoadingLyrics,
-                                visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
-                                autoRomanize = settings.autoRomanizeLyrics,
-                                swapRomanizationAsMain = settings.swapRomanizationAsMain,
-                                miniLyricsStyle = settings.miniLyricsStyle,
-                                miniLayout = settings.lyricsBehavior.miniLayout,
-                                lyricsOffsetMs = settings.lyricsOffsetMs,
-                                trackTitle = activeTrack?.title.orEmpty(),
-                                trackArtist = activeTrack?.artist.orEmpty(),
-                                trackAlbum = activeTrack?.album.orEmpty(),
-                                durationMs = uiState.durationMs,
-                                onOpenFullLyrics = onToggleLyrics,
-                                modifier = Modifier
-                                    .align(if (isSplitLandscape) Alignment.Center else Alignment.BottomCenter)
-                                    .padding(horizontal = hPad, vertical = 10.dp),
-                            )
+                            Box(
+                                Modifier
+                                    .align(if (isSplitLandscape && hero == null) Alignment.Center else Alignment.BottomCenter)
+                                    .onSizeChanged { captionPx = if (it.height == 0) 0 else maxOf(captionPx, it.height) },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                BottomLyricsCaptionStrip(
+                                    lyrics = uiState.activeLyrics,
+                                    positionMs = uiState.positionMs,
+                                    isLoading = uiState.isLoadingLyrics,
+                                    visible = !sideLyrics && !lowerLyrics && settings.showBottomLyricsCaption && !uiState.showLyrics && activeTrack != null,
+                                    autoRomanize = settings.autoRomanizeLyrics,
+                                    swapRomanizationAsMain = settings.swapRomanizationAsMain,
+                                    miniLyricsStyle = settings.miniLyricsStyle,
+                                    miniLayout = settings.lyricsBehavior.miniLayout,
+                                    lyricsOffsetMs = settings.lyricsOffsetMs,
+                                    trackTitle = activeTrack?.title.orEmpty(),
+                                    trackArtist = activeTrack?.artist.orEmpty(),
+                                    trackAlbum = activeTrack?.album.orEmpty(),
+                                    durationMs = uiState.durationMs,
+                                    onOpenFullLyrics = onToggleLyrics,
+                                    modifier = Modifier.padding(horizontal = hPad, vertical = 10.dp),
+                                )
+                            }
                         }
                     } else {
                         CanvasLyricsStage(

@@ -180,6 +180,8 @@ internal fun LibraryDrillDownOverlay(
             }
         }
         if (tracks.isNotEmpty()) {
+            // Both words stay whole beside the More button; the icons go first on a narrow screen.
+            val showIcons = LocalDazzitAdaptive.current.widthDp >= 360.dp
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -189,7 +191,7 @@ internal fun LibraryDrillDownOverlay(
                     text = "Play",
                     onClick = onPlayAll,
                     size = HigButtonSize.Large,
-                    leadingIcon = Icons.Filled.PlayArrow,
+                    leadingIcon = Icons.Filled.PlayArrow.takeIf { showIcons },
                     modifier = Modifier.weight(1f).testTag("drilldown_play_all"),
                 )
                 HigButton(
@@ -197,7 +199,7 @@ internal fun LibraryDrillDownOverlay(
                     onClick = onShuffleAll,
                     style = HigButtonStyle.Tinted,
                     size = HigButtonSize.Large,
-                    leadingIcon = Icons.Outlined.Shuffle,
+                    leadingIcon = Icons.Outlined.Shuffle.takeIf { showIcons },
                     modifier = Modifier.weight(1f).testTag("drilldown_shuffle"),
                 )
                 // Songs already on this phone have nothing to download.
