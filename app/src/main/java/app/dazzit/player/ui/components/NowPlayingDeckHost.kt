@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import app.dazzit.player.data.PlayerUiStyle
 import app.dazzit.player.ui.DazzitUiState
 import app.dazzit.player.ui.DazzitViewModel
+import app.dazzit.player.ui.withShownTrack
 import app.dazzit.player.ui.screens.AppleMusicNowPlayingScreen
 import app.dazzit.player.ui.screens.CassetteNowPlayingScreen
 import app.dazzit.player.ui.screens.CdPlayerNowPlayingScreen
@@ -40,13 +41,16 @@ fun NowPlayingDeckHost(
     onSheetDragEnd: ((Float) -> Unit)? = null,
     onSheetDragCancel: (() -> Unit)? = null,
 ) {
+    // The mini player names a song before one is chosen, so the full player does too. Rhythm games keep their own start.
+    val style = uiState.settings.playerUiStyle
+    val uiState = if (style == PlayerUiStyle.DAZU_OSU || style == PlayerUiStyle.DAZHU_GD) uiState
+        else uiState.withShownTrack()
     val toggleAutoRomanize: () -> Unit = {
         vm.setAutoRomanizeLyrics(!uiState.settings.autoRomanizeLyrics)
     }
 
     // Emptying the queue waits for the unlock.
     val clearUpNext: () -> Unit = app.dazzit.player.ui.hig.LocalUnlockFirst.current ?: vm::clearUpNext
-    val style = uiState.settings.playerUiStyle
     val allowFreeformEdit = style != PlayerUiStyle.DAZU_OSU && style != PlayerUiStyle.DAZHU_GD &&
         app.dazzit.player.ui.hig.LocalUnlockFirst.current == null
     androidx.compose.runtime.CompositionLocalProvider(

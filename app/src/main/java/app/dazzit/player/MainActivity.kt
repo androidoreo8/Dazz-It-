@@ -1466,6 +1466,13 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    // Covers run under the status bar on Home and in the player.
+                    if (!splashOverlayActive &&
+                        (isPlayerExpanded || isNowPlayingRoute || activeTopTab == PrimaryNavTab.HOME)
+                    ) {
+                        app.dazzit.player.ui.components.StatusBarScrim(uiState.settings.darkTheme)
+                    }
+
                     MainActivityOverlays(
                         sharedTransitionScope = this@SharedTransitionLayout,
                         uiState = uiState,

@@ -278,6 +278,9 @@ class DazzitViewModel internal constructor(
     internal var nextMechanicalGateToken: Long = 1L
     internal var isPlayerScreenExpanded: Boolean = false
     internal var restoredCheckpointPendingStartMs: Long? = null
+    internal val startupPlayWish = StartupPlayWish()
+    /** Completes once the settings are read and applied. */
+    internal val settingsLoaded = kotlinx.coroutines.CompletableDeferred<Unit>()
     internal data class RecapPreviewSession(
         val token: Long,
         val previewTrack: LibraryTrack,

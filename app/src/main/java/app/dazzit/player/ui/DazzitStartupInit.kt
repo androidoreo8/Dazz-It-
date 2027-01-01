@@ -123,7 +123,11 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
         _uiState.map { it.activeTrack }.distinctUntilChanged { a, b -> sameSong(a, b) }.collect { song ->
             lyricsJob?.cancel()
             _uiState.update { it.copy(activeLyrics = null, isLoadingLyrics = false) }
-            if (song != null && !song.isReferenceTone) resolveLyricsForTrack(song)
+            if (song != null && !song.isReferenceTone) {
+                // The restored song is shown before Local mode is known, so wait before any lyric lookup.
+                if (restoredCheckpointPendingStartMs != null) settingsLoaded.await()
+                resolveLyricsForTrack(song)
+            }
         }
     }
     viewModelScope.launch {
@@ -195,10 +199,16 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
             if (!settingsReady) {
                 settingsReady = true
                 runCatching { restoreLastPlaybackCheckpointIfNeeded() }
+                // Taken before the app's own output changes below, which are not the listener doing something else.
+                val playWish = startupPlayWish.take(transportRevision)
                 applySavedDacPreference()
                 configureUsbLaunch(settings.usbPolicy.launchOnAttach(_uiState.value.settings.tierBUsbExclusiveEnabled))
                 maybePromptForUsb()
                 markStartupComponentReady()
+                if (playWish != null && _uiState.value.activeTrack != null && !_uiState.value.isPlaying) {
+                    togglePlayPause(bypassMechanicalGate = playWish)
+                }
+                settingsLoaded.complete(Unit)
                 if (settings.spotifyUnofficialEnabled) {
                     try {
                         spotify.hydrateIfEnabledAsync()
@@ -295,6 +305,8 @@ internal fun DazzitViewModel.initializeViewModel(application: Application) {
             state.copy(linkedTracks = (state.linkedTracks + saved.map { it.toLibraryTrack() }).distinctBy { it.id })
         }
     }
+    // The saved song is a small synchronous read. Show it now instead of behind the settings and security stores.
+    runCatching { restoreLastPlaybackCheckpointIfNeeded(offlineOnly = true) }
 }
 
 /** Work nobody is waiting for starts after the saved library can be used. */
