@@ -53,7 +53,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
@@ -402,9 +404,17 @@ internal fun MusicHomeBottomThumbDock(
                 }
             } else {
             LaunchedEffect(Unit) { requester.requestFocus() }
+            // The last search opens selected, so typing replaces it instead of adding to it.
+            var field by remember {
+                mutableStateOf(TextFieldValue(feedState.input, TextRange(0, feedState.input.length)))
+            }
             OutlinedTextField(
-                value = feedState.input,
-                onValueChange = { feedState.input = it },
+                value = if (field.text == feedState.input) field
+                    else TextFieldValue(feedState.input, TextRange(feedState.input.length)),
+                onValueChange = {
+                    field = it
+                    feedState.input = it.text
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(requester)
