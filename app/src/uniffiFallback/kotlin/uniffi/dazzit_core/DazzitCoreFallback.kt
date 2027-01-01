@@ -1278,3 +1278,24 @@ class DualDazzProbe(wiredId: Int, bluetoothId: Int) : AutoCloseable {
 fun syncMerge(local: String, incoming: String): String? = null
 fun syncAppend(profile: String, device: String, edits: String): String? = null
 fun syncView(profile: String, library: String): String? = null
+
+fun syncIdentity(): ByteArray? = null
+fun syncListen(identity: ByteArray, local: String, peer: ByteArray?): ProfileLink? = null
+fun syncConnect(
+    identity: ByteArray,
+    local: String,
+    address: String,
+    port: UShort,
+    peer: ByteArray?,
+    invitation: String?,
+): ProfileLink? = null
+
+class ProfileLink private constructor() : AutoCloseable {
+    fun port(): UShort = 0u
+    fun invitation(): String? = null
+    fun authenticate(): String? = null
+    fun confirm(): ByteArray? = null
+    fun exchange(profile: String): String? = null
+    fun cancel() = Unit
+    override fun close() = Unit
+}

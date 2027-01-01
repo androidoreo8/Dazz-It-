@@ -3878,3 +3878,65 @@ pub fn sync_append(profile: String, device: String, edits: String) -> Option<Str
 pub fn sync_view(profile: String, library: String) -> Option<String> {
     crate::sync::view(&profile, &library)
 }
+
+/// Wrap the returned bytes immediately with the platform keystore.
+#[uniffi::export]
+pub fn sync_identity() -> Option<Vec<u8>> {
+    crate::sync::transport::identity()
+}
+
+#[derive(uniffi::Object)]
+pub struct ProfileLink {
+    endpoint: crate::sync::transport::Endpoint,
+}
+
+#[uniffi::export]
+pub fn sync_listen(
+    identity: Vec<u8>,
+    local: String,
+    peer: Option<Vec<u8>>,
+) -> Option<std::sync::Arc<ProfileLink>> {
+    let endpoint = crate::sync::transport::listen(identity, &local, peer)?;
+    Some(std::sync::Arc::new(ProfileLink { endpoint }))
+}
+
+#[uniffi::export]
+pub fn sync_connect(
+    identity: Vec<u8>,
+    local: String,
+    address: String,
+    port: u16,
+    peer: Option<Vec<u8>>,
+    invitation: Option<String>,
+) -> Option<std::sync::Arc<ProfileLink>> {
+    let endpoint =
+        crate::sync::transport::connect(identity, &local, &address, port, peer, invitation)?;
+    Some(std::sync::Arc::new(ProfileLink { endpoint }))
+}
+
+#[uniffi::export]
+impl ProfileLink {
+    pub fn port(&self) -> u16 {
+        self.endpoint.port()
+    }
+
+    pub fn invitation(&self) -> Option<String> {
+        self.endpoint.invitation()
+    }
+
+    pub fn authenticate(&self) -> Option<String> {
+        self.endpoint.authenticate()
+    }
+
+    pub fn confirm(&self) -> Option<Vec<u8>> {
+        self.endpoint.confirm()
+    }
+
+    pub fn exchange(&self, profile: String) -> Option<String> {
+        self.endpoint.exchange(&profile)
+    }
+
+    pub fn cancel(&self) {
+        self.endpoint.cancel();
+    }
+}

@@ -4,6 +4,7 @@ mod model;
 mod projection;
 #[cfg(test)]
 mod tests;
+pub(super) mod transport;
 
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
