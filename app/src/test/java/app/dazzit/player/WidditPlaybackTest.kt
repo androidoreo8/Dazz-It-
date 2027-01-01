@@ -78,6 +78,23 @@ class WidditPlaybackTest {
         assertFalse(state.copy(widditPlayback = WidditPlayback.GUEST_CONTROL).selectionLocked)
     }
 
+    @Test fun onlyAudibleStartsCountAndSwitchingCopiesDoesNotCountAgain() {
+        val plays = WidditPlays()
+        val id = widditPeerSongId("A", "Singer", "Album", 60000)
+        plays.prepare("failed", false)
+        plays.prepare(id, false)
+        assertFalse(plays.heard("failed"))
+        assertTrue(plays.heard(id))
+        assertFalse(plays.heard(id))
+        plays.prepare(widditPeerSongId("A", "Singer", "Album", 60000), true)
+        assertFalse(plays.heard(id))
+        plays.prepare(id, false)
+        assertTrue(plays.heard(id))
+        plays.reset(id)
+        plays.prepare(id, true)
+        assertFalse(plays.heard(id))
+    }
+
     @Test fun changingPermissionsRefreshesMediaActionsEvenWhenPaused() {
         val session = app.dazzit.player.hardware.SessionPublication()
         assertTrue(session.stateChanged(2, "a", 500L, false, 0L))

@@ -39,6 +39,13 @@ internal fun DazzitViewModel.hardwareTargetFormatFor(track: LibraryTrack, settin
     }
 }
 
+internal fun DazzitViewModel.countPlay(track: LibraryTrack) {
+    if (track.videoId != null && !_uiState.value.settings.mergeListeningStats) return
+    val hour = LocalTime.now().hour
+    val date = LocalDate.now().toString()
+    statsPersistScope.launch { statsRepo.recordPlayStart(track, hour, date) }
+}
+
 internal fun DazzitViewModel.startPreparedTrack(
     track: LibraryTrack,
     tierA: AudioProbe.TierANegotiation?,
@@ -60,11 +67,9 @@ internal fun DazzitViewModel.startPreparedTrack(
     }
     smartMemory = smartMemory.recordPlay(track)
     listening.begin(track)
-    val playHour = LocalTime.now().hour
-    val playDate = LocalDate.now().toString()
-    if (track.videoId == null || _uiState.value.settings.mergeListeningStats) statsPersistScope.launch {
-        statsRepo.recordPlayStart(track, playHour, playDate)
-    }
+    if (_uiState.value.widditPlayback.joined) {
+        widditPlays.prepare(track.id, continuation = deckLoad?.startPositionMs != null || resumeSource != null)
+    } else countPlay(track)
 
     guestStartPending = guestSelection == selectionId
     sharedStartPending = sharedSelection == selectionId
@@ -432,6 +437,7 @@ internal fun DazzitViewModel.onLocalPosition(fallback: LibraryTrack, position: L
     scrobbleManager.onPositionProgress(track, position, duration)
     if (skipHiddenPosition(st, position, duration)) return
     if (position > 0) {
+        if (st.widditPlayback.joined && widditPlays.heard(track.id)) countPlay(track)
         continueWithStation()
         prefetchUpcomingStreamTrack(position, duration)
     }

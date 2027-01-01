@@ -14,8 +14,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.LocalTime
 
 internal fun DazzitViewModel.scheduleAutomixBpmAnalysis(currentTrack: LibraryTrack?) {
     automixBpmJob?.cancel()
@@ -309,12 +307,9 @@ private fun DazzitViewModel.handleGaplessTrackStarted(
     corePlayer.updatePlaybackState(PlaybackState.Playing(carriedMs, effectiveDur))
 
     smartMemory = smartMemory.recordPlay(nextTrack)
-    listening.begin(nextTrack)
-    val playHour = LocalTime.now().hour
-    val playDate = LocalDate.now().toString()
-    statsPersistScope.launch {
-        statsRepo.recordPlayStart(nextTrack, playHour, playDate)
-    }
+    listening.begin(nextTrack, carriedMs)
+    if (state.widditPlayback.onlineHost) widditPlays.reset(nextTrack.id)
+    countPlay(nextTrack)
 
     _uiState.update { st ->
         val consume = shared == null && st.playbackMode != PlaybackMode.REPEAT_ONE

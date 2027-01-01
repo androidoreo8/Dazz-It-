@@ -233,6 +233,7 @@ class DazzitViewModel internal constructor(
             removeCopies = ::removeLibraryCopies,
         )
     }
+    internal val widditPlays = WidditPlays()
     internal var takingWidditRequest = false
     internal var sharedSelection: Long? = null
     @Volatile internal var sharedStartPending = false

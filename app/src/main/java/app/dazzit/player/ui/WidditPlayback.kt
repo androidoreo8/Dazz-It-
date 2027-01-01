@@ -108,6 +108,34 @@ internal fun DazzitViewModel.recoverSharedTrack(selection: Long): Boolean {
     return true
 }
 
+/** Start counting only when the listener receives audio. A new reader may be a seek
+ * or the offline receiver switching between the host feed and its local copy. */
+internal class WidditPlays {
+    private var counted: String? = null
+    private var pending: String? = null
+
+    @Synchronized fun reset(alreadyPlaying: String? = null) {
+        counted = alreadyPlaying
+        pending = null
+    }
+
+    @Synchronized fun prepare(id: String, continuation: Boolean) {
+        pending = id.takeUnless { continuation && counted == id }
+    }
+
+    @Synchronized fun heard(id: String): Boolean {
+        if (id != pending) return false
+        pending = null
+        counted = id
+        return true
+    }
+}
+
+internal fun widditPeerSongId(title: String, artist: String, album: String, durationMs: Long): String {
+    val tags = listOf(title, artist, album, durationMs.toString()).joinToString("\u0000")
+    return "peer:widdit:" + java.util.UUID.nameUUIDFromBytes(tags.toByteArray())
+}
+
 internal class WidditPersonalQueue(state: DazzitUiState) {
     private val next = state.upNextQueue
     private val dj = state.smartDjUpcoming
@@ -137,6 +165,7 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
     if (!before.widditPlayback.joined) {
         persistPlaybackCheckpoint(force = true)
         widditPersonalQueue = WidditPersonalQueue(before)
+        widditPlays.reset(before.activeTrack?.id?.takeIf { before.isPlaying || before.playbackState is PlaybackState.Paused })
     }
     if (before.widditPlayback.followsHost || policy.followsHost) transportRevision++
     if (policy.onlineGuest && !before.widditPlayback.onlineGuest) {
@@ -162,7 +191,11 @@ internal fun DazzitViewModel.setWidditPlayback(policy: WidditPlayback, room: Wid
         scheduleAutomixBpmAnalysis(before.activeTrack)
         prefetchUpcomingStreamTrack()
     }
-    if (!policy.joined) widditPersonalQueue = null
+    if (!policy.joined) {
+        widditPersonalQueue = null
+        widditPlays.reset()
+        guestRequest = null
+    }
     syncMediaSession(force = true)
     if (before.widditPlayback.joined != policy.joined) syncDspChain()
 }

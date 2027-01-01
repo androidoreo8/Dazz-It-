@@ -24,9 +24,11 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
         localEngine.stop()
 
         val rx = dacItRx.get()
+        val room = rx?.options?.room != null
         val peerTrack = LibraryTrack(
             uri = rx?.coverUri,
-            id = "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
+            id = if (room) widditPeerSongId(track.title, track.artist, track.album, track.durationMs)
+                else "peer:${peerName}:${track.startingSequence}:${android.os.SystemClock.elapsedRealtimeNanos()}",
             title = dacMetadata(track.title, "Incoming audio"),
             artist = if (track.artist == peerName) dacLabel(peerName, "Sender") else dacMetadata(track.artist, "Remote artist"),
             album = "${dacMetadata(track.album, "Remote album")}, ${transport.label}",
@@ -36,6 +38,10 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
             bitrateKbps = ((track.format.sampleRate * track.format.bitDepth * track.format.channels) / 1000),
         )
         val offset = rx?.offsetMs ?: 0L
+        if (room) {
+            widditPlays.prepare(peerTrack.id, continuation = true)
+            listening.begin(peerTrack, offset)
+        }
         val sourceId = when {
             rx?.lossy == true || rx?.sourceKind == 2 -> "adpcm:$peerName"
             rx?.sourceKind == 1 -> "unverified:$peerName"
@@ -134,6 +140,11 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
                     val absolute = positionMs + offset
                     val duration = if (rx != null) _uiState.value.durationMs else durationMs
                     val active = _uiState.value.activeTrack
+                    if (room && (dacItRx.get() !== rx || active?.id != peerTrack.id)) return
+                    if (room && positionMs > 0L) {
+                        if (widditPlays.heard(peerTrack.id)) countPlay(peerTrack)
+                        listening.advance(peerTrack.id, absolute)
+                    }
                     if (active != null && active.id.startsWith("peer:")) {
                         scrobbleManager.onPositionProgress(active, absolute, duration)
                     }
@@ -210,6 +221,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     override fun awaitDrain(): Boolean = pcmReceiverOutput.awaitDrain()
 
     override fun onTrackEnd() {
+        if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_GUEST) widditPlays.reset()
         pcmReceiverOutput.markTrackEnd()
     }
 
@@ -254,6 +266,7 @@ internal fun DazzitViewModel.createReceiverListener(): Bpa1ReceiverServer.Listen
     }
 
     override fun onStop() {
+        if (_uiState.value.activeTrack?.id?.startsWith("peer:widdit:") == true) listening.flush()
         pcmReceiverOutput.stop()
         corePlayer.clearSource()
         _uiState.update { cur ->

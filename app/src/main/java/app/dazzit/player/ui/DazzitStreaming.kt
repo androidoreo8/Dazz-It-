@@ -26,8 +26,10 @@ internal fun DazzitViewModel.stopStreamSender(lost: Boolean) {
     streamJob?.cancel()
     dacItTx = null
     session.close()
-    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_HOST) setWidditPlayback(WidditPlayback.SOLO)
-    persistPlaybackCheckpoint(force = true)
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_HOST) {
+        listening.flush()
+        setWidditPlayback(WidditPlayback.SOLO)
+    } else persistPlaybackCheckpoint(force = true)
     _uiState.update { it.copy(sendingTrack = null, offlineRoom = null, guestControl = false, muteHost = false, dacItSending = false, wireFormat = null, dacItRtt = null, senderPaused = false, senderIdle = false,
         senderHasNext = false, isPlaying = false, playbackState = PlaybackState.Stopped) }
     PlaybackSessionBridge.stopService(getApplication())
@@ -40,6 +42,10 @@ internal fun DazzitViewModel.routeToDac(track: LibraryTrack, position: Long = 0L
         setTransientStatus(if (session.closed) "Disconnect the offline DAC first"
             else "Disconnect to play this source locally")
         return true
+    }
+    if (_uiState.value.widditPlayback == WidditPlayback.OFFLINE_HOST) {
+        widditPlays.prepare(track.id, continuation = !session.idle || session.selection == null)
+        listening.begin(track, position)
     }
     session.select(track, position, reader)
     recordPlayHistoryTrack(track)
@@ -348,7 +354,10 @@ private fun DazzitViewModel.sendFiles(
     val position = if (persistent && (state.isPlaying || state.playbackState is PlaybackState.Paused))
         state.positionMs.coerceAtLeast(0L) else 0L
     stopAndReset()
-    if (route?.options?.room != null) setWidditPlayback(WidditPlayback.OFFLINE_HOST)
+    if (route?.options?.room != null) {
+        setWidditPlayback(WidditPlayback.OFFLINE_HOST)
+        widditPlays.reset(state.activeTrack?.id?.takeIf { state.isPlaying || state.playbackState is PlaybackState.Paused })
+    }
     val session = DacSession(persistent, includeQueue, playerRoute)
     outgoing.set(session)
     senderRoute = route
@@ -371,6 +380,11 @@ private fun DazzitViewModel.sendFiles(
                 engine = { LocalAudioEngine(getApplication<Application>(), audioManager) },
                 onProgress = progress@{ request, ms ->
                     val current = _uiState.value
+                    if (outgoing.get() !== session || session.selection !== request) return@progress
+                    if (current.widditPlayback == WidditPlayback.OFFLINE_HOST && ms > request.position) {
+                        if (widditPlays.heard(request.track.id)) countPlay(request.track)
+                        listening.advance(request.track.id, ms)
+                    }
                     if (skipHiddenPosition(current, ms, current.durationMs)) return@progress
                     _uiState.update { cur ->
                         if (outgoing.get() !== session || session.selection !== request || !cur.isPlaying) cur
