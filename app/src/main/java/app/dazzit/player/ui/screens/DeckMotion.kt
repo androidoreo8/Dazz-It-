@@ -133,7 +133,10 @@ internal class DeckSwapCoordinator(private val playback: DeckPlayback? = null) {
     fun handlePlayPress(playOnly: Boolean = false): Boolean {
         val live = playback?.read?.invoke()
         if (isSwapping && revision == live?.revision) {
-            requestResume(playOnly || !resumeAfterSwap)
+            val resume = playOnly || !resumeAfterSwap
+            requestResume(resume)
+            // A skip from a headset or the lock screen starts the song before the deck has finished moving.
+            if (!resume && live?.playing == true) pauseForSwap { playback?.play(null) }
         } else if (playback != null && live != null && (isSwapping || live.loadingResume != null)) {
             when {
                 live.gate != null -> if (!playOnly) dropGate()
