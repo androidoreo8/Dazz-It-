@@ -26,6 +26,7 @@ data class DspToneAndGraphicState(
     val crossfeed: CrossfeedLevel = CrossfeedLevel.OFF,
     val impulseActive: Boolean = false,
     val dazzmosphere: Dazzmosphere = Dazzmosphere.Off,
+    val dazzhhh: DazzhhhLive? = null,
     val iso226Loudness: Iso226LoudnessSettings = Iso226LoudnessSettings(),
     val lookaheadLimiter: LookaheadLimiterSettings = LookaheadLimiterSettings(),
 ) {
@@ -197,6 +198,7 @@ object DspChainComposer {
         if (extras.tuning432.enabled) return true
         if (extras.tubeAmp.isAudiblyChanging()) return true
         if (extras.r2rDac.isAudiblyChanging()) return true
+        if (extras.dazzhhh != null) return true
         if (extras.dazzmosphere.enabled || extras.crossfeed != CrossfeedLevel.OFF || extras.impulseActive) return true
         if (PcmEffects.isIso226Active(extras.iso226Loudness)) return true
         if (extras.lookaheadLimiter.enabled) return true

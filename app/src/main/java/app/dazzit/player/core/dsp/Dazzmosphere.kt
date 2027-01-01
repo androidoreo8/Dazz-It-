@@ -4,8 +4,12 @@ import kotlinx.serialization.Serializable
 
 /** Head geometry is separate from speaker placement so DazzU can share a fit. */
 @Serializable
-data class EarProfile(val widthCm: Float = 17.5f, val shadow: Float = 0.5f) {
-    fun clamped() = EarProfile(widthCm.safe(14f, 22f, 17.5f), shadow.safe(0f, 1f, 0.5f))
+data class EarProfile(
+    val widthCm: Float = 17.5f,
+    val shadow: Float = 0.5f,
+    val seal: TipSeal = TipSeal.SILICONE,
+) {
+    fun clamped() = EarProfile(widthCm.safe(14f, 22f, 17.5f), shadow.safe(0f, 1f, 0.5f), seal)
 
     companion object {
         val candidates = listOf(EarProfile(15f, 0.15f), EarProfile(), EarProfile(20.5f, 0.85f))
@@ -19,12 +23,14 @@ data class Dazzmosphere(
     val distance: Float = 1.5f,
     val room: Float = 0.35f,
     val ears: EarProfile = EarProfile(),
+    val compensation: Dazzhhh = Dazzhhh(),
 ) {
     fun clamped() = copy(
         angle = angle.safe(15f, 45f, 30f),
         distance = distance.safe(0.6f, 3f, 1.5f),
         room = room.safe(0f, 1f, 0.35f),
         ears = ears.clamped(),
+        compensation = compensation.clamped(),
     )
 
     companion object {

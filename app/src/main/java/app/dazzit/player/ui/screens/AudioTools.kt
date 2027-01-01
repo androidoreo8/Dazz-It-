@@ -67,6 +67,7 @@ internal fun PlayerAudioTools(activeDockIds: List<String>, openEditor: () -> Uni
     }
     CrossfeedRow()
     DazzmosphereRow()
+    DazzhhhRow()
 }
 
 @Composable

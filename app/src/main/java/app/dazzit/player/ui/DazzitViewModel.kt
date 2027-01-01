@@ -713,6 +713,7 @@ class DazzitViewModel internal constructor(
         isEnabled = { !_uiState.value.localOnly && _uiState.value.settings.spotifyUnofficialEnabled },
     )
     val uiState: StateFlow<DazzitUiState> = _uiState.asStateFlow()
+    internal val noiseMonitor = DazzhhhMonitor(this)
     /** [uiState] without the position ticks. Its position is stale; pair it with [songPosition]. */
     internal val screenState: Flow<DazzitUiState> =
         _uiState.distinctUntilChanged { shown, next -> next.sameExceptPosition(shown) }
@@ -1940,6 +1941,17 @@ class DazzitViewModel internal constructor(
         if (heard.enabled && app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere.enabled) {
             app.dazzit.player.core.dsp.PcmEffects.globalDazzmosphere = heard
         } else syncDspChain()
+    }
+
+    internal fun saveNoise(key: String, value: app.dazzit.player.core.dsp.Dazzhhh) {
+        val room = _uiState.value.settings.headphoneRooms[key]
+        if (room.compensation.enabled != value.enabled) noiseMonitor.retry(key)
+        saveRoom(key, room.copy(compensation = value))
+    }
+
+    internal fun saveSeal(key: String, seal: app.dazzit.player.core.dsp.TipSeal) {
+        val room = _uiState.value.settings.headphoneRooms[key]
+        saveRoom(key, room.copy(ears = room.ears.copy(seal = seal)))
     }
 
     internal fun saveRoom(key: String, room: app.dazzit.player.core.dsp.Dazzmosphere) {

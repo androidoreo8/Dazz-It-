@@ -13,6 +13,7 @@ import app.dazzit.player.core.LocalCodec
 import app.dazzit.player.core.PeqPreset
 import app.dazzit.player.core.PlaybackPause
 import app.dazzit.player.core.dsp.ImpulseResponse
+import app.dazzit.player.core.dsp.DazzhhhLive
 import app.dazzit.player.core.dsp.Dazzmosphere
 import app.dazzit.player.core.dsp.PcmEffects
 import app.dazzit.player.core.dsp.R2rDacSettings
@@ -63,6 +64,7 @@ internal data class RustDspSnapshot(
     val limiterReleaseMs: Float = 80f,
     val replayGainGlide: Boolean = false,
     val dazzmosphere: Dazzmosphere = Dazzmosphere.Off,
+    val dazzhhh: DazzhhhLive? = null,
 ) {
     companion object {
         fun current(
@@ -77,6 +79,7 @@ internal data class RustDspSnapshot(
                 peqPreset = peqPreset,
                 crossfeedLevel = PcmEffects.globalCrossfeed.ordinal,
                 dazzmosphere = PcmEffects.globalDazzmosphere,
+                dazzhhh = PcmEffects.globalDazzhhh,
                 loudnessEnabled = iso.enabled,
                 loudnessVolumeDb = iso.attenuationDb,
                 loudnessStrength = iso.strength,
@@ -99,7 +102,7 @@ internal data class RustDspSnapshot(
     }
 }
 
-internal enum class RustDspStage { PEQ, CROSSFEED, DAZZMOSPHERE, LOUDNESS, LIMITER, REPLAY_GAIN, TUBE, R2R, DYNAMICS, IMPULSE }
+internal enum class RustDspStage { PEQ, CROSSFEED, DAZZMOSPHERE, DAZZHHH, LOUDNESS, LIMITER, REPLAY_GAIN, TUBE, R2R, DYNAMICS, IMPULSE }
 
 private inline fun <T> nativeOrNull(block: () -> T): T? = try {
     block()
@@ -214,6 +217,7 @@ internal object RustAudioEngineBridge {
         if (previous == null || previous.peqPreset != next.peqPreset) push(RustDspStage.PEQ)
         if (previous == null || previous.crossfeedLevel != next.crossfeedLevel) push(RustDspStage.CROSSFEED)
         if (previous?.dazzmosphere != next.dazzmosphere) push(RustDspStage.DAZZMOSPHERE)
+        if (previous == null || previous.dazzhhh !== next.dazzhhh) push(RustDspStage.DAZZHHH)
         if (previous == null || previous.loudnessEnabled != next.loudnessEnabled ||
             previous.loudnessReferenceDb != next.loudnessReferenceDb ||
             previous.loudnessVolumeDb != next.loudnessVolumeDb || previous.loudnessStrength != next.loudnessStrength
@@ -244,6 +248,7 @@ internal object RustAudioEngineBridge {
                     RustDspStage.DAZZMOSPHERE -> with(next.dazzmosphere) {
                         engine.setDspDazzmosphere(enabled, angle, distance, room, ears.widthCm, ears.shadow)
                     }
+                    RustDspStage.DAZZHHH -> next.dazzhhh?.attach(engine::setDspDazzhhh) ?: engine.setDspDazzhhh(null)
                     RustDspStage.LOUDNESS -> engine.setDspLoudness(
                         next.loudnessEnabled, next.loudnessVolumeDb, next.loudnessStrength, next.loudnessReferenceDb,
                     )

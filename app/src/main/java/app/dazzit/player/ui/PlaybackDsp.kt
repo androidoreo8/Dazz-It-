@@ -112,6 +112,7 @@ internal class PlaybackDsp(
         PcmEffects.globalCompressorMode = if (easy.enabled) easy.compressorMode else EasyEqCompressorMode.OFF
         PcmEffects.globalOutputLimiter = (easy.enabled && easy.outputLimiter) || speaker.speakerProfileEnabled
         PcmEffects.globalDazzmosphere = extras.dazzmosphere
+        PcmEffects.globalDazzhhh = extras.dazzhhh
         PcmEffects.globalCrossfeed = extras.crossfeed
         PcmEffects.globalImpulse = if (extras.impulseActive) impulses.find(settings.impulseName) else null
         PcmEffects.globalIso226Loudness = isoLoudness

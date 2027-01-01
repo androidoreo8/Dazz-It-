@@ -15,6 +15,7 @@ use crate::decode::{DecodeSession, DecodedFormat};
 use crate::dsp::chain::{DynamicsSettings, RustDspChain};
 use crate::dsp::convolver::{ImpulseWave, MAX_FILE_BYTES};
 use crate::dsp::crossfeed::CrossfeedLevel;
+use crate::dsp::dazzhhh::Link;
 use crate::dsp::dazzmosphere::Settings as RoomSettings;
 use crate::dsp::limiter::LookaheadLimiterSettings;
 use crate::dsp::loudness::Iso226LoudnessSettings;
@@ -135,6 +136,7 @@ struct DspConfig {
     peq: DualChannelPeqConfig,
     crossfeed: CrossfeedLevel,
     room: RoomSettings,
+    noise: Option<Arc<Link>>,
     loudness: Iso226LoudnessSettings,
     limiter: LookaheadLimiterSettings,
     texture: TextureSettings,
@@ -156,6 +158,7 @@ impl Default for DspConfig {
             peq: DualChannelPeqConfig::default(),
             crossfeed: CrossfeedLevel::Off,
             room: RoomSettings::default(),
+            noise: None,
             loudness: Iso226LoudnessSettings::default(),
             limiter: LookaheadLimiterSettings::default(),
             texture: TextureSettings::default(),
@@ -191,6 +194,7 @@ impl DspConfig {
         peq_active
             || self.crossfeed.is_active()
             || self.room.enabled
+            || self.noise.is_some()
             || loudness_active
             || self.texture.enabled()
             || self.tube.is_active()
@@ -205,6 +209,7 @@ impl DspConfig {
     // Executed at setup or on the producer, never from the sink's audio callback.
     fn apply_effects(&self, chain: &mut RustDspChain) {
         chain.set_dazzmosphere(self.room);
+        chain.set_dazzhhh(self.noise.clone());
         chain.set_tube_amp(self.tube);
         chain.set_r2r_dac(self.dac);
         chain.set_dynamics(self.dynamics);
@@ -1397,6 +1402,10 @@ impl PlaybackEngine {
 
     pub fn set_playback_eq(&self, config: DualChannelPeqConfig) {
         self.shared.update_dsp(|cfg| cfg.peq = config);
+    }
+
+    pub fn set_dsp_dazzhhh(&self, link: Option<Arc<Link>>) {
+        self.shared.update_dsp(|cfg| cfg.noise = link);
     }
 
     pub fn set_dsp_dazzmosphere(&self, settings: RoomSettings) {

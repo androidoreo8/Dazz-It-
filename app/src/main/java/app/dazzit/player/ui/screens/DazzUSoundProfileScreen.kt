@@ -225,6 +225,7 @@ fun DazzUSoundProfileScreen(
         when {
             now == null -> {
                 HeadphonePicker(headphone, online = !state.localOnly) { headphone = it }
+                if (state.roomAvailable()) SharedEarSeal(vm, state)
                 if (headphone == null) {
                     HigListSection(header = "Starting sound", footer = "Without your IEM, this result only fits the pair you test with.") {
                         TargetGraphReference.BUILT_IN.forEachIndexed { index, option ->
