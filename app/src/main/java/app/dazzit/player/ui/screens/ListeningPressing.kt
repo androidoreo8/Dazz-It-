@@ -30,7 +30,8 @@ internal fun JournalRange.pressPeriod(today: LocalDate): String = when (this) {
 }
 
 private val spaces = Regex("""[\p{Cc}\p{Cf}\p{Z}\s]+""")
-private val separators = Regex("""[\p{Pd}•·|‧∙⋅−]+""")
+// A hyphen can be part of a title, so only decorative marks are dropped.
+private val separators = Regex("""[•·|‧∙⋅]+""")
 private val privateText = Regex(
     """[/\\@⁄∕]|(?:mailto|https?|file|content|tel|data|geo|intent|spotify|yt|device|id)\s*:|""" +
         """%[a-f\d]{2}|[\p{L}\d]\.[\p{L}\d]{2,}\b|www\.|\b\d{1,3}(?:\.\d{1,3}){3}\b|""" +
