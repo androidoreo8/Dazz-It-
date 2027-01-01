@@ -402,7 +402,9 @@ private fun VerticalArcLibraryStage(
                 val virtualSlots = rememberVirtualSlots(curPos, items.size)
                 // Mirror TransformOrigin cleanly so Left Arc bends just as dramatically as Right Arc!
                 val origin = if (isRightAnchored) TransformOrigin(1f, 0.5f) else TransformOrigin(0f, 0.5f)
-                val targetCardW = (config.cardWidthDp * config.cardScale).dp.coerceAtMost(maxWidth)
+                val targetCardW = arcCardWidthDp(config.cardWidthDp * config.cardScale, config.focusScale, maxWidth.value).dp
+                val focusInsetDp = arcFocusInsetDp(targetCardW.value, config.focusScale, maxWidth.value) *
+                    (if (isRightAnchored) 1f else -1f)
                 val targetCardH = (config.cardLengthDp * config.cardScale).dp
 
                 for (virtualSlot in virtualSlots) {
@@ -463,7 +465,7 @@ private fun VerticalArcLibraryStage(
                                         sign(r) * (stepBase * ar - 16f * spacingScale * ar * (ar - 1f).coerceAtLeast(0f))
                                     val arcCurveShift = (13.5f * config.curvature * config.horizontalReach * ar * ar) *
                                         (if (isRightAnchored) 1f else -1f)
-                                    val shiftDp = config.offsetXDp + arcCurveShift
+                                    val shiftDp = config.offsetXDp + arcCurveShift + focusInsetDp * (1f - min(ar, 1f))
                                     val focusBoost = (1f - min(ar, 1f)) * (config.focusScale - 1f)
                                     val baseScale = (1f - 0.125f * ar).coerceIn(0.58f, 1f) + focusBoost
                                     val cardAlpha = (1f - 0.28f * ar - 0.08f * ar * ar).coerceIn(0f, 1f)
@@ -1713,3 +1715,14 @@ internal fun wrapIndex(idx: Int, size: Int): Int {
     if (size <= 0) return 0
     return ((idx % size) + size) % size
 }
+
+/** Widest arc card that still fits once the focused card grows. */
+internal fun arcCardWidthDp(wantedDp: Float, focusScale: Float, availableDp: Float): Float =
+    wantedDp.coerceAtMost(availableDp / focusScale.coerceAtLeast(1f))
+
+/**
+ * How far the focused card moves toward its anchored edge so its far edge stays on screen.
+ * The card is centred but grows from the anchored edge, so all of the growth lands on the other side.
+ */
+internal fun arcFocusInsetDp(widthDp: Float, focusScale: Float, availableDp: Float): Float =
+    (widthDp * focusScale - (availableDp + widthDp) / 2f).coerceAtLeast(0f)

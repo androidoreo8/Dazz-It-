@@ -1,5 +1,9 @@
 # Status
 
+## Candidate — Library card fits narrow screens (`fix/library-card-fit`, not published)
+
+On narrow phones the focused card in the default Library view grew past the left edge, so the start of the title was cut off (seen on the Samsung A04, 720×1600). The card is now no wider than the free space after it grows, and it moves toward its anchored side only as far as needed. Cards with room to grow look the same. Verified: nothing yet beyond reading the code. Needs CI and a look on the A04 and the F20.
+
 ## 2.0.5-nightly.5 · build 203 — missing-cover shimmer crash (`candidate/shimmer-crash`)
 
 Based on `b3e9868e` (v2.0.5-nightly.4, 202) with only this fix. The owner approved publishing it on 2027-01-01. Not merged to main.
